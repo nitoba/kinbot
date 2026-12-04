@@ -1,0 +1,88 @@
+# DESIGN.md · Kinbot (fork do Threebot)
+
+> Se este arquivo e o código discordarem, o código vale até a pessoa decidir. Registre o conflito em Perguntas em aberto.
+
+## Produto
+Fork do ThreeBot 0.1.29 (swk-tools/threebot, commit `dcbb702`): app de assistentes pessoais auto-hospedado sobre o T3 Code. Cada bot é um projeto T3 com rosto (personagem), memória em Markdown, rotinas, cofre de logins, apps conectados e salas com outros bots. Uso no desktop (navegador ou app) e no celular (PWA).
+Tarefa principal da tela mais usada: conversar com um bot e decidir o que ele pede (aprovações e perguntas) sem perder o fio.
+Primeira entrega do fork: várias conversas normais por bot (threads no mesmo projeto T3), com criar, alternar, renomear, arquivar, reabrir e referenciar uma conversa em outra.
+
+## Público e voz
+Uma pessoa técnica (dono da máquina e das assinaturas de IA) usando os bots no dia a dia, para trabalho e vida pessoal.
+Interface em **inglês**, como o original, para facilitar trazer atualizações do projeto principal. Tom amigável e curto, com o bot como sujeito ("Atlas wants to run a command").
+Formatos: datas e horas seguem o locale do navegador. Os exemplos usam en-US.
+
+## Clima
+Palavras: **Friendly, Alive, Crisp**.
+- Friendly: os bots são personagens com personalidade.
+- Alive: a tela mostra o que cada bot está fazendo agora.
+- Crisp: precisão de Linear e Raycast na tipografia, no alinhamento e nos estados.
+
+Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infantil ou de brinquedo, neon ou degradês roxo-azul, nem um terminal de desenvolvedor.
+
+## Marca
+- **Personagens:** as formas e cores vêm de `shared/avatar-config.json`. São 17 formas (ball, squircle, hex, drop, tablet…), 11 cores nomeadas (green `#00C972`, blue `#1084FE`, orange `#FF6700`, magenta `#FF309B`, violet `#9159FE`…) e estados de humor (idle, working, thinking, waiting, sleeping, happy, failed…). O personagem é a identidade do produto.
+- **Cor de destaque:** a cor do bot ativo. O tema não tem uma cor de destaque fixa.
+- **Paletas:** as 8 do original (`web/src/lib/themes.ts`) continuam valendo, com AMOLED como padrão. Os neutros seguem uma escala de 12 passos (padrão Radix).
+- **Tipografia:** Geist no texto, Geist Mono para código e números, e Bricolage Grotesque nos nomes de bots e títulos. O original usa a fonte do sistema.
+- **Ícones:** lucide, já usado no código.
+- Fonte do sistema de design: `web/src/index.css` e `web/src/lib/themes.ts` (tokens CSS). A UI ainda não tem uma biblioteca de componentes formal (`components/ui.tsx` tem 8 exports).
+
+## Referências
+- **Agentes Chat.** Aproveitar: mensagens com autoria clara, cartão de aprovação ligado à mensagem, lateral em seções com contadores, cabeçalho rico na sala. Evitar: cara de Slack corporativo e muitas seções competindo na lateral.
+- **OpenBot.** Aproveitar: lista de conversas com prévia, horário e não lidas, cor própria por agente, **+** de nova thread, filtro "Needs you". Evitar: mensageiro genérico parecido com o WhatsApp e excesso de abas.
+- **LobeHub.** Aproveitar: histórico de conversas dentro de cada assistente, com busca. Evitar: visual de "marketplace de IA" com muitos cards.
+- **TypingMind.** Aproveitar: botão de criar conversa ao lado do agrupamento, deixando claro onde ela nasce. Evitar: pastas aninhadas e muitas configurações por pasta.
+
+## Restrições
+- Desenhar em desktop com 1440 px e celular com 390 px. O layout móvel do código entra abaixo de 760 px.
+- Escuro como tema principal, claro como variação nas telas-chave.
+- WCAG AA de contraste e áreas de toque de 44 px no celular.
+- Animação só nos personagens e nos estados de execução, respeitando `prefers-reduced-motion`.
+- Reaproveitar a estrutura existente: `App.tsx` (lateral, chat e detalhes), `Chat` com `threadId` e rascunhos por `[slug, threadId]`.
+
+## Registro de decisões
+- 2026-12-04 — Interface em inglês — facilita trazer atualizações do projeto principal.
+- 2026-12-04 — Cor de destaque vem do bot ativo — reforça a identidade de cada bot e evita uma cor genérica para o app inteiro.
+- 2026-12-04 — Manter as paletas do original com uma fonte própria — o app ganha identidade e continua compatível com os temas.
+- 2026-12-04 — Dark-first com 1440 e 390 px — é onde o uso diário acontece. O tema claro entra nas telas-chave.
+- 2026-12-04 — Fundações e regras de interação aprovadas (Guide · Foundations, Guide · Interaction rules) — base comum para todos os componentes.
+- 2026-12-04 — Cor do bot como eixo de tema `bot` (atlas, dev, financas, saude, pesquisa) nos tokens `bot`, `bot-bg`, `bot-text`, `bot-ring` — uma tela troca de bot mudando só o tema, sem cor solta. Texto sobre a cor do bot usa `on-bot` (#0B0D10) para contraste AA.
+- 2026-12-04 — Barra de bots no estilo Discord + painel do bot com conversas substitui a lateral atual — o rosto do bot vira a navegação.
+- 2026-12-04 — Bricolage Grotesque confirmada como fonte de títulos — dá personalidade aos nomes dos bots sem perder a nitidez.
+- 2026-12-04 — Salas entram na barra de bots como um grupo próprio abaixo dos bots, cada sala com os rostos dos bots membros empilhados; ao abrir, o painel mostra as discussões da sala — mantém um único lugar de navegação e mostra quem está em cada sala sem abrir.
+- 2026-12-04 — Enviar usa `primary` neutro; a cor do bot fica para ações do bot (Nova conversa, respostas a perguntas) — evita duas ações coloridas competindo.
+- 2026-12-04 — Aprovação fica dentro da mensagem do bot, nunca em modal; ↵ aprova e Esc recusa — a decisão fica junto do contexto que a justifica.
+- 2026-12-04 — Mensagem enviada enquanto o bot trabalha ou sem conexão entra "na fila" com aviso visível — o usuário nunca perde o que escreveu.
+
+- 2026-12-04 — Em salas, o bot mencionado responde no canal; uma discussão só abre quando o trabalho leva mais de uma mensagem — mantém o canal legível sem esconder respostas curtas.
+- 2026-12-04 — Chamar com @ um bot de fora da sala o adiciona à sala (com Undo) — evita um passo extra de configuração.
+- 2026-12-04 — Aprovações furam o modo silenciado e vão para Needs you — uma decisão pendente nunca fica escondida.
+
+- 2026-12-04 — Precisa de você mostra só o que bloqueia um bot (aprovações, perguntas, falhas); não lidas ficam fora — o contador da mão sempre significa "algo parado esperando você".
+- 2026-12-04 — Sem aprovação em lote — cada aprovação roda algo diferente.
+- 2026-12-04 — Nível de acesso por bot: Ask first, Auto-review (padrão) e Full access; as regras "Always Ask" valem mesmo em Full access; Full access fica visível com selo no bot — evita pedir aprovação para tudo sem esconder que o bot age sozinho. O código hoje tem isso só global (`settings.autoReview`, `rules.alwaysAsk/allowWithoutAsking`).
+- 2026-12-04 — Sem conexão, aprovações não entram na fila — o estado pode ter mudado até a conexão voltar.
+
+- 2026-12-04 — Conversas não mudam de bot — cada thread pertence ao projeto T3 do bot; para outro bot, cria-se uma conversa nova que referencia a anterior.
+- 2026-12-04 — Excluir de vez só para conversas arquivadas, com confirmação que avisa que a thread some do T3 — arquivar continua sendo o padrão reversível.
+
+- 2026-12-04 — Carregamento com shimmer em vez de spinner (tw-shimmer da assistant-ui): texto com brilho para trabalho ao vivo ("Reading nginx logs…", "Running…") e esqueleto com uma varredura sincronizada no grupo. Tokens `shimmer-base` e `shimmer-hl`; velocidade 200 px/s, largura 120 px, ângulo 15°, pausa 1000 ms; sem varredura com reduced motion — é o padrão atual em apps de IA e deixa o estado ao vivo legível sem um ícone girando. O selo "working" do personagem virou … (reticências).
+
+- 2026-12-04 — Bot map como organograma em seções (líderes em cima, times embaixo), como o código já agrupa — continua legível com muitos bots.
+
+- 2026-12-04 — Barra lateral recolhível: 72 px recolhida, 264 px expandida (⌘B ou o botão da bola), largura animada em 240 ms ease-out (recolher em 180 ms), rótulos surgem da esquerda para a direita na segunda metade; os rostos nunca mudam de lugar; sem animação com reduced motion; escolha guardada por dispositivo (`sidebarCompact`) — dá mais detalhe dos bots sem perder a barra compacta.
+- 2026-12-04 — Recolhida, o hover num bot abre um popover após 300 ms com o que ele precisa (com resposta inline), a atividade ao vivo e ações rápidas; itens de navegação e salas ganham tooltip — mostra a atividade sem expandir a barra.
+
+- 2026-12-04 — Settings vira página inteira com navegação lateral (hoje é modal) — são 12 seções e algumas são longas (Vault, Machines).
+
+- 2026-12-04 — New bot em 2 passos: 1) rosto e nome, 2) papel, modelo e instruções opcionais — montar o rosto é o momento mais divertido e merece espaço.
+
+- 2026-12-04 — Settings salva automaticamente por campo, com "Saved" ao lado; ações caras (Full access, ligar Cloudflare, remover máquina, apagar do Vault) têm confirmação própria — menos passos e nenhuma mudança perdida.
+
+- 2026-12-04 — Nome do produto: Kinbot, no repositório `nitoba/kinbot` (privado) — "kin" é família, combina com bots-personagem que vivem com você; nome livre no GitHub e no npm.
+- 2026-12-04 — Bun gerencia todo o tooling (instalação, scripts, type check com `bun check`, formatação com `bun fmt`, CI, instalador e atualizador); oxlint é o linter. Lint e formatação só no código do fork. O servidor segue em Node até a entrega "servidor no Bun" — sincronizar com o Threebot sem reformatar os arquivos dele e manter a prova de permissões do gateway.
+- 2026-12-04 — Telemetria desligada (sem coletor) e sincronização semanal com o Threebot por merge de tag — o fork não envia dados a terceiros e acompanha as correções do original.
+
+## Perguntas em aberto
+- O fork vai ter uma biblioteca de componentes no código (por exemplo, Radix ou shadcn) ou manter os componentes próprios?

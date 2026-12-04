@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const REPO = "RokaSwK/threebot";
+// fork: Kinbot releases come from its own repository, never Threebot's.
+export const REPO = "nitoba/kinbot";
 
 export type Channel = "stable" | "preview";
 type HeaderRecord = Headers | Record<string, string | undefined> | undefined;
@@ -165,7 +166,7 @@ export function run(command: string, args: string[], options: SpawnOptions = {})
   // `/d /s /c` with every token quoted keeps paths with spaces (C:\Users\Some Name) working.
   const viaCmd = process.platform === "win32" && !options.shell && /\.(cmd|bat)$/i.test(command);
   if (viaCmd) {
-    // The outer pair is what `/s` strips, leaving the inner quoting untouched (npm does the same).
+    // The outer pair is what `/s` strips, leaving the inner quoting untouched.
     const line = `"${[command, ...args].map(quoteCmdToken).join(" ")}"`;
     command = process.env.ComSpec || "cmd.exe";
     args = ["/d", "/s", "/c", line];
@@ -181,7 +182,7 @@ export function run(command: string, args: string[], options: SpawnOptions = {})
 }
 
 /** Download, verify and unpack a release into versions/<version>, with its server dependencies installed. */
-export async function installRelease(release: Pick<Release, "version" | "archive" | "sums">, { home = homeDir(), fetchImpl = fetch, log = () => {}, npm = "npm" }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; npm?: string } = {}): Promise<string> {
+export async function installRelease(release: Pick<Release, "version" | "archive" | "sums">, { home = homeDir(), fetchImpl = fetch, log = () => {}, bun = "bun" }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; bun?: string } = {}): Promise<string> {
   const paths = runtimePaths(home);
   const target = path.join(paths.versions, release.version);
   if (existsSync(path.join(target, ".install-complete"))) return target;
@@ -202,7 +203,8 @@ export async function installRelease(release: Pick<Release, "version" | "archive
     const unpacked = currentVersion(staging);
     if (unpacked !== release.version) throw new Error(`The archive holds version ${unpacked}, not ${release.version}`);
     log("Installing server dependencies");
-    await run(npm, ["ci", "--omit=dev", "--no-audit", "--no-fund"], { cwd: path.join(staging, "server"), shell: process.platform === "win32" });
+    // fork: Bun installs the server dependencies from server/bun.lock.
+    await run(bun, ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") });
     await fs.writeFile(path.join(staging, ".install-complete"), new Date().toISOString() + "\n");
     await fs.rm(target, { recursive: true, force: true });
     await fs.rename(staging, target);

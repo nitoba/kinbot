@@ -239,3 +239,15 @@ test("turning stats off and on again doesn't allow a second ping the same day", 
     assert.equal(h.windows.at(-1)!.since, h.now() - DAY, "tokens from when stats were turned back on");
   } finally { await h.cleanup(); }
 });
+
+test("fork: with no THREEBOT_TELEMETRY_URL there is no collector, so nothing is ever sent", async () => {
+  const { TELEMETRY_ENDPOINT, createTelemetry: make } = await import("./telemetry.mts");
+  assert.equal(TELEMETRY_ENDPOINT, "");
+  const dir = await mkdtemp(path.join(tmpdir(), "kinbot-telemetry-"));
+  let posts = 0;
+  const env: Record<string, string | undefined> = {};
+  const telemetry = make({ file: path.join(dir, "t.json"), env, endpoint: env.THREEBOT_TELEMETRY_URL || TELEMETRY_ENDPOINT, collect: async () => ({}) as never, fetch: (async () => { posts++; return new Response(null, { status: 204 }); }) as typeof fetch });
+  await telemetry.setEnabled(true);
+  assert.equal((await telemetry.status()).endpoint, false);
+  assert.equal(posts, 0);
+});

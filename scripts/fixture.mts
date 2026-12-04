@@ -166,7 +166,7 @@ async function stopChild(child: ChildProcess | undefined) {
 export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean } = {}) {
   validateScenario(scenario);
   await access(path.join(staticDir, 'index.html')).catch(() => {
-    throw new Error('Missing web/dist/index.html. Run npm ci --prefix web && npm run build --prefix web first.');
+    throw new Error('Missing web/dist/index.html. Run bun install --cwd web && bun run --cwd web build first.');
   });
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Port must be an integer between 0 and 65535.');
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'bot-parity-')));

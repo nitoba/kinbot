@@ -1,0 +1,49 @@
+#!/usr/bin/env bun
+// fork: lint (oxlint) and format (bun fmt) only Kinbot's own code. Threebot's files keep their
+// style, so weekly syncs don't conflict on reformatted lines. Add new fork code under these paths.
+//   bun tools/fork-quality.mts lint | fmt | fmt:check
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+export const FORK_PATHS = [
+  "shared/brand.mts",
+  "tools/fork-quality.mts",
+  "tools/sync-upstream.mts",
+  "tools/sync-upstream.test.mts",
+  "web/src/components/fork",
+  "web/src/lib/fork",
+  "web/src/fork.css",
+  "web/tests/fork-brand.test.mts",
+  "server/fork-*.mts",
+];
+
+// Globs are expanded here, and missing paths are skipped, so an empty folder never fails a run.
+const expand = (entry: string) =>
+  entry.includes("*") ? [...new Bun.Glob(entry).scanSync(root)] : existsSync(path.join(root, entry)) ? [entry] : [];
+
+export function targets() {
+  return FORK_PATHS.flatMap(expand);
+}
+
+function run(command: string, args: string[]) {
+  const { status } = spawnSync(command, args, { cwd: root, stdio: "inherit" });
+  return status ?? 1;
+}
+
+const mode = process.argv[2];
+if (import.meta.main) {
+  const files = targets();
+  const bun = process.execPath;
+  // The package's own entry file, run by Bun: the same on every platform (the .bin shims differ on Windows).
+  const oxlint = path.join(root, "tools", "node_modules", "oxlint", "bin", "oxlint");
+  if (mode === "lint") process.exit(run(bun, [oxlint, "--deny-warnings", "-c", ".oxlintrc.json", ...files]));
+  else if (mode === "fmt") process.exit(run(bun, ["fmt", "--no-script", ...files]));
+  else if (mode === "fmt:check") process.exit(run(bun, ["fmt", "--no-script", "--check", ...files]));
+  else {
+    console.error("Usage: bun tools/fork-quality.mts lint | fmt | fmt:check");
+    process.exit(2);
+  }
+}

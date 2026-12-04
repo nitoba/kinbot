@@ -1,8 +1,8 @@
-# Install Threebot on Windows:  irm https://raw.githubusercontent.com/RokaSwK/threebot/main/install.ps1 | iex
+# Install Kinbot on Windows:  irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 # (Or download Threebot-Setup-<version>.exe from the releases for a one-click install.)
 # Downloads a release, checks its SHA-256, installs it in %THREEBOT_HOME%\runtime\versions.
 $ErrorActionPreference = "Stop"
-$Repo = "RokaSwK/threebot"
+$Repo = "nitoba/kinbot"
 $HomeDir = if ($env:THREEBOT_HOME) { $env:THREEBOT_HOME } else { Join-Path $env:USERPROFILE ".threebot" }
 $BinDir = if ($env:THREEBOT_INSTALL_BIN_DIR) { $env:THREEBOT_INSTALL_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
 $BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
@@ -15,7 +15,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 
 $nodeVer = (node -e "process.stdout.write(process.versions.node)").Trim()
 $parts = $nodeVer.Split(".")
 if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)) { Die "Node.js 22.18 or newer is required; this is v$nodeVer" }
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Die "npm is required (it comes with Node.js)" }
+if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun is required to install the server dependencies: https://bun.sh" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }
 
 $Version = $env:THREEBOT_VERSION
@@ -48,7 +48,7 @@ try {
     Say "Installing server dependencies"
     Push-Location (Join-Path $staging "server")
     try {
-      npm.cmd ci --omit=dev --no-audit --no-fund --loglevel=error
+      bun install --frozen-lockfile --production --silent
       if ($LASTEXITCODE -ne 0) { throw "Server dependency installation failed" }
     } finally { Pop-Location }
     (Get-Date) | Out-File (Join-Path $staging ".install-complete")
@@ -71,12 +71,15 @@ try {
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
   $nodeExe = (Get-Command node).Source
-  $launcher = Join-Path $BinDir "threebot.cmd"
-  @"
+  # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
+  foreach ($cmd in @("kinbot", "threebot")) {
+    $launcher = Join-Path $BinDir "$cmd.cmd"
+    @"
 @echo off
 set THREEBOT_HOME=$HomeDir
 "$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
+  }
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   if (($userPath -split ';') -notcontains $BinDir) {
     [Environment]::SetEnvironmentVariable("Path", "$BinDir;$userPath", "User")

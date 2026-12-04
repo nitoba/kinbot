@@ -1,5 +1,5 @@
 {
-  // Type-checked by `npm run check` with the server's tsrs. The Worker's D1 types are declared in src/worker.ts.
+  // Type-checked by `bun run check` with `bun check`. The Worker's D1 types are declared in src/worker.ts.
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM"],

@@ -12,16 +12,15 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            server/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
       - name: Tag matches package.json
         run: |
           version="$(node -p 'require("./package.json").version')"
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json $version"; exit 1; }
-      - run: npm run setup
-      - run: npm run check
+      - run: bun run setup
+      - run: bun run check
       - run: node scripts/pack-release.mts --out release
       - name: Publish the release
         env:
@@ -42,10 +41,9 @@ jobs:
         with:
           # This node.exe ships inside the bundle and the installer: pin it.
           node-version: 24.22.3
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            server/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: 1.27.4 # builds the shipped Threebot.exe; go.mod's 1.21 is only the minimum
@@ -54,9 +52,9 @@ jobs:
         run: choco install innosetup --version=6.7.1 -y --no-progress
       - name: Install dependencies and build the web app
         run: |
-          npm ci --prefix web
-          npm run build --prefix web
-          npm ci --prefix server
+          bun install --cwd web --frozen-lockfile
+          bun run --cwd web build
+          bun install --cwd server --frozen-lockfile
       - name: Build the Windows bundle and installer
         run: powershell -ExecutionPolicy Bypass -File windows/build-installer.ps1
       - name: Upload the Windows assets to the release

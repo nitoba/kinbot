@@ -62,7 +62,7 @@ This compiles the portable bundle and produces `dist\windows\Threebot-Setup-<ver
 ## Building the bundle
 
 ```powershell
-# web\dist must exist: npm run build --prefix web
+# web\dist must exist: bun run --cwd web build
 powershell -ExecutionPolicy Bypass -File windows\build-bundle.ps1
 ```
 

@@ -56,7 +56,7 @@ export function parseLocalPwaOptions(args: string[]) {
 
 async function buildFrontend(signal?: AbortSignal) {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('npm', ['run', 'build'], { cwd: web, stdio: 'inherit', shell: false, signal });
+    const child = spawn('bun', ['run', 'build'], { cwd: web, stdio: 'inherit', shell: false, signal });
     child.once('error', reject);
     child.once('exit', (code, signal) => code === 0 ? resolve() : reject(new Error(`Web build failed (${code ?? signal}).`)));
   });

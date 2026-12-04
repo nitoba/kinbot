@@ -16,7 +16,7 @@ $name = "Threebot-$version-win64"
 $bundle = Join-Path $OutDir $name
 
 if (-not (Test-Path (Join-Path $repo "web\dist\index.html"))) {
-  throw "web\dist is missing. Build the web app first: npm ci --prefix web; npm run build --prefix web"
+  throw "web\dist is missing. Build the web app first: bun install --cwd web; bun run --cwd web build"
 }
 
 if (-not $NodeExe) {

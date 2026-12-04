@@ -13,16 +13,17 @@ import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const HELP = `threebot ${currentVersion()}
+const HELP = `${CLI_NAME} ${currentVersion()}
 
-Usage: threebot <command> [options]
+Usage: ${CLI_NAME} <command> [options]
 
-  up                 Set up Threebot on this machine and start it in the background.
+  up                 Set up ${PRODUCT_NAME} on this machine and start it in the background.
                        --port <n>       Port for the app (default 3780)
                        --t3-url <url>   T3 Code server (default http://127.0.0.1:3773)
-                       --no-service     Write the settings only; start it yourself with \`threebot serve\`
+                       --no-service     Write the settings only; start it yourself with \`${CLI_NAME} serve\`
                        --tailscale      Also reach it from your devices over Tailscale
   serve              Run the gateway in this terminal.
   profile list       List local profiles and their app URLs.
@@ -52,7 +53,7 @@ Data, settings and installed versions live in THREEBOT_HOME (default ~/.threebot
 `;
 
 const say = (line = "") => process.stdout.write(line + "\n");
-function fail(message: string, code = 1): never { process.stderr.write(`threebot: ${message}\n`); process.exit(code); }
+function fail(message: string, code = 1): never { process.stderr.write(`${CLI_NAME}: ${message}\n`); process.exit(code); }
 
 /** `--name value`, `--name=value`, `--name` (true) and `--no-name` (false). */
 type Flags = Record<string, string | boolean | undefined>;
@@ -187,7 +188,7 @@ PORT=${port}
   const haveToken = process.env.T3_TOKEN || settings().T3_TOKEN || (existsSync(settings().T3_TOKEN_FILE || tokenFile) && readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim());
   if (!haveToken) {
     const t3 = findT3();
-    if (!t3) fail("T3 Code isn't installed. Install it with `curl -fsSL https://t3.codes/install.sh | sh`, run `t3 up`, then run `threebot up` again.");
+    if (!t3) fail("T3 Code isn't installed. Install it with `curl -fsSL https://t3.codes/install.sh | sh`, run `t3 up`, then run `kinbot up` again.");
     say("Asking T3 Code for a token");
     const token = (await run(t3, ["auth", "session", "issue", "--ttl", "365d", "--label", "threebot", "--token-only"])).trim();
     if (!token) fail("t3 didn't print a token.");
@@ -205,17 +206,17 @@ PORT=${port}
   if (flags.tailscale) await tailscaleCommand(["on"], { restart: false });
 
   if (flags.service === false) {
-    say("Settings are ready. Start Threebot with `threebot serve`.");
+    say("Settings are ready. Start Kinbot with `kinbot serve`.");
     return;
   }
-  if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Threebot with `threebot serve`.");
+  if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
   const file = await installService(spec());
   say(`Installed the background service (${file})`);
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
   say(`\nThreebot ${h.version} is running: http://127.0.0.1:${port}`);
   if (process.platform === "linux") say("On a server, run `loginctl enable-linger $USER` so it keeps running after you log out.");
-  say("Reach it from your phone: Settings → Remote access, or `threebot tailscale on`.");
+  say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
 }
 
 async function serve() {
@@ -354,7 +355,7 @@ async function update(flags: Flags, rest: string[]) {
   if (!release) stop(rest[0] ? `There is no release ${rest[0]}.` : "There are no releases yet.");
   const newer = compareVersions(release.version, from) > 0;
   if (flags.check) return say(newer ? `Threebot ${release.version} is available (you have ${from}). ${release.url}` : `Threebot ${from} is up to date.`);
-  if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && npm run setup`, or install a release with the installer.");
+  if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && bun run setup`, or install a release with the installer.");
   if (!newer && !rest[0]) return say(`Threebot ${from} is up to date.`);
   if (compareVersions(release.version, from) < 0 && !flags["allow-downgrade"]) fail(`${release.version} is older than ${from}. Pass --allow-downgrade to go back anyway.`);
 
@@ -365,12 +366,12 @@ async function update(flags: Flags, rest: string[]) {
     const dir = await installRelease(release, { home, log });
     const managed = serviceSupported() && serviceInstalled(spec());
     if (managed && !(await confirm(`Restart Threebot to switch from ${from} to ${release.version}? Running Bot turns keep going in T3 Code.`, flags.yes))) {
-      stop("Not restarted. Run `threebot update --yes` to switch.");
+      stop("Not restarted. Run `kinbot update --yes` to switch.");
     }
     await activate(dir, home);
     log(`Switched to ${release.version}`);
     if (!managed) {
-      log(`Installed ${release.version}. Restart Threebot (\`threebot serve\`) to use it.`);
+      log(`Installed ${release.version}. Restart Threebot (\`${CLI_NAME} serve\`) to use it.`);
       return;
     }
     await restartService(spec());
@@ -402,7 +403,7 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "install") return say(`Installed ${await installService(s)}`);
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
-  if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `threebot up`.");
+  if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
   fail(`Unknown service action: ${action}`);
 }
 
@@ -420,7 +421,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
   if (action === "status") {
     if (!state.installed) return say("Tailscale isn't installed. Get it at https://tailscale.com/download");
     say(`Tailscale: ${state.state}${state.dnsName ? ` as ${state.dnsName}` : ""}`);
-    return say(saved?.enabled && state.dnsName ? `Threebot: ${tailnetUrl(state.dnsName, saved.httpsPort)}` : "Threebot: not served. Run `threebot tailscale on`.");
+    return say(saved?.enabled && state.dnsName ? `Kinbot: ${tailnetUrl(state.dnsName, saved.httpsPort)}` : "Kinbot: not served. Run `kinbot tailscale on`.");
   }
   if (action === "off") {
     // Only remove the route if it still points at Threebot's listener.
@@ -453,7 +454,7 @@ async function tunnelCommand([action = "status"]: string[]) {
   }
   if (action === "off") { await store.update({ tunnel: { enabled: false } }); say("Cloudflare link off."); return void (await restartIfManaged()); }
   if (action !== "on") fail(`Unknown tunnel action: ${action}`);
-  if (!saved.password && !settings().BOT_PASSWORD) fail("A Cloudflare link is public. Set a password first with `threebot password`.");
+  if (!saved.password && !settings().BOT_PASSWORD) fail("A Cloudflare link is public. Set a password first with `kinbot password`.");
   if (!findCloudflared(home)) { say("Downloading cloudflared"); await installCloudflared(home); }
   await store.update({ tunnel: { enabled: true } });
   if (await restartIfManaged()) {
@@ -462,7 +463,7 @@ async function tunnelCommand([action = "status"]: string[]) {
       if (url.trim()) return say(`Cloudflare link: ${url.trim()}`);
       await new Promise((r) => setTimeout(r, 1000));
     }
-    say("The tunnel is starting; `threebot tunnel status` shows the link.");
+    say("The tunnel is starting; `kinbot tunnel status` shows the link.");
   }
 }
 
@@ -515,7 +516,7 @@ try {
   else if (command === "tunnel") await tunnelCommand(args);
   else if (command === "bridge") await bridgeCommand(args);
   else if (command === "password") await passwordCommand();
-  else fail(`Unknown command: ${command}. Run \`threebot help\`.`);
+  else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }

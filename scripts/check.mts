@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // The full gate: web tests and build (which type-checks the app, service worker and build config), the
 // web tests, server and scripts type-checks, server tests, fixture checks, the usage-stats collector, and asset and release-notes checks. Any non-zero exit
-// fails it (tsrs exits 2 on type errors).
+// fails it.
 //
-// Every type check is tsrs, which follows TypeScript 7.1. Known blind spot: 7.1 infers destructured
-// parameters with a `= {}` default differently (https://github.com/microsoft/TypeScript/issues/64431),
-// so it misses some errors that 7.0's tsc reports there. Annotate such parameters' types explicitly.
+// fork: every type check is `bun check` (tsc's errors, all CPU cores). Threebot used tsrs, which follows
+// TypeScript 7.1 and misses some errors in destructured parameters with a `= {}` default
+// (https://github.com/microsoft/TypeScript/issues/64431). Keep annotating such parameters' types.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,13 +14,9 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
 // No single test takes more than a few seconds, so one that runs for 2 minutes is hung: fail it.
 const TEST_TIMEOUT = '--test-timeout=120000';
-const windows = process.platform === 'win32';
-// Windows installs npm as a .cmd shim, which only cmd.exe can start (spawnSync can't run it directly).
 const run = (command: string, args: string[], cwd = root) => {
-  const shim = windows && command === 'npm';
-  const { status } = shim
-    ? spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', ['npm.cmd', ...args].join(' ')], { cwd, stdio: 'inherit', windowsVerbatimArguments: true })
-    : spawnSync(command, args, { cwd, stdio: 'inherit' });
+  // fork: Bun runs the package scripts; it ships a real executable on every platform, so no shim.
+  const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' });
   if (status !== 0) process.exit(status ?? 1);
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
@@ -37,17 +33,23 @@ if (runs('web-tests')) {
   run('node', ['--test', '--test-concurrency=1', TEST_TIMEOUT, ...(shard ? [`--test-shard=${shard}`] : []), ...files], path.join(root, 'web'));
 }
 if (runs('rest')) {
-  run('npm', ['run', 'build'], path.join(root, 'web'));
-  run('npm', ['run', 'typecheck:tests'], path.join(root, 'web'));
-  run('npm', ['run', 'typecheck'], path.join(root, 'server'));
+  run('bun', ['run', 'build'], path.join(root, 'web'));
+  run('bun', ['run', 'typecheck:tests'], path.join(root, 'web'));
+  run('bun', ['run', 'typecheck'], path.join(root, 'server'));
   run('node', ['--test', TEST_TIMEOUT, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts'))], path.join(root, 'server'));
 }
 if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts']);
 if (runs('rest')) {
-  // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests. The npm
-  // shim for tsrs is a shell script on Windows, so run the entry file with this same Node instead.
-  run('node', [path.join(root, 'server', 'node_modules', 'tsrs', 'bin', 'tsrs'), '-p', 'telemetry/tsconfig.json']);
+  // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
+  run('bun', ['check', '--no-script', '-p', 'telemetry/tsconfig.json', '--no-pretty']);
   run('node', ['--test', TEST_TIMEOUT, 'telemetry/test/worker.test.ts']);
   run('node', ['--test', TEST_TIMEOUT, 'scripts/verify-assets.test.mts', 'scripts/release-notes.test.mts']);
+}
+// fork: Kinbot's own code is linted and formatted; Threebot's files keep their style.
+if (runs('rest')) {
+  run('bun', ['check', '--no-script', '-p', 'tools/tsconfig.json', '--no-pretty']);
+  run('bun', ['tools/fork-quality.mts', 'lint']);
+  run('bun', ['tools/fork-quality.mts', 'fmt:check']);
+  run('bun', ['test', './tools/sync-upstream.test.mts']);
 }
 console.log(part === 'all' ? 'All checks passed.' : `Checks passed: ${process.argv[2]}.`);

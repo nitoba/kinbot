@@ -12,7 +12,8 @@ export const TELEMETRY_SCHEMA = 1;
  * Where pings go: the collector in telemetry/, deployed at stats.swk.tools. Nothing is sent unless the user
  * has turned stats on. THREEBOT_TELEMETRY_URL overrides it (for testing a collector).
  */
-export const TELEMETRY_ENDPOINT = "https://stats.swk.tools/v1/ping";
+// fork: Kinbot has no collector; pings go nowhere unless THREEBOT_TELEMETRY_URL names one.
+export const TELEMETRY_ENDPOINT = "";
 export const SEND_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** A failed or quiet day doesn't make the next ping cover months: token counts look back a week at most. */
 export const MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;

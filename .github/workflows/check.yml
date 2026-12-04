@@ -23,9 +23,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.env.node }}
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            server/package-lock.json
-      - run: npm run setup
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun run setup
       - run: node scripts/check.mts ${{ matrix.part }}

@@ -43,6 +43,8 @@ test("the updater the automatic update starts writes its steps and its failure t
   mkdirSync(path.join(installed, "server"), { recursive: true });
   for (const name of readdirSync(here)) if (/\.mjs$|\.mts$/.test(name) && !name.endsWith(".test.mts")) cpSync(path.join(here, name), path.join(installed, "server", name));
   writeFileSync(path.join(installed, "package.json"), JSON.stringify({ version: "0.1.0" }));
+  // fork: a release also carries shared/ (pack-release copies it); the CLI reads the product name there.
+  cpSync(path.join(here, "..", "shared"), path.join(installed, "shared"), { recursive: true });
 
   // A release 0.2.0 whose download doesn't match its SHA256SUMS.
   let stopServing = false;

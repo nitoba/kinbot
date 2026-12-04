@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "../../../shared/brand.mts"; // fork
 /**
  * The page's notifications. `web/src/sw.ts` builds the same options for a push but cannot import
  * this file: the worker is emitted as a classic script with no imports. Keep the two in sync; the
@@ -29,7 +30,7 @@ export function notificationContent(payload: NotificationPayload): NotificationC
   };
   if (typeof payload.badge === "string" && payload.badge) options.badge = payload.badge;
   if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp)) options.timestamp = payload.timestamp;
-  return { title: typeof payload.title === "string" && payload.title ? payload.title : "Threebot", options };
+  return { title: typeof payload.title === "string" && payload.title ? payload.title : PRODUCT_NAME, options };
 }
 
 /** One notification per conversation for something that needs the user; one per Bot for a completion. */

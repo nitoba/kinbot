@@ -1,14 +1,21 @@
 {
   "name": "threebot",
-  "version": "0.1.29",
+  "version": "0.2.0-dev.0",
   "private": true,
   "description": "Open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and AI subscriptions.",
   "license": "MIT",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "setup": "npm ci --prefix web && npm ci --prefix server && npm run build --prefix web",
+    "setup": "bun install --cwd web --frozen-lockfile && bun install --cwd server --frozen-lockfile && bun install --cwd tools --frozen-lockfile && bun run --cwd web build",
     "start": "node --env-file-if-exists=.env server/gateway.mjs",
-    "dev": "npm run dev --prefix web",
-    "check": "node scripts/check.mts"
-  }
+    "dev": "bun run --cwd web dev",
+    "check": "node scripts/check.mts",
+    "lint": "bun tools/fork-quality.mts lint",
+    "fmt": "bun tools/fork-quality.mts fmt",
+    "fmt:check": "bun tools/fork-quality.mts fmt:check",
+    "sync:upstream": "bun tools/sync-upstream.mts"
+  },
+  "packageManager": "bun@1.4.4"
 }

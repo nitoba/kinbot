@@ -79,7 +79,7 @@ Installed copies update from **Settings → Updates** or with `threebot update`.
 
 ```sh
 git pull
-npm run setup
+bun run setup
 ```
 
 Then restart the gateway. Threebot needs T3 Code 0.1.6 or later and is tested on stable releases, so update both together.

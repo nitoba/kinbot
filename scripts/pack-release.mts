@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Packs a release: threebot-<version>.tar.gz plus SHA256SUMS, the two assets the installer and
-// `threebot update` download. Run after `npm run setup` so web/dist is built.
+// `threebot update` download. Run after `bun run setup` so web/dist is built.
 //   node scripts/pack-release.mts [--out release] [--version 1.2.3]
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ const out = path.resolve(arg("out") ?? path.join(root, "release"));
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const version = arg("version") ?? pkg.version;
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Bad version: ${version}`);
-if (!existsSync(path.join(root, "web", "dist", "index.html"))) throw new Error("web/dist is missing. Run `npm run setup` first.");
+if (!existsSync(path.join(root, "web", "dist", "index.html"))) throw new Error("web/dist is missing. Run `bun run setup` first.");
 for (const entrypoint of ["server/cli.mjs", "server/gateway.mjs"]) {
   if (!existsSync(path.join(root, entrypoint))) throw new Error(`Installed services require ${entrypoint}.`);
 }

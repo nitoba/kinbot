@@ -354,7 +354,7 @@ async function update(flags: Flags, rest: string[]) {
   if (!release) stop(rest[0] ? `There is no release ${rest[0]}.` : "There are no releases yet.");
   const newer = compareVersions(release.version, from) > 0;
   if (flags.check) return say(newer ? `Threebot ${release.version} is available (you have ${from}). ${release.url}` : `Threebot ${from} is up to date.`);
-  if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && npm run setup`, or install a release with the installer.");
+  if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && bun run setup`, or install a release with the installer.");
   if (!newer && !rest[0]) return say(`Threebot ${from} is up to date.`);
   if (compareVersions(release.version, from) < 0 && !flags["allow-downgrade"]) fail(`${release.version} is older than ${from}. Pass --allow-downgrade to go back anyway.`);
 

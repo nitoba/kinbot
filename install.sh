@@ -31,9 +31,9 @@ sha256() {
   else die "needs sha256sum or shasum"; fi
 }
 
-# Threebot runs on Node next to T3 Code.
+# Threebot runs on Node next to T3 Code; Bun installs its dependencies.
 command -v node >/dev/null 2>&1 || die "Node.js 22.18 or newer is required: https://nodejs.org"
-command -v npm >/dev/null 2>&1 || die "npm is required (it comes with Node.js)"
+command -v bun >/dev/null 2>&1 || die "Bun is required to install the server dependencies: https://bun.sh"
 node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
   || die "Node.js 22.18 or newer is required; this is $(node --version)"
 command -v tar >/dev/null 2>&1 || die "needs tar"
@@ -64,7 +64,7 @@ if [ ! -f "$TARGET/.install-complete" ]; then
   STAGING="$(mktemp -d "$VERSIONS/.staging-XXXXXX")"
   tar -xzf "$TMP/$ARCHIVE" -C "$STAGING" --strip-components=1
   say "Installing server dependencies"
-  (cd "$STAGING/server" && npm ci --omit=dev --no-audit --no-fund --loglevel=error) || { rm -rf "$STAGING"; die "npm ci failed"; }
+  (cd "$STAGING/server" && bun install --frozen-lockfile --production --silent) || { rm -rf "$STAGING"; die "bun install failed"; }
   date > "$STAGING/.install-complete"
   rm -rf "$TARGET"
   mv "$STAGING" "$TARGET"

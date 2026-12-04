@@ -78,20 +78,20 @@ test("a release installs only when its checksum matches, then activates, rolls b
     const sum = createHash("sha256").update(archive).digest("hex");
     return { release: { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` }, files: { [`https://dl.test/${version}.tgz`]: tamper ? Buffer.concat([archive, Buffer.from("x")]) : archive, [`https://dl.test/${version}.sums`]: Buffer.from(`${sum}  threebot-${version}.tar.gz\n`) } };
   };
-  // A no-op stand-in for npm: installRelease runs `npm ci`, which we don't need here.
-  const npm = path.join(tmpdir(), `noop-npm-${process.pid}${process.platform === "win32" ? ".cmd" : ""}`);
-  writeFileSync(npm, process.platform === "win32" ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n");
-  if (process.platform !== "win32") chmodSync(npm, 0o755);
+  // A no-op stand-in for bun: installRelease runs `bun install`, which we don't need here.
+  const bun = path.join(tmpdir(), `noop-bun-${process.pid}${process.platform === "win32" ? ".cmd" : ""}`);
+  writeFileSync(bun, process.platform === "win32" ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") chmodSync(bun, 0o755);
 
   const bad = make("1.0.1", true);
-  await assert.rejects(installRelease(bad.release, { home, fetchImpl: serveFiles(bad.files), npm }), /Checksum mismatch/);
+  await assert.rejects(installRelease(bad.release, { home, fetchImpl: serveFiles(bad.files), bun }), /Checksum mismatch/);
   assert.equal(existsSync(path.join(runtimePaths(home).versions, "1.0.1")), false, "nothing is left behind");
 
   const paths = runtimePaths(home);
   const dirs: Record<string, string> = {};
   for (const version of ["1.0.0", "1.0.2", "1.0.3"]) {
     const ok = make(version);
-    dirs[version] = await installRelease(ok.release, { home, fetchImpl: serveFiles(ok.files), npm });
+    dirs[version] = await installRelease(ok.release, { home, fetchImpl: serveFiles(ok.files), bun });
     assert.ok(existsSync(path.join(dirs[version], ".install-complete")));
   }
   await activate(dirs["1.0.0"], home);

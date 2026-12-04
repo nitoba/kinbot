@@ -15,7 +15,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 
 $nodeVer = (node -e "process.stdout.write(process.versions.node)").Trim()
 $parts = $nodeVer.Split(".")
 if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)) { Die "Node.js 22.18 or newer is required; this is v$nodeVer" }
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Die "npm is required (it comes with Node.js)" }
+if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun is required to install the server dependencies: https://bun.sh" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }
 
 $Version = $env:THREEBOT_VERSION
@@ -48,7 +48,7 @@ try {
     Say "Installing server dependencies"
     Push-Location (Join-Path $staging "server")
     try {
-      npm.cmd ci --omit=dev --no-audit --no-fund --loglevel=error
+      bun install --frozen-lockfile --production --silent
       if ($LASTEXITCODE -ne 0) { throw "Server dependency installation failed" }
     } finally { Pop-Location }
     (Get-Date) | Out-File (Join-Path $staging ".install-complete")

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
-import { Camera, ChevronRight, ImageIcon, LoaderCircle, Plus, TriangleAlert, X } from "lucide-react";
+import { Camera, ChevronRight, ImageIcon, Plus, TriangleAlert, X } from "lucide-react";
 import type { AvatarDefinition } from "open-bot-avatar";
 import { Avatar } from "./Avatar";
 import { IconButton, Modal, Pill } from "./ui";
@@ -11,6 +11,7 @@ import { ColorPicker } from "./ColorPicker";
 import { importDefinition, isLegacyDefinition, isObjectShape, OBJECT_AVATARS, objectShape, safeDefinition } from "../lib/objectAvatars";
 import type { Drawing, DrawingOption } from "../lib/avatarDrawing";
 import "./avatar-editor.css";
+import { Skeleton } from "./fork/Shimmer"; // fork: shimmer instead of spinners
 
 export type AvatarDraft = { shape: string; color: string; material?: AvatarMaterialName; avatarImage?: string | null; avatarDefinition?: unknown };
 export const resetAvatar = (): AvatarDraft => ({ ...DEFAULT_AVATAR, material: "flat", avatarImage: null, avatarDefinition: null });
@@ -110,7 +111,7 @@ function OptionTile({ option, index, count, color, chosen, disabled, onChoose }:
     <Avatar shape={objectShape(option.definition.id)} color={color} definition={option.definition} size={40} still />
   </button>;
   if (option.status === "failed") return <span className="avatar-tile avatar-object avatar-object-draft" data-failed role="img" aria-label={`${label}: couldn't draw it`} title={option.error}><TriangleAlert size={18} aria-hidden="true" /></span>;
-  return <span className="avatar-tile avatar-object avatar-object-draft" data-pending role="img" aria-label={`${label}: ${option.status === "fixing" ? "fixing" : "drawing"}`}><LoaderCircle size={20} className="animate-spin" aria-hidden="true" /></span>;
+  return <span className="avatar-tile avatar-object avatar-object-draft" data-pending role="img" aria-label={`${label}: ${option.status === "fixing" ? "fixing" : "drawing"}`}><Skeleton width={40} height={40} radius={13} /></span>; {/* fork: shimmer */}
 }
 
 function useElapsed(since: string | undefined, running: boolean) {
@@ -149,7 +150,7 @@ function DrawPanel({ draw, chosen, color, disabled, onClose }: { draw: DrawContr
     <span className="avatar-draw-preview">
       {ready ? <Avatar shape={objectShape(ready.id)} color={color} definition={ready} size={56} />
         : failure ? <TriangleAlert size={22} aria-hidden="true" />
-        : <LoaderCircle size={22} className="animate-spin" aria-hidden="true" />}
+        : <Skeleton width={44} height={44} radius={14} />}
     </span>
     <span className="avatar-draw-text">
       {failure ? <><strong>Couldn't draw {quoted}</strong><span className="avatar-draw-error">{error || failure}</span></>

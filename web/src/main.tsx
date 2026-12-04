@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import "./threebot.css";
+import "./fork.css"; // fork: Kinbot's foundations, after Threebot's styles
 import { applyCorners } from "./lib/corners";
 import { keepFullscreen } from "./lib/fullscreen";
 import { ensurePushSubscription, startPushPresence } from "./lib/push";

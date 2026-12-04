@@ -1,0 +1,127 @@
+/* fork: Kinbot's visual foundations (docs/design/DESIGN.md, Guide · Foundations in the .pen file).
+ * Imported after index.css and threebot.css, so it overrides Threebot's tokens without editing them.
+ * Keep Threebot's variable names: every existing component reads them. New roles are added beside. */
+
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+
+/* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
+/* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
+ * value it sees. Override them in the theme layer instead, so every font-sans/font-mono use follows. */
+@layer theme {
+  :root,
+  :host {
+    --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+}
+
+@theme inline {
+  --font-display: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+
+  --color-surface-raised: var(--surface-raised);
+  --color-fill-1: var(--fill-1);
+  --color-fill-2: var(--fill-2);
+  --color-text-subtle: var(--text-subtle);
+  --color-text-placeholder: var(--text-placeholder);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-text: var(--warn-text);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-text: var(--danger-text);
+  --color-success-bg: var(--success-bg);
+  --color-success-text: var(--success-text);
+  --color-bot: var(--bot);
+  --color-bot-bg: var(--bot-bg);
+  --color-bot-text: var(--bot-text);
+  --color-bot-ring: var(--bot-ring);
+  --color-on-bot: var(--on-bot);
+  --color-focus: var(--focus);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
+:root {
+  /* Neutrals in the 12-step pattern, mixed from the palette's text and canvas. */
+  --surface-raised: var(--bg-elevated);
+  --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
+  --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
+  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
+  --focus: #0063d1;
+
+  /* Status: "needs you" is amber, never the bot colour, so it reads the same on every bot. */
+  --warn: #e08a00;
+  --warn-bg: color-mix(in srgb, #ffb020 14%, transparent);
+  --warn-text: #9a5b00;
+  --on-warn: #1a1000;
+  --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger-text: #c21a2e;
+  --success-bg: color-mix(in srgb, var(--success) 12%, transparent);
+  --success-text: #007a45;
+
+  /* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/fork/botTokens.ts. */
+  --bot: var(--bot-fill, var(--accent));
+  --bot-text: var(--bot-ink, var(--bot));
+  --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
+  --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
+  --on-bot: #0b0d10;
+
+  /* Shimmer: the sweep's base and highlight for skeletons. */
+  --shimmer-base: var(--fill-1);
+  --shimmer-hl: var(--fill-2);
+}
+
+.dark {
+  --focus: #5ca8ff;
+  --warn: #ffb020;
+  --warn-bg: color-mix(in srgb, #ffb020 13%, transparent);
+  --warn-text: #ffc757;
+  --danger-text: #ff7a86;
+  --success-text: #3be39a;
+  --bot-bg: color-mix(in srgb, var(--bot) 13%, transparent);
+  --bot-ring: color-mix(in srgb, var(--bot) 36%, transparent);
+  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+}
+
+/* Threebot's @theme is `inline`, so .font-sans/.font-mono carry the old stacks as literals: point them back. */
+@layer utilities {
+  .font-sans {
+    font-family: var(--font-sans);
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Names and titles in the display face. Opt in with the class; Threebot's markup stays as it is. */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Numbers that line up in tables, timers and counts. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Shimmer: the one loading look (tw-shimmer). Spinners are not used. ---- */
+/* A muted line of text with a sweep, for live work ("Reading nginx logs…"). */
+.kin-shimmer-text {
+  color: var(--text-subtle);
+}
+/* A placeholder block in the final layout; group several in .shimmer-container to sync the sweep. */
+.kin-skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background-color: var(--shimmer-base);
+  --shimmer-color: var(--shimmer-hl);
+}

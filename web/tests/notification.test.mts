@@ -28,7 +28,7 @@ test("malformed extras are dropped instead of reaching the browser", () => {
     timestamp: Number.NaN,
     badge: 42,
   });
-  assert.equal(title, "Threebot");
+  assert.equal(title, "Kinbot");
   assert.equal(options.tag, "threebot", "the tag is never empty");
   assert.equal(options.timestamp, undefined);
   assert.equal(options.badge, undefined);

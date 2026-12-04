@@ -223,7 +223,7 @@ self.addEventListener("push", (event) => {
   } = {};
   try { payload = event.data?.json() ?? {}; } catch { /* A push without JSON still gets a generic notification. */ }
   const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "threebot";
-  const title = typeof payload.title === "string" && payload.title ? payload.title : "Threebot";
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "Kinbot"; // fork: keep equal to PRODUCT_NAME (shared/brand.mts); the worker has no imports.
   const data = { url: typeof payload.url === "string" ? payload.url : "./" };
   // The Bot's own images (a push from an older gateway has none: the app's icon, as before).
   const images = async () => {

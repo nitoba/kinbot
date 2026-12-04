@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Threebot:  curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
+# Install Kinbot:  curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 #
 # Downloads a release from GitHub, checks it against the release's SHA256SUMS, and installs it in
 # $THREEBOT_HOME/runtime/versions/<version>, with `current` pointing at it, like T3 Code's installer.
@@ -49,7 +49,7 @@ fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"
 
-say "Downloading Threebot $VERSION"
+say "Downloading Kinbot $VERSION"
 fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "download failed: $BASE_URL/v$VERSION/$ARCHIVE"
 fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "download failed: SHA256SUMS"
 EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
@@ -79,14 +79,17 @@ ln -sfn "$TARGET" "$RUNTIME/current"
 
 mkdir -p "$BIN_DIR"
 NODE="$(command -v node)"
-cat > "$BIN_DIR/threebot" <<EOF
+# fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
+for CMD in kinbot threebot; do
+cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
-# Written by the Threebot installer: runs the installed version.
+# Written by the Kinbot installer: runs the installed version.
 THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$NODE" "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
-chmod 755 "$BIN_DIR/threebot"
+chmod 755 "$BIN_DIR/$CMD"
+done
 
 say ""
-say "Threebot $VERSION is installed."
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Add $BIN_DIR to your PATH, or run $BIN_DIR/threebot directly." ;; esac
-say "Next: run \`threebot up\` to connect it to T3 Code and start it in the background."
+say "Kinbot $VERSION is installed."
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Add $BIN_DIR to your PATH, or run $BIN_DIR/kinbot directly." ;; esac
+say "Next: run \`kinbot up\` to connect it to T3 Code and start it in the background."

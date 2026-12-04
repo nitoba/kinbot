@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Threebot",
-  "short_name": "Threebot",
-  "description": "Your Bot is a T3 thread.",
+  "name": "Kinbot",
+  "short_name": "Kinbot",
+  "description": "Personal AI bots with faces, on your own machine.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -88,6 +88,7 @@ import { createDatabase } from "./db.mts";
 import { createT3Adapter } from "./t3-adapter.mts";
 import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -1773,7 +1774,7 @@ const server = http.createServer(async (req, res) => {
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
       const result = await pushStore.send({
-        title: "Threebot",
+        title: PRODUCT_NAME,
         body: "Test notification",
         tag: "test:notification",
         url: "/",

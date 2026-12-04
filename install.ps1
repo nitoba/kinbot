@@ -1,4 +1,4 @@
-# Install Threebot on Windows:  irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
+# Install Kinbot on Windows:  irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 # (Or download Threebot-Setup-<version>.exe from the releases for a one-click install.)
 # Downloads a release, checks its SHA-256, installs it in %THREEBOT_HOME%\runtime\versions.
 $ErrorActionPreference = "Stop"
@@ -71,12 +71,15 @@ try {
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
   $nodeExe = (Get-Command node).Source
-  $launcher = Join-Path $BinDir "threebot.cmd"
-  @"
+  # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
+  foreach ($cmd in @("kinbot", "threebot")) {
+    $launcher = Join-Path $BinDir "$cmd.cmd"
+    @"
 @echo off
 set THREEBOT_HOME=$HomeDir
 "$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
+  }
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   if (($userPath -split ';') -notcontains $BinDir) {
     [Environment]::SetEnvironmentVariable("Path", "$BinDir;$userPath", "User")

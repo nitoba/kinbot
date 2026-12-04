@@ -109,13 +109,13 @@ test("fork.css loads after Threebot's styles and defines the role tokens", () =>
     "--shimmer-base",
     "--shimmer-hl",
   ]) {
-    assert.match(css, new RegExp(`\\n\\s*${token}:`), `${token} is defined`);
+    assert.match(css, new RegExp(`\\r?\\n\\s*${token}:`), `${token} is defined`);
   }
   assert.match(css, /--font-sans: "Geist Variable"/);
   assert.match(css, /--font-mono: "Geist Mono Variable"/);
   assert.match(css, /--font-display: "Bricolage Grotesque Variable"/);
   // Tailwind only builds utilities imported beside "tailwindcss", so tw-shimmer is imported there.
-  assert.match(read("../src/index.css"), /^@import "tailwindcss";\n@import "tw-shimmer";/);
+  assert.match(read("../src/index.css"), /^@import "tailwindcss";\r?\n@import "tw-shimmer";/);
 });
 
 test("the built CSS uses Kinbot's fonts and ships the shimmer utilities", async () => {

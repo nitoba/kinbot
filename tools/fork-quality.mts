@@ -37,14 +37,9 @@ const mode = process.argv[2];
 if (import.meta.main) {
   const files = targets();
   const bun = process.execPath;
-  const oxlint = path.join(
-    root,
-    "tools",
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "oxlint.cmd" : "oxlint",
-  );
-  if (mode === "lint") process.exit(run(oxlint, ["--deny-warnings", "-c", ".oxlintrc.json", ...files]));
+  // The package's own entry file, run by Bun: the same on every platform (the .bin shims differ on Windows).
+  const oxlint = path.join(root, "tools", "node_modules", "oxlint", "bin", "oxlint");
+  if (mode === "lint") process.exit(run(bun, [oxlint, "--deny-warnings", "-c", ".oxlintrc.json", ...files]));
   else if (mode === "fmt") process.exit(run(bun, ["fmt", "--no-script", ...files]));
   else if (mode === "fmt:check") process.exit(run(bun, ["fmt", "--no-script", "--check", ...files]));
   else {

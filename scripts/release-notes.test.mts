@@ -93,7 +93,7 @@ test("the command asks gh for the notes and the authors, then writes the body", 
     };
     const out = path.join(dir, "notes.md");
     main(["v0.1.6", "v0.1.7", "--highlights", path.join(dir, "highlights.md"), "--out", out], run);
-    assert.deepEqual(calls[0], ["api", "repos/RokaSwK/threebot/releases/generate-notes", "-f", "tag_name=v0.1.7", "-f", "previous_tag_name=v0.1.6", "--jq", ".body"]);
+    assert.deepEqual(calls[0], ["api", "repos/nitoba/kinbot/releases/generate-notes", "-f", "tag_name=v0.1.7", "-f", "previous_tag_name=v0.1.6", "--jq", ".body"]);
     assert.equal(calls[1][1], "graphql");
     assert.match(calls[1].join(" "), /pr1: pullRequest\(number: 1\).*pr6: pullRequest\(number: 6\)/);
     const body = await readFile(out, "utf8");

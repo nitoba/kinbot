@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const REPO = "RokaSwK/threebot";
+// fork: Kinbot releases come from its own repository, never Threebot's.
+export const REPO = "nitoba/kinbot";
 
 export type Channel = "stable" | "preview";
 type HeaderRecord = Headers | Record<string, string | undefined> | undefined;

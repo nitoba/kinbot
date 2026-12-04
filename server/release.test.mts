@@ -306,3 +306,11 @@ test("a forced check waits out a background conditional check instead of taking 
   assert.equal(await forcedToo, await forced);
   assert.deepEqual(sent, [undefined, '"v1"', undefined]);
 });
+
+test("fork: updates come from Kinbot's own releases", async () => {
+  const { REPO } = await import("./release.mts");
+  assert.equal(REPO, "nitoba/kinbot");
+  const install = readFileSync(new URL("../install.sh", import.meta.url), "utf8");
+  assert.match(install, /^REPO="nitoba\/kinbot"$/m);
+  assert.doesNotMatch(install + readFileSync(new URL("../install.ps1", import.meta.url), "utf8"), /RokaSwK/);
+});

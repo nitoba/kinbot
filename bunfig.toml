@@ -1,0 +1,3 @@
+# fork: Kinbot formats only its own code with `bun fmt` (see FORK.md, "Lint and format").
+[fmt]
+printWidth = 120

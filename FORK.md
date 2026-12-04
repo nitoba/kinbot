@@ -11,15 +11,24 @@ Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) (MIT). It 
 
 ## Tooling
 
-Bun manages everything: installs, scripts, CI, the installer and the updater. The server still runs on Node 22.18+ for now (see "Runtime" below).
+Bun manages everything: installs, scripts, type checks, lint, format, CI, the installer and the updater. The server still runs on Node 22.18+ for now (see "Runtime" below).
 
 ```sh
-bun run setup     # install web and server dependencies, build the web app
-bun run check     # the full gate
-bun run dev       # web app on :5180, proxies to a gateway on :3780
+bun run setup       # install web, server and tools dependencies, build the web app
+bun run check       # the full gate: tests, type checks, lint, format
+bun run dev         # web app on :5180, proxies to a gateway on :3780
+bun run lint        # oxlint on Kinbot's own code
+bun run fmt         # bun fmt on Kinbot's own code (fmt:check in CI)
 ```
 
-Lockfiles are `web/bun.lock` and `server/bun.lock`. Threebot's `package-lock.json` files are not kept.
+Lockfiles are `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's `package-lock.json` files are not kept.
+
+## Type check, lint and format
+
+- **Type check:** `bun check` on every tsconfig (web app, service worker, build config, tests, server, telemetry, tools). It replaced Threebot's `tsrs`.
+- **Lint:** oxlint, configured in `.oxlintrc.json`, installed in `tools/`.
+- **Format:** `bun fmt`, configured in `bunfig.toml` (120 columns).
+- Lint and format run **only on Kinbot's own code**, the list in `tools/fork-quality.mts` (`FORK_PATHS`). Threebot's files keep their own style: reformatting them would make every sync conflict. New fork code goes under those paths, or gets added to the list.
 
 ## Runtime
 

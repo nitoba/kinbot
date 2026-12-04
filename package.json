@@ -8,11 +8,14 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "setup": "bun install --cwd web --frozen-lockfile && bun install --cwd server --frozen-lockfile && bun run --cwd web build",
+    "setup": "bun install --cwd web --frozen-lockfile && bun install --cwd server --frozen-lockfile && bun install --cwd tools --frozen-lockfile && bun run --cwd web build",
     "start": "node --env-file-if-exists=.env server/gateway.mjs",
     "dev": "bun run --cwd web dev",
     "check": "node scripts/check.mts",
-    "sync:upstream": "node scripts/sync-upstream.mts"
+    "lint": "bun tools/fork-quality.mts lint",
+    "fmt": "bun tools/fork-quality.mts fmt",
+    "fmt:check": "bun tools/fork-quality.mts fmt:check",
+    "sync:upstream": "bun tools/sync-upstream.mts"
   },
   "packageManager": "bun@1.4.4"
 }

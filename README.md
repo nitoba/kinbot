@@ -1,3 +1,8 @@
+> **Kinbot** is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT).
+> It keeps Threebot's engine on T3 Code. The planned changes (many chats per bot, a redesigned interface with bot characters, access levels per bot) are described in [docs/design](docs/design) and land one release at a time.
+> Once the first release is out, install it with `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh`, then `kinbot up`.
+> Development uses [Bun](https://bun.sh): `bun run setup`, `bun run check`. How the fork is kept in sync with Threebot is in [FORK.md](FORK.md).
+
 <p align="center"><img src="docs/assets/threebot.png" width="128" alt="The Threebot ball" /></p>
 
 <h1 align="center">Threebot</h1>
@@ -35,15 +40,15 @@ The screens are real runs on sample data.
 You need [T3 Code](https://t3.codes) on the same machine, with a provider signed in, and Node 22.18 or newer.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh
-threebot up
+curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
+kinbot up
 ```
 
 On Windows, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/swk-tools/threebot/releases) for a one-click install with no admin prompt, or the portable bundle (`Threebot-<version>-win64.zip`): unzip it and double-click `Threebot.exe`. Both install into `%LOCALAPPDATA%\Programs\Threebot`, add Start Menu and Startup shortcuts, start the gateway and open the app; Node and the icon come with them. Or use PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex
-threebot up
+irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
+kinbot up
 ```
 
 The installer downloads the latest [release](https://github.com/swk-tools/threebot/releases), checks it against the release's SHA-256 sums and installs it in `~/.threebot`. `threebot up` asks T3 Code for a token, starts Threebot as a background service (launchd on macOS, systemd on Linux, the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first Bot.
@@ -63,16 +68,16 @@ Threebot listens on `127.0.0.1` by default, with no sign-in. [The self-hosting g
 ### From source
 
 ```sh
-git clone https://github.com/swk-tools/threebot.git
-cd threebot
-npm run setup
+git clone https://github.com/nitoba/kinbot.git
+cd kinbot
+bun run setup
 
 cp .env.example .env
 t3 auth session issue --ttl 30d --label threebot --token-only   # paste into T3_TOKEN
-npm start
+bun run start
 ```
 
-If T3 Code isn't on port 3773, set `T3_URL` in `.env`. A checkout updates with `git pull && npm run setup`.
+If T3 Code isn't on port 3773, set `T3_URL` in `.env`. A checkout updates with `git pull && bun run setup`.
 
 A Bot is a T3 thread, so it runs on whatever T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Muse Code, Pi, fx, ACP agents such as Hermes, and local models. Threebot is tested on Claude and Codex. Pi and Antigravity need one extra step to load the Bot's MCP tools; see [docs/harnesses.md](docs/harnesses.md).
 
@@ -107,7 +112,7 @@ Everything stays a normal T3 thread, so you can open any of it in T3 Code at any
 The browser app talks only to a small Node gateway, and the gateway talks to T3 Code. There is no database: a Bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
 
 ```sh
-npm run check   # web tests, build, server tests, fixture and asset checks
+bun run check   # web tests, build, type checks, lint, server tests, fixture and asset checks
 ```
 
 ## Status

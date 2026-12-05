@@ -34,7 +34,9 @@ export async function ensureAccessBeforeSend(threadId: string) {
   const state = get();
   const bot = botOfThread(state, threadId);
   if (!bot) return;
-  if (state.threads[threadId]?.runtimeMode === runtimeMode(state, bot)) return;
+  const shown = state.threads[threadId]?.runtimeMode;
+  // T3's shell always carries the mode; a thread this device hasn't got a shell for has nothing to compare.
+  if (!shown || shown === runtimeMode(state, bot)) return;
   try {
     await api.ensureBotThread(bot.slug, threadId);
   } catch (error) {

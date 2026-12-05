@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 
 /** A Bot as the app sees it: its `.bot/bot.json`, with defaults filled in, plus where its folder is. */
 export interface Bot {
@@ -137,7 +138,8 @@ export function createMainBotRegistry({
   }
 
   async function persistMetadata(bot: { slug: string; [key: string]: unknown }) {
-    await writeJson(metadataFile(bot.slug), withoutDerived(bot));
+    // fork: the Bot owns its folder; a link it planted there must not steer this write out of it.
+    await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(withoutDerived(bot), null, 2) + "\n");
   }
 
   async function reconcile(preferredCreator?: string) {

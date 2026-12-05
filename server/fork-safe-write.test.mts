@@ -3,12 +3,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
 import { ensureBotFavicon, renderBotAvatar } from "./bot-avatar.mts";
+import { writeInside } from "./fork-safe-write.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { revisionOf, saveMemoryFile } from "./memory.mts";
 
@@ -54,7 +55,13 @@ test("saving the Memory tab never writes into a folder its memory link points to
   await writeFile(outsideMemory, UNTOUCHED);
   await symlink(outside, path.join(bot, "memory"));
   const sharedFile = path.join(botsRoot, ".botapp", "shared-memory.md");
-  await saveMemoryFile({ botDir: bot, sharedFile, scope: "bot", text: "planted", expectedRevision: revisionOf(UNTOUCHED) }).catch(() => {});
+  await saveMemoryFile({
+    botDir: bot,
+    sharedFile,
+    scope: "bot",
+    text: "planted",
+    expectedRevision: revisionOf(UNTOUCHED),
+  }).catch(() => {});
   assert.equal(await readFile(outsideMemory, "utf8"), UNTOUCHED);
 });
 
@@ -70,7 +77,44 @@ test("the favicon is never written through a link at its path", async (t) => {
 test("an adopted project's merged config is never written through a planted temp-file link", async (t) => {
   const { bot, target } = await setup(t);
   await symlink(target, path.join(bot, ".mcp.json.tmp"));
-  await mergeJsonFile(path.join(bot, ".mcp.json"), { "mcpServers.bot": { url: "http://127.0.0.1/mcp/bot" } }, { path: ".mcp.json", mode: "created" }).catch(() => {});
+  await mergeJsonFile(
+    path.join(bot, ".mcp.json"),
+    { "mcpServers.bot": { url: "http://127.0.0.1/mcp/bot" } },
+    { path: ".mcp.json", mode: "created" },
+  ).catch(() => {});
   assert.equal(await readFile(target, "utf8"), UNTOUCHED);
   assert.equal(existsSync(path.join(bot, ".mcp.json.tmp")), true, "the planted link is left alone");
+});
+
+test("an adopted project's merged config is never written into a folder its link points to", async (t) => {
+  const { bot, outside } = await setup(t);
+  await symlink(outside, path.join(bot, ".claude"));
+  const write = mergeJsonFile(
+    path.join(bot, ".claude", "settings.local.json"),
+    { enableAllProjectMcpServers: true },
+    { path: ".claude/settings.local.json", mode: "created" },
+    bot,
+  );
+  await assert.rejects(write, { code: "EUNSAFEPATH" });
+  assert.equal(existsSync(path.join(outside, "settings.local.json")), false);
+});
+
+test("writeInside makes the missing folders, replaces the file whole and keeps its mode", async (t) => {
+  const { bot } = await setup(t);
+  const file = path.join(bot, ".codex", "config.toml");
+  await writeInside(bot, file, "first\n", 0o600);
+  await writeInside(bot, file, "second\n");
+  assert.equal(await readFile(file, "utf8"), "second\n");
+  if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test("writeInside refuses a link at the file, a linked folder and a path outside the root", async (t) => {
+  const { bot, outside, target } = await setup(t);
+  await symlink(target, path.join(bot, "AGENTS.md"));
+  await assert.rejects(writeInside(bot, path.join(bot, "AGENTS.md"), "x"), { code: "EUNSAFEPATH" });
+  await symlink(outside, path.join(bot, "memory"));
+  await assert.rejects(writeInside(bot, path.join(bot, "memory", "MEMORY.md"), "x"), { code: "EUNSAFEPATH" });
+  await assert.rejects(writeInside(bot, path.join(bot, "..", "escape.txt"), "x"), { code: "EUNSAFEPATH" });
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+  assert.equal(existsSync(path.join(outside, "MEMORY.md")), false);
 });

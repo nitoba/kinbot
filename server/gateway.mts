@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
-import { memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, writeTextAtomic, type MemorySnapshot } from "./memory.mts";
+import { memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, type MemorySnapshot } from "./memory.mts";
 import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
 import { ADOPTED_INSTRUCTIONS, instructionTextError, readAdoptedInstructions, readInstructions, readTextIfExists, sanitizeInstructions, saveInstructions, type InstructionsTarget } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
@@ -49,6 +49,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -783,26 +784,23 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
-  await writeJson(mcpPath, mcp);
-  await fs.chmod(mcpPath, 0o600).catch(() => {});
+  // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
+  await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  await fs.mkdir(path.dirname(codexConfig), { recursive: true });
   let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
   for (const [name, s] of Object.entries(servers)) {
     const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
     toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
   }
-  await fs.writeFile(codexConfig, toml, { mode: 0o600 });
-  await fs.chmod(codexConfig, 0o600).catch(() => {});
+  await writeInside(dir, codexConfig, toml, 0o600); // fork
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
-  await writeJson(claudeSettings, cs);
+  await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
-  await fs.mkdir(path.dirname(piPath), { recursive: true });
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
   for (const [name, definition] of Object.entries(servers)) {
@@ -814,8 +812,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
     };
   }
-  await writeJson(piPath, pi);
-  await fs.chmod(piPath, 0o600).catch(() => {});
+  await writeInside(dir, piPath, JSON.stringify(pi, null, 2) + "\n", 0o600); // fork
   return Boolean(servers.executor);
 }
 
@@ -831,7 +828,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   const write = async (file: string, values: Record<string, unknown>) => {
     const entry = plan(file);
     if (entry.mode === "skipped") return false;
-    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile);
+    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile, dir); // fork: refuse links below the project
     return true;
   };
   const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
@@ -842,13 +839,12 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   }]))));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
-    await fs.mkdir(path.dirname(codexConfig), { recursive: true });
     let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
     for (const [name, s] of Object.entries(servers)) {
       const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
       toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
     }
-    await fs.writeFile(codexConfig, toml, { mode: 0o600 });
+    await writeInside(dir, codexConfig, toml, 0o600); // fork
     if (await trustInCodex(dir)) adoption.codexTrust = true;
   }
   if (JSON.stringify(adoption.files) + adoption.codexTrust !== before) await updateAdopted(cfg.botsRoot, adoption);
@@ -882,7 +878,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   const file = path.join(dir, "AGENTS.md");
   const existing = await readTextIfExists(file);
   const content = mergeManaged(existing, block);
-  await writeTextAtomic(file, content);
+  await writeInside(dir, file, content); // fork
   if (Buffer.byteLength(content, "utf8") > 24_000) console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
   const claude = path.join(dir, "CLAUDE.md");
   if (!existsSync(claude)) await fs.symlink("AGENTS.md", claude).catch(() => {});
@@ -900,7 +896,7 @@ async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
     const file = path.join(adoption.path, name);
     const text = name === CODEX_FILE && entry.mode === "created" ? withProjectAgents(block, await projectAgentsMd(adoption.path)) : block;
     const content = mergeManaged(await readTextIfExists(file), text);
-    await writeTextAtomic(file, content);
+    await writeInside(adoption.path, file, content); // fork
     if (Buffer.byteLength(content, "utf8") > 32_000) console.warn(`[memory] ${adoption.slug}'s ${name} is over 32 KB; Codex cuts project instructions there`);
   }
 }

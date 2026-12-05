@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -241,7 +242,7 @@ export function stripManaged(text: string) {
  * Writes a JSON config, recording which keys were the Bot's, for a file adoption may have merged into.
  * `set` lists dotted keys (only `a` or `a.b`) and their values.
  */
-export async function mergeJsonFile(file: string, set: Record<string, unknown>, entry: AdoptedFile) {
+export async function mergeJsonFile(file: string, set: Record<string, unknown>, entry: AdoptedFile, root = path.dirname(file)) {
   const current = await fs.readFile(file, "utf8").then(JSON.parse).catch((error) => { if (error.code === "ENOENT") return {}; throw error; });
   const keys = new Set(entry.keys ?? []);
   const originals = { ...entry.originals };
@@ -259,13 +260,11 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     entry.keys = [...keys];
     if (Object.keys(originals).length) entry.originals = originals;
   }
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(`${file}.tmp`, JSON.stringify(current, null, 2) + "\n", { mode: 0o600 });
-  await fs.rename(`${file}.tmp`, file);
+  await writeInside(root, file, JSON.stringify(current, null, 2) + "\n", 0o600); // fork: the project is the Bot's folder
 }
 
 /** Removes the keys adoption added to a user's JSON file, and puts back the values it replaced. */
-async function unmergeJsonFile(file: string, keys: string[], originals: Record<string, unknown> = {}) {
+async function unmergeJsonFile(root: string, file: string, keys: string[], originals: Record<string, unknown> = {}) {
   const current = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
   if (!current || typeof current !== "object") return;
   for (const key of keys) {
@@ -282,7 +281,7 @@ async function unmergeJsonFile(file: string, keys: string[], originals: Record<s
     if (sub) (current[top] && typeof current[top] === "object" ? current[top] : (current[top] = {}))[sub] = value;
     else current[top] = value;
   }
-  await fs.writeFile(file, JSON.stringify(current, null, 2) + "\n");
+  await writeInside(root, file, JSON.stringify(current, null, 2) + "\n"); // fork
 }
 
 /**
@@ -298,9 +297,9 @@ export async function undoAdoptionFiles(entry: AdoptedBot) {
         const text = await fs.readFile(full, "utf8").catch(() => null);
         if (text !== null) {
           const rest = stripManaged(text);
-          if (rest !== text) await fs.writeFile(full, rest);
+          if (rest !== text) await writeInside(entry.path, full, rest); // fork
         }
-      } else if (file.keys?.length || file.originals) await unmergeJsonFile(full, file.keys ?? [], file.originals);
+      } else if (file.keys?.length || file.originals) await unmergeJsonFile(entry.path, full, file.keys ?? [], file.originals);
     }
   }
   for (const folder of entry.createdDirs) await fs.rmdir(path.join(entry.path, folder)).catch(() => {});

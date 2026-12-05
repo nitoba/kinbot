@@ -1,12 +1,11 @@
 // fork: what the chat list can do to a bot's chats. Every action is a T3 command on the thread itself,
 // so the chats are T3's (they show in T3 Code too) and Kinbot stores nothing extra about them.
-import { effectiveRuntimeMode } from "../../../../shared/access-level.mts";
 import { archiveThread, selectThread, useApp } from "../../store";
 import { forgetThreadCopy, threadArrives } from "../../store/threadsSlice";
-import { runtimeMode } from "../../store/botsSlice";
 import { chatModelSelection } from "../routines";
-import { t3, uuid } from "../t3";
+import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
+import { botOfProject, botRuntimeMode } from "./access";
 import { CHAT_TAG, NEW_CHAT_TITLE } from "./chats";
 
 const ACTOR = { createdBy: "user", creationSource: "web" } as const;
@@ -18,7 +17,6 @@ const ACTOR = { createdBy: "user", creationSource: "web" } as const;
  */
 export async function createChat(bot: Bot) {
   if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
-  const main = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
   const threadId = uuid();
   await t3.dispatch(
     {
@@ -28,7 +26,7 @@ export async function createChat(bot: Bot) {
       projectId: bot.projectId,
       title: NEW_CHAT_TITLE,
       modelSelection: chatModelSelection(bot),
-      runtimeMode: effectiveRuntimeMode(bot.accessLevel, main?.runtimeMode ?? runtimeMode()),
+      runtimeMode: botRuntimeMode(bot, useApp.getState().settings),
       interactionMode: "default",
       branch: null,
       worktreePath: null,
@@ -51,9 +49,26 @@ export async function pinChat(threadId: string, pinned: boolean) {
   await t3.dispatch({ type: pinned ? "thread.pin" : "thread.unpin", threadId });
 }
 
+/**
+ * Archive or reopen a thread. A reopened thread gets the bot's current mode first: the gateway leaves archived
+ * threads alone when a level changes, so this is where they catch up.
+ */
+export async function setThreadArchived(threadId: string, archived: boolean) {
+  await archiveThread(threadId, archived);
+  if (archived || threadTarget(threadId).environmentId) return; // another machine's threads aren't this app's bots'
+  const state = useApp.getState();
+  const bot = botOfProject(state.bots, state.threads[threadId]?.projectId);
+  if (!bot) return;
+  await t3.dispatch({
+    type: "thread.runtime-mode.set",
+    threadId,
+    runtimeMode: botRuntimeMode(bot, state.settings),
+  });
+}
+
 /** Archive or reopen. Archiving the chat you're in sends you back to the bot's main conversation. */
 export async function archiveChat(bot: Bot, threadId: string, archived: boolean) {
-  await archiveThread(threadId, archived);
+  await setThreadArchived(threadId, archived);
   if (archived && useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
 }
 

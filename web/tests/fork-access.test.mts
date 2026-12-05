@@ -1,4 +1,4 @@
-// fork: the access level table, its resolver, and which threads a new level changes.
+// fork: the access level table, its resolver, and the modes new threads and confirmations are decided with.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -11,8 +11,7 @@ import {
   levelsAbove,
   parseAccessLevel,
 } from "../../shared/access-level.mts";
-import { accessChanges, botOfProject, type AccessThread } from "../src/lib/fork/access.ts";
-import { CHAT_TAG } from "../src/lib/fork/chats.ts";
+import { botOfProject, botRuntimeMode, needsFullAccessConfirm } from "../src/lib/fork/access.ts";
 
 test("each level maps to one T3 runtime mode", () => {
   assert.deepEqual(ACCESS_RUNTIME_MODE, {
@@ -56,66 +55,23 @@ test("the menu on an approval can only raise the level", () => {
 });
 
 const bot = { projectId: "p-atlas", mainThreadId: "main" };
-const thread = (id: string, extra: Partial<AccessThread> = {}): AccessThread => ({
-  id,
-  projectId: "p-atlas",
-  title: id,
-  archivedAt: null,
-  pinnedAt: null,
-  updatedAt: "2026-01-10T12:00:00.000Z",
-  latestVisibleMessage: null,
-  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
-  tags: [CHAT_TAG],
-  runtimeMode: "auto",
-  ...extra,
+
+test("a new or reopened thread takes the bot's level, else the global default, never another thread's mode", () => {
+  assert.equal(botRuntimeMode({ accessLevel: "ask-first" }, { autoReview: false }), "approval-required");
+  assert.equal(botRuntimeMode({ accessLevel: "full-access" }, { autoReview: true }), "full-access");
+  assert.equal(botRuntimeMode({}, { autoReview: false }), "full-access", "a bot without a level follows the setting");
+  assert.equal(botRuntimeMode({}, { autoReview: true }), "auto");
+  assert.equal(botRuntimeMode(undefined, null), "auto");
+  assert.equal(botRuntimeMode({ accessLevel: "root" as never }, { autoReview: true }), "auto", "a bad value is no level");
 });
 
-test("a new level goes to the main thread and every open chat, and to nothing else", () => {
-  const threads = {
-    main: thread("main", { tags: [] }),
-    chatB: thread("chatB"),
-    chatA: thread("chatA"),
-    archived: thread("archived", { archivedAt: "2026-01-09T00:00:00.000Z" }),
-    routine: thread("routine", { tags: [] }),
-    sub: thread("sub", { lineage: { parentThreadId: "main", relationshipToParent: "subagent", rootThreadId: "main" } }),
-    other: thread("other", { projectId: "p-dev" }),
-  };
-  assert.deepEqual(accessChanges(bot, threads, "ask-first", "auto"), [
-    { threadId: "chatA", runtimeMode: "approval-required" },
-    { threadId: "chatB", runtimeMode: "approval-required" },
-    { threadId: "main", runtimeMode: "approval-required" },
-  ]);
-});
-
-test("applying a level twice sends nothing the second time", () => {
-  const threads = { main: thread("main", { tags: [] }), chat: thread("chat") };
-  const first = accessChanges(bot, threads, "full-access", "auto");
-  assert.equal(first.length, 2);
-  const applied = Object.fromEntries(
-    Object.entries(threads).map(([id, t]) => [
-      id,
-      { ...t, runtimeMode: first.find((c) => c.threadId === id)!.runtimeMode },
-    ]),
-  );
-  assert.deepEqual(accessChanges(bot, applied, "full-access", "auto"), []);
-});
-
-test("a thread that already matches is skipped, so a retry only sends what failed", () => {
-  const threads = { main: thread("main", { tags: [], runtimeMode: "full-access" }), chat: thread("chat") };
-  assert.deepEqual(accessChanges(bot, threads, "full-access", "auto"), [
-    { threadId: "chat", runtimeMode: "full-access" },
-  ]);
-});
-
-test("clearing the level puts the bot's threads back on the global default", () => {
-  const threads = {
-    main: thread("main", { tags: [], runtimeMode: "approval-required" }),
-    chat: thread("chat", { runtimeMode: "approval-required" }),
-  };
-  assert.deepEqual(
-    accessChanges(bot, threads, null, "full-access").map((c) => c.runtimeMode),
-    ["full-access", "full-access"],
-  );
+test("full access asks for confirmation whenever it is where the choice ends and the bot isn't there yet", () => {
+  assert.equal(needsFullAccessConfirm("auto-review", "full-access", "auto-review"), true);
+  assert.equal(needsFullAccessConfirm("ask-first", null, "full-access"), true, "Use default, with Full access as the default");
+  assert.equal(needsFullAccessConfirm("auto-review", null, "auto-review"), false);
+  assert.equal(needsFullAccessConfirm("full-access", "full-access", "auto-review"), false, "already there");
+  assert.equal(needsFullAccessConfirm("full-access", null, "full-access"), false);
+  assert.equal(needsFullAccessConfirm("full-access", "ask-first", "full-access"), false, "lowering never asks");
 });
 
 test("a thread's bot is the one whose project it is in", () => {

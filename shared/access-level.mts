@@ -20,7 +20,7 @@ export const ACCESS_LABEL: Record<AccessLevel, string> = {
 export const ACCESS_DESCRIPTION: Record<AccessLevel, string> = {
   "ask-first": "Asks before commands, file changes and sending anything.",
   "auto-review": "A reviewer model lets safe actions through and asks about risky ones.",
-  "full-access": "Never asks, except for your Always Ask rules. Shown with a badge.",
+  "full-access": "Never asks. Your Always Ask rules are instructions it follows, not a limit T3 enforces.",
 };
 
 /** Least to most trusting. */

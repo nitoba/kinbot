@@ -7,7 +7,7 @@ import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./UsagePanel";
 import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
-import { archiveThread, archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
+import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
 import { api, signOutTarget } from "../lib/api";
@@ -17,6 +17,7 @@ import { availableSections } from "../lib/sections";
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
+import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 
 function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
@@ -485,7 +486,7 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
   const report = (promise: Promise<unknown>) => promise.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update conversation"));
   return [
     { label: isSettled(thread) ? "Reopen" : "Mark as finished", icon: isSettled(thread) ? <RotateCcw size={14}/> : <Check size={14}/>, onSelect: () => report(setThreadDone(thread.id, !isSettled(thread))) },
-    { label: thread.archivedAt ? "Unarchive conversation" : "Archive", icon: <Archive size={14}/>, onSelect: () => report(archiveThread(thread.id, !thread.archivedAt)) },
+    { label: thread.archivedAt ? "Unarchive conversation" : "Archive", icon: <Archive size={14}/>, onSelect: () => report(setThreadArchived(thread.id, !thread.archivedAt)) }, // fork: a reopened thread takes its bot's current access
   ];
 }
 

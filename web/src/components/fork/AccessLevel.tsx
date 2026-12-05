@@ -17,7 +17,7 @@ import {
 } from "../../../../shared/access-level.mts";
 import { toast, useApp } from "../../store";
 import { setAccessLevel } from "../../lib/fork/accessActions";
-import { botOfProject } from "../../lib/fork/access";
+import { botOfProject, needsFullAccessConfirm } from "../../lib/fork/access";
 import type { Bot } from "../../lib/types";
 import { Menu, Modal, Pill, type MenuItem } from "../ui";
 
@@ -31,7 +31,8 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const effective = effectiveAccessLevel(own, globalMode);
   const globalLevel = effectiveAccessLevel(null, globalMode);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // The choice waiting for confirmation: a level, or null for "Use default" when that is Full access.
+  const [confirming, setConfirming] = useState<{ level: AccessLevel | null } | null>(null);
 
   /** Saves the level. Resolves false when it didn't save. */
   const apply = async (level: AccessLevel | null) => {
@@ -50,20 +51,21 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   };
   const choose = (level: AccessLevel | null) => {
     if (busy) return;
-    if (level === "full-access" && effective !== "full-access") setConfirming(true);
+    if (needsFullAccessConfirm(effective, level, globalLevel)) setConfirming({ level });
     else void apply(level);
   };
   const dialog = confirming ? (
     <FullAccessConfirm
       bot={bot}
-      onClose={() => setConfirming(false)}
+      onClose={() => setConfirming(null)}
       onConfirm={() => {
-        setConfirming(false);
-        void apply("full-access");
+        const { level } = confirming;
+        setConfirming(null);
+        void apply(level);
       }}
     />
   ) : null;
-  return { own, effective, globalLevel, busy, choose, apply, setConfirming, dialog };
+  return { own, effective, globalLevel, busy, choose, apply, dialog };
 }
 
 /** Details panel: the three levels with what each means, and "Use default". */
@@ -139,7 +141,7 @@ export function AccessPerBot() {
       </h3>
       <p className="mb-2 px-1 text-[12.5px] text-muted">
         How much each bot can do before it asks. Bots without a choice follow the default: {ACCESS_LABEL[globalLevel]}.
-        Your Always Ask rules apply at every level.
+        Your Always Ask rules go to every bot as instructions; T3 doesn't enforce them.
       </p>
       <ul className="flex flex-col rounded-2xl border border-line bg-card p-1">
         {shown.map((bot) => (
@@ -202,7 +204,7 @@ const STOPS_ASKING = [
   "Sending email and calendar invites",
 ];
 
-/** "Give Atlas full access?": what stops asking, and what still does (the Always Ask rules). */
+/** "Give Atlas full access?": what stops asking, and what the bot is only told to ask about (the Always Ask rules). */
 function FullAccessConfirm({ bot, onClose, onConfirm }: { bot: Bot; onClose: () => void; onConfirm: () => void }) {
   const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
   return (
@@ -214,10 +216,14 @@ function FullAccessConfirm({ bot, onClose, onConfirm }: { bot: Bot; onClose: () 
         </p>
         <Block title="Stops asking" items={STOPS_ASKING} />
         <Block
-          title="Still asks — your Always Ask rules"
+          title="Told to ask anyway — your Always Ask rules"
           items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
           warn
         />
+        <p className="text-[12.5px] text-muted">
+          These are instructions {bot.name} follows. T3 doesn't stop it if it doesn't, so only give full access to a bot
+          you trust.
+        </p>
         <p className="text-[12.5px] text-muted">Change anytime in {bot.name}'s Access.</p>
         <div className="flex justify-end gap-2">
           <Pill variant="ghost" onClick={onClose}>
@@ -269,13 +275,13 @@ function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unkno
   const above = levelsAbove(access.effective);
   if (!above.length) return null;
   const items: MenuItem[] = [
-    { label: "Allow this once", detail: "Same as Allow once", onSelect: () => void approve() },
+    { label: "Allow this once", detail: "Asks again next time", onSelect: () => void approve() },
     ...above.map<MenuItem>((level) =>
       level === "full-access"
         ? {
             label: `Give ${bot.name} full access…`,
-            detail: "Always Ask rules still apply",
-            onSelect: () => access.setConfirming(true),
+            detail: "Stops asking for everything",
+            onSelect: () => access.choose("full-access"),
           }
         : {
             label: `${ACCESS_LABEL[level]} for ${bot.name}`,

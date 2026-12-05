@@ -443,12 +443,5 @@ async function persistSettings(patch: Partial<Settings>) {
     throw error;
   }
   set({ settings: next });
-  if ("autoReview" in patch) {
-    const mode = runtimeMode();
-    await Promise.all(
-      Object.values(get().bots)
-        .filter((b) => b.mainThreadId && !b.accessLevel) // fork: a bot with its own level keeps it
-        .map((b) => t3.dispatch({ type: "thread.runtime-mode.set", threadId: b.mainThreadId, runtimeMode: mode }).catch(() => {})),
-    );
-  }
+  // fork: the gateway moves every thread of the bots that follow the default when this changes (a bot with its own level keeps it).
 }

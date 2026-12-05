@@ -325,8 +325,11 @@ function useOutboxStorage() {
   Object.defineProperty(globalThis, "window", { configurable: true, value: globalThis }); // toast schedules its own dismissal
   return store;
 }
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
 const queued = (store: Map<string, string>) =>
-  (JSON.parse(store.get("threebot.outbox.v1") ?? "[]") as Array<{ id: string }>).map((entry) => entry.id);
+  (JSON.parse(store.get("threebot.outbox.v1") ?? "[]") as Array<{ id: string }>).map((item) => item.id);
 
 test("a replayed message always asks the gateway first, even when the cached level and thread agree; a live send keeps comparing", async () => {
   const store = useOutboxStorage();
@@ -336,7 +339,11 @@ test("a replayed message always asks the gateway first, even when the cached lev
     threads: { ...state.threads, main: { ...state.threads.main, runtimeMode: "full-access" } },
   }));
   await sendMessage("atlas", "live", [], "main", "live-1");
-  assert.deepEqual(events, ["t3:message.dispatch"], "a live send compares fresh state: nothing differs, nothing to repair");
+  assert.deepEqual(
+    events,
+    ["t3:message.dispatch"],
+    "a live send compares fresh state: nothing differs, nothing to repair",
+  );
   events.length = 0;
   useApp.setState({ offline: true });
   await sendMessage("atlas", "later", [], "main", "queued-1");
@@ -362,12 +369,20 @@ test("a held outbox entry doesn't block other threads, keeps its place and id, a
   useApp.setState({ offline: false });
   refusedEnsures = new Set(["main"]);
   assert.equal(await flushPendingOutbox(), 1, "thread B drained");
-  assert.deepEqual(messages.map((message) => message.messageId), ["b-1"], "nothing reached thread A at the wrong mode");
+  assert.deepEqual(
+    messages.map((message) => message.messageId),
+    ["b-1"],
+    "nothing reached thread A at the wrong mode",
+  );
   assert.deepEqual(queued(store), ["a-1", "a-2"], "A's entries stayed, in order, with their ids");
   assert.match(String(useApp.getState().toast ?? ""), /isn't applied to this chat yet/);
   refusedEnsures = new Set();
   assert.equal(await flushPendingOutbox(), 2);
-  assert.deepEqual(messages.map((message) => message.messageId), ["b-1", "a-1", "a-2"], "A sent once each, in order, under its own ids");
+  assert.deepEqual(
+    messages.map((message) => message.messageId),
+    ["b-1", "a-1", "a-2"],
+    "A sent once each, in order, under its own ids",
+  );
   assert.deepEqual(queued(store), []);
 });
 
@@ -380,9 +395,6 @@ test("a held entry is retried by itself with a backoff, until the gateway applie
     useApp.setState({ offline: false });
     refusedEnsures = new Set(["main"]);
     assert.equal(await flushPendingOutbox(), 0);
-    const settle = async () => {
-      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
-    };
     const attempts = () => events.filter((event) => event === "gateway:POST /chats/main/ensure").length;
     assert.equal(attempts(), 1);
     mock.timers.tick(4_999);
@@ -400,7 +412,11 @@ test("a held entry is retried by itself with a backoff, until the gateway applie
     refusedEnsures = new Set();
     mock.timers.tick(20_000);
     await settle();
-    assert.deepEqual(messages.map((message) => message.messageId), ["a-1"], "sent once, under its own id");
+    assert.deepEqual(
+      messages.map((message) => message.messageId),
+      ["a-1"],
+      "sent once, under its own id",
+    );
     assert.deepEqual(queued(store), []);
     mock.timers.tick(120_000);
     await settle();

@@ -1495,7 +1495,11 @@ test("a chat request never adopts a thread it didn't reserve: an untagged conver
   assert.equal(refused.status, 409);
   assert.equal(refused.code, "chat-id-taken");
   assert.match(refused.message, /left alone/);
-  assert.deepEqual(w.threads.find((thread) => thread.id === "user-alpha"), before, "not tagged, mode untouched");
+  assert.deepEqual(
+    w.threads.find((thread) => thread.id === "user-alpha"),
+    before,
+    "not tagged, mode untouched",
+  );
   assert.equal(w.commands.length, 0, "not one command was sent for it");
   // Asking again, or naming a tagged chat of the bot, is no different: a thread that exists is never finished by a client id.
   assert.equal(await statusOf(w.reconciler.createChat("alpha", { threadId: "chat-alpha" })), 409);
@@ -1559,8 +1563,16 @@ test("repeated access calls T3 never answers leave nothing behind in the client'
     callTimeoutMs: 15,
   });
   for (let round = 0; round < 4; round += 1) {
-    assert.equal(await statusOf(reconciler.ensureChat("alpha", "main-alpha")), 504, "the thread lookup is never answered");
-    assert.equal(await statusOf(reconciler.withThreadAccess("alpha", "main-alpha", async () => {})), 504, "nor the mode write");
+    assert.equal(
+      await statusOf(reconciler.ensureChat("alpha", "main-alpha")),
+      504,
+      "the thread lookup is never answered",
+    );
+    assert.equal(
+      await statusOf(reconciler.withThreadAccess("alpha", "main-alpha", async () => {})),
+      504,
+      "nor the mode write",
+    );
     assert.equal(client.pending.size, 0, `round ${round}: every timed-out call was forgotten`);
   }
   assert.equal(sent.length, 8, "each one really went out");

@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps } from "react-markdown";
 import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCircle, Mic, Monitor, PanelRight, Square, X } from "lucide-react";
 import { Avatar } from "./Avatar";
+import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
 import { BotExchange } from "./BotExchange";
@@ -130,6 +131,10 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   const vault = useApp((s) => s.vault);
   const vaultSites = useMemo(() => Object.fromEntries((vault ?? []).flatMap((i) => (i.type === "login" ? [[i.id, i.domain || i.title]] : []))), [vault]);
   const [openFile, setOpenFile] = useState<string | null>(null);
+  // fork: on the phone (onBack is only passed there) the title opens the bot's chats as a bottom sheet
+  const [switching, setSwitching] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const switcher = !!onBack;
   const [voiceChat, setVoiceChat] = useState(false);
   const voiceCalls = useApp((s) => (threadId ? s.threadMeta?.[threadId]?.voiceCalls : undefined));
   useEffect(() => {
@@ -212,9 +217,10 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
             <ChevronLeft size={24} />
           </IconButton>
         )}
-        <button onClick={() => setDetailsOpen(!detailsOpen)} className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover" title="View conversation details">
+        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })} className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover" title={switcher ? "Switch chat" : "View conversation details"}>
           <ActivityAvatar threadId={threadId} status={status} shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={onBack ? 26 : 24} />
           <span className="chat-title-text min-w-0"><span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]"><span className="truncate">{identity.name}</span>{threadId && threadTarget(threadId).environmentId && <MachineBadge environmentId={threadTarget(threadId).environmentId!} />}</span>{statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}</span>
+          {switcher && <span className="sr-only">, switch chat</span>}{/* fork: the name says what the button does, after all the visible text */}
         </button>
         <div className="pointer-events-auto absolute right-3 flex gap-1">
           <IconButton className="chat-computer" title="Open computer" onClick={() => openDialog({ kind: "computer", slug: bot.slug })}>
@@ -227,6 +233,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
           )}
         </div>
       </header>}
+      {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}{/* fork */}
 
       <div
         ref={scroller}

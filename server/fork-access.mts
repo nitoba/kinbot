@@ -473,6 +473,11 @@ export function createAccessReconciler({
       void settled.then(() => unanswered.delete(threadId));
     }).then(() => sending);
   };
+  const ensureChat = (slug: string, threadId: string) =>
+    serial(slug, async () => {
+      await ownedChat(slug, threadId);
+      return applyMode(slug, threadId);
+    });
 
   return {
     /**
@@ -504,11 +509,20 @@ export function createAccessReconciler({
      * Puts a thread of the bot at its saved mode and resolves with that mode once T3 acknowledged it. The app calls
      * this before it sends to a thread whose mode it saw drift. Only the bot's main thread and chats qualify.
      */
-    ensureChat: (slug: string, threadId: string) =>
-      serial(slug, async () => {
-        await ownedChat(slug, threadId);
-        return applyMode(slug, threadId);
-      }),
+    ensureChat,
+    /**
+     * `ensureChat` for a thread named by its id alone (the app replays a message to a chat it hasn't loaded): the bot
+     * whose main thread or chat it is, else null when it is no bot's. Ownership is checked again in the bot's queue.
+     */
+    ensureThread: async (threadId: string): Promise<string | null> => {
+      const all = await bots();
+      let owner = all.find((bot) => bot.mainThreadId === threadId);
+      if (!owner) {
+        const found = await lookupThread(threadId);
+        owner = found ? all.find((bot) => isTaggedBotChat(bot, found)) : undefined;
+      }
+      return owner ? ensureChat(owner.slug, threadId) : null;
+    },
     /**
      * A new chat of the bot: created at the mode the saved level gives it now, tagged as a bot chat. `threadId`, when
      * the caller picked one, makes a retry safe: a chat T3 already has under that id is finished (mode, tag), never

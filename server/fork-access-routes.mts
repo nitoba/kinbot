@@ -7,6 +7,9 @@
 //   POST /api/bots/:slug/chats/:threadId/reopen        no body: sets the bot's mode, then unarchives the chat
 //   POST /api/bots/:slug/chats/:threadId/ensure        no body: sets the bot's mode on its main thread or chat, once T3 acknowledged it (200)
 //                                                      the app calls this before it sends to a thread whose mode drifted
+//   POST /api/access/threads/:threadId/ensure          no body: the same for a thread named by its id alone, whichever bot owns it
+//                                                      -> 200 { ok, runtimeMode }, runtimeMode null when the thread is no bot's
+//                                                      (the app replays a message to a chat it hasn't loaded)
 // A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409
 // (`code: "confirm-full-access"`): the gateway enforces the confirmation, so an old tab or another client can't skip it.
 // A chat is created or reopened by the gateway, inside the bot's queue, so it is never live at a mode its level
@@ -17,6 +20,7 @@ import type { AccessReconciler } from "./fork-access.mts";
 
 const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
 const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/;
+const THREAD_ENSURE_ROUTE = /^\/api\/access\/threads\/([^/]+)\/ensure$/;
 
 export function createAccessRoutes({
   reconciler,
@@ -83,6 +87,12 @@ export function createAccessRoutes({
 
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+      const byId = THREAD_ENSURE_ROUTE.exec(url.pathname);
+      if (byId && req.method === "POST") {
+        if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        const runtimeMode = await reconciler.ensureThread(decodeURIComponent(byId[1]));
+        return (send(res, 200, { ok: true, runtimeMode }, noStore), true);
+      }
       const chat = CHATS_ROUTE.exec(url.pathname);
       if (chat) return chats(req, res, decodeURIComponent(chat[1]), chat[2] && decodeURIComponent(chat[2]), chat[3]);
       const match = ACCESS_ROUTE.exec(url.pathname);

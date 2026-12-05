@@ -159,3 +159,10 @@ test("any other 409 is an ordinary failure: no confirmation, the message is show
   assert.match(useApp.getState().toast ?? "", /different T3 Code environment/);
   assert.deepEqual(puts, [{ level: "full-access", confirmFullAccess: true }]);
 });
+
+test("a level that hasn't reached T3 yet says so, and says nothing once it has", async () => {
+  await render(atlas({ accessLevel: "ask-first", accessPending: true }));
+  assert.match(host.textContent, /Not applied yet, retrying/);
+  await render(atlas({ accessLevel: "ask-first" }));
+  assert.doesNotMatch(host.textContent, /Not applied yet/);
+});

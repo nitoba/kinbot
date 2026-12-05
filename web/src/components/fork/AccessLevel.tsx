@@ -110,6 +110,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
           );
         })}
       </div>
+      <NotApplied bot={bot} />
       <div className="mt-1.5 flex min-h-8 items-center px-1 text-[12.5px] text-muted">
         {access.own ? (
           <button
@@ -168,6 +169,7 @@ function AccessRow({ bot }: { bot: Bot }) {
         <span className="block truncate text-[12.5px] text-muted">
           {access.own ? ACCESS_DESCRIPTION[access.own] : `Default · ${ACCESS_LABEL[access.globalLevel]}`}
         </span>
+        <NotApplied bot={bot} />
       </span>
       <div role="radiogroup" aria-label={`${bot.name}'s access`} className="flex shrink-0 gap-1">
         {ACCESS_LEVELS.map((level) => (
@@ -189,6 +191,16 @@ function AccessRow({ bot }: { bot: Bot }) {
       </div>
       {access.dialog}
     </div>
+  );
+}
+
+/** The saved level hasn't reached all of the bot's threads; the gateway keeps retrying. */
+function NotApplied({ bot }: { bot: Bot }) {
+  if (!bot.accessPending) return null;
+  return (
+    <p role="status" className="kin-access-pending mt-1.5 px-1 text-[12.5px] text-warn-text">
+      Not applied yet, retrying.
+    </p>
   );
 }
 

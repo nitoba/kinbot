@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -182,7 +183,8 @@ export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevisi
     const revision = revisionOf(current);
     if (revision !== expectedRevision) return { ok: false, code: "conflict", message: "Memory changed since you opened it.", revision, text: current };
     const next = normalizeText(text);
-    await writeTextAtomic(file, next.endsWith("\n") || next === "" ? next : `${next}\n`);
+    const body = next.endsWith("\n") || next === "" ? next : `${next}\n`;
+    await (scope === "bot" ? writeInside(botDir, file, body) : writeTextAtomic(file, body)); // fork: the Bot's folder may hold links
     return { ok: true, revision: revisionOf(await readIfExists(file)) };
   });
 }

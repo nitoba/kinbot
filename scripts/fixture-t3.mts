@@ -1,4 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
+import { mkdirSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -130,6 +131,23 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    // fork: a project opened on a folder that holds the Bots folder (like the home folder) must never become a Bot.
+    projects.push({ id: 'project-home', title: 'Home', workspaceRoot: root, defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    // fork: projects whose folder is itself a link. A Bot could swap such a folder, so none of them becomes one.
+    const link = (name: string, to: string) => {
+      mkdirSync(path.join(root, 'links'), { recursive: true });
+      symlinkSync(to, path.join(root, 'links', name), 'junction');
+      projects.push({ id: `project-link-${name}`, title: `Linked ${name}`, workspaceRoot: path.join(root, 'links', name), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    };
+    mkdirSync(path.join(root, 'projects', 'plain'), { recursive: true });
+    link('plain', path.join(root, 'projects', 'plain'));
+    // fork: and projects reached through a linked parent folder, whose own folder isn't a link: only the real
+    // path shows that they hold the Bots folder, hold the data folder, or sit inside a Bot's folder.
+    link('up', path.dirname(root));
+    const viaLink = path.join(root, 'links', 'up', path.basename(root));
+    for (const [id, folder] of [['home', ''], ['data', 'home'], ['bot', path.join('bots', 'alpha')]]) {
+      projects.push({ id: `project-via-link-${id}`, title: `Via link ${id}`, workspaceRoot: path.join(viaLink, folder), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    }
     for (const [id, title] of [['thread-app-1', 'Fix the sample login form'], ['thread-app-2', 'Sample release notes']]) {
       threads.push({ ...makeThread('alpha'), id, projectId: 'project-app', title, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } });
     }
@@ -250,8 +268,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: (items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
-  const fail = (ws: FixtureSocket, id: string, message: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
-    exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error: { message } }] } }));
+  const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
+    exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error: { message, ...(tag ? { _tag: tag } : {}) } }] } }));
   const publish = () => {
     for (const [ws, subs] of subscriptions) for (const [id, sub] of subs) {
       if (sub.tag === 'orchestration.subscribeShell') chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(sub.omitIdleSubagents) });
@@ -430,7 +448,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         }
         if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? [] }); }
         if (tag === 'orchestration.getThreadProjection') {
-          if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread');
+          // fork: T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
+          if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread', 'ProjectionStoreThreadNotFoundError');
           return exit(ws, id, projection(payload.threadId));
         }
         if (tag === 'orchestration.subscribeThread') {

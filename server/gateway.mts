@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
-import { memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, writeTextAtomic, type MemorySnapshot } from "./memory.mts";
+import { memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, type MemorySnapshot } from "./memory.mts";
 import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
 import { ADOPTED_INSTRUCTIONS, instructionTextError, readAdoptedInstructions, readInstructions, readTextIfExists, sanitizeInstructions, saveInstructions, type InstructionsTarget } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
@@ -25,8 +25,8 @@ import { archivedBotIdentities } from "./bot-identities.mts";
 import { createMainBotRegistry, type Bot, type BotPatch } from "./main-bot.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
 import {
-  CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
-  projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents, within,
+  CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, createAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
+  projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents,
   writeExcludeBlock, type AdoptedBot, type AdoptedFile,
 } from "./adopted-bots.mts";
 import { createHash } from "node:crypto";
@@ -50,6 +50,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
+import { holdsFolder, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -784,26 +785,23 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
-  await writeJson(mcpPath, mcp);
-  await fs.chmod(mcpPath, 0o600).catch(() => {});
+  // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
+  await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  await fs.mkdir(path.dirname(codexConfig), { recursive: true });
   let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
   for (const [name, s] of Object.entries(servers)) {
     const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
     toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
   }
-  await fs.writeFile(codexConfig, toml, { mode: 0o600 });
-  await fs.chmod(codexConfig, 0o600).catch(() => {});
+  await writeInside(dir, codexConfig, toml, 0o600); // fork
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
-  await writeJson(claudeSettings, cs);
+  await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
-  await fs.mkdir(path.dirname(piPath), { recursive: true });
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
   for (const [name, definition] of Object.entries(servers)) {
@@ -815,8 +813,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
     };
   }
-  await writeJson(piPath, pi);
-  await fs.chmod(piPath, 0o600).catch(() => {});
+  await writeInside(dir, piPath, JSON.stringify(pi, null, 2) + "\n", 0o600); // fork
   return Boolean(servers.executor);
 }
 
@@ -832,7 +829,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   const write = async (file: string, values: Record<string, unknown>) => {
     const entry = plan(file);
     if (entry.mode === "skipped") return false;
-    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile);
+    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile, dir); // fork: refuse links below the project
     return true;
   };
   const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
@@ -843,13 +840,12 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   }]))));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
-    await fs.mkdir(path.dirname(codexConfig), { recursive: true });
     let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
     for (const [name, s] of Object.entries(servers)) {
       const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
       toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
     }
-    await fs.writeFile(codexConfig, toml, { mode: 0o600 });
+    await writeInside(dir, codexConfig, toml, 0o600); // fork
     if (await trustInCodex(dir)) adoption.codexTrust = true;
   }
   if (JSON.stringify(adoption.files) + adoption.codexTrust !== before) await updateAdopted(cfg.botsRoot, adoption);
@@ -883,7 +879,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   const file = path.join(dir, "AGENTS.md");
   const existing = await readTextIfExists(file);
   const content = mergeManaged(existing, block);
-  await writeTextAtomic(file, content);
+  await writeInside(dir, file, content); // fork
   if (Buffer.byteLength(content, "utf8") > 24_000) console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
   const claude = path.join(dir, "CLAUDE.md");
   if (!existsSync(claude)) await fs.symlink("AGENTS.md", claude).catch(() => {});
@@ -901,7 +897,7 @@ async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
     const file = path.join(adoption.path, name);
     const text = name === CODEX_FILE && entry.mode === "created" ? withProjectAgents(block, await projectAgentsMd(adoption.path)) : block;
     const content = mergeManaged(await readTextIfExists(file), text);
-    await writeTextAtomic(file, content);
+    await writeInside(adoption.path, file, content); // fork
     if (Buffer.byteLength(content, "utf8") > 32_000) console.warn(`[memory] ${adoption.slug}'s ${name} is over 32 KB; Codex cuts project instructions there`);
   }
 }
@@ -1050,12 +1046,23 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
   const { projects } = await projectsClient.http("/api/projects", { signal: AbortSignal.timeout(timeout) });
   return (projects ?? []).filter((project: T3ProjectRow) => project.id && project.workspaceRoot && !project.deletedAt);
 }
+// fork: why a project's folder can't become a Bot, or null. A Bot can write its own folder, so a folder that holds
+// the Bots folder (and .botapp: access levels, settings, the session secret) or the data folder (tokens, the Vault
+// key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
+// Real paths are compared, so a link above the folder can't hide what it holds.
+async function adoptionRefusal(dir: string) {
+  if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
+  if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot))) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink()) return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
+  return null;
+}
 /** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
-  const taken = (project: T3ProjectRow) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || within(cfg.botsRoot, project.workspaceRoot!);
-  return Promise.all(projects.filter((project) => !taken(project)).map(async (project) => ({
+  const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
+  const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
+    || refused[index] !== null; // fork
+  return Promise.all(projects.filter((project, index) => !taken(project, index)).map(async (project) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
     git: await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
@@ -1074,7 +1081,8 @@ async function adoptProject(input: AdoptRequest) {
   const dir = project.workspaceRoot!;
   const bots = await listBots();
   if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir))) throw Object.assign(new Error("That project is already a Bot."), { status: 409 });
-  if (within(cfg.botsRoot, dir)) throw Object.assign(new Error("Projects in the Bots folder are Bots already."), { status: 409 });
+  const refusal = await adoptionRefusal(dir); // fork
+  if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
   if (!(await fs.stat(dir).then((stat) => stat.isDirectory(), () => false))) throw Object.assign(new Error("That project's folder isn't on this machine."), { status: 409 });
   if (threadId) {
     const thread = (await shellThreads(false)).find((candidate) => candidate.id === threadId) as (BotThread & { worktreePath?: string | null }) | undefined;
@@ -1090,13 +1098,9 @@ async function adoptProject(input: AdoptRequest) {
   const { files, createdDirs } = await planAdoption(dir, git);
   const entry: AdoptedBot = { slug, path: dir, environmentId: LOCAL_ENVIRONMENT, projectId: project.id, adoptedAt: new Date().toISOString(), git, files, createdDirs, codexTrust: false };
   // Git ignores the Bot's files before the first one exists, so `git status` never shows them.
-  if (git) await writeExcludeBlock(git.exclude, slug, excludePatterns(entry));
+  if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry)); // fork
   try {
-    const data = path.join(dir, ".bot");
-    await fs.mkdir(path.join(data, "memory"), { recursive: true });
-    await fs.mkdir(path.join(data, "library"), { recursive: true });
-    await fs.writeFile(path.join(data, "memory", "MEMORY.md"), `# ${name} memory\n\n`);
-    await fs.writeFile(path.join(data, "memory", "log.md"), `# Work log\n\n`);
+    await createAdoptedData(dir, name); // fork
     const shared = path.join(appDir, "shared-memory.md");
     if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
     await registerAdopted(cfg.botsRoot, entry);
@@ -1121,7 +1125,7 @@ async function adoptProject(input: AdoptRequest) {
   } catch (error) {
     // Leave the project as it was found.
     await undoAdoption(entry).catch((undoError) => console.error(`undoing ${slug}'s adoption failed`, undoError));
-    await fs.rm(path.join(dir, ".bot"), { recursive: true, force: true });
+    await removeInside(dir, path.join(dir, ".bot"), "tree"); // fork: the project is the Bot's folder
     throw error;
   }
   console.log(`bots: made ${slug} from the project at ${dir}${threadId ? " with its existing thread" : ""}`);

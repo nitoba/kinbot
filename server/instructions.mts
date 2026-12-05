@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START, replaceCustom, splitManaged } from "./bot-template.mts";
 import { withFileLock } from "./file-lock.mts";
-import { writeTextAtomic } from "./memory.mts";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 
 /** What the Instructions tab may write, and when it warns. */
 export const INSTRUCTION_LIMITS = Object.freeze({
@@ -163,7 +163,7 @@ export function saveInstructions(target: InstructionsTarget, { text, expectedRev
     const totalError = instructionTotalError(totalBytes);
     if (totalError) return { ok: false, code: "invalid", message: totalError };
     // Keep the temp-and-rename write, so a reader never sees half a file.
-    await writeTextAtomic(file, content);
+    await writeInside(target.botDir, file, content); // fork: the Bot's folder may hold links
     // Return what is actually on disk: the separator and trailing newline are added here, and a
     // revision that disagreed with the next read would turn the next save into a false 409.
     const saved = target.kind === "agents" ? customText(content).text : content;

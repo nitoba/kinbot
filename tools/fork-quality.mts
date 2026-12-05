@@ -15,6 +15,7 @@ export const FORK_PATHS = [
   "tools/fork-quality.mts",
   "tools/sync-upstream.mts",
   "tools/sync-upstream.test.mts",
+  "tools/fork-quality.test.mts",
   "web/src/components/fork",
   "web/src/lib/fork",
   "web/src/fork.css",

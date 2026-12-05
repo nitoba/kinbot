@@ -1316,7 +1316,7 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     return Object.fromEntries(snapshot.threads.map((thread: Json) => [thread.id, thread.runtimeMode]));
   };
   const setLevel = (slug: string, level: unknown, confirmFullAccess = false) => fixture.request(`/api/bots/${slug}/access`, 'PUT', { level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) });
-  const applyLevel = (slug: string) => fixture.request(`/api/bots/${slug}/access/apply`, 'POST');
+  const commandsFor = async (threadId: string) => ((await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/commands`)).json()) as Json).commands.filter((command: Json) => command.threadId === threadId) as Json[];
   const MODE = { 'ask-first': 'approval-required', 'auto-review': 'auto', 'full-access': 'full-access' } as Record<string, string>;
   const waitFor = async (check: () => Promise<boolean>, label: string) => {
     for (let i = 0; i < 80; i++) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 50)); }
@@ -1352,22 +1352,31 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     const final = await modes();
     assert.deepEqual([final['thread-alpha'], final['thread-chat-backups']], [MODE[finalLevel], MODE[finalLevel]], 'the level shown is the mode T3 runs');
 
-    // A thread made after a level change, by a tab that didn't know it, ends at the saved mode once the gateway applies the level. The
-    // user's own thread in the same project (an adopted bot's project holds those) is never touched.
+    // A chat is created by the gateway at the mode saved now, and the first thing the fake T3 hears about it is that mode, with
+    // the create itself. The user's own thread in the same project (an adopted bot's project holds those) is never touched.
     await setLevel('alpha', 'ask-first');
-    const create = (threadId: string, runtimeMode: string) => rpc.dispatch({ type: 'thread.create', threadId, projectId: 'project-alpha', title: threadId, modelSelection: { instanceId: 'fixture', model: 'fixture-idle' }, runtimeMode, interactionMode: 'default', branch: null, worktreePath: null });
-    await create('thread-user-own', 'auto-accept-edits');
-    await create('thread-new-chat', 'auto');
-    await rpc.dispatch({ type: 'thread.tag.set', threadId: 'thread-new-chat', tag: 'kinbot:chat', tagged: true });
-    assert.equal((await modes())['thread-new-chat'], 'auto', 'created at the stale mode');
-    assert.equal((await applyLevel('ghost')).status, 404);
-    assert.equal((await applyLevel('alpha')).status, 200);
-    assert.equal((await applyLevel('alpha')).status, 200, 'idempotent');
-    const applied = await modes();
-    assert.deepEqual([applied['thread-new-chat'], applied['thread-alpha'], applied['thread-user-own']], ['approval-required', 'approval-required', 'auto-accept-edits'], 'the new chat reached the saved mode, the user\'s own thread stayed');
+    await rpc.dispatch({ type: 'thread.create', threadId: 'thread-user-own', projectId: 'project-alpha', title: 'Mine', modelSelection: { instanceId: 'fixture', model: 'fixture-idle' }, runtimeMode: 'auto-accept-edits', interactionMode: 'default', branch: null, worktreePath: null });
+    const made = await fixture.request('/api/bots/alpha/chats', 'POST', { modelSelection: { instanceId: 'fixture', model: 'fixture-idle' } });
+    assert.equal(made.status, 201);
+    const newChat = made.body.threadId as string;
+    assert.deepEqual((await commandsFor(newChat)).map((command) => [command.type, command.runtimeMode ?? null]), [['thread.create', 'approval-required'], ['thread.tag.set', null]], 'born at its mode, then tagged: nothing came before the mode');
+    assert.equal((await modes())[newChat], 'approval-required');
+    assert.equal((await fixture.request('/api/bots/ghost/chats', 'POST', {})).status, 404);
+    assert.equal((await fixture.request('/api/bots/alpha/access/apply', 'POST')).status, 404, 'there is no apply route any more');
+    assert.deepEqual([(await modes())['thread-alpha'], (await modes())['thread-user-own']], ['approval-required', 'auto-accept-edits'], 'the user\'s own thread stayed');
+    // An archived chat waits at its old mode through a level change, and is put at the saved mode before it is unarchived.
+    await rpc.dispatch({ type: 'thread.archive', threadId: newChat });
+    assert.equal((await setLevel('alpha', 'auto-review')).status, 200);
+    assert.equal((await modes())[newChat], undefined, 'archived: not in the live shell, not touched');
+    assert.equal((await fixture.request(`/api/bots/alpha/chats/thread-user-own/reopen`, 'POST')).status, 404, 'the user\'s own thread is not the bot\'s to reopen');
+    assert.equal((await fixture.request(`/api/bots/alpha/chats/${newChat}/reopen`, 'POST')).status, 200);
+    assert.deepEqual((await commandsFor(newChat)).slice(-3).map((command) => [command.type, command.runtimeMode ?? null]), [['thread.archive', null], ['thread.runtime-mode.set', 'auto'], ['thread.unarchive', null]], 'mode first, then unarchive');
+    assert.equal((await modes())[newChat], 'auto', 'the reopened chat is at the level saved by then');
+    await setLevel('alpha', 'ask-first');
+    assert.equal((await modes())[newChat], 'approval-required');
     assert.equal((await setLevel('alpha', 'auto-review')).status, 200);
     const changed = await modes();
-    assert.deepEqual([changed['thread-new-chat'], changed['thread-user-own']], ['auto', 'auto-accept-edits'], 'a level change reaches the chat, not the user\'s thread');
+    assert.deepEqual([changed[newChat], changed['thread-user-own']], ['auto', 'auto-accept-edits'], 'a level change reaches the chat, not the user\'s thread');
     assert.equal((await setLevel('alpha', 'ask-first')).status, 200);
     finalLevel = 'ask-first';
 

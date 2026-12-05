@@ -54,6 +54,7 @@ let messages: Array<{ threadId: string; messageId: string; mode: string | undefi
 let dispatchFails: boolean;
 /** Threads whose repair the gateway refuses (502), whatever the rest answers. */
 let refusedEnsures: Set<string>;
+let hungEnsures: Set<string>;
 
 beforeEach(() => {
   mock.restoreAll();
@@ -65,6 +66,7 @@ beforeEach(() => {
   messages = [];
   dispatchFails = false;
   refusedEnsures = new Set();
+  hungEnsures = new Set();
   useApp.setState({
     bots: { atlas },
     threads: {
@@ -119,6 +121,12 @@ beforeEach(() => {
       const answer = creations.length > 1 ? creations.shift()! : creations[0];
       if (answer === "lost") throw new TypeError("network error");
       return Response.json(answer.body, { status: answer.status });
+    }
+    if (match[1].endsWith("/ensure") && hungEnsures.has(match[1].split("/")[2])) {
+      // The bot's queue is busy (a room send that hasn't answered): the gateway never replies, the page gives up.
+      return new Promise<Response>((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }),
+      );
     }
     if (match[1].endsWith("/ensure") && refusedEnsures.has(match[1].split("/")[2])) {
       return Response.json({ error: "T3 refused" }, { status: 502 });
@@ -383,6 +391,26 @@ test("a held outbox entry doesn't block other threads, keeps its place and id, a
     ["b-1", "a-1", "a-2"],
     "A sent once each, in order, under its own ids",
   );
+  assert.deepEqual(queued(store), []);
+});
+
+test("an ensure the gateway never answers holds only its own thread: the outbox pass ends and other threads drain", async () => {
+  const store = useOutboxStorage();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  mock.method(AbortSignal, "timeout", () => timeout(20));
+  useApp.setState({ offline: true });
+  await sendMessage("atlas", "a1", [], "main", "a-1");
+  await sendMessage("atlas", "b1", [], "chat", "b-1");
+  useApp.setState({ offline: false });
+  hungEnsures = new Set(["main"]);
+  assert.equal(await flushPendingOutbox(), 1, "the pass finished and thread B drained");
+  assert.deepEqual(
+    messages.map((message) => message.messageId),
+    ["b-1"],
+  );
+  assert.deepEqual(queued(store), ["a-1"], "A's message is held with its id, not sent");
+  hungEnsures = new Set();
+  assert.equal(await flushPendingOutbox(), 1, "once the gateway answers, A goes out");
   assert.deepEqual(queued(store), []);
 });
 

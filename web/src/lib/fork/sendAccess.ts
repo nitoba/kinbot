@@ -13,6 +13,9 @@ import { get } from "../../store/context";
 import { toast } from "../../store/uiSlice";
 import type { Bot } from "../types";
 
+/** How long a send waits for the gateway to put the thread at its bot's level before holding the message. */
+export const ENSURE_TIMEOUT_MS = 20_000;
+
 /** The gateway could not put a thread at its bot's level, so a message to it was not sent. */
 export class AccessNotApplied extends Error {
   name = "AccessNotApplied";
@@ -42,7 +45,8 @@ export async function ensureAccessBeforeSend(threadId: string, { replay = false 
   // T3's shell always carries the mode; a thread this device hasn't got a shell for has nothing to compare.
   if (!replay && (!shown || shown === runtimeMode(state, bot))) return;
   try {
-    await api.ensureBotThread(bot.slug, threadId);
+    // Bounded: the bot's queue can be busy (a slow room send), and a held message must not stall the outbox.
+    await api.ensureBotThread(bot.slug, threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS));
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new AccessNotApplied(

@@ -48,7 +48,7 @@ export function ChatPreview({
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
             <span className="font-display font-semibold text-[var(--bot-text)]">{row.botName}</span>
-            {loaded ? ` · ${more}${total} ${total === 1 && !more ? "message" : "messages"}` : ""}
+            {loaded && total > 0 ? ` · ${more}${total} ${total === 1 && !more ? "message" : "messages"}` : ""}
             {row.archived ? " · archived" : started}
           </p>
         </div>

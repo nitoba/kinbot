@@ -154,6 +154,7 @@ export function AllChatRowItem(props: RowProps) {
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
             <span className="shrink-0 font-display font-semibold text-[var(--bot-text)]">{row.botName}</span>
+            {found && row.archived && <StatePill kind="archived" />}
             <span
               className={clsx(
                 "min-w-0 truncate",

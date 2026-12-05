@@ -1,0 +1,422 @@
+// fork: the All chats page (delivery 5). Driven the way a person does on a phone-width screen (no preview panel): which
+// chats are listed, how the filters and the search change them, what several selected chats can be told to do, and what
+// a failing source does to the rest.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+
+// React act's browser fallback creates Node message ports in this bundled test; close them after the suite.
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://all-chats.test", width: 390, height: 844 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "HTMLInputElement",
+  "FormData",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-all-chats-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-all-chats") ? "\0fork-all-chats" : undefined),
+      load: (id) =>
+        id === "\0fork-all-chats"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { AllChatsPage } from ${JSON.stringify(`${src}components/fork/AllChats.tsx`)};
+             export { SearchDialog } from ${JSON.stringify(`${src}components/SearchDialog.tsx`)};
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-all-chats", write: false },
+});
+const entry = entryChunk(bundle);
+const testDir = await mkdtemp(join(tmpdir(), "fork-all-chats-"));
+const testEntry = join(testDir, "components.mjs");
+await writeFile(testEntry, entry.code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  AllChatsPage,
+  SearchDialog,
+  useApp,
+  t3,
+} = await import(pathToFileURL(testEntry).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(testDir, { recursive: true });
+});
+
+const now = Date.now();
+const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+const botOf = (slug: string, name: string) => ({
+  slug,
+  name,
+  projectId: `p-${slug}`,
+  mainThreadId: `${slug}-main`,
+  color: "green",
+  workspaceRoot: `/bots/${slug}`,
+});
+const thread = (id: string, projectId: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  projectId,
+  title,
+  archivedAt: null,
+  pinnedAt: null,
+  updatedAt: ago(30),
+  latestVisibleMessage: {
+    id: `${id}-m`,
+    role: "assistant",
+    text: `last words of ${title}`,
+    updatedAt: (extra.updatedAt as string) ?? ago(30),
+  },
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  tags: ["kinbot:chat"],
+  status: "idle",
+  ...extra,
+});
+const world = () => ({
+  "atlas-main": thread("atlas-main", "p-atlas", "Atlas", { tags: [], updatedAt: ago(200) }),
+  monitor: thread("monitor", "p-atlas", "Choose a monitor", { updatedAt: ago(5) }),
+  prod: thread("prod", "p-atlas", "Production server", { updatedAt: ago(90) }),
+  "dev-main": thread("dev-main", "p-dev", "Dev", { tags: [], updatedAt: ago(300) }),
+  login: thread("login", "p-dev", "Login refactor", { updatedAt: ago(60 * 24 * 3) }),
+  routine: thread("routine", "p-atlas", "Daily digest", { tags: [] }),
+  old: thread("old", "p-dev", "Black Friday traffic prep", {
+    archivedAt: ago(60 * 24 * 19),
+    updatedAt: ago(60 * 24 * 20),
+  }),
+});
+
+let root, host, db, dispatched, reopened, searchAnswer, failFiles;
+beforeEach(() => {
+  db = world();
+  dispatched = [];
+  reopened = [];
+  failFiles = null;
+  searchAnswer = { matches: [] };
+  globalThis.fetch = async (url, init: RequestInit = {}) => {
+    const reopen = /\/chats\/([^/]+)\/reopen$/.exec(String(url));
+    if (reopen && init.method === "POST") {
+      reopened.push(reopen[1]);
+      db[reopen[1]] = { ...db[reopen[1]], archivedAt: null, updatedAt: ago(0) };
+      return Response.json({ ok: true });
+    }
+    return Response.json([]);
+  };
+  t3.call = async (tag, payload) => {
+    if (tag === "orchestration.getArchivedShellSnapshot")
+      return { threads: Object.values(db).filter((t: { archivedAt: string | null }) => t.archivedAt), projects: [] };
+    if (tag === "orchestration.getThreadProjection") return { thread: db[payload.threadId] };
+    if (tag === "orchestration.searchThreads") return searchAnswer;
+    if (tag === "projects.searchEntries") {
+      if (failFiles === payload.cwd) throw new Error("T3 timed out");
+      return { entries: [], truncated: false };
+    }
+    if (tag === "projects.searchContents") {
+      if (failFiles === payload.cwd) throw new Error("T3 timed out");
+      return { matches: [], truncated: false };
+    }
+    return {};
+  };
+  t3.dispatch = async (command) => {
+    dispatched.push(command);
+    if (command.type === "thread.archive") db[command.threadId] = { ...db[command.threadId], archivedAt: ago(0) };
+    if (command.type === "thread.delete") delete db[command.threadId];
+    useApp.setState({
+      threads: Object.fromEntries(
+        Object.entries(db).filter(([, t]: [string, { archivedAt: string | null }]) => !t.archivedAt),
+      ),
+    });
+    return { sequence: 1 };
+  };
+  useApp.setState({
+    bots: { atlas: botOf("atlas", "Atlas"), dev: botOf("dev", "Dev") },
+    threads: Object.fromEntries(
+      Object.entries(db).filter(([, t]: [string, { archivedAt: string | null }]) => !t.archivedAt),
+    ),
+    archivedThreads: {},
+    selected: null,
+    selectedThreadId: null,
+    page: "chats",
+    toast: null,
+    offline: false,
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settle = async (ms = 0) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+const render = () =>
+  act(async () => {
+    root.render(h(AllChatsPage, { narrow: true, onBack: () => {} }));
+    await flush();
+  });
+const page = () => host.querySelector('section[aria-label="All chats"]') as HTMLElement;
+const rowEls = () => [...page().querySelectorAll<HTMLElement>("[data-chat-row]")];
+/** The chats shown, "title (bot)" in order. */
+const shown = () => rowEls().map((row) => row.querySelector("[role=option]").getAttribute("aria-label"));
+const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
+const byText = (text: string, scope: ParentNode = document) =>
+  buttons(scope).find((el) => el.textContent.trim() === text);
+const click = async (el: Element | undefined) => {
+  assert.ok(el, "the control exists");
+  await act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+  });
+};
+const chooseFilter = async (name: string, value: string) => {
+  await click(buttons(page()).find((el) => el.getAttribute("aria-label")?.startsWith(`${name}:`)));
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.trim() === value));
+};
+const typeSearch = async (text: string) => typeInto(page().querySelector<HTMLInputElement>("input"), text);
+const typeInto = async (input: HTMLInputElement, text: string) => {
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    set.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await settle(350);
+};
+const pickRows = async (...titles: string[]) => {
+  for (const title of titles) await click(page().querySelector(`[role=checkbox][aria-label="Select ${title}"]`));
+};
+const toolbar = () => document.querySelector('[role="toolbar"]');
+const toastText = () => useApp.getState().toast;
+
+test("every bot's main conversation and chats are listed, newest first, without routines", async () => {
+  await render();
+  assert.deepEqual(shown(), [
+    "Choose a monitor, Atlas",
+    "Production server, Atlas",
+    "Main, Atlas",
+    "Main, Dev",
+    "Login refactor, Dev",
+  ]);
+  assert.match(page().textContent, /5 chats across 2 bots · 1 archived/);
+  assert.ok(![...page().querySelectorAll("section h2")].some((el) => /Daily digest/.test(el.textContent)));
+  assert.ok(!page().textContent.includes("Daily digest"), "a routine is not a chat");
+  assert.ok(!page().textContent.includes("Black Friday"), "archived chats wait behind the State filter");
+});
+
+test("the State and Bot filters show archived chats and one bot's chats", async () => {
+  await render();
+  await chooseFilter("State", "Archived");
+  assert.deepEqual(shown(), ["Black Friday traffic prep, Dev"]);
+  assert.ok(page().textContent.includes("Archived · "), "archived chats group by month");
+  await chooseFilter("State", "All");
+  await chooseFilter("Bot", "Atlas");
+  assert.deepEqual(shown(), ["Choose a monitor, Atlas", "Production server, Atlas", "Main, Atlas"]);
+});
+
+test("a search lights up the words, counts the matches and says archived chats weren't searched", async () => {
+  searchAnswer = {
+    matches: [
+      {
+        threadId: "prod",
+        projectId: "p-atlas",
+        messageId: "m1",
+        snippet: "Commit a3f9c21 dropped the Postgres pool from 20 to 5 connections.",
+      },
+      { threadId: "prod", projectId: "p-atlas", messageId: "m2", snippet: "database.yml pool: 5" },
+      { threadId: "old", projectId: "p-dev", messageId: "m3", snippet: "Raised the Postgres pool to 20." },
+      { threadId: "routine", projectId: "p-atlas", messageId: "m4", snippet: "the pool is healthy" },
+    ],
+  };
+  await render();
+  await typeSearch("postgres pool");
+  assert.deepEqual(shown(), ["Production server, Atlas"], "only chats, and archived ones wait for the State filter");
+  assert.equal(
+    [...page().querySelectorAll("mark")].map((m) => m.textContent).join("|"),
+    "Postgres pool|pool",
+    "the match is lit",
+  );
+  assert.ok(page().textContent.includes("2 matches"));
+  assert.match(page().textContent, /2 results in 1 chat · archived not searched/);
+  await chooseFilter("State", "All");
+  assert.deepEqual(shown(), ["Production server, Atlas", "Black Friday traffic prep, Dev"]);
+  assert.match(page().textContent, /3 results in 2 chats · archived included/);
+});
+
+test("a search with no chat says where it looked and offers to look in archived chats too", async () => {
+  await render();
+  await typeSearch("kubernetes");
+  assert.deepEqual(shown(), []);
+  assert.match(page().textContent, /No chats match “kubernetes” in Open/);
+  assert.ok(page().textContent.includes("Archived chats weren't searched."));
+  await click(byText("Search archived too", page()));
+  assert.match(page().textContent, /No chats match “kubernetes”/);
+  assert.ok(!page().textContent.includes("in Open"));
+});
+
+test("a bot whose files can't be searched is named, with a way to retry, and the rest still shows", async () => {
+  failFiles = "/bots/dev";
+  searchAnswer = { matches: [{ threadId: "prod", projectId: "p-atlas", messageId: "m1", snippet: "the pool" }] };
+  await render();
+  await typeSearch("pool");
+  assert.deepEqual(shown(), ["Production server, Atlas"]);
+  const alert = page().querySelector('[role="alert"]');
+  assert.match(alert.textContent, /Couldn't search Dev's files · T3 timed out · other bots loaded/);
+  assert.ok(byText("Retry", alert));
+});
+
+test("selecting chats opens a bar; archiving archives them all and Undo brings them back", async () => {
+  await render();
+  await click(byText("Select", page()));
+  await pickRows("Choose a monitor", "Production server");
+  assert.match(toolbar().textContent, /2 selected/);
+  assert.ok(
+    byText("Archive", toolbar()) && !byText("Reopen", toolbar()) && !byText("Delete forever", toolbar()),
+    "open chats can be archived, not deleted",
+  );
+  await click(buttons(toolbar()).find((el) => el.textContent.trim().startsWith("Archive")));
+  assert.deepEqual(
+    dispatched
+      .filter((c) => c.type === "thread.archive")
+      .map((c) => c.threadId)
+      .toSorted(),
+    ["monitor", "prod"],
+  );
+  assert.deepEqual(shown(), ["Main, Atlas", "Main, Dev", "Login refactor, Dev"]);
+  assert.equal(toolbar(), null, "the bar goes with the selection");
+  assert.match(toastText(), /Archived 2 chats/);
+  const undo = useApp.getState().toastLink;
+  assert.equal(undo.label, "Undo");
+  await act(async () => {
+    undo.open();
+    await flush();
+  });
+  assert.deepEqual(reopened.toSorted(), ["monitor", "prod"], "undo reopens through the gateway");
+  assert.ok(shown().includes("Choose a monitor, Atlas") && shown().includes("Production server, Atlas"));
+});
+
+test("main conversations can't be archived from the bar, and archived chats are deleted only after a confirmation", async () => {
+  await render();
+  await click(byText("Select", page()));
+  await pickRows("Main");
+  assert.ok(!byText("Archive", toolbar()), "nothing to archive in a main conversation");
+  await click(page().querySelector('button[aria-label="Clear selection"]') ?? byText("Clear selection", document));
+  await chooseFilter("State", "Archived");
+  await click(byText("Select", page()));
+  await pickRows("Black Friday traffic prep");
+  assert.ok(byText("Reopen", toolbar()));
+  await click(byText("Delete forever", toolbar()));
+  const confirm = document.querySelector("[data-bot-modal]");
+  assert.match(confirm.textContent, /Delete “Black Friday traffic prep” forever\?/);
+  assert.equal(
+    dispatched.some((c) => c.type === "thread.delete"),
+    false,
+    "nothing is deleted before the confirmation",
+  );
+  await click(byText("Delete forever", confirm));
+  assert.deepEqual(
+    dispatched.filter((c) => c.type === "thread.delete").map((c) => c.threadId),
+    ["old"],
+  );
+  assert.deepEqual(shown(), []);
+});
+
+test("offline, the page says so and Archive and Delete are off", async () => {
+  useApp.setState({ offline: true });
+  await render();
+  assert.match(page().textContent, /Offline · showing chats from/);
+  await click(byText("Select", page()));
+  await pickRows("Choose a monitor");
+  assert.ok(byText("Archive", toolbar()).disabled, "Archive is disabled");
+});
+
+test("the first time, when every bot has only its main conversation, the page invites a first chat", async () => {
+  db = { "atlas-main": db["atlas-main"], "dev-main": db["dev-main"] };
+  useApp.setState({ threads: db });
+  await render();
+  assert.match(page().textContent, /2 bots, one chat each/);
+  assert.ok(byText("New chat", page()));
+});
+
+test("⌘K groups its results, shows a chat once with its match count and lights up the words", async () => {
+  searchAnswer = {
+    matches: [
+      {
+        threadId: "prod",
+        projectId: "p-atlas",
+        messageId: "m1",
+        snippet: "Commit a3f9c21 dropped the Postgres pool from 20 to 5 connections.",
+      },
+      { threadId: "prod", projectId: "p-atlas", messageId: "m2", snippet: "database.yml pool: 5" },
+      { threadId: "old", projectId: "p-dev", messageId: "m3", snippet: "Raised the Postgres pool to 20." },
+    ],
+  };
+  useApp.setState({ searchSession: { query: "", filter: "All", index: 0, scrollTop: 0 }, dialog: "search" });
+  await act(async () => root.render(h(SearchDialog)));
+  await typeInto(document.querySelector<HTMLInputElement>(".search-dialog input"), "pool");
+  const dialog = document.querySelector<HTMLElement>(".search-dialog");
+  const results = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')].map((el) => el.textContent);
+  assert.equal(results.length, 2, "one result per chat, not one per message");
+  assert.match(results[0], /Production server.*Atlas.*Postgres pool.*2 matches/);
+  assert.match(results[1], /Black Friday traffic prep.*Dev.*archived · 1 match/);
+  assert.ok(
+    [...dialog.querySelectorAll("mark")].some((m) => m.textContent === "pool"),
+    "the word is lit",
+  );
+  assert.ok(dialog.textContent.includes("Chats"), "under a Chats heading");
+  assert.ok(
+    dialog.textContent.includes("move") && dialog.textContent.includes("Searching 2 bots"),
+    "with the keys and what is searched",
+  );
+  useApp.setState({ dialog: null });
+});

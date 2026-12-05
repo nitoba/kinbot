@@ -184,6 +184,11 @@ test("the subtitle counts chats, or says how many results a search found", () =>
     subtitle(rows, { query: "pool", results: 1, chats: 1, archived: false }),
     "1 result in 1 chat · archived not searched",
   );
+  assert.equal(
+    subtitle(rows, { query: "pool", results: 50, chats: 9, archived: true, capped: true }),
+    "50+ results in 9 chats · archived included",
+    "T3 stopped at its limit, so the total is a floor",
+  );
 });
 
 test("the arrow keys walk the shown order and stop at its ends", () => {

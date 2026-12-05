@@ -388,6 +388,25 @@ test("the first time, when every bot has only its main conversation, the page in
   assert.ok(byText("New chat", page()));
 });
 
+test("⌘K keeps a hit in a routine out of Chats: it comes after the chats, under Messages", async () => {
+  searchAnswer = {
+    matches: [
+      { threadId: "routine", projectId: "p-atlas", messageId: "m4", snippet: "the pool is healthy" },
+      { threadId: "prod", projectId: "p-atlas", messageId: "m1", snippet: "database.yml pool: 5" },
+    ],
+  };
+  useApp.setState({ searchSession: { query: "", filter: "All", index: 0, scrollTop: 0 }, dialog: "search" });
+  await act(async () => root.render(h(SearchDialog)));
+  await typeInto(document.querySelector<HTMLInputElement>(".search-dialog input"), "pool");
+  const dialog = document.querySelector<HTMLElement>(".search-dialog");
+  const results = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')].map((el) => el.textContent);
+  assert.match(results[0], /Production server/, "the chat comes first");
+  assert.match(results[1], /Daily digest/, "the routine's message after it");
+  const text = dialog.textContent;
+  assert.ok(text.lastIndexOf("Messages") > text.indexOf("Production server"), "under its own Messages heading, past the filter chip");
+  useApp.setState({ dialog: null });
+});
+
 test("⌘K groups its results, shows a chat once with its match count and lights up the words", async () => {
   searchAnswer = {
     matches: [

@@ -16,7 +16,7 @@ import {
   type AccessLevel,
 } from "../../../../shared/access-level.mts";
 import { toast, useApp } from "../../store";
-import { setAccessLevel } from "../../lib/fork/accessActions";
+import { needsConfirmation, setAccessLevel } from "../../lib/fork/accessActions";
 import { botOfProject, needsFullAccessConfirm } from "../../lib/fork/access";
 import type { Bot } from "../../lib/types";
 import { Menu, Modal, Pill, type MenuItem } from "../ui";
@@ -34,16 +34,18 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   // The choice waiting for confirmation: a level, or null for "Use default" when that is Full access.
   const [confirming, setConfirming] = useState<{ level: AccessLevel | null } | null>(null);
 
-  /** Saves the level. Resolves false when it didn't save. */
-  const apply = async (level: AccessLevel | null) => {
+  /** Saves the level. Resolves false when it didn't save. `confirmed`: the user answered the Full access question. */
+  const apply = async (level: AccessLevel | null, confirmed = false) => {
     setBusy(true);
     try {
-      await setAccessLevel(bot, level);
+      await setAccessLevel(bot, level, confirmed);
       toast(level ? `${bot.name}: ${ACCESS_LABEL[level]}` : `${bot.name} follows the default`);
       void onSaved?.();
       return true;
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't change the access level");
+      // This page didn't know the bot wasn't at Full access (another tab changed it): ask now.
+      if (needsConfirmation(error)) setConfirming({ level });
+      else toast(error instanceof Error ? error.message : "Couldn't change the access level");
       return false;
     } finally {
       setBusy(false);
@@ -61,7 +63,7 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
       onConfirm={() => {
         const { level } = confirming;
         setConfirming(null);
-        void apply(level);
+        void apply(level, true);
       }}
     />
   ) : null;

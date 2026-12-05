@@ -148,7 +148,8 @@ export const api = {
   botIdentities: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bot-identities", { signal }).then((r) => r.bots),
   createBot: (input: Partial<Bot> & { label?: string; instructions?: string }) => req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }),
   saveBot: (slug: string, patch: Partial<Bot>) => req<Bot>(`/api/bots/${slug}`, { method: "PUT", body: JSON.stringify(patch) }),
-  setBotAccess: (slug: string, level: AccessLevel | null) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, { method: "PUT", body: JSON.stringify({ level }) }), // fork
+  setBotAccess: (slug: string, level: AccessLevel | null, confirmFullAccess = false) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, { method: "PUT", body: JSON.stringify({ level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) }) }), // fork
+  applyBotAccess: (slug: string) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access/apply`, { method: "POST" }), // fork
   setMainBot: (slug: string) => req<{ bots: Bot[] }>("/api/main-bot", { method: "PUT", body: JSON.stringify({ slug }) }),
   deleteBot: (slug: string) => req<{ ok: true; bots: Bot[] }>(`/api/bots/${slug}`, { method: "DELETE" }),
   adoptableProjects: () => req<{ projects: AdoptableProject[] }>("/api/adoptable-projects").then((r) => r.projects),

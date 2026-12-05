@@ -5,6 +5,7 @@ import { forgetThreadCopy, threadArrives } from "../../store/threadsSlice";
 import { chatModelSelection } from "../routines";
 import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
+import { applyAccessLevel } from "./accessActions";
 import { botOfProject, botRuntimeMode } from "./access";
 import { CHAT_TAG, NEW_CHAT_TITLE } from "./chats";
 
@@ -34,6 +35,9 @@ export async function createChat(bot: Bot) {
     { timeoutMs: 30_000 },
   );
   await t3.dispatch({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true });
+  // The mode above came from what this page knew (maybe a stale tab, maybe a level changed while it was created):
+  // the gateway applies the saved level to the new chat, one change at a time.
+  await applyAccessLevel(bot.slug);
   if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
   selectThread(bot, threadId);
   return threadId;
@@ -50,20 +54,23 @@ export async function pinChat(threadId: string, pinned: boolean) {
 }
 
 /**
- * Archive or reopen a thread. A reopened thread gets the bot's current mode first: the gateway leaves archived
- * threads alone when a level changes, so this is where they catch up.
+ * Archive or reopen a thread. The gateway leaves archived threads alone when a level changes, so a reopened one catches
+ * up here: its mode is set BEFORE it is unarchived (a failed write leaves it archived, never live at the old level),
+ * and the gateway then applies the saved level once more in case it changed meanwhile.
  */
 export async function setThreadArchived(threadId: string, archived: boolean) {
-  await archiveThread(threadId, archived);
-  if (archived || threadTarget(threadId).environmentId) return; // another machine's threads aren't this app's bots'
+  if (archived || threadTarget(threadId).environmentId) return archiveThread(threadId, archived); // another machine's threads aren't this app's bots'
   const state = useApp.getState();
-  const bot = botOfProject(state.bots, state.threads[threadId]?.projectId);
-  if (!bot) return;
-  await t3.dispatch({
-    type: "thread.runtime-mode.set",
-    threadId,
-    runtimeMode: botRuntimeMode(bot, state.settings),
-  });
+  const bot = botOfProject(state.bots, (state.archivedThreads[threadId] ?? state.threads[threadId])?.projectId);
+  if (bot) {
+    await t3.dispatch({
+      type: "thread.runtime-mode.set",
+      threadId,
+      runtimeMode: botRuntimeMode(bot, state.settings),
+    });
+  }
+  await archiveThread(threadId, archived);
+  if (bot) await applyAccessLevel(bot.slug);
 }
 
 /** Archive or reopen. Archiving the chat you're in sends you back to the bot's main conversation. */

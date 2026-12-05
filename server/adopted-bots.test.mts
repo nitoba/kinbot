@@ -233,6 +233,68 @@ test('the exclude block is never written through a link at the exclude file or i
   assert.equal(existsSync(path.join(outside, 'exclude')), false);
 });
 
+// fork: a Bot can rewrite the project's `.git` file to point at any git folder, so that pointer is never where the
+// exclude block is written or removed.
+test('the exclude block never goes into a git folder a .git file points to', async (t) => {
+  const outside = await tempDir(t, 'adopt-outside-');
+  const dir = path.join(await tempDir(t, 'adopt-separate-'), 'project');
+  git(outside, 'init', '-q', '--separate-git-dir', path.join(outside, 'gitdir'), dir);
+  const exclude = path.join(outside, 'gitdir', 'info', 'exclude');
+  const before = await readFile(exclude, 'utf8');
+  const info = (await gitRepo(dir))!;
+  assert.ok(info, 'still a git repo');
+  const entry = entryFor(dir, 'a', { git: info, files: [] });
+  if ('exclude' in info) await writeExcludeBlock((info as { exclude: string }).exclude, 'a', ['/.bot/']);
+  assert.equal(await readFile(exclude, 'utf8'), before, 'adoption wrote into the pointed-to git folder');
+  // Release, for a block that is there (a registry entry from before this fix).
+  await writeFile(exclude, `${before}# threebot:a:start (x)\n/.bot/\n# threebot:a:end\n`);
+  const planted = await readFile(exclude, 'utf8');
+  await undoAdoptionFiles({ ...entry, git: { exclude, prefix: '' } as AdoptedBot['git'] });
+  assert.equal(await readFile(exclude, 'utf8'), planted, 'release wrote into the pointed-to git folder');
+});
+
+// fork: release deletes the files adoption created; a link the Bot planted on the way must not carry that delete out.
+test('release never deletes through a linked folder or a project swapped for a link', async (t) => {
+  const dir = await tempDir(t, 'adopt-release-');
+  const outside = await tempDir(t, 'adopt-outside-');
+  await mkdir(path.join(outside, '.codex'));
+  await writeFile(path.join(outside, 'settings.local.json'), 'not the Bot\'s\n');
+  await writeFile(path.join(outside, 'CLAUDE.local.md'), 'not the Bot\'s\n');
+  await symlink(outside, path.join(dir, '.claude'));
+  const files = [{ path: '.claude/settings.local.json', mode: 'created' as const }];
+  const linked = await undoAdoptionFiles(entryFor(dir, 'a', { files })).then(() => 'done', (error) => error.code);
+  assert.equal(existsSync(path.join(outside, 'settings.local.json')), true, 'deleted through .claude');
+  assert.equal(linked, 'EUNSAFEPATH');
+
+  const project = path.join(dir, 'swapped');
+  await symlink(outside, project);
+  const swapped = entryFor(project, 'b', { files: [{ path: 'CLAUDE.local.md', mode: 'created' }], createdDirs: ['.codex'] });
+  const result = await undoAdoptionFiles(swapped).then(() => 'done', (error) => error.code);
+  assert.equal(existsSync(path.join(outside, 'CLAUDE.local.md')), true, 'deleted through the swapped project');
+  assert.equal(existsSync(path.join(outside, '.codex')), true, 'removed a folder through the swapped project');
+  assert.equal(result, 'EUNSAFEPATH');
+});
+
+test("release archives a .bot link as nothing and never writes or moves through it", async (t) => {
+  const botsRoot = await tempDir(t, 'adopt-bots-');
+  const dir = await tempDir(t, 'adopt-release-');
+  const outside = await tempDir(t, 'adopt-outside-');
+  await writeFile(path.join(outside, 'MEMORY.md'), 'someone else\'s\n');
+  await symlink(outside, path.join(dir, '.bot'));
+  await archiveAdoptedData(botsRoot, entryFor(dir, 'a'), 1).catch(() => null);
+  assert.equal(existsSync(path.join(outside, 'adopted-from.json')), false, 'wrote through the .bot link');
+  assert.equal(await readFile(path.join(outside, 'MEMORY.md'), 'utf8'), 'someone else\'s\n');
+  assert.equal(existsSync(path.join(dir, '.bot')), false, 'the planted link is gone');
+
+  // A project swapped for a link: its .bot is another folder's, and is never moved out.
+  await mkdir(path.join(outside, '.bot'));
+  const project = path.join(dir, 'swapped');
+  await symlink(outside, project);
+  const archived = await archiveAdoptedData(botsRoot, entryFor(project, 'b'), 2).then(() => 'done', (error) => error.code);
+  assert.equal(existsSync(path.join(outside, '.bot')), true, 'moved another folder\'s .bot');
+  assert.equal(archived, 'EUNSAFEPATH');
+});
+
 test("merged instruction files give back the user's text exactly, and Codex's override carries the repo's AGENTS.md", () => {
   const block = renderAgentsMd({ bot: { name: 'Repo Bot', slug: 'repo-bot', adopted: true, workspaceRoot: '/work/repo' }, settings: {}, botsRoot: '/bots' });
   for (const own of ['', 'my notes\n', '# Mine\n\nline\n']) assert.equal(stripManaged(mergeManaged(own, block)), own || '');

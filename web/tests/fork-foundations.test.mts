@@ -136,3 +136,20 @@ test("Kinbot doesn't ask to share usage stats when there's no collector to send 
   const source = read("../src/components/UsageStats.tsx");
   assert.match(source, /!s\.asked && !s\.blockedBy && s\.endpoint\) setOpen\(true\)/);
 });
+
+test("the sidebar animates open and closed, and the collapsed faces get a hover card", () => {
+  const css = read("../src/fork.css");
+  assert.match(
+    css,
+    /--ease-kin: cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/,
+    "the easing is a real variable, not only @theme",
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*\.bot-sidebar\.kin-sidebar-enter[\s\S]*\.compact-sidebar\.kin-sidebar-enter/,
+  );
+  const sidebar = read("../src/components/Sidebar.tsx");
+  assert.match(sidebar, /<BotPeek key=\{bot\.slug\} bot=\{bot\}>/);
+  assert.match(sidebar, /compact-sidebar kin-sidebar-enter/);
+  assert.match(sidebar, /bot-sidebar kin-sidebar-enter/);
+});

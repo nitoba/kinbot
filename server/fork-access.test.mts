@@ -1064,6 +1064,53 @@ test("a room dispatch slower than the access call limit still records the reply,
   await engine.stop(w.room.id);
 });
 
+test("a room send T3 never answers holds only its own thread: the bot's other threads still get their turn", async (t) => {
+  const w = await world(t, { callTimeoutMs: 25, retryMs: 5, maxRetryMs: 20 });
+  await w.store.set("alpha", "ask-first");
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const rpc = {
+    call: async () => ({ thread: { runtimeMode: "approval-required" }, runs: [], turnItems: [] }),
+    dispatch: async (command: { type: string; threadId?: string }) => {
+      await w.t3(command);
+      // T3 took the message to alpha's room thread and hasn't answered.
+      if (command.type === "message.dispatch" && command.threadId === "room-alpha") await answered;
+    },
+  };
+  const engine = createRoomEngine({
+    rooms: w.rooms,
+    rpc,
+    bots: async () => new Map(w.bots.map((candidate) => [candidate.slug, candidate])),
+    defaults: async () => ({ runtimeMode: "auto" }),
+    notify: async () => {},
+    pollMs: 1,
+    withAccess: w.reconciler.withThreadAccess,
+  });
+  t.after(() => {
+    answer();
+    return engine.stop(w.room.id);
+  });
+  await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
+  await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "alpha's room message to go out");
+  const within = <T,>(work: Promise<T>) =>
+    Promise.race([work, new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 1_000))]);
+  assert.equal(
+    await within(w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => mode)),
+    "approval-required",
+    "another thread of the same bot is not held behind the unanswered send",
+  );
+  // While the send waits, nothing else is written to its thread: a level change reaches the rest and stays pending there.
+  const writes = () => w.commands.filter((command) => command.threadId === "room-alpha").map((command) => command.type);
+  const before = writes();
+  await assert.rejects(within(w.reconciler.setLevel("alpha", "auto-review")), /didn't switch/);
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha"]), ["auto", "auto"]);
+  assert.deepEqual(writes(), before, "the waiting thread got no mode write");
+  assert.ok(w.pendingSlugs.has("alpha"), "alpha is pending until the waiting thread gets its level");
+  answer();
+  await waitFor(() => w.modes(["room-alpha"])[0] === "auto", "the level to reach the room thread once T3 answered");
+  await waitFor(() => !w.pendingSlugs.has("alpha"), "alpha to be applied");
+});
+
 test("a later speaker is put at its bot's level read when it speaks, not the roster the turn started with", async (t) => {
   let betaLevel = "auto";
   const w = await roomWorld(t, async (slug) => (slug === "beta" ? betaLevel : "auto"));

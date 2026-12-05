@@ -215,6 +215,24 @@ test("an adopted bot's first files are never written through a planted .bot or .
   }
 });
 
+// fork: the exclude file is inside the project's git folder, which a Bot can write; a link there must not steer the write.
+test('the exclude block is never written through a link at the exclude file or its folder', async (t) => {
+  const dir = await repo(t);
+  const outside = await tempDir(t, 'adopt-outside-');
+  const target = path.join(outside, 'target.txt');
+  await writeFile(target, 'not git\'s file\n');
+  const exclude = path.join(dir, '.git', 'info', 'exclude');
+  await rm(exclude, { force: true });
+  await symlink(target, exclude);
+  await assert.rejects(writeExcludeBlock(exclude, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
+  assert.equal(await readFile(target, 'utf8'), 'not git\'s file\n');
+  await rm(path.join(dir, '.git', 'info'), { recursive: true });
+  await symlink(outside, path.join(dir, '.git', 'info'));
+  await assert.rejects(writeExcludeBlock(exclude, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
+  assert.equal(await readFile(target, 'utf8'), 'not git\'s file\n');
+  assert.equal(existsSync(path.join(outside, 'exclude')), false);
+});
+
 test("merged instruction files give back the user's text exactly, and Codex's override carries the repo's AGENTS.md", () => {
   const block = renderAgentsMd({ bot: { name: 'Repo Bot', slug: 'repo-bot', adopted: true, workspaceRoot: '/work/repo' }, settings: {}, botsRoot: '/bots' });
   for (const own of ['', 'my notes\n', '# Mine\n\nline\n']) assert.equal(stripManaged(mergeManaged(own, block)), own || '');

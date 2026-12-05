@@ -29,11 +29,12 @@ export type FixtureRequest = {
 export interface FixtureThread {
   id: string; projectId: string; title: string; status: string; activeRunId: string | null; latestRunId: string | null;
   modelSelection: FixtureModel; runtimeMode: string; pendingRuntimeRequest: { id: string; kind: string; blocking: boolean } | null;
-  latestVisibleMessage: null; latestRunCompletedAt: string | null; latestUserMessageAt: string;
+  latestVisibleMessage: null | { id: string; role: string; text: string; updatedAt: string }; latestRunCompletedAt: string | null; latestUserMessageAt: string;
   lineage: { parentThreadId: string | null; relationshipToParent: string | null; rootThreadId: string; sideChat?: boolean };
   archivedAt: string | null; settledOverride: string | null; settledAt: string | null; unsettledAt: string | null;
   snoozedUntil: string | null; autoSettleDisabledAt: string | null; lastVisitedAt: string; createdAt: string; updatedAt: string;
   activityRunStatus?: string | null; latestRunStartedAt?: string;
+  tags?: string[]; pinnedAt?: string | null; // fork: Kinbot's chats
   pullRequests?: { host: string; repository: string; number: number; url: string; source: string; snapshot: { state: string; title: string }; watch: null }[];
 }
 export type FixtureRun = {
@@ -79,7 +80,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms or work.');
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'chats'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work or chats.');
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;

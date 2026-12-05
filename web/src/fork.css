@@ -44,8 +44,6 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
-
-  --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
@@ -74,6 +72,9 @@
   --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
   --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
   --on-bot: #0b0d10;
+
+  /* Motion: one easing for most things (Guide · Foundations). */
+  --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Shimmer: the sweep's base and highlight for skeletons. */
   --shimmer-base: var(--fill-1);
@@ -124,4 +125,32 @@
   border-radius: var(--radius-sm);
   background-color: var(--shimmer-base);
   --shimmer-color: var(--shimmer-hl);
+}
+
+/* ---- Sidebar (delivery 3): opening reveals names left to right; the faces stay put. ---- */
+@keyframes kin-sidebar-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes kin-peek-in {
+  from {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-sidebar.kin-sidebar-enter {
+    animation: kin-sidebar-reveal 240ms var(--ease-kin);
+  }
+  .compact-sidebar.kin-sidebar-enter {
+    animation: kin-sidebar-reveal 180ms var(--ease-kin) reverse;
+    animation-direction: normal;
+  }
+  .kin-peek {
+    animation: kin-peek-in 160ms var(--ease-kin);
+  }
 }

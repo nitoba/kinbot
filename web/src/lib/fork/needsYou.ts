@@ -277,7 +277,8 @@ const retryDelay = (failures: number) => Math.min(2_000 * 2 ** (failures - 1), 3
 
 /**
  * Fetches each root's thread family once. A root counts as loaded only after its fetch succeeded: one that failed is
- * fetched again, after a delay that grows with the failures, by calling `retry` (which should run `sync` again).
+ * fetched again after a delay that grows with that root's own failures, by calling `retry` (which should run `sync`
+ * again). Another root arriving, leaving or succeeding never shortens or resets a failing root's wait.
  * `sync` is called whenever the wanted roots change; `reset` forgets everything (a reconnect); `stop` ends the retries.
  */
 export function createFamilyLoader({
@@ -292,28 +293,35 @@ export function createFamilyLoader({
 }) {
   const loaded = new Set<string>();
   const loading = new Set<string>();
-  let failures = 0;
+  /** Per root: how many fetches failed in a row, and the timer to the next try (the root waits until it fires). */
+  const failures = new Map<string, number>();
+  const waiting = new Map<string, ReturnType<typeof setTimeout>>();
   let generation = 0;
-  let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
-  const clear = () => {
-    if (timer) clearTimeout(timer);
-    timer = null;
+  const forget = (id: string) => {
+    failures.delete(id);
+    clearTimeout(waiting.get(id));
+    waiting.delete(id);
   };
-  function later() {
-    if (timer || stopped) return;
-    failures += 1;
-    timer = setTimeout(() => {
-      timer = null;
-      retry();
-    }, delay(failures));
+  function failed(id: string) {
+    const count = (failures.get(id) ?? 0) + 1;
+    failures.set(id, count);
+    if (stopped) return;
+    waiting.set(
+      id,
+      setTimeout(() => {
+        waiting.delete(id);
+        retry();
+      }, delay(count)),
+    );
   }
   return {
     sync(wanted: readonly string[]) {
       const current = new Set(wanted);
       for (const id of loaded) if (!current.has(id)) loaded.delete(id);
+      for (const id of failures.keys()) if (!current.has(id)) forget(id);
       for (const id of current) {
-        if (loaded.has(id) || loading.has(id)) continue;
+        if (loaded.has(id) || loading.has(id) || waiting.has(id)) continue;
         loading.add(id);
         const mine = generation;
         void load(id)
@@ -323,8 +331,8 @@ export function createFamilyLoader({
             loading.delete(id);
             if (ok) {
               loaded.add(id);
-              failures = 0;
-            } else later();
+              forget(id);
+            } else failed(id);
           });
       }
     },
@@ -332,12 +340,11 @@ export function createFamilyLoader({
       generation += 1;
       loaded.clear();
       loading.clear();
-      failures = 0;
-      clear();
+      for (const id of failures.keys()) forget(id);
     },
     stop() {
       stopped = true;
-      clear();
+      for (const id of failures.keys()) forget(id);
     },
   };
 }

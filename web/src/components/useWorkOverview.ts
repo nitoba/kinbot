@@ -5,7 +5,8 @@ import { environmentT3, threadKey, threadTarget } from "../lib/t3";
 import type { Machine, Subagent, ThreadShell } from "../lib/types";
 import { recentWork, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY, type RoutineOrigin, type WorkRow } from "../lib/workOverview";
 import { isWorkflowStep } from "../lib/workflowSteps";
-import { addNeedsRoots, createFamilyLoader, requestKindOf, workFacts } from "../lib/fork/needsYou"; // fork
+import { addNeedsRoots, requestKindOf, workFacts } from "../lib/fork/needsYou"; // fork
+import { useFamilyLoader } from "../lib/fork/useFamilyLoader"; // fork
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
@@ -165,15 +166,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
   }, [roster, origins, bots, local, rooms]);
 
   const familyIds = [...roots.keys()].sort().join("\n");
-  // fork: a root's family is fetched until it arrives, then not again; a reconnect fetches them all again.
-  const [familyRetry, setFamilyRetry] = useState(0);
-  const families = useRef<ReturnType<typeof createFamilyLoader> | null>(null);
-  families.current ??= createFamilyLoader({ load: loadThreadFamily, retry: () => setFamilyRetry((count) => count + 1) });
-  useEffect(() => () => families.current?.stop(), []);
-  useEffect(() => {
-    if (connection !== "open") { families.current?.reset(); return; }
-    families.current?.sync(familyIds ? familyIds.split("\n") : []);
-  }, [connection, familyIds, familyRetry]);
+  useFamilyLoader(loadThreadFamily, connection === "open", familyIds); // fork: a root's family is fetched until it arrives; a reconnect fetches them all again
 
   const ownerOf = (id: string) => workOwner(id, ancestry, roots);
   const routes = new Map(machines.map((machine) => [machine.environmentId, machine.route]));

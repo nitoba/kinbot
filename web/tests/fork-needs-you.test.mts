@@ -451,6 +451,54 @@ test("a failed root is not marked loaded, and a family fetch that is still runni
   loader.stop();
 });
 
+test("each root backs off on its own failures: other roots changing or succeeding never reset a failing one", async () => {
+  const waits: number[] = [];
+  let retries = 0;
+  const calls: string[] = [];
+  const loader = createFamilyLoader({
+    load: async (id) => (calls.push(id), id !== "b"),
+    retry: () => void (retries += 1),
+    delay: (failures) => (waits.push(failures), 2),
+  });
+  loader.sync(["a", "b"]);
+  await settle();
+  assert.deepEqual(waits, [1], "b failed once");
+  assert.equal(retries, 1);
+  loader.sync(["a", "b", "c"]); // a new root arrives and succeeds; b's retry is due
+  await settle();
+  assert.deepEqual(waits, [1, 2], "b's second failure waits as a second failure, not as a first");
+  loader.sync(["a", "b", "c", "d"]);
+  await settle();
+  assert.deepEqual(waits, [1, 2, 3], "and a third: d's success changed nothing about b");
+  assert.deepEqual(
+    calls.filter((id) => id !== "b"),
+    ["a", "c", "d"],
+    "the roots that loaded are not fetched again",
+  );
+  loader.sync(["a", "c"]);
+  loader.sync(["a", "b", "c"]);
+  await settle();
+  assert.deepEqual(waits, [1, 2, 3, 1], "a root that left and came back starts over");
+  loader.stop();
+});
+
+test("a root that is waiting out its backoff is not fetched by another root's sync", async () => {
+  const calls: string[] = [];
+  let retries = 0;
+  const loader = createFamilyLoader({
+    load: async (id) => (calls.push(id), id !== "b"),
+    retry: () => void (retries += 1),
+    delay: () => 60_000,
+  });
+  loader.sync(["a", "b"]);
+  await settle();
+  loader.sync(["a", "b", "c"]);
+  await settle();
+  assert.deepEqual(calls, ["a", "b", "c"], "b waits for its own timer, c is fetched at once");
+  assert.equal(retries, 0);
+  loader.stop();
+});
+
 const linked = (kind: string | null): WorkRow => ({
   ...needs("linked", ago(MIN), { request: { kind: "linked" } }),
   requestKind: requestKindOf(kind),

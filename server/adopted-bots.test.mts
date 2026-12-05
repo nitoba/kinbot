@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
-  archiveAdoptedData, excludePattern, excludePatterns, gitRepo, mergeJsonFile, planAdoption, readAdopted, registerAdopted,
+  archiveAdoptedData, createAdoptedData, excludePattern, excludePatterns, gitRepo, mergeJsonFile, planAdoption, readAdopted, registerAdopted,
   projectAgentsMd, stripManaged, undoAdoptionFiles, unregisterAdopted, withProjectAgents, writeExcludeBlock, type AdoptedBot,
 } from './adopted-bots.mts';
 import { createMainBotRegistry } from './main-bot.mts';
@@ -199,6 +199,20 @@ test('the exclude block is replaced in place and removed without touching other 
   const { removeExcludeBlock } = await import('./adopted-bots.mts');
   await removeExcludeBlock(file, 'a');
   assert.equal(await readFile(file, 'utf8'), '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n');
+});
+
+// fork: planAdoption refuses a .bot already there, but one planted before the first files are written (or a
+// .bot/memory link) must not carry those writes out of the project.
+test("an adopted bot's first files are never written through a planted .bot or .bot/memory link", async (t) => {
+  const dir = await tempDir(t, 'adopt-data-');
+  const outside = await tempDir(t, 'adopt-outside-');
+  for (const at of [path.join(dir, '.bot'), path.join(dir, '.bot', 'memory')]) {
+    await mkdir(path.dirname(at), { recursive: true });
+    await symlink(outside, at);
+    await assert.rejects(createAdoptedData(dir, 'App Keeper'), { code: 'EUNSAFEPATH' });
+    for (const file of ['MEMORY.md', 'log.md', 'memory', 'library']) assert.equal(existsSync(path.join(outside, file)), false, `${at}: ${file}`);
+    await rm(path.join(dir, '.bot'), { recursive: true });
+  }
 });
 
 test("merged instruction files give back the user's text exactly, and Codex's override carries the repo's AGENTS.md", () => {

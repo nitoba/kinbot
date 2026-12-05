@@ -1380,6 +1380,17 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     assert.equal((await setLevel('alpha', 'ask-first')).status, 200);
     finalLevel = 'ask-first';
 
+    // The main conversation is reopened by the gateway too (mode first), and a drifted thread is repaired by `ensure` before the app sends.
+    await rpc.dispatch({ type: 'thread.archive', threadId: 'thread-alpha' });
+    assert.equal((await fixture.request('/api/bots/alpha/chats/thread-alpha/reopen', 'POST')).status, 200);
+    assert.deepEqual((await commandsFor('thread-alpha')).slice(-3).map((command) => [command.type, command.runtimeMode ?? null]), [['thread.archive', null], ['thread.runtime-mode.set', 'approval-required'], ['thread.unarchive', null]], 'the main conversation: mode first, then unarchive');
+    await rpc.dispatch({ type: 'thread.runtime-mode.set', threadId: 'thread-alpha', runtimeMode: 'full-access' });
+    assert.equal((await fixture.request('/api/bots/alpha/chats/thread-alpha/ensure', 'POST')).status, 200);
+    assert.equal((await modes())['thread-alpha'], 'approval-required', 'a drifted thread is put back by ensure');
+    assert.equal((await fixture.request('/api/bots/alpha/chats/thread-user-own/ensure', 'POST')).status, 404, 'the user\'s own thread is not the bot\'s');
+    assert.equal((await levels()).alpha, 'ask-first');
+    assert.equal(((await fixture.request('/api/bots')).body.bots as Json[]).some((bot) => bot.accessPending), false, 'nothing is pending');
+
     // A bot that edits its own bot.json gets nothing from it.
     const botJson = path.join(fixture.root, 'bots/gamma/.bot/bot.json');
     await writeFile(botJson, JSON.stringify({ ...JSON.parse(await readFile(botJson, 'utf8')), accessLevel: 'full-access' }, null, 2));

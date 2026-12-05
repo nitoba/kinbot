@@ -217,9 +217,10 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
             <ChevronLeft size={24} />
           </IconButton>
         )}
-        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching, "aria-label": `${identity.name}${statusText ? `, ${statusText}` : ""}, switch chat` })} className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover" title={switcher ? "Switch chat" : "View conversation details"}>
+        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })} className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover" title={switcher ? "Switch chat" : "View conversation details"}>
           <ActivityAvatar threadId={threadId} status={status} shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={onBack ? 26 : 24} />
           <span className="chat-title-text min-w-0"><span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]"><span className="truncate">{identity.name}</span>{threadId && threadTarget(threadId).environmentId && <MachineBadge environmentId={threadTarget(threadId).environmentId!} />}</span>{statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}</span>
+          {switcher && <span className="sr-only">, switch chat</span>}{/* fork: the name says what the button does, after all the visible text */}
         </button>
         <div className="pointer-events-auto absolute right-3 flex gap-1">
           <IconButton className="chat-computer" title="Open computer" onClick={() => openDialog({ kind: "computer", slug: bot.slug })}>

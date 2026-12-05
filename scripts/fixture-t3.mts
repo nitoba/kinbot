@@ -130,6 +130,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    // fork: a project opened on a folder that holds the Bots folder (like the home folder) must never become a Bot.
+    projects.push({ id: 'project-home', title: 'Home', workspaceRoot: root, defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
     for (const [id, title] of [['thread-app-1', 'Fix the sample login form'], ['thread-app-2', 'Sample release notes']]) {
       threads.push({ ...makeThread('alpha'), id, projectId: 'project-app', title, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } });
     }

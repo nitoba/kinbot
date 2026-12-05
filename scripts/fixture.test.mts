@@ -1439,3 +1439,17 @@ test('the gateway never writes through a link a Bot planted in its own folder', 
     assert.equal(existsSync(path.join(outside, 'settings.json')), false, 'nothing is written into the linked folder');
   } finally { await fixture.close(); }
 });
+
+// fork: a Bot can write its own folder, so a project folder that holds the Bots folder (and the gateway's
+// .botapp: access levels, settings, the session secret) can't become one.
+test('a T3 project whose folder holds the Bots folder is never offered or adopted', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.equal((listed.body.projects as Json[]).some((project) => project.id === 'project-home'), false);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-home', name: 'Home Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.equal(existsSync(path.join(fixture.root, '.bot')), false, 'a refused adoption leaves nothing behind');
+  } finally { await fixture.close(); }
+});

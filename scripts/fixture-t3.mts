@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -85,7 +85,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : SAMPLES;
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' ? ACCESS_SAMPLES : SAMPLES; // fork: per-bot-access
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -226,8 +226,11 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const latest = scenario === 'latest-t3' ? seedLatestT3({ threads, items, runs, projects, model: MODEL, stamp: STAMP }) : null;
   const avatars = scenario === 'avatars' ? seedAvatars({ threads, items, runs, model: MODEL }) : null;
   const activity = scenario === 'activity' ? seedActivity({ threads, items, runs, model: MODEL }) : null;
+  // fork: the Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
+  for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
+  const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work;
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou;
   const receipts = new Map<string, { sequence: number }>();
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;

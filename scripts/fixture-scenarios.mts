@@ -7,7 +7,7 @@ import { RICH_MESSAGES } from './fixture-rich-content.mts';
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
 export type FixtureModel = { instanceId: string; model: string };
-export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string };
+export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string; accessLevel?: string /* fork */ };
 export type FixtureOption = { label: string; value?: string; description?: string };
 export type FixtureQuestion = {
   id: string; question: string; header?: string; options: FixtureOption[];
@@ -80,7 +80,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'chats'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work or chats.');
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'chats', 'needs-you', 'per-bot-access'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, chats, needs-you or per-bot-access.');
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -833,3 +833,66 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
     },
   } satisfies FixtureInteractions & { tasks: unknown[]; subagents: unknown };
 }
+
+// fork: the Needs you page (delivery 4). Alpha asks to run a command, Beta asks a question, Gamma's run failed,
+// and Alpha's "Backups" chat asks to delete files: the four kinds of thing that wait on someone. Beta also has
+// a chat that is still working, for the all-clear screen. Answering a request resolves it, like the work scenario.
+export function seedNeedsYou({ threads, items, runs, model }: {
+  threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+}) {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const byId = (id: string) => threads.find((thread) => thread.id === id)!;
+  const present = (thread: FixtureThread, title: string, status: string, minutes: number) => {
+    const at = ago(minutes);
+    const live = status === 'running' || status === 'waiting';
+    const run = { id: `run-${thread.id}`, ordinal: 1, status, requestedAt: at, startedAt: at, completedAt: live ? null : at, modelSelection: model };
+    Object.assign(thread, { title, status, latestRunId: run.id, activeRunId: live ? run.id : null, latestRunStartedAt: at, latestRunCompletedAt: run.completedAt, updatedAt: at });
+    runs.set(thread.id, [run]);
+    return run;
+  };
+  const chat = (id: string, bot: string, title: string) => {
+    const thread: FixtureThread = { ...byId(`thread-${bot}`), id, title, tags: ['kinbot:chat'], pendingRuntimeRequest: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } };
+    threads.push(thread);
+    items.set(id, []);
+    return thread;
+  };
+  const requests = new Map<string, FixtureRequest[]>();
+  const ask = (thread: FixtureThread, title: string, minutes: number, kind: string, extra: Partial<FixtureItem>) => {
+    const run = present(thread, title, 'waiting', minutes);
+    const request = { id: `request-${thread.id}`, kind, status: 'pending', responseCapability: { type: 'live' }, createdAt: run.startedAt, resolvedAt: null };
+    thread.pendingRuntimeRequest = { id: request.id, kind, blocking: true };
+    requests.set(thread.id, [request]);
+    items.get(thread.id)!.push({ id: `card-${thread.id}`, threadId: thread.id, runId: run.id, ordinal: 10, type: kind === 'user_input' ? 'user_input_request' : 'approval_request', status: 'waiting', startedAt: run.startedAt, updatedAt: run.startedAt, completedAt: null, requestId: request.id, ...extra });
+  };
+  const options = [{ decision: 'accept', label: 'Approve and run' }, { decision: 'decline', label: 'Decline' }];
+  ask(byId('thread-alpha'), 'Production server', 2, 'command', { requestKind: 'command', title: 'Run a command on prod', reason: 'Reverts only the pool line. The app reloads without a restart.', prompt: 'git revert a3f9c21 --no-edit && deploy --hot prod', options });
+  ask(byId('thread-beta'), 'Login refactor', 60, 'user_input', { questions: [{ id: 'library', question: 'Which session library?', options: [{ label: 'iron-session' }, { label: 'lucia' }, { label: 'auth.js' }], allowCustomAnswer: false }] });
+  ask(chat('thread-chat-backups', 'alpha', 'Backups'), 'Backups', 18, 'file-change', { requestKind: 'file-change', title: 'Delete old backup snapshots', prompt: 'rm 14 snapshots · frees 140 GB', options });
+  present(byId('thread-gamma'), 'Weekly health summary', 'failed', 3 * 60);
+  present(chat('thread-chat-papers', 'beta', 'Reading 12 papers'), 'Reading 12 papers', 'running', 8);
+  const calls: { threadId: string; requestId: string; decision?: unknown }[] = [];
+  return {
+    requests, inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
+    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }): FixtureResponse | null {
+      if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
+      const thread = threads.find((entry) => entry.id === payload.threadId);
+      const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
+      if (!thread || !request || request.status !== 'pending') return { error: 'Unknown needs-you request' };
+      request.status = 'resolved';
+      thread.pendingRuntimeRequest = null;
+      present(thread, thread.title, 'completed', 0);
+      calls.push({ threadId: thread.id, requestId: request.id, decision: payload.decision });
+      return { ok: true };
+    },
+  } satisfies FixtureInteractions;
+}
+
+// fork: per-bot access. Alpha asks first, Beta has full access and Gamma follows the global default, and their threads
+// carry the matching mode. Alpha's request is waiting, so the "Always for Alpha" menu has something to raise.
+export const ACCESS_SAMPLES: FixtureSample[] = [
+  { slug: 'alpha', name: 'Alpha', shape: 'sphere', color: 'teal', primary: true, accessLevel: 'ask-first' },
+  { slug: 'beta', name: 'Beta', shape: 'clover', color: 'orange', primary: false, accessLevel: 'full-access' },
+  { slug: 'gamma', name: 'Gamma', shape: 'sparkle', color: 'purple', primary: false },
+];
+export const ACCESS_MODES: Record<string, string> = { 'ask-first': 'approval-required', 'auto-review': 'auto', 'full-access': 'full-access' };

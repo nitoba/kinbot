@@ -60,7 +60,10 @@ const working = (id: string): WorkRow => ({
   status: "Working",
   at: null,
 });
-const shell = (kind: string | null) => ({ pendingRuntimeRequest: kind ? { id: "r", kind, blocking: true } : null });
+const shell = (kind: string | null, archivedAt: string | null = null) => ({
+  pendingRuntimeRequest: kind ? { id: "r", kind, blocking: true } : null,
+  archivedAt,
+});
 
 test("approvals, questions and recent failures are what needs you; working and completed are not", () => {
   const rows = [
@@ -69,11 +72,17 @@ test("approvals, questions and recent failures are what needs you; working and c
     needs("sign-in", ago(2 * HOUR)),
     done("failed-new", "Failed", ago(3 * HOUR)),
     done("failed-old", "Failed", ago(FAILED_WINDOW + MIN)),
+    done("failed-archived", "Failed", ago(MIN)),
     done("fine", "Completed", ago(MIN)),
     done("stopped", "Cancelled", ago(MIN)),
     working("busy"),
   ];
-  const threads = { run: shell("command"), which: shell("user_input"), "sign-in": shell("auth_refresh") };
+  const threads = {
+    run: shell("command"),
+    which: shell("user_input"),
+    "sign-in": shell("auth_refresh"),
+    "failed-archived": shell(null, ago(MIN)),
+  };
   const items = needsItems(rows, threads, NOW);
   assert.deepEqual(
     items.map((item) => [item.id, item.kind]),

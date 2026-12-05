@@ -45,7 +45,7 @@ function requestKind(thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefi
  */
 export function needsItems(
   rows: readonly WorkRow[],
-  threads: Record<string, Pick<ThreadShell, "pendingRuntimeRequest"> | undefined>,
+  threads: Record<string, Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt"> | undefined>,
   now: number,
 ): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
@@ -63,7 +63,13 @@ export function needsItems(
         },
       ];
     }
-    if (row.group === "done" && row.status === "Failed" && Date.parse(row.at) >= now - FAILED_WINDOW) {
+    // An archived thread was put away on purpose: its old failure is not waiting on anyone.
+    if (
+      row.group === "done" &&
+      row.status === "Failed" &&
+      !threads[row.id]?.archivedAt &&
+      Date.parse(row.at) >= now - FAILED_WINDOW
+    ) {
       return [
         { id: row.id, bot: row.bot, kind: "failed", thread: row.title, at: row.at, requestId: null, inApp: row.inApp },
       ];

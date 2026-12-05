@@ -232,7 +232,7 @@ function FullAccessConfirm({ bot, onClose, onConfirm }: { bot: Bot; onClose: () 
 
 function Block({ title, items, warn }: { title: string; items: string[]; warn?: boolean }) {
   return (
-    <div className={clsx("rounded-xl px-3 py-2.5", warn ? "bg-warn-bg" : "bg-card")}>
+    <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>
       <div className={clsx("mb-1 text-[12.5px] font-medium", warn && "text-warn-text")}>{title}</div>
       <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
         {items.map((item) => (
@@ -274,12 +274,12 @@ function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unkno
       level === "full-access"
         ? {
             label: `Give ${bot.name} full access…`,
-            detail: `${bot.name} stops asking. Your Always Ask rules still apply.`,
+            detail: "Always Ask rules still apply",
             onSelect: () => access.setConfirming(true),
           }
         : {
             label: `${ACCESS_LABEL[level]} for ${bot.name}`,
-            detail: ACCESS_DESCRIPTION[level],
+            detail: "Safe actions go through",
             onSelect: () => void access.apply(level),
           },
     ),

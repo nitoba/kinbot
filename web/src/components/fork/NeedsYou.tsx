@@ -114,7 +114,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       )}
     >
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all} />
-      <div role="tablist" aria-label="Filter" className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-2">
+      <div role="tablist" aria-label="Filter" className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
         {NEEDS_FILTERS.map(({ id, label }) => (
           <button
             key={id}

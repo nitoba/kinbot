@@ -8,7 +8,7 @@ import {
   addChatRoots,
   addNeedsRoots,
   addRoomRoots,
-  familiesToLoad,
+  createFamilyLoader,
   FAILED_WINDOW,
   filterNeeds,
   groupNeeds,
@@ -19,7 +19,9 @@ import {
   needsKey,
   needsOrder,
   requestInfo,
+  requestKindOf,
   stepSelection,
+  waitingKind,
   workFacts,
   type KeyLike,
 } from "../src/lib/fork/needsYou.ts";
@@ -391,15 +393,86 @@ test("a room member's approval reaches Needs you: its thread is a work root of t
   assert.deepEqual([...all.keys()].toSorted(), ["chat", "room-atlas", "room-dev"]);
 });
 
-test("only a root that is new gets its family fetched; a reconnect fetches them all again", () => {
-  const loaded = new Set<string>();
-  assert.deepEqual(familiesToLoad(loaded, ["a", "b"]), ["a", "b"]);
-  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["c"], "one root added: only that one");
-  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), []);
-  assert.deepEqual(familiesToLoad(loaded, ["b", "c"]), [], "a root leaving fetches nothing");
-  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["a"], "and is fetched again if it returns");
-  loaded.clear();
-  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["a", "b", "c"], "after a reconnect");
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("a root's family is fetched until it arrives, then not again; a reconnect fetches them all again", async () => {
+  const fetched: string[] = [];
+  const failing = new Set<string>();
+  let wanted = ["a", "b"];
+  const loader = createFamilyLoader({
+    load: async (id) => (fetched.push(id), !failing.has(id)),
+    retry: () => loader.sync(wanted),
+    delay: () => 1,
+  });
+  failing.add("b");
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched.toSorted(), ["a", "b", "b"], "b failed and was tried again by itself");
+  fetched.length = 0;
+  failing.clear();
+  await settle();
+  assert.deepEqual(fetched, ["b"], "retries go on until it works");
+  fetched.length = 0;
+  wanted = ["a", "b", "c"];
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched, ["c"], "one root added: only that one");
+  fetched.length = 0;
+  loader.sync(["b", "c"]);
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched, ["a"], "a root that left and came back is fetched again");
+  fetched.length = 0;
+  loader.reset();
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched.toSorted(), ["a", "b", "c"], "after a reconnect");
+  loader.stop();
+});
+
+test("a failed root is not marked loaded, and a family fetch that is still running isn't started twice", async () => {
+  let release!: (ok: boolean) => void;
+  const calls: string[] = [];
+  const loader = createFamilyLoader({
+    load: (id) => (calls.push(id), new Promise<boolean>((resolve) => (release = resolve))),
+    retry: () => loader.sync(["a"]),
+    delay: () => 1,
+  });
+  loader.sync(["a"]);
+  loader.sync(["a"]);
+  assert.deepEqual(calls, ["a"]);
+  release(false);
+  await settle();
+  assert.deepEqual(calls, ["a", "a"], "retried after the failure");
+  release(true);
+  await settle();
+  loader.sync(["a"]);
+  assert.deepEqual(calls, ["a", "a"], "loaded now");
+  loader.stop();
+});
+
+const linked = (kind: string | null): WorkRow => ({
+  ...needs("linked", ago(MIN), { request: { kind: "linked" } }),
+  requestKind: requestKindOf(kind),
+});
+const kindsOf = (rows: WorkRow[]) => needsItems(rows, NOW).map((entry) => entry.kind);
+
+test("a linked approval keeps its kind; a question or an unknown kind stays a question", () => {
+  assert.deepEqual(kindsOf([linked("command")]), ["approval"]);
+  assert.deepEqual(kindsOf([linked("user_input")]), ["question"]);
+  assert.deepEqual(kindsOf([linked(null)]), ["question"], "the other machine didn't say");
+  assert.deepEqual(waitingKind(new Map()), undefined);
+  assert.deepEqual(waitingKind(new Map([["r1", "user_input"]])), { kind: "user_input" });
+  assert.deepEqual(
+    waitingKind(
+      new Map([
+        ["r1", "user_input"],
+        ["r2", "file-change"],
+      ]),
+    ),
+    { kind: "file-change" },
+    "an approval among the requests wins",
+  );
 });
 
 // Navigation reads app types, so it is bundled the way the other tests do rather than imported as source.

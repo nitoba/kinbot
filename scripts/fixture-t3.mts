@@ -458,7 +458,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if (scenario === 'chats' && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');

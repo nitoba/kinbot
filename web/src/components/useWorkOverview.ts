@@ -5,6 +5,7 @@ import { environmentT3, threadKey, threadTarget } from "../lib/t3";
 import type { Machine, Subagent, ThreadShell } from "../lib/types";
 import { recentWork, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY, type RoutineOrigin, type WorkRow } from "../lib/workOverview";
 import { isWorkflowStep } from "../lib/workflowSteps";
+import { addChatRoots } from "../lib/fork/needsYou"; // fork
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
@@ -158,8 +159,9 @@ export function useWorkOverview(open: boolean): WorkRow[] {
       const bot = roster.unbound.get(routine.taskId);
       if (bot && !next.has(id)) next.set(id, bot);
     }
+    addChatRoots(next, Object.values(bots), local); // fork: a bot's chats are work roots too
     return next;
-  }, [roster, origins]);
+  }, [roster, origins, bots, local]);
 
   const familyIds = [...roots.keys()].sort().join("\n");
   useEffect(() => {

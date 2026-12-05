@@ -1,0 +1,224 @@
+// fork: the "Needs you" page (delivery 4; "04 · Needs you" in docs/design). What is waiting on the user across
+// every bot: approvals, questions, and work that failed. It reads Threebot's Work overview (workState's `needs`
+// group and its failed outcomes) and adds only the sorting, grouping and keys. Nothing here touches the store.
+import { isBotChat, type ChatThread } from "./chats.ts";
+import { requestQuestions } from "../runtimeRequests.ts";
+import type { Bot, ThreadShell, TurnItem } from "../types.ts";
+import type { WorkRow } from "../workOverview.ts";
+
+export type NeedsKind = "approval" | "question" | "failed";
+export type NeedsFilter = "all" | NeedsKind;
+export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "approval", label: "Approvals" },
+  { id: "question", label: "Questions" },
+  { id: "failed", label: "Failed" },
+];
+
+const DAY = 86_400_000;
+/** A failure older than this is history, not something waiting on you. */
+export const FAILED_WINDOW = 7 * DAY;
+
+export type NeedsItem = {
+  /** The thread the item belongs to (its id in the store). */
+  id: string;
+  bot: Bot;
+  kind: NeedsKind;
+  /** The thread's title: where the bot is asking. */
+  thread: string;
+  at: string;
+  /** The runtime request to answer, when it is on this machine. */
+  requestId: string | null;
+  /** Opens in the app; false for work that only exists on another machine. */
+  inApp: boolean;
+};
+
+/** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
+function requestKind(thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefined): "approval" | "question" {
+  const kind = thread?.pendingRuntimeRequest?.kind;
+  return !kind || kind === "user_input" || kind === "auth_refresh" ? "question" : "approval";
+}
+
+/**
+ * The Work overview's rows that block a bot: everything in its `needs` group, plus runs that failed in the
+ * last week. Newest first. Working and completed rows are not here.
+ */
+export function needsItems(
+  rows: readonly WorkRow[],
+  threads: Record<string, Pick<ThreadShell, "pendingRuntimeRequest"> | undefined>,
+  now: number,
+): NeedsItem[] {
+  const items = rows.flatMap<NeedsItem>((row) => {
+    if (row.group === "needs") {
+      const inline = row.request.kind === "inline";
+      return [
+        {
+          id: row.id,
+          bot: row.bot,
+          kind: inline ? requestKind(threads[row.id]) : "question",
+          thread: row.title,
+          at: row.at,
+          requestId: row.request.kind === "inline" ? row.request.id : null,
+          inApp: row.inApp,
+        },
+      ];
+    }
+    if (row.group === "done" && row.status === "Failed" && Date.parse(row.at) >= now - FAILED_WINDOW) {
+      return [
+        { id: row.id, bot: row.bot, kind: "failed", thread: row.title, at: row.at, requestId: null, inApp: row.inApp },
+      ];
+    }
+    return [];
+  });
+  return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
+  const count = (kind: NeedsKind) => items.filter((item) => item.kind === kind).length;
+  return { all: items.length, approval: count("approval"), question: count("question"), failed: count("failed") };
+}
+
+export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {
+  return filter === "all" ? [...items] : items.filter((item) => item.kind === filter);
+}
+
+export type NeedsGroup = { id: "today" | "earlier"; label: string; items: NeedsItem[] };
+
+/** Today first, then everything older. Empty groups are left out. */
+export function groupNeeds(items: readonly NeedsItem[], now: number): NeedsGroup[] {
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = items.filter((item) => Date.parse(item.at) >= startOfToday.getTime());
+  const earlier = items.filter((item) => Date.parse(item.at) < startOfToday.getTime());
+  return (
+    [
+      { id: "today", label: "Today", items: today },
+      { id: "earlier", label: "Earlier", items: earlier },
+    ] satisfies NeedsGroup[]
+  ).filter((group) => group.items.length > 0);
+}
+
+/** The order the keys walk: the groups' items top to bottom. */
+export const needsOrder = (groups: readonly NeedsGroup[]) => groups.flatMap((group) => group.items);
+
+/** The item to select after the list changes: the same one, else the one that took its place, else the first. */
+export function keepSelection(order: readonly NeedsItem[], previous: readonly NeedsItem[], selected: string | null) {
+  if (selected && order.some((item) => item.id === selected)) return selected;
+  const index = previous.findIndex((item) => item.id === selected);
+  return (order[Math.min(Math.max(index, 0), order.length - 1)] ?? null)?.id ?? null;
+}
+
+// ---- Keys ----
+
+export type NeedsKey = "next" | "previous" | "open" | "back";
+export type KeyLike = {
+  key: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  defaultPrevented?: boolean;
+  /** A DOM event's target, or a stand-in with the same few fields. */
+  target?: object | null;
+};
+type KeyTarget = { tagName?: string; isContentEditable?: boolean; getAttribute?: (name: string) => string | null };
+
+const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const ACTIVATES = new Set(["BUTTON", "A", "SUMMARY"]);
+
+/**
+ * J and K move, Enter opens, Escape goes back. Keys do nothing while someone is typing, with a modifier held,
+ * after something else handled them, or (Enter) on a button or link, which Enter already activates.
+ */
+export function needsKey(event: KeyLike): NeedsKey | null {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
+  const target = event.target as KeyTarget | null | undefined;
+  const tag = target?.tagName?.toUpperCase();
+  if ((tag && TYPING.has(tag)) || target?.isContentEditable) return null;
+  const role = target?.getAttribute?.("role");
+  switch (event.key) {
+    case "j":
+    case "J":
+      return "next";
+    case "k":
+    case "K":
+      return "previous";
+    case "Enter":
+      // A list row is a button, but Enter on it opens, like on the page's blank space.
+      return (tag && ACTIVATES.has(tag) && role !== "option") || role === "button" || role === "menuitem"
+        ? null
+        : "open";
+    case "Escape":
+      return "back";
+    default:
+      return null;
+  }
+}
+
+/** The id J or K lands on, never past either end. */
+export function stepSelection(order: readonly NeedsItem[], selected: string | null, key: "next" | "previous") {
+  if (!order.length) return null;
+  const index = order.findIndex((item) => item.id === selected);
+  if (index === -1) return order[key === "next" ? 0 : order.length - 1].id;
+  return order[Math.min(Math.max(index + (key === "next" ? 1 : -1), 0), order.length - 1)].id;
+}
+
+// ---- What a request says ----
+
+export type RequestInfo = { title: string; detail: string };
+
+const KIND_LABEL: Record<string, string> = {
+  command: "Run a command",
+  "file-change": "Change files",
+  "file-read": "Read files",
+  permission: "Use a tool",
+  "mcp-elicitation": "Use a connected app",
+};
+
+const sameRequest = (item: TurnItem, requestId: string) =>
+  typeof item.requestId === "string" &&
+  (item.requestId === requestId || item.requestId.endsWith(requestId) || requestId.endsWith(item.requestId));
+
+const first = (text: unknown) =>
+  typeof text === "string" ? (text.split("\n").find((line) => line.trim()) ?? "").trim() : "";
+
+/** A one-line title and a short detail for a pending request, from the thread's loaded items. */
+export function requestInfo(
+  items: Record<string, TurnItem> | undefined,
+  requestId: string | null,
+): RequestInfo | undefined {
+  if (!items || !requestId) return undefined;
+  const item = Object.values(items).find((candidate) => sameRequest(candidate, requestId));
+  if (!item) return undefined;
+  if (item.type === "approval_request") {
+    return {
+      title: item.title || KIND_LABEL[item.requestKind] || "Approve this action?",
+      detail: first(item.prompt) || first(item.reason),
+    };
+  }
+  if (item.type === "user_input_request") {
+    const [question] = requestQuestions(item.questions);
+    if (!question) return undefined;
+    const options = question.options.map((option) => option.label);
+    return {
+      title: question.question,
+      detail: options.length
+        ? `${options.length} option${options.length === 1 ? "" : "s"} · ${options.slice(0, 3).join(", ")}${options.length > 3 ? "…" : ""}`
+        : "Needs your answer",
+    };
+  }
+  return undefined;
+}
+
+// ---- Where things belong ----
+
+/**
+ * The bot's chats, as work roots: a chat is a top-level thread of the bot's project, so the Work overview
+ * would not find its owner by lineage. Without this a chat's approval would never reach Needs you.
+ */
+export function addChatRoots(roots: Map<string, Bot>, bots: readonly Bot[], threads: Record<string, ChatThread>) {
+  for (const bot of bots) {
+    for (const thread of Object.values(threads))
+      if (isBotChat(bot, thread) && !roots.has(thread.id)) roots.set(thread.id, bot);
+  }
+  return roots;
+}

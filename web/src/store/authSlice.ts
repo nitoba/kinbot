@@ -10,7 +10,7 @@ import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { refreshBots, refreshRoutineAlerts, subscribeTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell } from "./threadsSlice";
-import { openBotMap, openWork } from "./uiSlice";
+import { openBotMap, openNeeds, openWork } from "./uiSlice"; // fork: openNeeds
 
 let booted = false;
 let runtimeStarted = false;
@@ -112,6 +112,7 @@ function openRoute(bots: Bot[], historical: Bot[]) {
   if (route.get("page") === "projects" || route.get("item")) set({ page: "projects", projectItemId: /^[a-z0-9]{4,24}$/.test(route.get("item") ?? "") ? route.get("item") : null });
   else if (route.get("page") === "map") openBotMap();
   else if (route.get("page") === "work") openWork();
+  else if (route.get("page") === "needs") openNeeds(); // fork
   if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;

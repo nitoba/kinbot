@@ -145,20 +145,24 @@ export function excludePattern(prefix: string, relative: string) {
   return "/" + full.replace(/[\\*?[\]!#]/g, (c) => `\\${c}`).replace(/ $/, "\\ ");
 }
 
+// fork: the exclude file is `<git folder>/info/exclude`, and a Bot working in the repo can write the git folder, so
+// both writes are rooted there: a link at the git folder, at info/ or at the file is refused. Rooting at the git
+// folder rather than the project keeps a project in a repo's subfolder, or in a worktree, adoptable.
+const gitFolder = (exclude: string) => path.dirname(path.dirname(exclude));
+
 /** Adds (or replaces) this Bot's block in the exclude file. */
 export async function writeExcludeBlock(exclude: string, slug: string, patterns: string[]) {
   const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
   const base = removeBlock(current, slug);
   const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
-  await fs.mkdir(path.dirname(exclude), { recursive: true });
-  await fs.writeFile(exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
+  await writeInside(gitFolder(exclude), exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block); // fork
 }
 
 export async function removeExcludeBlock(exclude: string, slug: string) {
   const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
   if (current === null) return;
   const next = removeBlock(current, slug);
-  if (next !== current) await fs.writeFile(exclude, next);
+  if (next !== current) await writeInside(gitFolder(exclude), exclude, next); // fork
 }
 
 function removeBlock(text: string, slug: string) {

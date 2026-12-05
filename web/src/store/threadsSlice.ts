@@ -13,7 +13,7 @@ import {
 } from "../lib/t3";
 import { forgetRecords, readView, ROOM_VIEW_BYTES, writeView } from "../lib/threadCache";
 import { agentStatus, isProjectEnrichment } from "../lib/threadFamily";
-import { AccessNotApplied, ensureAccessBeforeSend } from "../lib/fork/sendAccess"; // fork
+import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/fork/sendAccess"; // fork
 import type { Bot, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
@@ -568,8 +568,8 @@ export async function sendMessage(slug: string, text: string, attachments: Attac
   await dispatchMessage(threadId, text, attachments, messageId, fresh);
 }
 
-async function dispatchMessage(threadId: string, text: string, attachments: Attachment[], messageId: string, fresh: boolean) {
-  await ensureAccessBeforeSend(threadId); // fork: a thread whose mode drifted from its bot's level is repaired first; if it can't be, nothing is sent
+async function dispatchMessage(threadId: string, text: string, attachments: Attachment[], messageId: string, fresh: boolean, replay = false) {
+  await ensureAccessBeforeSend(threadId, { replay }); // fork: a thread whose mode drifted from its bot's level is repaired first (a replay always asks); if it can't be, nothing is sent
   const effort = get().threads[threadId]?.modelSelection?.options?.find((o) => o.id === "effort")?.value;
   const body = effort === "ultrathink" && text && !/^ultrathink:/i.test(text) ? `Ultrathink: ${text}` : text;
   await threadClient(threadId).dispatch({
@@ -580,9 +580,16 @@ async function dispatchMessage(threadId: string, text: string, attachments: Atta
   }, { timeoutMs: 30_000 });
 }
 
+// fork: one pass at a time, and the pass that ran says what it held; a caller that joins it must not reset that.
+let outboxPass: Promise<number> | undefined;
 export async function flushPendingOutbox() {
   if (get().connection !== "open" || get().offline || navigator.onLine === false) return 0;
-  return flushOutbox((entry) => dispatchMessage(entry.threadId, entry.text, entry.attachments, entry.id, entry.fresh).catch((error) => { if (error instanceof AccessNotApplied) toast(error.message); throw error; })); // fork: a held message says why
+  return outboxPass ??= (async () => {
+    const held: AccessNotApplied[] = []; // fork: an entry whose repair failed stays queued and holds back only its own thread
+    const sent = await flushOutbox((entry) => dispatchMessage(entry.threadId, entry.text, entry.attachments, entry.id, entry.fresh, true).catch((error) => { if (error instanceof AccessNotApplied) held.push(error); throw error; }), (error) => error instanceof AccessNotApplied);
+    holdBack(held, () => void flushPendingOutbox()); // fork: says why, and tries again later
+    return sent;
+  })().finally(() => { outboxPass = undefined; });
 }
 
 export async function interrupt(threadId: string) {

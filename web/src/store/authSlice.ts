@@ -215,11 +215,11 @@ function startRuntime() {
   });
   // Event-driven updates via /api/events SSE (replaces 5s bot poll, 2s room poll, and 60s machine poll).
   startGatewayEvents({
-    onBots: () => { if (navigator.onLine !== false) void refreshBots(); },
+    onBots: () => { if (navigator.onLine !== false) void refreshBots().then(() => flushPendingOutbox()); }, // fork: a level the gateway applied may free a held message
     onRooms: resyncRooms,
     onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
     onReconnect: () => {
-      void refreshBots();
+      void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
       void loadMachines();
     },

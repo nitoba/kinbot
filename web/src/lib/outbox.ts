@@ -37,23 +37,25 @@ export function clearOutbox() {
 }
 
 let flushing: Promise<number> | undefined;
-export function flushOutbox(dispatch: (entry: OutboxEntry) => Promise<void>): Promise<number> {
-  return flushing ??= drainOutbox(dispatch).finally(() => { flushing = undefined; });
+// fork: `holds` says an error holds back only its own thread's entries; any other error still stops the pass.
+export function flushOutbox(dispatch: (entry: OutboxEntry) => Promise<void>, holds?: (error: unknown) => boolean): Promise<number> {
+  return flushing ??= drainOutbox(dispatch, holds).finally(() => { flushing = undefined; });
 }
 
-async function drainOutbox(dispatch: (entry: OutboxEntry) => Promise<void>): Promise<number> {
+async function drainOutbox(dispatch: (entry: OutboxEntry) => Promise<void>, holds?: (error: unknown) => boolean): Promise<number> {
   let sent = 0;
-  let entry = readOutbox()[0];
-  while (entry) {
+  const held = new Set<string>(); // fork: threads whose first entry is held: their later entries wait too (order per thread), the rest go on
+  for (let entry = readOutbox().find((queued) => !held.has(queued.threadId)); entry; entry = readOutbox().find((queued) => !held.has(queued.threadId))) {
     const id = entry.id;
     try {
       await dispatch(entry);
       // Re-read after the await so a new message queued during dispatch is preserved.
-      const remaining = readOutbox().filter((queued) => queued.id !== id);
-      writeOutbox(remaining);
+      writeOutbox(readOutbox().filter((queued) => queued.id !== id));
       sent++;
-      entry = remaining[0];
-    } catch { break; }
+    } catch (error) {
+      if (!holds?.(error)) break;
+      held.add(entry.threadId);
+    }
   }
   return sent;
 }

@@ -52,6 +52,8 @@ let creations: Array<{ status: number; body: unknown } | "lost">;
 let creationBodies: Array<{ threadId?: string }>;
 let messages: Array<{ threadId: string; messageId: string; mode: string | undefined }>;
 let dispatchFails: boolean;
+/** Threads whose repair the gateway refuses (502), whatever the rest answers. */
+let refusedEnsures: Set<string>;
 
 beforeEach(() => {
   mock.restoreAll();
@@ -62,6 +64,7 @@ beforeEach(() => {
   creationBodies = [];
   messages = [];
   dispatchFails = false;
+  refusedEnsures = new Set();
   useApp.setState({
     bots: { atlas },
     threads: {
@@ -116,6 +119,9 @@ beforeEach(() => {
       const answer = creations.length > 1 ? creations.shift()! : creations[0];
       if (answer === "lost") throw new TypeError("network error");
       return Response.json(answer.body, { status: answer.status });
+    }
+    if (match[1].endsWith("/ensure") && refusedEnsures.has(match[1].split("/")[2])) {
+      return Response.json({ error: "T3 refused" }, { status: 502 });
     }
     if (match[1].endsWith("/ensure") && gateway.status === 200) {
       // The gateway repaired the thread: T3's shell stream now shows the bot's mode.
@@ -304,4 +310,102 @@ test("a message queued while offline is repaired first when the outbox flushes, 
   assert.equal(await flushPendingOutbox(), 1);
   assert.deepEqual(messages, [{ threadId: "main", messageId: "queued-1", mode: "approval-required" }]);
   assert.equal(store.get("threebot.outbox.v1"), undefined);
+});
+
+function useOutboxStorage() {
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    },
+  });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: globalThis }); // toast schedules its own dismissal
+  return store;
+}
+const queued = (store: Map<string, string>) =>
+  (JSON.parse(store.get("threebot.outbox.v1") ?? "[]") as Array<{ id: string }>).map((entry) => entry.id);
+
+test("a replayed message always asks the gateway first, even when the cached level and thread agree; a live send keeps comparing", async () => {
+  const store = useOutboxStorage();
+  // After a reconnect: the cache says Full access on both the roster and the thread, the gateway saved Ask first.
+  useApp.setState((state) => ({
+    bots: { atlas: { ...atlas, accessLevel: "full-access" } },
+    threads: { ...state.threads, main: { ...state.threads.main, runtimeMode: "full-access" } },
+  }));
+  await sendMessage("atlas", "live", [], "main", "live-1");
+  assert.deepEqual(events, ["t3:message.dispatch"], "a live send compares fresh state: nothing differs, nothing to repair");
+  events.length = 0;
+  useApp.setState({ offline: true });
+  await sendMessage("atlas", "later", [], "main", "queued-1");
+  useApp.setState({ offline: false });
+  assert.equal(await flushPendingOutbox(), 1);
+  assert.deepEqual(events, ["gateway:POST /chats/main/ensure", "t3:message.dispatch"], "ensure before the dispatch");
+  assert.deepEqual(queued(store), []);
+  // A thread that isn't the bot's is still never touched on replay.
+  events.length = 0;
+  useApp.setState({ offline: true });
+  await sendMessage("atlas", "mine", [], "mine", "queued-2");
+  useApp.setState({ offline: false });
+  assert.equal(await flushPendingOutbox(), 1);
+  assert.deepEqual(events, ["t3:message.dispatch"]);
+});
+
+test("a held outbox entry doesn't block other threads, keeps its place and id, and is sent once after the repair works", async () => {
+  const store = useOutboxStorage();
+  useApp.setState({ offline: true });
+  await sendMessage("atlas", "a1", [], "main", "a-1");
+  await sendMessage("atlas", "b1", [], "chat", "b-1");
+  await sendMessage("atlas", "a2", [], "main", "a-2");
+  useApp.setState({ offline: false });
+  refusedEnsures = new Set(["main"]);
+  assert.equal(await flushPendingOutbox(), 1, "thread B drained");
+  assert.deepEqual(messages.map((message) => message.messageId), ["b-1"], "nothing reached thread A at the wrong mode");
+  assert.deepEqual(queued(store), ["a-1", "a-2"], "A's entries stayed, in order, with their ids");
+  assert.match(String(useApp.getState().toast ?? ""), /isn't applied to this chat yet/);
+  refusedEnsures = new Set();
+  assert.equal(await flushPendingOutbox(), 2);
+  assert.deepEqual(messages.map((message) => message.messageId), ["b-1", "a-1", "a-2"], "A sent once each, in order, under its own ids");
+  assert.deepEqual(queued(store), []);
+});
+
+test("a held entry is retried by itself with a backoff, until the gateway applies the level", async () => {
+  const store = useOutboxStorage();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    useApp.setState({ offline: true });
+    await sendMessage("atlas", "a1", [], "main", "a-1");
+    useApp.setState({ offline: false });
+    refusedEnsures = new Set(["main"]);
+    assert.equal(await flushPendingOutbox(), 0);
+    const settle = async () => {
+      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const attempts = () => events.filter((event) => event === "gateway:POST /chats/main/ensure").length;
+    assert.equal(attempts(), 1);
+    mock.timers.tick(4_999);
+    await settle();
+    assert.equal(attempts(), 1, "not before the first delay");
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(attempts(), 2, "after 5 s");
+    mock.timers.tick(9_999);
+    await settle();
+    assert.equal(attempts(), 2, "the next wait is longer");
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(attempts(), 3, "after 10 s more");
+    refusedEnsures = new Set();
+    mock.timers.tick(20_000);
+    await settle();
+    assert.deepEqual(messages.map((message) => message.messageId), ["a-1"], "sent once, under its own id");
+    assert.deepEqual(queued(store), []);
+    mock.timers.tick(120_000);
+    await settle();
+    assert.equal(messages.length, 1, "and no retry is left");
+  } finally {
+    mock.timers.reset();
+  }
 });

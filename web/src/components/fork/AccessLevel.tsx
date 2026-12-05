@@ -1,0 +1,308 @@
+// fork: a bot's access level (delivery 4; "07 · Settings · Permissions" and "04 · Needs you · Always menu" in
+// docs/design). The picker for the Details panel, the segmented control for Settings, and the "Always for <bot>"
+// menu on an approval card. Every one of them goes through setAccessLevel, so the saved level and the
+// threads' runtime modes never disagree.
+import { useRef, useState } from "react";
+import { clsx } from "clsx";
+import { Check, ChevronDown, Hand, ShieldCheck, Zap } from "lucide-react";
+import {
+  ACCESS_DESCRIPTION,
+  ACCESS_LABEL,
+  ACCESS_LEVELS,
+  effectiveAccessLevel,
+  globalRuntimeMode,
+  levelsAbove,
+  parseAccessLevel,
+  type AccessLevel,
+} from "../../../../shared/access-level.mts";
+import { toast, useApp } from "../../store";
+import { setAccessLevel } from "../../lib/fork/accessActions";
+import { botOfProject } from "../../lib/fork/access";
+import type { Bot } from "../../lib/types";
+import { Menu, Modal, Pill, type MenuItem } from "../ui";
+
+const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
+
+/** The bot's level, what it resolves to, and the one way to change it (Full access asks first). */
+export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
+  const settings = useApp((state) => state.settings);
+  const globalMode = globalRuntimeMode(settings);
+  const own = parseAccessLevel(bot.accessLevel) ?? null;
+  const effective = effectiveAccessLevel(own, globalMode);
+  const globalLevel = effectiveAccessLevel(null, globalMode);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  /** Saves the level. Resolves false when it didn't save. */
+  const apply = async (level: AccessLevel | null) => {
+    setBusy(true);
+    try {
+      await setAccessLevel(bot, level);
+      toast(level ? `${bot.name}: ${ACCESS_LABEL[level]}` : `${bot.name} follows the default`);
+      void onSaved?.();
+      return true;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Couldn't change the access level");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const choose = (level: AccessLevel | null) => {
+    if (busy) return;
+    if (level === "full-access" && effective !== "full-access") setConfirming(true);
+    else void apply(level);
+  };
+  const dialog = confirming ? (
+    <FullAccessConfirm
+      bot={bot}
+      onClose={() => setConfirming(false)}
+      onConfirm={() => {
+        setConfirming(false);
+        void apply("full-access");
+      }}
+    />
+  ) : null;
+  return { own, effective, globalLevel, busy, choose, apply, setConfirming, dialog };
+}
+
+/** Details panel: the three levels with what each means, and "Use default". */
+export function AccessSection({ bot }: { bot: Bot }) {
+  const access = useBotAccess(bot);
+  return (
+    <div className="kin-access mb-5">
+      <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
+        Access
+        {access.effective === "full-access" && <FullAccessBadge />}
+      </div>
+      <div
+        role="radiogroup"
+        aria-label={`${bot.name}'s access`}
+        className="flex flex-col gap-0.5 rounded-2xl bg-card p-1"
+      >
+        {ACCESS_LEVELS.map((level) => {
+          const Icon = ICON[level];
+          const selected = access.effective === level;
+          return (
+            <button
+              key={level}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={access.busy}
+              onClick={() => access.choose(level)}
+              className={clsx(
+                "flex min-h-11 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-hover disabled:opacity-60",
+                selected && "bg-active",
+              )}
+            >
+              <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] leading-5">{ACCESS_LABEL[level]}</span>
+                <span className="block text-[12.5px] leading-[18px] text-muted">{ACCESS_DESCRIPTION[level]}</span>
+              </span>
+              {selected && <Check size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex min-h-8 items-center px-1 text-[12.5px] text-muted">
+        {access.own ? (
+          <button
+            type="button"
+            disabled={access.busy}
+            onClick={() => access.choose(null)}
+            className="underline underline-offset-2 hover:text-fg disabled:opacity-60"
+          >
+            Use default ({ACCESS_LABEL[access.globalLevel]})
+          </button>
+        ) : (
+          <span>Following the default ({ACCESS_LABEL[access.globalLevel]}).</span>
+        )}
+      </div>
+      {access.dialog}
+    </div>
+  );
+}
+
+/** Settings → Permissions: one row per bot with a three-way control. */
+export function AccessPerBot() {
+  const bots = useApp((state) => state.bots);
+  const settings = useApp((state) => state.settings);
+  const shown = Object.values(bots).filter((bot) => !bot.hidden);
+  const globalLevel = effectiveAccessLevel(null, globalRuntimeMode(settings));
+  if (!shown.length) return null;
+  return (
+    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-6">
+      <h3 id="kin-access-title" className="px-1 text-[14px] font-medium">
+        Access per bot
+      </h3>
+      <p className="mb-2 px-1 text-[12.5px] text-muted">
+        How much each bot can do before it asks. Bots without a choice follow the default: {ACCESS_LABEL[globalLevel]}.
+        Your Always Ask rules apply at every level.
+      </p>
+      <ul className="flex flex-col rounded-2xl border border-line bg-card p-1">
+        {shown.map((bot) => (
+          <li key={bot.slug} className="border-b border-line last:border-b-0">
+            <AccessRow bot={bot} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AccessRow({ bot }: { bot: Bot }) {
+  const access = useBotAccess(bot);
+  return (
+    <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 py-2">
+      <span className="min-w-0 flex-1 basis-32">
+        <span className="flex items-center gap-2 text-[13.5px]">
+          <span className="truncate">{bot.name}</span>
+          {access.effective === "full-access" && <FullAccessBadge />}
+        </span>
+        <span className="block truncate text-[12.5px] text-muted">
+          {access.own ? ACCESS_DESCRIPTION[access.own] : `Default · ${ACCESS_LABEL[access.globalLevel]}`}
+        </span>
+      </span>
+      <div role="radiogroup" aria-label={`${bot.name}'s access`} className="flex shrink-0 gap-1">
+        {ACCESS_LEVELS.map((level) => (
+          <button
+            key={level}
+            type="button"
+            role="radio"
+            aria-checked={access.own === level}
+            disabled={access.busy}
+            onClick={() => access.choose(level)}
+            className={clsx(
+              "min-h-8 rounded-lg px-2.5 text-[12.5px] disabled:opacity-60 max-sm:min-h-11",
+              access.own === level ? "bg-pill text-pill-fg" : "bg-pill-soft hover:bg-active",
+            )}
+          >
+            {ACCESS_LABEL[level]}
+          </button>
+        ))}
+      </div>
+      {access.dialog}
+    </div>
+  );
+}
+
+export function FullAccessBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text">
+      <Zap size={10} aria-hidden="true" /> Full access
+    </span>
+  );
+}
+
+const STOPS_ASKING = [
+  "Shell commands and deploys",
+  "Editing and deleting files in its folder and your projects",
+  "Sending email and calendar invites",
+];
+
+/** "Give Atlas full access?": what stops asking, and what still does (the Always Ask rules). */
+function FullAccessConfirm({ bot, onClose, onConfirm }: { bot: Bot; onClose: () => void; onConfirm: () => void }) {
+  const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
+  return (
+    <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[440px] max-w-full">
+      <div className="flex flex-col gap-4 p-4 text-[13.5px]">
+        <p className="leading-5 text-muted">
+          {bot.name} will run commands, edit files and use connected apps without asking you first, in every chat and
+          room.
+        </p>
+        <Block title="Stops asking" items={STOPS_ASKING} />
+        <Block
+          title="Still asks — your Always Ask rules"
+          items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
+          warn
+        />
+        <p className="text-[12.5px] text-muted">Change anytime in {bot.name}'s Access.</p>
+        <div className="flex justify-end gap-2">
+          <Pill variant="ghost" onClick={onClose}>
+            Cancel
+          </Pill>
+          <Pill onClick={onConfirm}>Give full access</Pill>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Block({ title, items, warn }: { title: string; items: string[]; warn?: boolean }) {
+  return (
+    <div className={clsx("rounded-xl px-3 py-2.5", warn ? "bg-warn-bg" : "bg-card")}>
+      <div className={clsx("mb-1 text-[12.5px] font-medium", warn && "text-warn-text")}>{title}</div>
+      <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The "Always for <bot>" control on an approval card: raise the bot's access so it stops asking for this kind of
+ * request, and answer this one. It's offered while there is a level above the bot's current one.
+ */
+export function AlwaysForBot({
+  threadId,
+  approve,
+  disabled,
+}: {
+  threadId: string;
+  approve: () => unknown;
+  disabled?: boolean;
+}) {
+  const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
+  if (!bot) return null;
+  return <AlwaysMenu bot={bot} approve={approve} disabled={disabled} />;
+}
+
+function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unknown; disabled?: boolean }) {
+  // A raised level answers the request that prompted it, once the level has saved.
+  const access = useBotAccess(bot, approve);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const above = levelsAbove(access.effective);
+  if (!above.length) return null;
+  const items: MenuItem[] = [
+    { label: "Allow this once", detail: "Same as Allow once", onSelect: () => void approve() },
+    ...above.map<MenuItem>((level) =>
+      level === "full-access"
+        ? {
+            label: `Give ${bot.name} full access…`,
+            detail: `${bot.name} stops asking. Your Always Ask rules still apply.`,
+            onSelect: () => access.setConfirming(true),
+          }
+        : {
+            label: `${ACCESS_LABEL[level]} for ${bot.name}`,
+            detail: ACCESS_DESCRIPTION[level],
+            onSelect: () => void access.apply(level),
+          },
+    ),
+  ];
+  const open = () => {
+    const box = trigger.current?.getBoundingClientRect();
+    if (box) setMenu({ x: box.left, y: box.bottom + 4 });
+  };
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        disabled={disabled || access.busy}
+        onClick={open}
+        className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[13px] text-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
+      >
+        Always for {bot.name} <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {access.dialog}
+    </>
+  );
+}

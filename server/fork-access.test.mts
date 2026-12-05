@@ -1325,6 +1325,38 @@ test("the access route validates, saves, clears with null and 404s an unknown bo
   assert.equal((await callRoute(routes, "PUT", "/api/bots/alpha")).handled, false);
 });
 
+test("a thread named by its id alone is put at the mode of the bot that owns it; any other thread is answered as no bot's", async (t) => {
+  const w = await world(t);
+  await w.store.set("alpha", "ask-first");
+  const routes = createAccessRoutes({
+    reconciler: w.reconciler,
+    send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
+    readBody: async () => ({}),
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  const ensure = (threadId: string) => callRoute(routes, "POST", `/api/access/threads/${threadId}/ensure`);
+  for (const [threadId, runtimeMode] of [
+    ["chat-alpha", "approval-required"],
+    ["main-alpha", "approval-required"],
+    ["chat-beta", "auto"],
+  ] as const) {
+    const { handled, res } = await ensure(threadId);
+    assert.equal(handled, true, threadId);
+    assert.deepEqual([res.status, res.body], [200, { ok: true, runtimeMode }], threadId);
+  }
+  assert.deepEqual(w.modes(["chat-alpha", "main-alpha", "chat-beta"]), [
+    "approval-required",
+    "approval-required",
+    "auto",
+  ]);
+  for (const threadId of ["user-alpha", "side-alpha", "step-alpha", "no-such-thread"]) {
+    const { res } = await ensure(threadId);
+    assert.deepEqual([res.status, res.body], [200, { ok: true, runtimeMode: null }], `${threadId} is no bot's`);
+  }
+  assert.deepEqual(w.modes(["user-alpha", "side-alpha", "step-alpha"]), ["full-access", "full-access", "full-access"]);
+});
+
 // Handlers reject with an error carrying a status; the gateway turns it into the response.
 const statusOf = async (promise: Promise<unknown>) =>
   (

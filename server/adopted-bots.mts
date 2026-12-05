@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
-import { writeInside } from "./fork-safe-write.mts"; // fork
+import { mkdirInside, writeInside } from "./fork-safe-write.mts"; // fork
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -203,14 +203,13 @@ export async function planAdoption(dir: string, repo: AdoptedBot["git"], git: Gi
   return { files, createdDirs };
 }
 
-// fork: moved here from the gateway's adoptProject.
+// fork: moved here from the gateway's adoptProject. The project is the Bot's folder, so a link planted in it is refused.
 /** The adopted Bot's own folders and first memory files, in `<project>/.bot`. */
 export async function createAdoptedData(dir: string, name: string) {
   const data = path.join(dir, ADOPTED_DATA);
-  await fs.mkdir(path.join(data, "memory"), { recursive: true });
-  await fs.mkdir(path.join(data, "library"), { recursive: true });
-  await fs.writeFile(path.join(data, "memory", "MEMORY.md"), `# ${name} memory\n\n`);
-  await fs.writeFile(path.join(data, "memory", "log.md"), `# Work log\n\n`);
+  await writeInside(dir, path.join(data, "memory", "MEMORY.md"), `# ${name} memory\n\n`);
+  await writeInside(dir, path.join(data, "memory", "log.md"), `# Work log\n\n`);
+  await mkdirInside(dir, path.join(data, "library"));
 }
 
 /** The exclude patterns for what adoption adds: the Bot's folder and every file it writes or merges into. */

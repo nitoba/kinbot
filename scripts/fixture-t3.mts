@@ -118,6 +118,15 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     lineage: { parentThreadId: child ? `thread-${slug}` : null, relationshipToParent: child ? 'subagent' : null, rootThreadId: `thread-${slug}` },
     archivedAt: null, settledOverride: null, settledAt: null, unsettledAt: null, snoozedUntil: null, autoSettleDisabledAt: null, lastVisitedAt: STAMP, createdAt: STAMP, updatedAt: STAMP });
   const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
+  // fork: chats — Alpha has more chats than its main conversation, tagged as Kinbot's.
+  if (scenario === 'chats') {
+    const chat = (id: string, title: string, text: string, at: string, extra: Partial<FixtureThread> = {}) => ({ ...makeThread('alpha'), id, title, tags: ['kinbot:chat'],
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id }, createdAt: at, updatedAt: at,
+      latestVisibleMessage: { id: `${id}-m`, role: 'assistant', text, updatedAt: at }, ...extra });
+    threads.push(chat('thread-chat-monitor', 'Choose a monitor', 'Picked 3 monitors under $400.', '2026-01-01T14:20:00.000Z'));
+    threads.push(chat('thread-chat-trip', 'Trip to Floripa', '4-day plan saved to your Library.', '2025-12-28T10:00:00.000Z', { pinnedAt: '2025-12-28T10:00:00.000Z' }));
+    threads.push(chat('thread-chat-tv', 'Black Friday TV deals', 'Bought the LG C4 55".', '2025-11-29T18:00:00.000Z', { archivedAt: '2025-12-01T09:00:00.000Z' }));
+  }
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
@@ -442,6 +451,29 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           const index = threads.findIndex((t) => t.id === payload.threadId);
           if (index < 0) return fail(ws, id, 'Unknown fixture thread');
           threads.splice(index, 1);
+          publish();
+          return exit(ws, id, { sequence: ++sequence });
+        }
+        // fork: chats — the commands Kinbot's chat list sends.
+        if (scenario === 'chats' && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+          const now = new Date().toISOString();
+          if (payload.type === 'thread.create') {
+            if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');
+            const thread = { ...makeThread('alpha'), id: payload.threadId, projectId: payload.projectId, title: payload.title, tags: [], runtimeMode: payload.runtimeMode,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId }, latestVisibleMessage: null, createdAt: now, updatedAt: now };
+            threads.push(thread); items.set(thread.id, []); runs.set(thread.id, []);
+            publish();
+            return exit(ws, id, { sequence: ++sequence });
+          }
+          const index = threads.findIndex((t) => t.id === payload.threadId);
+          if (index < 0) return fail(ws, id, 'Unknown fixture thread');
+          const thread = threads[index];
+          if (payload.type === 'thread.tag.set') thread.tags = payload.tagged ? [...new Set([...(thread.tags ?? []), payload.tag])] : (thread.tags ?? []).filter((t) => t !== payload.tag);
+          if (payload.type === 'thread.metadata.update' && typeof payload.title === 'string') thread.title = payload.title;
+          if (payload.type === 'thread.pin') thread.pinnedAt = now;
+          if (payload.type === 'thread.unpin') thread.pinnedAt = null;
+          if (payload.type === 'thread.delete') { threads.splice(index, 1); items.delete(payload.threadId); runs.delete(payload.threadId); }
+          else thread.updatedAt = now;
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }

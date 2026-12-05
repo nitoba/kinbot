@@ -30,6 +30,7 @@ import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
 import { DEFAULT_PALETTE, isDarkMode } from "./lib/themes";
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
+import { ChatList } from "./components/fork/ChatList"; // fork
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -176,6 +177,7 @@ function Shell() {
           <ErrorBoundary key={`room:${selectedRoom}`}><RoomView roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : bot ? (
           <ErrorBoundary key={bot.slug}>
+            {!narrow && !remoteLinked && <ChatList bot={bot} />}{/* fork: the bot's chats */}
             {remoteLinked
               ? <RemoteThread bot={bot} threadId={selectedThreadId!} onBack={narrow ? () => history.back() : undefined} />
               : <Chat bot={bot} threadId={selectedThreadId ?? bot.mainThreadId} onBack={narrow ? () => history.back() : undefined} />}

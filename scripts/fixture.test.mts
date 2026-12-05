@@ -1248,3 +1248,26 @@ test('chats can give permissions: the gateway keeps the block in each provider\'
     assert.equal((await readFile(claude, 'utf8')).split('threebot:chat-permissions end').length, 2);
   } finally { await fixture.close(); }
 });
+
+// fork: Kinbot's chats are T3 threads in the bot's project; the fake T3 keeps the commands the chat list sends.
+test('chats scenario: create, tag, rename, pin, archive and delete a bot chat', { timeout: 20000 }, async () => {
+  const fake = await startFakeT3('/unused', 0, { scenario: 'chats' });
+  const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: 'fixture-only' });
+  try {
+    await bounded(rpc.connect());
+    const archived = (await bounded(rpc.call('orchestration.getArchivedShellSnapshot', {}))) as Json;
+    assert.deepEqual(archived.threads.map((t: Json) => [t.title, t.tags]), [['Black Friday TV deals', ['kinbot:chat']]]);
+    const dispatch = (command: Record<string, unknown>) => bounded(rpc.call('orchestration.dispatchCommand', { commandId: crypto.randomUUID(), ...command }));
+    await dispatch({ type: 'thread.create', threadId: 'thread-chat-new', projectId: 'project-alpha', title: 'New chat', runtimeMode: 'auto', modelSelection: null, interactionMode: 'default', branch: null, worktreePath: null });
+    await dispatch({ type: 'thread.tag.set', threadId: 'thread-chat-new', tag: 'kinbot:chat', tagged: true });
+    await dispatch({ type: 'thread.metadata.update', threadId: 'thread-chat-new', title: 'Backups' });
+    await dispatch({ type: 'thread.pin', threadId: 'thread-chat-new' });
+    await dispatch({ type: 'thread.archive', threadId: 'thread-chat-new' });
+    const before = (await bounded(rpc.call('orchestration.getArchivedShellSnapshot', {}))) as Json;
+    const made = before.threads.find((t: Json) => t.id === 'thread-chat-new');
+    assert.deepEqual([made.title, made.tags, !!made.pinnedAt, !!made.archivedAt], ['Backups', ['kinbot:chat'], true, true]);
+    await dispatch({ type: 'thread.delete', threadId: 'thread-chat-new' });
+    const after = (await bounded(rpc.call('orchestration.getArchivedShellSnapshot', {}))) as Json;
+    assert.equal(after.threads.some((t: Json) => t.id === 'thread-chat-new'), false);
+  } finally { rpc.close(); await fake.close(); }
+});

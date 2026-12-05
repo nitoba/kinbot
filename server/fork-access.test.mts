@@ -881,7 +881,7 @@ test("a send is not made at a mode a settings save replaced while T3 was acknowl
   assert.deepEqual(w.sent, [], "not sent");
 });
 
-test("a slow send is not cut off: it settles on its own, and the queue is released only then", async (t) => {
+test("a slow send is not cut off: the bot's other threads go on after the access limit, its own thread waits for it", async (t) => {
   const w = await world(t, { callTimeoutMs: 20 });
   const order: string[] = [];
   const slow = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
@@ -890,9 +890,19 @@ test("a slow send is not cut off: it settles on its own, and the queue is releas
     return mode;
   });
   const next = w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => (order.push("next send"), mode));
-  assert.equal(await slow, "auto", "the slow send's own answer, not a timeout");
   await next;
-  assert.deepEqual(order, ["slow send done", "next send"], "the next task on the slug waited for it");
+  await assert.rejects(
+    w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => (order.push("same thread"), mode)),
+    /hasn't answered the last message/,
+    "the slow send's thread gets no other mode write while it waits",
+  );
+  assert.equal(await slow, "auto", "the slow send's own answer, not a timeout");
+  assert.deepEqual(order, ["next send", "slow send done"], "another thread didn't wait for it");
+  assert.equal(
+    await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => mode),
+    "auto",
+    "once T3 answered, its thread is free again",
+  );
   const failing = w.reconciler.withThreadAccess("alpha", "main-alpha", async () => {
     throw new Error("send refused");
   });
@@ -1004,7 +1014,7 @@ test("a room message to a member whose mode write fails is not dispatched, and t
   assert.match(alpha.error ?? "", /T3 refused/);
 });
 
-test("a room dispatch slower than the access call limit still records the reply, and a later task on that slug waits for it", async (t) => {
+test("a room dispatch slower than the access call limit still records the reply", async (t) => {
   const w = await world(t, { callTimeoutMs: 25 });
   await w.store.set("alpha", "ask-first");
   const answered = new Map<string, string>();
@@ -1046,14 +1056,7 @@ test("a room dispatch slower than the access call limit still records the reply,
     pollMs: 1,
     withAccess: w.reconciler.withThreadAccess,
   });
-  const started = Date.now();
   await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
-  await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "alpha's message to be taken");
-  let waited = false;
-  const later = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => ((waited = true), mode));
-  await later;
-  assert.ok(Date.now() - started >= 150, "the later task ran after the slow dispatch, not beside it");
-  assert.equal(waited, true);
   const alphaPart = async () => (await w.rooms.get(w.room.id))!.turns[0]?.runs.find((run) => run.slug === "alpha");
   for (let i = 0; i < 500 && (await alphaPart())?.status !== "replied"; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 10));

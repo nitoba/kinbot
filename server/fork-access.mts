@@ -174,11 +174,12 @@ const chatFailed = (error: unknown, threadId: string) =>
   );
 
 /**
- * Puts a bot's saved access mode on one thread, then runs `send` before the bot's queue is released. Resolves with
- * what `send` resolves with; rejects, without running `send`, when T3 did not acknowledge the mode.
- * `send` runs inside the bot's queue and has no deadline of its own: a slow send is a slow send, not a lost one (a room
- * dispatch that outlasts a limit would be recorded as failed and its reply lost). It must not call back into the
- * reconciler for the same bot: it would wait for a turn that can't start until it ends.
+ * Puts a bot's saved access mode on one thread, then runs `send` in the bot's queue. Resolves with what `send` resolves
+ * with; rejects, without running `send`, when T3 did not acknowledge the mode.
+ * `send` has no deadline of its own: a slow send is a slow send, not a lost one (a room dispatch that outlasts a limit
+ * would be recorded as failed and its reply lost). The queue waits for it as long as an access call may take; past that
+ * the bot's other threads go on, and its own thread gets no other mode write until T3 answers the send. It must not call
+ * back into the reconciler for the same bot: it would wait for a turn that can't start until it ends.
  */
 export type WithThreadAccess = <T>(
   slug: string,
@@ -210,9 +211,10 @@ export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Pro
  * the saved level and the global setting again inside that queue, so the last change wins.
  *
  * The level is enforced at the moment of use, not after:
- * - `withThreadAccess` sets one thread's mode, waits for T3's acknowledgement and runs a send before the queue is
- *   released. A server send (a brief, a room message, an alert) goes through it, so nothing reaches a thread at a mode
- *   the bot's level doesn't allow, and a settings save can't land between the check and the send.
+ * - `withThreadAccess` sets one thread's mode, waits for T3's acknowledgement and runs a send in the same queue turn.
+ *   A server send (a brief, a room message, an alert) goes through it, so nothing reaches a thread at a mode the bot's
+ *   level doesn't allow, and a settings save can't land between the check and the send. A send T3 is slow to answer
+ *   holds the queue for one access call's limit, then only its own thread (`unanswered`).
  * - `createChat` creates the thread at the resolved mode, and `reopenChat` sets the mode before it unarchives.
  *   `ensureChat` is the same write for a thread the app is about to send to.
  * - `reconcileAll` brings every thread Kinbot owns to the level: after a level change, a settings save,
@@ -261,6 +263,11 @@ export function createAccessReconciler({
   log?: (line: string) => void;
 }) {
   const queues = new Map<string, Promise<unknown>>();
+  /**
+   * Threads with a send T3 hasn't answered within an access call's limit. The bot's queue no longer waits for it, so
+   * nothing else writes a mode to that thread until it settles: the send stays at the mode it was sent at.
+   */
+  const unanswered = new Set<string>();
   /**
    * The chat ids this gateway process chose, or accepted after T3 said it had no such thread, before it created them.
    * Only a reserved id may be recovered after a failure (the thread is found, then finished): an id nobody reserved is
@@ -360,9 +367,11 @@ export function createAccessReconciler({
     );
     const owned = (candidate: ThreadRef) =>
       candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate);
-    const live = (await withDeadline(snapshot(), callTimeoutMs, "the thread list")).filter(
+    const listed = (await withDeadline(snapshot(), callTimeoutMs, "the thread list")).filter(
       (candidate) => !candidate.archivedAt && owned(candidate),
     );
+    // A thread whose send T3 hasn't answered keeps its mode until it does; the bot stays pending, so it is retried.
+    const live = listed.filter((candidate) => !unanswered.has(candidate.id));
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const runtimeMode = await modeFor(slug);
     const results = await Promise.allSettled(
@@ -386,9 +395,9 @@ export function createAccessReconciler({
         }
       }
     }
-    const failed = results.filter((result) => result.status === "rejected").length;
+    const failed = results.filter((result) => result.status === "rejected").length + listed.length - live.length;
     if (failed)
-      throw httpError(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`, 502);
+      throw httpError(`Saved, but ${failed} of ${listed.length} chats didn't switch. Choose it again to retry.`, 502);
   }
 
   /** Every bot, one queue each, one shell snapshot for the pass. Never throws: a failure is logged, the next run retries. */
@@ -417,11 +426,14 @@ export function createAccessReconciler({
   }
 
   /**
-   * Inside the bot's queue: the mode, acknowledged by T3, then `work` before the queue is released. A change to the
-   * global default is saved outside the queue, so the level is read again after the acknowledgement; if it moved
-   * meanwhile the new mode is written and acknowledged too, and `work` never runs at a mode that was already replaced.
+   * Inside the bot's queue: the mode, acknowledged by T3. A change to the global default is saved outside the queue, so
+   * the level is read again after the acknowledgement; if it moved meanwhile the new mode is written and acknowledged
+   * too, and the caller never sends at a mode that was already replaced.
    */
-  async function applyThenSend<T>(slug: string, threadId: string, work: (runtimeMode: string) => Promise<T>) {
+  async function applyMode(slug: string, threadId: string) {
+    if (unanswered.has(threadId)) {
+      throw httpError("T3 hasn't answered the last message to this chat yet, so nothing else was sent to it.", 503);
+    }
     let runtimeMode = await modeFor(slug);
     for (let writes = 1; ; writes += 1) {
       try {
@@ -435,11 +447,32 @@ export function createAccessReconciler({
       if (writes >= 3) throw httpError("The access level kept changing, so nothing was sent. Try again.", 409);
       runtimeMode = latest;
     }
-    // No deadline: the send finishes (or fails) on its own, and the queue is released when it settles.
-    return work(runtimeMode);
+    return runtimeMode;
   }
-  const withThreadAccess: WithThreadAccess = (slug, threadId, work) =>
-    serial(slug, () => applyThenSend(slug, threadId, work));
+  /** Runs `send` once its thread is at the bot's mode. The queue waits for it at most `callTimeoutMs` (see `unanswered`). */
+  const withThreadAccess: WithThreadAccess = <T,>(
+    slug: string,
+    threadId: string,
+    work: (runtimeMode: string) => Promise<T>,
+  ) => {
+    let sending!: Promise<T>;
+    return serial(slug, async () => {
+      sending = work(await applyMode(slug, threadId));
+      const settled = sending.then(
+        () => true,
+        () => true,
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answered = await Promise.race([
+        settled,
+        new Promise<false>((resolve) => (timer = setTimeout(resolve, callTimeoutMs, false))),
+      ]);
+      clearTimeout(timer);
+      if (answered) return;
+      unanswered.add(threadId);
+      void settled.then(() => unanswered.delete(threadId));
+    }).then(() => sending);
+  };
 
   return {
     /**
@@ -474,7 +507,7 @@ export function createAccessReconciler({
     ensureChat: (slug: string, threadId: string) =>
       serial(slug, async () => {
         await ownedChat(slug, threadId);
-        return applyThenSend(slug, threadId, async (runtimeMode) => runtimeMode);
+        return applyMode(slug, threadId);
       }),
     /**
      * A new chat of the bot: created at the mode the saved level gives it now, tagged as a bot chat. `threadId`, when
@@ -553,7 +586,7 @@ export function createAccessReconciler({
     reopenChat: (slug: string, threadId: string) =>
       serial(slug, async () => {
         const chat = await ownedChat(slug, threadId);
-        await applyThenSend(slug, threadId, async () => {});
+        await applyMode(slug, threadId);
         if (chat.archivedAt) await send({ type: "thread.unarchive", threadId });
       }),
     /** Runs a change to the bot's existence (delete, release) in the bot's queue, then forgets its level. */

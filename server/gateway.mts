@@ -25,7 +25,7 @@ import { archivedBotIdentities } from "./bot-identities.mts";
 import { createMainBotRegistry, type Bot, type BotPatch } from "./main-bot.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
 import {
-  CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
+  CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, createAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
   projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents,
   writeExcludeBlock, type AdoptedBot, type AdoptedFile,
 } from "./adopted-bots.mts";
@@ -1099,11 +1099,7 @@ async function adoptProject(input: AdoptRequest) {
   // Git ignores the Bot's files before the first one exists, so `git status` never shows them.
   if (git) await writeExcludeBlock(git.exclude, slug, excludePatterns(entry));
   try {
-    const data = path.join(dir, ".bot");
-    await fs.mkdir(path.join(data, "memory"), { recursive: true });
-    await fs.mkdir(path.join(data, "library"), { recursive: true });
-    await fs.writeFile(path.join(data, "memory", "MEMORY.md"), `# ${name} memory\n\n`);
-    await fs.writeFile(path.join(data, "memory", "log.md"), `# Work log\n\n`);
+    await createAdoptedData(dir, name); // fork
     const shared = path.join(appDir, "shared-memory.md");
     if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
     await registerAdopted(cfg.botsRoot, entry);

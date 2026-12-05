@@ -203,6 +203,16 @@ export async function planAdoption(dir: string, repo: AdoptedBot["git"], git: Gi
   return { files, createdDirs };
 }
 
+// fork: moved here from the gateway's adoptProject.
+/** The adopted Bot's own folders and first memory files, in `<project>/.bot`. */
+export async function createAdoptedData(dir: string, name: string) {
+  const data = path.join(dir, ADOPTED_DATA);
+  await fs.mkdir(path.join(data, "memory"), { recursive: true });
+  await fs.mkdir(path.join(data, "library"), { recursive: true });
+  await fs.writeFile(path.join(data, "memory", "MEMORY.md"), `# ${name} memory\n\n`);
+  await fs.writeFile(path.join(data, "memory", "log.md"), `# Work log\n\n`);
+}
+
 /** The exclude patterns for what adoption adds: the Bot's folder and every file it writes or merges into. */
 export function excludePatterns(entry: Pick<AdoptedBot, "files" | "git">) {
   if (!entry.git) return [];

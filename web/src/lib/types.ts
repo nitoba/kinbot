@@ -136,6 +136,8 @@ export type ThreadShell = {
   environmentId?: string;
   lastVisitedAt: string | null;
   lastError?: string | null;
+  /** fork: T3's thread tags; Kinbot marks its chats with "kinbot:chat". Absent on older servers. */
+  tags?: string[];
   createdAt: string;
   updatedAt: string;
 };

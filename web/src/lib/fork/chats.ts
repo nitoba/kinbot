@@ -1,0 +1,96 @@
+// fork: many chats per bot (delivery 2). A chat is a normal T3 thread in the bot's project, tagged
+// `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
+// conversation, room members, routines, drawing jobs, side chats and subagents.
+import type { Bot, ThreadShell } from "../types.ts";
+import { isSideChat } from "../sideChats.ts";
+import { isWorkflowStep } from "../workflowSteps.ts";
+
+export const CHAT_TAG = "kinbot:chat";
+export const NEW_CHAT_TITLE = "New chat";
+
+export type ChatThread = Pick<
+  ThreadShell,
+  "id" | "projectId" | "title" | "archivedAt" | "pinnedAt" | "updatedAt" | "latestVisibleMessage" | "lineage"
+> & {
+  tags?: readonly string[];
+  createdAt?: string;
+};
+
+/** A chat this fork created: a tagged, top-level thread of the bot's project. */
+export function isBotChat(bot: Pick<Bot, "projectId" | "mainThreadId">, thread: ChatThread) {
+  return (
+    !!bot.projectId &&
+    thread.projectId === bot.projectId &&
+    thread.id !== bot.mainThreadId &&
+    !thread.lineage?.parentThreadId &&
+    !isSideChat(thread) &&
+    !isWorkflowStep(thread) &&
+    (thread.tags ?? []).includes(CHAT_TAG)
+  );
+}
+
+export type ChatGroup = { id: "pinned" | "today" | "week" | "earlier"; label: string; chats: ChatRow[] };
+export type ChatRow = {
+  threadId: string;
+  title: string;
+  preview: string;
+  at: string;
+  main: boolean;
+  pinned: boolean;
+  archived: boolean;
+};
+
+const DAY = 86_400_000;
+const lastActivity = (thread: ChatThread) => thread.latestVisibleMessage?.updatedAt ?? thread.updatedAt;
+
+function row(thread: ChatThread, main: boolean): ChatRow {
+  return {
+    threadId: thread.id,
+    title: main ? "Main" : thread.title || NEW_CHAT_TITLE,
+    preview: thread.latestVisibleMessage?.text.replace(/\s+/g, " ").trim() ?? "",
+    at: lastActivity(thread),
+    main,
+    pinned: !!thread.pinnedAt,
+    archived: !!thread.archivedAt,
+  };
+}
+
+/** The bot's chats: its main conversation plus every chat it has, archived ones apart. */
+export function botChats(bot: Pick<Bot, "projectId" | "mainThreadId">, threads: Record<string, ChatThread>) {
+  const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
+  const chats = Object.values(threads).filter((thread) => isBotChat(bot, thread));
+  const open = chats.filter((thread) => !thread.archivedAt).map((thread) => row(thread, false));
+  const archived = chats
+    .filter((thread) => thread.archivedAt)
+    .map((thread) => row(thread, false))
+    .toSorted((a, b) => b.at.localeCompare(a.at));
+  return { main: main ? row(main, true) : null, open, archived };
+}
+
+/**
+ * Pinned first (the main conversation is always pinned), then by last activity in Today, This week
+ * and Earlier. Empty groups are left out.
+ */
+export function groupChats(main: ChatRow | null, open: ChatRow[], now = Date.now()): ChatGroup[] {
+  const byRecent = (a: ChatRow, b: ChatRow) => b.at.localeCompare(a.at);
+  const pinned = [...(main ? [main] : []), ...open.filter((chat) => chat.pinned).toSorted(byRecent)];
+  const rest = open.filter((chat) => !chat.pinned).toSorted(byRecent);
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = startOfToday.getTime();
+  const age = (chat: ChatRow) => Date.parse(chat.at);
+  const groups: ChatGroup[] = [
+    { id: "pinned", label: "Pinned", chats: pinned },
+    { id: "today", label: "Today", chats: rest.filter((chat) => age(chat) >= today) },
+    { id: "week", label: "This week", chats: rest.filter((chat) => age(chat) < today && age(chat) >= today - 6 * DAY) },
+    { id: "earlier", label: "Earlier", chats: rest.filter((chat) => age(chat) < today - 6 * DAY) },
+  ];
+  return groups.filter((group) => group.chats.length > 0);
+}
+
+/** A title from the first message, the way chat apps name a new chat. */
+export function titleFromMessage(text: string) {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (!line) return NEW_CHAT_TITLE;
+  return line.length <= 48 ? line : `${line.slice(0, 47).trimEnd()}…`;
+}

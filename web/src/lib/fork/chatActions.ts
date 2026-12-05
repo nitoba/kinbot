@@ -1,0 +1,72 @@
+// fork: what the chat list can do to a bot's chats. Every action is a T3 command on the thread itself,
+// so the chats are T3's (they show in T3 Code too) and Kinbot stores nothing extra about them.
+import { archiveThread, selectThread, useApp } from "../../store";
+import { forgetThreadCopy, threadArrives } from "../../store/threadsSlice";
+import { runtimeMode } from "../../store/botsSlice";
+import { chatModelSelection } from "../routines";
+import { t3, uuid } from "../t3";
+import type { Bot } from "../types";
+import { CHAT_TAG, NEW_CHAT_TITLE } from "./chats";
+
+const ACTOR = { createdBy: "user", creationSource: "web" } as const;
+
+/**
+ * A new chat with the bot: a fresh thread in its project, with the chat's model and access, tagged
+ * as a chat, then opened. The bot's identity, instructions and memory live in its folder, so every
+ * chat of the same bot starts with them.
+ */
+export async function createChat(bot: Bot) {
+  if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
+  const main = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
+  const threadId = uuid();
+  await t3.dispatch(
+    {
+      type: "thread.create",
+      ...ACTOR,
+      threadId,
+      projectId: bot.projectId,
+      title: NEW_CHAT_TITLE,
+      modelSelection: chatModelSelection(bot),
+      runtimeMode: main?.runtimeMode ?? runtimeMode(),
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    },
+    { timeoutMs: 30_000 },
+  );
+  await t3.dispatch({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true });
+  if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
+  selectThread(bot, threadId);
+  return threadId;
+}
+
+export async function renameChat(threadId: string, title: string) {
+  const clean = title.replace(/\s+/g, " ").trim();
+  if (!clean) throw new Error("A chat needs a name.");
+  await t3.dispatch({ type: "thread.metadata.update", threadId, title: clean.slice(0, 120) });
+}
+
+export async function pinChat(threadId: string, pinned: boolean) {
+  await t3.dispatch({ type: pinned ? "thread.pin" : "thread.unpin", threadId });
+}
+
+/** Archive or reopen. Archiving the chat you're in sends you back to the bot's main conversation. */
+export async function archiveChat(bot: Bot, threadId: string, archived: boolean) {
+  await archiveThread(threadId, archived);
+  if (archived && useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
+}
+
+/** Deletes an archived chat from T3 for good. Open chats must be archived first. */
+export async function deleteChat(bot: Bot, threadId: string) {
+  const thread = useApp.getState().threads[threadId] ?? useApp.getState().archivedThreads[threadId];
+  if (!thread?.archivedAt) throw new Error("Archive the chat before deleting it.");
+  await t3.dispatch({ type: "thread.delete", threadId });
+  forgetThreadCopy([threadId]);
+  // The shell stream only reports live threads, so the archived copy is dropped here.
+  useApp.setState((state) => {
+    const { [threadId]: _archived, ...archivedThreads } = state.archivedThreads;
+    const { [threadId]: _live, ...threads } = state.threads;
+    return { archivedThreads, threads };
+  });
+  if (useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
+}

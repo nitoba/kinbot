@@ -106,6 +106,12 @@ export function ChatSwitcher({
   const move = (event: ReactPointerEvent) => {
     if (gesture.current?.pointerId === event.pointerId) setDrag(Math.max(0, event.clientY - gesture.current.y));
   };
+  // A cancelled touch or a lost capture ends the drag in place: the sheet springs back.
+  const drop = (event: ReactPointerEvent) => {
+    if (gesture.current?.pointerId !== event.pointerId) return;
+    gesture.current = null;
+    setDrag(null);
+  };
   const end = (event: ReactPointerEvent) => {
     const start = gesture.current;
     if (start?.pointerId !== event.pointerId) return;
@@ -137,11 +143,8 @@ export function ChatSwitcher({
           onPointerDown={begin}
           onPointerMove={move}
           onPointerUp={end}
-          onPointerCancel={(event) => {
-            if (gesture.current?.pointerId !== event.pointerId) return;
-            gesture.current = null;
-            setDrag(null);
-          }}
+          onPointerCancel={drop}
+          onLostPointerCapture={drop}
         >
           <span className="kin-sheet-grabber" aria-hidden="true" />
           <div className="flex items-center gap-2 px-4 pb-2">

@@ -407,6 +407,17 @@ test("a second finger on the heading mid-drag doesn't move the start, so a short
   assert.ok(sheet(), "the first finger moved 20 px, not enough to close it");
 });
 
+test("a drag whose pointer capture is lost springs back and stops following", async () => {
+  await open();
+  const head = document.querySelector(".kin-sheet-head");
+  await pointer(head, "pointerdown", 300);
+  await pointer(head, "pointermove", 360);
+  await pointer(head, "lostpointercapture", 360);
+  assert.equal(sheet().style.transform, "", "the sheet is back in place");
+  await pointer(head, "pointermove", 460);
+  assert.equal(sheet().style.transform, "", "and no longer follows that pointer");
+});
+
 test("a swipe that starts on New chat doesn't drag the sheet", async () => {
   await open();
   await pointer(byText("New chat", sheet()), "pointerdown", 300);

@@ -118,3 +118,21 @@ test("writeInside refuses a link at the file, a linked folder and a path outside
   assert.equal(await readFile(target, "utf8"), UNTOUCHED);
   assert.equal(existsSync(path.join(outside, "MEMORY.md")), false);
 });
+
+test("writeInside refuses a root the bot swapped for a link", async (t) => {
+  const { bot, outside } = await setup(t);
+  await rm(bot, { recursive: true });
+  await mkdir(path.join(outside, ".bot"), { recursive: true });
+  await symlink(outside, bot);
+  await assert.rejects(writeInside(bot, path.join(bot, ".bot", "bot.json"), "{}"), { code: "EUNSAFEPATH" });
+  assert.equal(existsSync(path.join(outside, ".bot", "bot.json")), false);
+});
+
+test("writeInside still writes when the root sits under a linked folder", async (t) => {
+  const { botsRoot, bot } = await setup(t);
+  // Like macOS's /var -> /private/var, or a symlinked ~/code: a link above the root is the user's, not the bot's.
+  const alias = path.join(path.dirname(botsRoot), "bots-alias");
+  await symlink(botsRoot, alias);
+  await writeInside(path.join(alias, "alpha"), path.join(alias, "alpha", ".bot", "note.md"), "kept\n");
+  assert.equal(await readFile(path.join(bot, ".bot", "note.md"), "utf8"), "kept\n");
+});

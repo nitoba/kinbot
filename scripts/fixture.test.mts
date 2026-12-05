@@ -1453,3 +1453,18 @@ test('a T3 project whose folder holds the Bots folder is never offered or adopte
     assert.equal(existsSync(path.join(fixture.root, '.bot')), false, 'a refused adoption leaves nothing behind');
   } finally { await fixture.close(); }
 });
+
+// fork: the gateway checks a Bot's folder itself before writing into it, so a project whose folder is a link
+// would never work as a Bot; it isn't offered, and adopting it is refused before anything is written.
+test('a T3 project whose folder is a link is never offered or adopted', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.equal((listed.body.projects as Json[]).some((project) => project.id === 'project-link-plain'), false);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Linked Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /link/);
+    assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
+  } finally { await fixture.close(); }
+});

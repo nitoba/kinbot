@@ -1045,11 +1045,14 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
   const { projects } = await projectsClient.http("/api/projects", { signal: AbortSignal.timeout(timeout) });
   return (projects ?? []).filter((project: T3ProjectRow) => project.id && project.workspaceRoot && !project.deletedAt);
 }
+// fork: a Bot can write its own folder, so a folder that holds the Bots folder (and .botapp: access levels,
+// settings, the session secret) or the data folder (tokens, the Vault key) never becomes one.
+const holdsGatewayData = (dir: string) => within(dir, cfg.botsRoot) || within(dir, dataRoot);
 /** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const taken = (project: T3ProjectRow) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || within(cfg.botsRoot, project.workspaceRoot!);
+    || within(cfg.botsRoot, project.workspaceRoot!) || holdsGatewayData(project.workspaceRoot!); // fork
   return Promise.all(projects.filter((project) => !taken(project)).map(async (project) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
@@ -1070,6 +1073,7 @@ async function adoptProject(input: AdoptRequest) {
   const bots = await listBots();
   if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir))) throw Object.assign(new Error("That project is already a Bot."), { status: 409 });
   if (within(cfg.botsRoot, dir)) throw Object.assign(new Error("Projects in the Bots folder are Bots already."), { status: 409 });
+  if (holdsGatewayData(dir)) throw Object.assign(new Error("This project's folder holds the Bots folder, which a Bot must not be able to change."), { status: 409 }); // fork
   if (!(await fs.stat(dir).then((stat) => stat.isDirectory(), () => false))) throw Object.assign(new Error("That project's folder isn't on this machine."), { status: 409 });
   if (threadId) {
     const thread = (await shellThreads(false)).find((candidate) => candidate.id === threadId) as (BotThread & { worktreePath?: string | null }) | undefined;

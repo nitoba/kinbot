@@ -213,10 +213,10 @@ const press = (key: string, options = {}) =>
       new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
     );
   });
-const pointer = (target: Element, type: string, clientY: number) =>
+const pointer = (target: Element, type: string, clientY: number, pointerId = 1) =>
   act(async () => {
     target.dispatchEvent(
-      new window.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientY }),
+      new window.PointerEvent(type, { bubbles: true, cancelable: true, pointerId, button: 0, clientY }),
     );
   });
 /** The chat titles in the order a list shows them (a row's first line). */
@@ -393,6 +393,18 @@ test("swiping the sheet down closes it; a short drag springs back", async () => 
   await pointer(head, "pointerup", 460);
   assert.ok(closed(), "160 px down closes it");
   assert.ok(focused(trigger()));
+});
+
+test("a second finger on the heading mid-drag doesn't move the start, so a short drag still springs back", async () => {
+  await open();
+  const head = document.querySelector(".kin-sheet-head");
+  await pointer(head, "pointerdown", 300);
+  await pointer(head, "pointerdown", 200, 2);
+  await pointer(head, "pointermove", 320);
+  await pointer(head, "pointerup", 200, 2);
+  assert.match(sheet().style.transform, /translateY\(20px\)/, "lifting the second finger doesn't end the drag");
+  await pointer(head, "pointerup", 320);
+  assert.ok(sheet(), "the first finger moved 20 px, not enough to close it");
 });
 
 test("a swipe that starts on New chat doesn't drag the sheet", async () => {

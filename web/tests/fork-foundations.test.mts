@@ -1,0 +1,138 @@
+// fork: Kinbot's visual foundations: shimmer instead of spinners, bot colour tokens, local fonts.
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { buildOnce, entryChunk } from "./support.mts";
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+// The real components and helpers, bundled the way the other web tests load .tsx.
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  plugins: [
+    {
+      name: "fork-foundations-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-foundations-test") ? "\0fork-foundations-test" : undefined),
+      load: (id) =>
+        id === "\0fork-foundations-test"
+          ? [
+              `export { createElement as h } from "react";`,
+              `export { renderToStaticMarkup } from "react-dom/server";`,
+              `export { Skeleton, ShimmerText, Spinner } from ${JSON.stringify(`${src}components/fork/Shimmer.tsx`)};`,
+              `export { Spinner as UiSpinner } from ${JSON.stringify(`${src}components/ui.tsx`)};`,
+              `export { botTokens } from ${JSON.stringify(`${src}lib/fork/botTokens.ts`)};`,
+              `export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`,
+            ].join("\n")
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  define: { "process.env.NODE_ENV": '"production"' },
+  build: { ssr: "virtual:fork-foundations-test", write: false },
+});
+const entry = entryChunk(bundle);
+assert.ok(entry, "test bundle has an entry point");
+// React needs a real file to resolve its require() calls, so the bundle is written to a temp folder.
+const directory = mkdtempSync(join(tmpdir(), "kinbot-foundations-"));
+const filename = join(directory, "foundations.mjs");
+writeFileSync(filename, entry.code);
+after(() => rmSync(directory, { recursive: true, force: true }));
+const { h, renderToStaticMarkup, Skeleton, ShimmerText, Spinner, UiSpinner, botTokens, botColor } = await import(
+  pathToFileURL(filename).href
+);
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("Threebot's Spinner is the shimmer bar, with the same size prop", () => {
+  assert.equal(UiSpinner, Spinner);
+  const html = renderToStaticMarkup(h(Spinner, { size: 20 }));
+  assert.match(html, /class="[^"]*\bshimmer\b[^"]*\bshimmer-bg\b/);
+  assert.match(html, /aria-hidden="true"/);
+  assert.match(html, /width:36px;height:8px/);
+  assert.doesNotMatch(html, /animate-spin|<svg/);
+});
+
+test("ShimmerText and Skeleton use tw-shimmer's utilities", () => {
+  assert.match(
+    renderToStaticMarkup(h(ShimmerText, null, "Reading nginx logs…")),
+    /<span class="kin-shimmer-text shimmer">Reading nginx logs…<\/span>/,
+  );
+  const block = renderToStaticMarkup(h(Skeleton, { width: 120, height: 12, radius: 6 }));
+  assert.match(block, /kin-skeleton shimmer shimmer-bg/);
+  assert.match(block, /width:120px;height:12px;border-radius:6px/);
+});
+
+test("no component spins anymore", () => {
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const file of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${dir}/${file.name}`;
+      if (file.isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(file.name) && /animate-spin|LoaderCircle/.test(readFileSync(path, "utf8")))
+        offenders.push(path.slice(src.length));
+    }
+  };
+  walk(src.replace(/\/$/, ""));
+  assert.deepEqual(offenders, []);
+});
+
+test("a bot surface gets its colour and a readable ink from the avatar palette", () => {
+  const style = botTokens("green");
+  assert.equal(style["--bot-fill"], botColor("green"));
+  assert.match(style["--bot-ink"], /^(#[0-9a-f]{6}|light-dark\(.+\))$/i);
+  // Unknown colours fall back like the avatar does, so a surface never loses its tokens.
+  assert.equal(botTokens("not-a-colour")["--bot-fill"], botColor("teal"));
+});
+
+test("fork.css loads after Threebot's styles and defines the role tokens", () => {
+  const main = read("../src/main.tsx");
+  assert.ok(main.indexOf('import "./fork.css"') > main.indexOf('import "./threebot.css"'), "fork.css must come last");
+  const css = read("../src/fork.css");
+  for (const token of [
+    "--surface-raised",
+    "--fill-1",
+    "--fill-2",
+    "--text-subtle",
+    "--text-placeholder",
+    "--warn",
+    "--warn-bg",
+    "--warn-text",
+    "--on-warn",
+    "--bot",
+    "--bot-bg",
+    "--bot-text",
+    "--bot-ring",
+    "--on-bot",
+    "--shimmer-base",
+    "--shimmer-hl",
+  ]) {
+    assert.match(css, new RegExp(`\\r?\\n\\s*${token}:`), `${token} is defined`);
+  }
+  assert.match(css, /--font-sans: "Geist Variable"/);
+  assert.match(css, /--font-mono: "Geist Mono Variable"/);
+  assert.match(css, /--font-display: "Bricolage Grotesque Variable"/);
+  // Tailwind only builds utilities imported beside "tailwindcss", so tw-shimmer is imported there.
+  assert.match(read("../src/index.css"), /^@import "tailwindcss";\r?\n@import "tw-shimmer";/);
+});
+
+test("the built CSS uses Kinbot's fonts and ships the shimmer utilities", async () => {
+  const { readdirSync: list } = await import("node:fs");
+  const dist = fileURLToPath(new URL("../dist/assets/", import.meta.url));
+  const file = list(dist).find((name) => /^index-.*\.css$/.test(name));
+  assert.ok(file, "run the web build first (bun run build)");
+  const css = readFileSync(dist + file, "utf8");
+  assert.match(css, /--font-sans:"Geist Variable"/);
+  assert.match(css, /--font-mono:"Geist Mono Variable"/);
+  assert.match(css, /\.shimmer\{/);
+  assert.match(css, /\.shimmer-bg\{/);
+  for (const family of ["Geist Variable", "Geist Mono Variable", "Bricolage Grotesque Variable"])
+    assert.match(css, new RegExp(`font-face\\{font-family:${family}`));
+});
+
+test("Kinbot doesn't ask to share usage stats when there's no collector to send them to", () => {
+  const source = read("../src/components/UsageStats.tsx");
+  assert.match(source, /!s\.asked && !s\.blockedBy && s\.endpoint\) setOpen\(true\)/);
+});

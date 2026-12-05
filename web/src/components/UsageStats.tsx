@@ -66,7 +66,7 @@ export function UsageStatsPrompt() {
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let live = true;
-    api.telemetry().then((s) => { if (live && !s.asked && !s.blockedBy) setOpen(true); }).catch(() => { /* Ask next time. */ });
+    api.telemetry().then((s) => { if (live && !s.asked && !s.blockedBy && s.endpoint) setOpen(true); }) /* fork: no collector, nothing to ask */.catch(() => { /* Ask next time. */ });
     return () => { live = false; };
   }, []);
   if (!open || dialog) return null;

@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Maximize, LoaderCircle, RotateCcw } from "lucide-react";
+import { Check, Copy, Download, Maximize, RotateCcw } from "lucide-react";
 import type { MermaidConfig } from "mermaid";
 import { copyText } from "../lib/t3";
 import { Modal } from "./ui";
 import "./MermaidDiagram.css";
+import { ShimmerText, Spinner } from "./fork/Shimmer"; // fork: shimmer instead of spinners
 
 type Theme = "light" | "dark";
 type DiagramState = { source: string; theme: Theme } & ({ kind: "loading" } | { kind: "ready"; svg: string } | { kind: "error" });
@@ -150,11 +151,11 @@ export function MermaidDiagram({ source }: { source: string }) {
       <span>Diagram</span>
       <button type="button" aria-pressed={sourceVisible} onClick={() => setSourceVisible(!sourceVisible)}>Source</button>
       <button type="button" aria-label={copyLabel} title={copyLabel} aria-disabled={copyState === "copying"} onClick={copy}>
-        {copyState === "copied" ? <Check size={14} aria-hidden="true" /> : copyState === "copying" ? <LoaderCircle size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+        {copyState === "copied" ? <Check size={14} aria-hidden="true" /> : copyState === "copying" ? <Spinner size={14} /> : <Copy size={14} aria-hidden="true" />}
       </button>
     </div>
     {!sourceVisible && (state.kind === "ready" ? <button type="button" className="mermaid-canvas" aria-label="Open diagram preview" onClick={() => { setZoom(1); setPreviewOpen(true); }}><span role="img" aria-label="Rendered diagram" dangerouslySetInnerHTML={{ __html: state.svg }} /></button>
-      : state.kind === "loading" ? <div className="mermaid-status" role="status"><LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> Rendering diagram…</div>
+      : state.kind === "loading" ? <div className="mermaid-status" role="status"><ShimmerText>Rendering diagram…</ShimmerText></div>
       : <div className="mermaid-status" role="alert">{navigator.onLine === false ? "Diagrams need a connection the first time. Reload once you're back online." : "Couldn't render this diagram."}<button type="button" onClick={() => setAttempt((value) => value + 1)}><RotateCcw size={13} aria-hidden="true" /> Try again</button></div>)}
     {(sourceVisible || state.kind === "error") && <pre className="mermaid-source"><code>{source}</code></pre>}
     {copyState === "error" && <div className="mermaid-copy-error" role="alert">Couldn't copy source. Try again.</div>}

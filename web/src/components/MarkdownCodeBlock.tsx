@@ -1,9 +1,10 @@
 import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
 import type { ExtraProps } from "react-markdown";
-import { Check, Copy, LoaderCircle } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { copyText } from "../lib/t3";
 import { highlightCode, type CodeToken } from "../lib/highlightCode";
 import "./MarkdownCodeBlock.css";
+import { Spinner } from "./fork/Shimmer"; // fork: shimmer instead of spinners
 
 type CopyState = "idle" | "copying" | "copied" | "error";
 type CodeBlockProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
@@ -96,7 +97,7 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
     <div className="md-code-block" dir="ltr" data-code-language={language} data-copy-state={state}>
       <pre {...props} ref={pre}>{codeChildren}</pre>
       {hasCode && <button type="button" className="code-copy-button" aria-label={label} title={label} aria-disabled={state === "copying"} onClick={copy}>
-        {state === "copied" ? <Check size={14} aria-hidden="true" /> : state === "copying" ? <LoaderCircle size={14} aria-hidden="true" className="animate-spin" /> : <Copy size={14} aria-hidden="true" />}
+        {state === "copied" ? <Check size={14} aria-hidden="true" /> : state === "copying" ? <Spinner size={14} /> : <Copy size={14} aria-hidden="true" />}
       </button>}
       {state === "error" && <span role="alert" className="code-copy-error">Couldn't copy code. Try again.</span>}
       <span role="status" className="sr-only">{state === "copied" ? "Code copied." : state === "copying" ? "Copying code…" : ""}</span>

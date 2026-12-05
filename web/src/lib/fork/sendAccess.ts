@@ -44,7 +44,7 @@ export async function ensureAccessBeforeSend(threadId: string, { replay = false 
   const bot = botOfThread(state, threadId);
   if (!bot) {
     if (replay && !state.threads[threadId]) {
-      await held("The", () => api.ensureThreadAccess(threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)));
+      await ensureOrHold("The", () => api.ensureThreadAccess(threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)));
     }
     return;
   }
@@ -52,11 +52,13 @@ export async function ensureAccessBeforeSend(threadId: string, { replay = false 
   // T3's shell always carries the mode; a thread this device hasn't got a shell for has nothing to compare.
   if (!replay && (!shown || shown === runtimeMode(state, bot))) return;
   // Bounded: the bot's queue can be busy (a slow room send), and a held message must not stall the outbox.
-  await held(`${bot.name}'s`, () => api.ensureBotThread(bot.slug, threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)));
+  await ensureOrHold(`${bot.name}'s`, () =>
+    api.ensureBotThread(bot.slug, threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)),
+  );
 }
 
 /** The gateway's ensure, or an `AccessNotApplied` that holds the message back. */
-async function held(whose: string, ensure: () => Promise<unknown>) {
+async function ensureOrHold(whose: string, ensure: () => Promise<unknown>) {
   try {
     await ensure();
   } catch (error) {

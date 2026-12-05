@@ -489,36 +489,36 @@ export function createAccessReconciler({
   const shownModes = new Map<string, string>();
   const repairing = new Set<string>();
   /** The bot whose main thread, tagged chat or room thread this is. */
-  async function ownerOf(thread: ThreadRef) {
+  async function ownerOf(drifted: ThreadRef) {
     const all = await bots();
-    const bot = all.find((candidate) => candidate.mainThreadId === thread.id || isTaggedBotChat(candidate, thread));
+    const bot = all.find((candidate) => candidate.mainThreadId === drifted.id || isTaggedBotChat(candidate, drifted));
     if (bot) return bot.slug;
     for (const room of await rooms.list()) {
-      const member = room.members.find((candidate) => candidate.threadId === thread.id);
+      const member = room.members.find((candidate) => candidate.threadId === drifted.id);
       if (member) return member.slug;
     }
     return undefined;
   }
   /** A thread's mode changed in T3 away from its bot's: the bot's mode is written again, in the bot's queue. */
-  async function repairDrift(thread: ThreadRef) {
-    if (repairing.has(thread.id)) return;
-    repairing.add(thread.id);
+  async function repairDrift(drifted: ThreadRef) {
+    if (repairing.has(drifted.id)) return;
+    repairing.add(drifted.id);
     let slug: string | undefined;
     try {
-      slug = await ownerOf(thread);
+      slug = await ownerOf(drifted);
       const owner = slug;
       if (!owner) return;
       await serial(owner, async () => {
         const runtimeMode = await modeFor(owner);
         // Read in the queue: a level change or a repair before this one may already have put it back.
-        if (shownModes.get(thread.id) === runtimeMode || unanswered.has(thread.id)) return;
-        await send({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode });
+        if (shownModes.get(drifted.id) === runtimeMode || unanswered.has(drifted.id)) return;
+        await send({ type: "thread.runtime-mode.set", threadId: drifted.id, runtimeMode });
       });
     } catch (error) {
       if (slug) markPending(slug);
-      log(`[access] couldn't put ${thread.id} back at its bot's level: ${(error as Error)?.message ?? error}`);
+      log(`[access] couldn't put ${drifted.id} back at its bot's level: ${(error as Error)?.message ?? error}`);
     } finally {
-      repairing.delete(thread.id);
+      repairing.delete(drifted.id);
     }
   }
   function noticeShell(event: ShellEvent) {
@@ -527,19 +527,19 @@ export function createAccessReconciler({
       return;
     }
     const snapshot = event.kind === "snapshot";
-    const shown = snapshot
+    const changed = snapshot
       ? (event.snapshot?.threads ?? [])
       : event.kind === "thread.updated" && event.thread
         ? [event.thread]
         : [];
-    for (const thread of shown) {
-      const mode = thread.runtimeMode;
-      if (!thread.id || !mode) continue;
-      const before = shownModes.get(thread.id);
-      shownModes.set(thread.id, mode);
+    for (const drifted of changed) {
+      const mode = drifted.runtimeMode;
+      if (!drifted.id || !mode) continue;
+      const before = shownModes.get(drifted.id);
+      shownModes.set(drifted.id, mode);
       // A first snapshot is the reconcile's to fix (it runs on every connection); after that only a change is looked at.
-      if (before === mode || (snapshot && before === undefined) || thread.archivedAt) continue;
-      void repairDrift(thread);
+      if (before === mode || (snapshot && before === undefined) || drifted.archivedAt) continue;
+      void repairDrift(drifted);
     }
   }
   const ensureChat = (slug: string, threadId: string) =>

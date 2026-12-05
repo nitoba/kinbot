@@ -1067,6 +1067,9 @@ test("a room dispatch slower than the access call limit still records the reply"
   await engine.stop(w.room.id);
 });
 
+/** `work`, or "still waiting" when it hasn't settled in a second. */
+const within = <T,>(work: Promise<T>) =>
+  Promise.race([work, new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 1_000))]);
 test("a room send T3 never answers holds only its own thread: the bot's other threads still get their turn", async (t) => {
   const w = await world(t, { callTimeoutMs: 25, retryMs: 5, maxRetryMs: 20 });
   await w.store.set("alpha", "ask-first");
@@ -1095,8 +1098,6 @@ test("a room send T3 never answers holds only its own thread: the bot's other th
   });
   await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
   await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "alpha's room message to go out");
-  const within = <T,>(work: Promise<T>) =>
-    Promise.race([work, new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 1_000))]);
   assert.equal(
     await within(w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => mode)),
     "approval-required",

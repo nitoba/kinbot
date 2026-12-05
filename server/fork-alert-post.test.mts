@@ -23,6 +23,8 @@ const machine = (status: Machine["status"]): Machine => ({
   lastError: null,
 });
 
+const work = async () => [{ slug: "coder", mainThreadId: "main-coder", threads: [{ threadId: "t1", title: "Fix" }] }];
+
 test("a back-online alert whose answer was lost is retried under the same command id, so T3 posts it once", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "alert-post-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -51,7 +53,6 @@ test("a back-online alert whose answer was lost is retried under the same comman
     withThreadAccess: (_slug, _threadId, send) => send("auto"),
   });
   const alerts = createOutageAlerts({ file: path.join(root, "outages.json"), post });
-  const work = async () => [{ slug: "coder", mainThreadId: "main-coder", threads: [{ threadId: "t1", title: "Fix" }] }];
   await alerts.observe([machine("unreachable")], work);
   await alerts.observe([machine("unreachable")], work); // the outage: coder is told once
   assert.equal(posted.length, 1, "coder was told about the outage");

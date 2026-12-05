@@ -56,9 +56,16 @@ Merge a **tag**, never upstream `main`, and never rebase `main`. When a sync con
 
 ## Access levels
 
-A bot's access level (Ask first, Auto-review, Full access) is the gateway's own state, `<botsRoot>/.botapp/access-levels.json` (`{ [slug]: level }`, written atomically by `server/fork-access.mts`). It is never read from or written to a bot's `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be raised by the bot itself. `listBots`/`getBot` merge the saved level into the Bot the API returns; deleting a bot removes its entry.
+A bot's access level (Ask first, Auto-review, Full access) is the gateway's own state, `<botsRoot>/.botapp/access-levels.json` (`{ [slug]: level }`, written atomically by `server/fork-access.mts`). It is never read from or written to a bot's `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be raised by the bot itself. `listBots`/`getBot` merge the saved level into the Bot the API returns; deleting or releasing a bot removes its entry.
 
-The app changes a level with `PUT /api/bots/:slug/access` (`{ level: "ask-first" | "auto-review" | "full-access" | null }`, `null` follows the global default). The gateway saves it, then sets T3's runtime mode on every live thread of the bot (main thread, chats and room members), one change at a time per bot, reading the saved level again after each await so the last change wins. Changing Settings → Permissions reconciles every bot without its own level the same way. `shared/access-level.mts` holds the level → runtime mode table that server and web share.
+The gateway is the one place that enforces a level:
+
+- `PUT /api/bots/:slug/access` (`{ level: "ask-first" | "auto-review" | "full-access" | null, confirmFullAccess?: true }`, `null` follows the global default) saves the level and sets T3's runtime mode on what Kinbot owns: the bot's main thread, its chats (tagged `kinbot:chat`, the rule in `shared/bot-chat.mts`) and its room threads. An adopted bot's project also holds the user's own T3 conversations; those are never touched. A change that ends at Full access for a bot that isn't there yet needs `confirmFullAccess: true`, else 409.
+- `POST /api/bots/:slug/access/apply` applies the saved level again, no body. The app calls it after it creates or reopens a chat, and the gateway queues the same run after it launches a main thread or a room member thread. Archived threads wait until they are reopened.
+- Every run is queued per bot and reads the saved level and the global setting again inside the queue, so the last change wins. Deleting or releasing a bot runs in the same queue, so a save that was waiting finds the bot gone (404).
+- At startup and after every reconnect to T3 every bot is reconciled again, and every Settings save reconciles the bots that follow the default. A run that fails is logged (the route answers 502) and retried by the next one.
+
+`shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
 ## Rules that keep syncs cheap
 

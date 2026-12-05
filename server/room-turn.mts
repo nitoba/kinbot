@@ -26,6 +26,8 @@ export type EngineDeps = {
   /** How often a run's projection is read. Tests pass 0. */
   pollMs?: number;
   nowMs?: () => number;
+  /** fork: told after a member's thread was launched and stored, so the bot's access level is applied to it. */
+  threadLaunched?: (slug: string) => void;
 };
 
 type Projection = {
@@ -147,7 +149,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now() }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), threadLaunched = () => {} }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -211,6 +213,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       model: launched.modelSelection,
       runtimeMode: launched.runtimeMode,
     });
+    threadLaunched(member.slug); // fork: the new thread gets the bot's saved mode, whatever changed while it launched
     return updated.members.find((candidate) => candidate.slug === member.slug) ?? member;
   }
 

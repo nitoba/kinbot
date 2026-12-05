@@ -114,7 +114,7 @@ async function checkMainThread(c: T3Client, bot: Bot, operation: MainOperation, 
   }
 }
 
-export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSettings, model: unknown, saveBot: SeedDeps["saveBot"], clock: () => number = Date.now) {
+export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSettings, model: unknown, saveBot: SeedDeps["saveBot"], clock: () => number = Date.now, launched?: (slug: string) => void) {
   const reserved = mainOperation(bot.provisioningMain);
   const pending = reserved?.projectId === bot.projectId ? reserved : null;
   const operation = pending ?? { projectId: bot.projectId!, threadId: randomUUID(), commandId: randomUUID() };
@@ -144,6 +144,7 @@ export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSet
   const brief = text ? briefFor(bot, threadId, text) : null;
   await saveBot(bot.slug, { mainThreadId: threadId, provisioningMain: null, model: null, ...(brief ? { provisioningBrief: brief } : {}) });
   console.log(`[provisioner] started main thread for ${bot.slug}`);
+  launched?.(bot.slug); // fork: the new thread gets the bot's saved mode, whatever changed while it launched
   if (brief) await deliverBrief(c, { ...bot, mainThreadId: threadId, provisioningBrief: brief }, saveBot);
 }
 
@@ -196,11 +197,13 @@ export async function seedInstructions(bot: Bot, { writeInstructions, saveBot, l
   return "written";
 }
 
-export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS }: {
+export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS, mainLaunched }: {
   t3Url: string; token: string; beforeRequest?: () => Promise<unknown>; listBots: () => Promise<Bot[]>; saveBot: (slug: string, patch: BotPatch) => Promise<unknown>;
   getSettings: () => Promise<ProvisionerSettings>; intervalMs?: number; callTimeoutMs?: number;
   /** Writes a Bot's standing instructions into its AGENTS.md; absent in tests that don't need files. */
   writeInstructions?: (bot: Bot, text: string) => Promise<unknown>;
+  /** fork: told after a main thread was launched and saved, so the gateway can apply the bot's access level to it. */
+  mainLaunched?: (slug: string) => void;
 }) {
   let client: T3Client | null = null;
   let inFlight: Promise<void> | null = null;
@@ -234,7 +237,7 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
             const p = byId.get(bot.projectId)!;
             // A project the Bot was made from keeps its own title and icon.
             if (!bot.adopted) await syncBotProject(c, bot, p);
-            if (!bot.mainThreadId) await launchMain(c, bot, settings, p.defaultModelSelection, saveBot);
+            if (!bot.mainThreadId) await launchMain(c, bot, settings, p.defaultModelSelection, saveBot, Date.now, mainLaunched);
             else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot);
           }
         } catch (error) {
@@ -269,7 +272,7 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
     }
     await saveBot(bot.slug, { projectId });
     if (!bot.adopted) await syncBotProject(c, bot, { ...existing, id: projectId });
-    await launchMain(c, { ...bot, projectId }, settings, model, saveBot);
+    await launchMain(c, { ...bot, projectId }, settings, model, saveBot, Date.now, mainLaunched);
   }
 
   function runTick() {

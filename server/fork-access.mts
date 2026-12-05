@@ -9,8 +9,10 @@ import {
   parseAccessLevel,
   type AccessLevel,
 } from "../shared/access-level.mts";
+import { isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 
-export type AccessLevels = Record<string, AccessLevel>;
+/** A bot's own level by slug. A Map, so a slug like `constructor` is never read off the prototype. */
+export type AccessLevels = ReadonlyMap<string, AccessLevel>;
 
 /** The saved levels, one writer at a time and replaced atomically. A bot with no entry follows the global default. */
 export function createAccessLevelStore({ file }: { file: string }) {
@@ -21,12 +23,12 @@ export function createAccessLevelStore({ file }: { file: string }) {
     return result;
   }
 
-  async function read(): Promise<AccessLevels> {
+  async function read(): Promise<Map<string, AccessLevel>> {
     let parsed: unknown;
     try {
       parsed = JSON.parse(await fs.readFile(file, "utf8"));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map();
       throw new Error(
         `Kinbot couldn't read ${file}, so it won't guess any bot's access level. Fix or remove that file.`,
         {
@@ -34,36 +36,36 @@ export function createAccessLevelStore({ file }: { file: string }) {
         },
       );
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const levels: AccessLevels = {};
+    const levels = new Map<string, AccessLevel>();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return levels;
     for (const [slug, value] of Object.entries(parsed)) {
       const level = parseAccessLevel(value);
-      if (level) levels[slug] = level;
+      if (level) levels.set(slug, level);
     }
     return levels;
   }
 
-  async function write(levels: AccessLevels) {
+  async function write(levels: ReadonlyMap<string, AccessLevel>) {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(`${file}.tmp`, JSON.stringify(levels, null, 2) + "\n");
+    await fs.writeFile(`${file}.tmp`, JSON.stringify(Object.fromEntries(levels), null, 2) + "\n");
     await fs.rename(`${file}.tmp`, file);
   }
 
   return {
     all: () => exclusive(read),
-    get: (slug: string) => exclusive(async () => (await read())[slug]),
+    get: (slug: string) => exclusive(async () => (await read()).get(slug)),
     /** `null` clears the entry: the bot follows the global default again. */
     set: (slug: string, level: AccessLevel | null) =>
       exclusive(async () => {
-        const { [slug]: _previous, ...rest } = await read();
-        await write(level ? { ...rest, [slug]: level } : rest);
+        const levels = await read();
+        if (level) levels.set(slug, level);
+        else levels.delete(slug);
+        await write(levels);
       }),
     remove: (slug: string) =>
       exclusive(async () => {
         const levels = await read();
-        if (!(slug in levels)) return;
-        const { [slug]: _removed, ...rest } = levels;
-        await write(rest);
+        if (levels.delete(slug)) await write(levels);
       }),
   };
 }
@@ -75,7 +77,7 @@ export type AccessLevelStore = ReturnType<typeof createAccessLevelStore>;
  */
 export function withLevel<T extends { slug: string }>(bot: T, levels: AccessLevels): T {
   const { accessLevel: _own, ...rest } = bot as T & { accessLevel?: unknown };
-  const level = levels[bot.slug];
+  const level = levels.get(bot.slug);
   return (level ? { ...rest, accessLevel: level } : rest) as T;
 }
 
@@ -98,13 +100,26 @@ export function withoutLevel<T extends object>(patch: T): T {
   return rest as T;
 }
 
-type ThreadRef = { id: string; projectId?: string | null; archivedAt?: string | null };
+type ThreadRef = {
+  id: string;
+  projectId?: string | null;
+  archivedAt?: string | null;
+  runtimeMode?: string | null;
+  tags?: readonly string[] | null;
+  lineage?: BotChatThread["lineage"];
+};
 type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
 type RoomRef = { id: string; members: Array<{ slug: string; threadId: string | null }> };
+
+const httpError = (message: string, status: number, code?: string) =>
+  Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 /**
  * Makes T3's runtime mode on a bot's threads match its saved level, one bot at a time. Everything that changes
  * what a bot's mode should be goes through here, so the level the app shows and the mode T3 runs with can't drift.
+ *
+ * It only touches what Kinbot owns: the bot's main thread, its tagged chats and its room threads. An adopted bot's
+ * project also holds the user's own T3 conversations, and those are never changed.
  */
 export function createAccessReconciler({
   store,
@@ -148,15 +163,18 @@ export function createAccessReconciler({
         room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
       ),
     );
-    const live = (await threads()).filter(
-      (thread) =>
-        !thread.archivedAt && ((bot.projectId && thread.projectId === bot.projectId) || roomThreads.has(thread.id)),
-    );
+    const owned = (thread: ThreadRef) =>
+      thread.id === bot.mainThreadId || roomThreads.has(thread.id) || isTaggedBotChat(bot, thread);
+    const live = (await threads()).filter((thread) => !thread.archivedAt && owned(thread));
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const level = await store.get(slug);
     const runtimeMode = effectiveRuntimeMode(level, globalRuntimeMode(await settings()));
     const results = await Promise.allSettled(
-      live.map((thread) => dispatch({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode })),
+      live.map((thread) =>
+        thread.runtimeMode === runtimeMode
+          ? Promise.resolve()
+          : dispatch({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode }),
+      ),
     );
     const switched = new Set(
       live.filter((_, index) => results[index].status === "fulfilled").map((thread) => thread.id),
@@ -172,25 +190,63 @@ export function createAccessReconciler({
     }
     const failed = results.filter((result) => result.status === "rejected").length;
     if (failed)
-      throw Object.assign(
-        new Error(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`),
-        { status: 502 },
-      );
+      throw httpError(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`, 502);
   }
 
+  const exists = async (slug: string) => (await bots()).some((bot) => bot.slug === slug);
+
   return {
-    /** Saves the level (`null`: follow the default) and applies it. The save is kept even when T3 refuses part of it. */
-    setLevel: (slug: string, level: AccessLevel | null) =>
+    /**
+     * Saves the level (`null`: follow the default) and applies it. The save is kept even when T3 refuses part of it.
+     * Raising a bot to Full access needs `confirmFullAccess`: the gateway is where that is enforced, not the page.
+     */
+    setLevel: (slug: string, level: AccessLevel | null, { confirmFullAccess = false } = {}) =>
       serial(slug, async () => {
+        // Inside the queue: a bot removed while this waited must not get an entry back.
+        if (!(await exists(slug))) throw httpError("Bot not found", 404);
+        const globalMode = globalRuntimeMode(await settings());
+        const next = effectiveRuntimeMode(level, globalMode);
+        if (
+          next === "full-access" &&
+          effectiveRuntimeMode(await store.get(slug), globalMode) !== "full-access" &&
+          !confirmFullAccess
+        ) {
+          throw httpError(
+            "Full access needs your confirmation. Send confirmFullAccess: true once you have confirmed it.",
+            409,
+            "confirm-full-access",
+          );
+        }
         await store.set(slug, level);
         await reconcile(slug);
       }),
-    /** Applies what is saved now, for a bot whose threads may have changed (not its level). */
+    /** Applies what is saved now, for a bot whose threads may have changed (not its level). Idempotent. */
     reconcileBot: (slug: string) => serial(slug, () => reconcile(slug)),
+    /** Applies what is saved now, 404 when the bot is gone. The route behind "a thread was just created or reopened". */
+    applyCurrent: (slug: string) =>
+      serial(slug, async () => {
+        if (!(await exists(slug))) throw httpError("Bot not found", 404);
+        await reconcile(slug);
+      }),
+    /** Runs a change to the bot's existence (delete, release) in the bot's queue, then forgets its level. */
+    removeBot: <T,>(slug: string, remove: () => Promise<T>) =>
+      serial(slug, async () => {
+        const result = await remove();
+        await store.remove(slug);
+        return result;
+      }),
+    /** Every bot, one queue each: startup, a T3 reconnect, a settings save. A failure is logged, the next run retries. */
+    async reconcileAll() {
+      const results = await Promise.allSettled(
+        (await bots()).map((bot) => serial(bot.slug, () => reconcile(bot.slug))),
+      );
+      for (const result of results)
+        if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
+    },
     /** The global setting changed: every bot without its own level follows it, in every thread. */
     async reconcileDefaults() {
       const levels = await store.all();
-      const followers = (await bots()).filter((bot) => !levels[bot.slug]);
+      const followers = (await bots()).filter((bot) => !levels.has(bot.slug));
       const results = await Promise.allSettled(followers.map((bot) => serial(bot.slug, () => reconcile(bot.slug))));
       for (const result of results)
         if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
@@ -198,3 +254,22 @@ export function createAccessReconciler({
   };
 }
 export type AccessReconciler = ReturnType<typeof createAccessReconciler>;
+
+/**
+ * Keeps trying `connect` until it works, and again whenever the connection drops (`soon`). One attempt at a time.
+ * The gateway connects to T3 lazily; this makes the first connection happen at startup and a lost one come back
+ * even when nobody asks for T3, so the access levels are reapplied without waiting for a request.
+ */
+export function createReconnector(connect: () => Promise<unknown>, retryMs = 5_000) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const attempt = () => {
+    timer = null;
+    connect().catch(() => soon());
+  };
+  function soon(delayMs = retryMs) {
+    if (timer) return;
+    timer = setTimeout(attempt, delayMs);
+    timer.unref?.();
+  }
+  return { soon };
+}

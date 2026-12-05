@@ -90,7 +90,7 @@ import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
-import { createAccessLevelStore, createAccessReconciler, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
+import { createAccessLevelStore, createAccessReconciler, createReconnector, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -212,6 +212,7 @@ const roomEngine = createRoomEngine({
     });
   },
   log: (line) => console.log(line),
+  threadLaunched: applyAccessAfterLaunch, // fork
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
@@ -1150,8 +1151,7 @@ async function releaseAdopted(slug: string) {
     } finally { releasing.delete(slug); }
   });
   console.log(`bots: ${slug} is a plain project again${archive ? `; its memory and library are in ${archive}` : ""}`);
-  await accessLevels.remove(slug); // fork
-  return { bots: await withLevels(bots, accessLevels), archive }; // fork
+  return { bots, archive };
 }
 
 async function refreshAllAgentsMd() {
@@ -1175,14 +1175,19 @@ function executorClient(backend: string = executorConfig.active) {
 // ---------- Vault ----------
 // A T3 RPC connection for looking up the Bots' browser tabs, opened on first use.
 let rpcClient: T3Client | null = null;
+// fork: a new connection to T3 (first start, or after a drop) reapplies every bot's access level; set once the reconciler exists.
+let onT3Connected: () => void = () => {};
+const t3Reconnector = createReconnector(() => t3rpc());
 async function t3rpc() {
   if (rpcClient) return rpcClient;
   const c = new T3Client({ baseUrl: cfg.t3Url, token, clientLabel: "bot-gateway-vault", beforeRequest: checkProfileT3 });
   await c.connect();
   c.ws.addEventListener("close", () => {
     if (rpcClient === c) rpcClient = null;
+    t3Reconnector.soon(); // fork
   });
   rpcClient = c;
+  onT3Connected(); // fork
   return c;
 }
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -1311,6 +1316,11 @@ const botTools = createBotTools({
   extra: async () => combineExtras((await projectsOn()) ? projectTools : null),
 });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+// fork: every thread a bot gets (main thread, room member thread) ends with a queued reconcile of that bot, so the mode
+// it was launched with can't outlive a change made while it launched.
+function applyAccessAfterLaunch(slug: string) {
+  void accessReconciler.reconcileBot(slug).catch((error) => console.error(`access: applying ${slug}'s level to a new thread failed`, error));
+}
 // fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
 const accessReconciler = createAccessReconciler({
   store: accessLevels,
@@ -1321,9 +1331,11 @@ const accessReconciler = createAccessReconciler({
   dispatch: roomRpc.dispatch,
   log: (line) => console.log(line),
 });
+// fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
+onT3Connected = () => void accessReconciler.reconcileAll();
+t3Reconnector.soon(0);
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
-  botExists: async (slug) => (await getBot(slug)) !== null,
   send,
   readBody,
   requireJson,
@@ -1355,6 +1367,7 @@ const roomRoutes = createRoomRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
+  threadLaunched: applyAccessAfterLaunch, // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {
@@ -1477,11 +1490,14 @@ const authRoutes = createAuthRoutes({
   send,
   isHttps,
 });
-// fork: a deleted bot takes its saved access level with it.
+// fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
+// waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
-  const bots = await mainBots.remove(slug);
-  await accessLevels.remove(slug);
-  return withLevels(bots, accessLevels);
+  return withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels);
+}
+async function releaseAdoptedWithLevel(slug: string) {
+  const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
+  return { ...released, bots: await withLevels(released.bots, accessLevels) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
 const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
@@ -1495,7 +1511,7 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   archivedBotIdentities,
   adoptableProjects,
   adoptProject,
-  releaseAdopted,
+  releaseAdopted: releaseAdoptedWithLevel, // fork
   readAvatarImage,
   sendBotImage,
   botFace,
@@ -1783,8 +1799,9 @@ const server = http.createServer(async (req, res) => {
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
         await writeJson(settingsPath, next);
         if (next.chatPermissions !== current.chatPermissions) await syncChatPermissions(next.chatPermissions);
-        // fork: the global default moved, so every thread of a bot without its own level moves with it.
-        if (globalRuntimeMode(next) !== globalRuntimeMode(current)) void accessReconciler.reconcileDefaults().catch((error) => console.error("access: reconciling the default failed", error));
+        // fork: every thread of a bot without its own level follows the default. Applied on every save, changed or not: a
+        // save is also the user's way to retry a reconcile that failed.
+        void accessReconciler.reconcileDefaults().catch((error) => console.error("access: reconciling the default failed", error));
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
@@ -2063,7 +2080,7 @@ function codingWorkPatch(value: unknown): CodingWork | null {
   return { preferred: machine(work.preferred), fallback: machine(work.fallback) };
 }
 
-const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions });
+const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, mainLaunched: applyAccessAfterLaunch }); // fork
 
 // T3 settles a thread after a week idle; the threads Threebot owns stay active. A new thread is
 // caught within the hour, long before it could settle.

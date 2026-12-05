@@ -38,7 +38,7 @@ export type MemberView = RoomBotView & {
 };
 export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
 
-export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {} }: {
+export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, threadLaunched = () => {} }: {
   rooms: RoomsStore;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
@@ -57,6 +57,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   requireJson: (req: Req) => void;
   checkOrigin: (req: Req) => boolean;
   log?: (line: string) => void;
+  /** fork: told after a member's thread was launched and stored, so the bot's access level is applied to it. */
+  threadLaunched?: (slug: string) => void;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -131,6 +133,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
     for (const result of results) {
       if (result) latest = await rooms.setMember(room.id, result.slug, result.patch);
     }
+    for (const result of results) if (result && "threadId" in result.patch) threadLaunched(result.slug); // fork
     return latest;
   }
 

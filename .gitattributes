@@ -1,5 +1,7 @@
 # fork: Kinbot's own code is formatted by bun fmt, which writes LF. Keep it LF on every checkout
 # (Windows CI uses core.autocrlf) so `bun run fmt:check` sees the same bytes everywhere.
+shared/access-level.mts text eol=lf
+shared/bot-chat.mts text eol=lf
 shared/brand.mts text eol=lf
 tools/** text eol=lf
 web/src/components/fork/** text eol=lf

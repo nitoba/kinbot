@@ -98,3 +98,64 @@ test("a Bot that couldn't be read or told is tried again during the outage, and 
     assert.deepEqual(posts.slice(3).sort(), ["main-a", "main-b", "main-c"]);
   } finally { await rm(root, { recursive: true }); }
 });
+
+test("a \"back\" message that fails keeps the outage pending, is retried under the same message id, and is only logged as told once it was", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "alerts-"));
+  try {
+    const file = path.join(root, "outages.json");
+    const logs: string[] = [];
+    const posts: { thread: string; text: string; id?: string }[] = [];
+    let failBack = true;
+    const post = async (thread: string, text: string, id?: string) => {
+      if (/back online/.test(text) && failBack) { posts.push({ thread, text, id }); throw new Error("T3 timed out"); }
+      posts.push({ thread, text, id });
+    };
+    const alerts = createOutageAlerts({ file, post, log: (line) => logs.push(line) });
+    const work = async (): Promise<BotWork[]> => [{ slug: "coder", mainThreadId: "main-coder", threads: [{ threadId: "t1", title: "Fix" }] }];
+    const here = machine("online", true);
+    await alerts.observe([here, machine("asleep")], work);
+    await alerts.observe([here, machine("asleep")], work);
+    assert.equal(posts.length, 1, "told it went offline");
+    await alerts.observe([here, machine("online")], work);
+    await alerts.observe([here, machine("online")], work);
+    const backs = posts.filter((entry) => /back online/.test(entry.text));
+    assert.equal(backs.length, 2, "retried on the next look");
+    assert.ok(backs[0].id && backs[0].id === backs[1].id, "under a stable message id");
+    assert.ok(!logs.some((line) => /is back; told/.test(line)), "nothing says it was told");
+    assert.ok(logs.some((line) => /couldn't tell coder Air M5 is back/.test(line)));
+    // A gateway restart keeps the same id and the same debt.
+    failBack = false;
+    const restarted = createOutageAlerts({ file, post, log: (line) => logs.push(line) });
+    await restarted.observe([here, machine("online")], work);
+    const delivered = posts.filter((entry) => /back online/.test(entry.text));
+    assert.equal(delivered.length, 3);
+    assert.equal(delivered[2].id, backs[0].id);
+    assert.ok(logs.some((line) => /Air M5 is back; told coder/.test(line)));
+    await restarted.observe([here, machine("online")], work);
+    assert.equal(posts.filter((entry) => /back online/.test(entry.text)).length, 3, "told once it worked, never again");
+  } finally { await rm(root, { recursive: true }); }
+});
+
+test("a \"back\" message that keeps failing is let go after a few tries, and the machine going quiet again starts a new outage", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "alerts-"));
+  try {
+    const posts: string[] = [];
+    let backs = 0;
+    const alerts = createOutageAlerts({ file: path.join(root, "outages.json"), post: async (_thread, text) => {
+      if (/back online/.test(text)) { backs += 1; throw new Error("nope"); }
+      posts.push(text);
+    } });
+    const work = async (): Promise<BotWork[]> => [{ slug: "coder", mainThreadId: "main-coder", threads: [{ threadId: "t1", title: "Fix" }] }];
+    const here = machine("online", true);
+    for (let i = 0; i < 2; i++) await alerts.observe([here, machine("asleep")], work);
+    for (let i = 0; i < 12; i++) await alerts.observe([here, machine("online")], work);
+    assert.equal(backs, 5, "five tries, then it is let go");
+    // A new outage is told again.
+    for (let i = 0; i < 2; i++) await alerts.observe([here, machine("asleep")], work);
+    assert.equal(posts.length, 2);
+    // Going quiet again while a back message is still owed: that outage is over, this one is new.
+    await alerts.observe([here, machine("online")], work);
+    for (let i = 0; i < 2; i++) await alerts.observe([here, machine("asleep")], work);
+    assert.equal(posts.length, 3);
+  } finally { await rm(root, { recursive: true }); }
+});

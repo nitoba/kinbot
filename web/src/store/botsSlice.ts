@@ -1,4 +1,5 @@
 import { isCustomColor } from "../../../shared/avatar-color.mts";
+import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts"; // fork
 import { api } from "../lib/api";
 import { DRAWING_OPTIONS, drawingModel, drawingPrompt, drawingResult, drawingTitle, fixPrompt, type DrawingOption } from "../lib/avatarDrawing";
 import { rememberColor } from "../lib/recentColors";
@@ -182,8 +183,9 @@ export function defaultModel(s = get()): ModelSelection | null {
   return first ? { instanceId: first.instanceId, model: (first.models.find((m) => m.isDefault) ?? first.models[0]).slug } : null;
 }
 
-export function runtimeMode(s = get()) {
-  return s.settings?.autoReview === false ? "full-access" : "auto";
+// fork: the bot's own access level wins; without one this is the global Settings → Permissions mode, as before.
+export function runtimeMode(s = get(), bot?: Pick<Bot, "accessLevel">) {
+  return effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(s.settings));
 }
 
 export function archivedInT3(bot: Bot, projects: Record<string, ProjectShell>) {
@@ -309,7 +311,7 @@ export async function startAvatarDrawing(bot: Bot, description: string, options 
   const jobId = uuid();
   const actor = { createdBy: "user", creationSource: "web" };
   try {
-    await t3.dispatch({ type: "thread.create", ...actor, threadId: jobId, projectId: bot.projectId, title: DRAWING_JOB_TITLE, modelSelection: model, runtimeMode: runtimeMode(), interactionMode: "default", branch: null, worktreePath: null }, { timeoutMs: 30_000 });
+    await t3.dispatch({ type: "thread.create", ...actor, threadId: jobId, projectId: bot.projectId, title: DRAWING_JOB_TITLE, modelSelection: model, runtimeMode: runtimeMode(get(), bot), interactionMode: "default", branch: null, worktreePath: null }, { timeoutMs: 30_000 });
     await t3.dispatch({ type: "thread.archive", threadId: jobId });
     const started = await Promise.allSettled(Array.from({ length: options }, async (_, index) => {
       const threadId = uuid();
@@ -441,12 +443,5 @@ async function persistSettings(patch: Partial<Settings>) {
     throw error;
   }
   set({ settings: next });
-  if ("autoReview" in patch) {
-    const mode = runtimeMode();
-    await Promise.all(
-      Object.values(get().bots)
-        .filter((b) => b.mainThreadId)
-        .map((b) => t3.dispatch({ type: "thread.runtime-mode.set", threadId: b.mainThreadId, runtimeMode: mode }).catch(() => {})),
-    );
-  }
+  // fork: the gateway moves every thread of the bots that follow the default when this changes (a bot with its own level keeps it).
 }

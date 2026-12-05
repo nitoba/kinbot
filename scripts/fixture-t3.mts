@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -85,7 +85,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : SAMPLES;
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' ? ACCESS_SAMPLES : SAMPLES; // fork: per-bot-access
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -226,8 +226,11 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const latest = scenario === 'latest-t3' ? seedLatestT3({ threads, items, runs, projects, model: MODEL, stamp: STAMP }) : null;
   const avatars = scenario === 'avatars' ? seedAvatars({ threads, items, runs, model: MODEL }) : null;
   const activity = scenario === 'activity' ? seedActivity({ threads, items, runs, model: MODEL }) : null;
+  // fork: the Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
+  for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
+  const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work;
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou;
   const receipts = new Map<string, { sequence: number }>();
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;
@@ -243,6 +246,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
+  const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
   const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: (items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
@@ -346,6 +350,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       }
       if (links && url.pathname.startsWith('/oauth/mcp/')) return mcpOAuth(req, res, url.pathname);
       if (links && url.pathname === '/mcp' && req.method === 'POST') return mcpCall(req, res);
+      if (url.pathname === '/fixture/commands' && req.method === 'GET') return json(res, 200, { commands }); // fork: every command the gateway or the app sent, in order
       if (interactions && url.pathname === '/fixture/interactions' && req.method === 'GET') return json(res, 200, interactions.inspect());
       if (interactions && url.pathname === '/fixture/interactions/fail-once' && req.method === 'POST') {
         const chunks: Buffer[] = [];
@@ -411,6 +416,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
+        if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);
@@ -455,7 +461,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if (scenario === 'chats' && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');

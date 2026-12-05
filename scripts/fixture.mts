@@ -128,7 +128,9 @@ async function seed(root: string, scenario = 'basic') {
   await writeFile(path.join(root, 'samples/sample-image.svg'), SAMPLE_IMAGE);
   await writeFile(path.join(root, 'samples/sample-notes.txt'), SAMPLE_TEXT);
   const landing = scenario === 'landing';
-  for (const sample of samplesFor(scenario)) {
+  const accessLevels: Record<string, string> = {}; // fork: a bot's level is the gateway's state (access-levels.json), not its bot.json
+  for (const { accessLevel, ...sample } of samplesFor(scenario)) {
+    if (accessLevel) accessLevels[sample.slug] = accessLevel; // fork
     const dir = path.join(root, 'bots', sample.slug, '.bot');
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'bot.json'), JSON.stringify({ ...sample,
@@ -136,6 +138,7 @@ async function seed(root: string, scenario = 'basic') {
       createdAt: STAMP, model: MODEL, notifications: false,
     }, null, 2) + '\n');
   }
+  if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
   const settings = landing
     ? { userName: LANDING_USER, theme: 'dark', palette: 'amoled', timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL };
@@ -326,7 +329,7 @@ export async function smokeFixture(fixture: Fixture) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|work] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|work|chats|needs-you|per-bot-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let port = 0;

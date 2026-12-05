@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
+import { AccessSection } from "./fork/AccessLevel"; // fork
 import { CodingWorkRows } from "./MachinesPane";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
@@ -185,6 +186,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
               <ProfileAction icon={<Monitor size={20} />} label="Computer" detail={botStatus(bot) === "working" ? "Working" : "Idle"} onClick={() => useApp.setState({ detailsTab: "computer" })} />
             </div>}
             {!showRoutines && !archived && <ModelSection bot={bot} threadId={threadId} />}
+            {!showRoutines && !archived && <AccessSection bot={bot} />}{/* fork */}
             {!showRoutines && !archived && <ConnectedAppsSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <CodingWorkSection bot={bot} />}
             {!showRoutines && !archived && <BotUsageLine bot={bot} />}

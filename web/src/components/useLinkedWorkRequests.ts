@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { t3, T3RpcError, threadTarget, type StreamHandle } from "../lib/t3";
 import type { RuntimeRequest } from "../lib/types";
 import { useApp } from "../store";
+import { waitingKind, type LinkedRequest } from "../lib/fork/needsYou"; // fork
 
 type LinkedThreadEvent =
   | { kind: "snapshot"; projection: { runtimeRequests?: RuntimeRequest[] } }
@@ -20,7 +21,7 @@ function peerFailure(error: unknown) {
 }
 
 export function useLinkedWorkRequests(targetIds: string, connected: boolean) {
-  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [pending, setPending] = useState<Record<string, LinkedRequest>>({});
   const supported = useApp((s) => s.runtimeFeatures.linkThreadStream);
   useEffect(() => {
     const ids = targetIds ? targetIds.split("\n") : [];
@@ -37,31 +38,36 @@ export function useLinkedWorkRequests(targetIds: string, connected: boolean) {
       let stream: StreamHandle | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let delay = 1_000;
-      const update = (waiting: boolean) => {
-        if (live) setPending((previous) => previous[id] === waiting ? previous : { ...previous, [id]: waiting });
+      const update = (waiting: LinkedRequest | undefined) => {
+        if (!live) return;
+        setPending((previous) => {
+          if (previous[id]?.kind === waiting?.kind && !!previous[id] === !!waiting) return previous;
+          const { [id]: _gone, ...rest } = previous;
+          return waiting ? { ...rest, [id]: waiting } : rest;
+        });
       };
       // Older T3 versions can read a link without exposing its thread stream.
       const readOnce = () => void api.remoteThread(environmentId, threadId, null)
-        .then(({ read }) => update((read.thread?.pendingRequestCount ?? 0) > 0))
+        .then(({ read }) => update((read.thread?.pendingRequestCount ?? 0) > 0 ? { kind: null } : undefined))
         .catch(() => {});
       const subscribe = () => {
-        let requests = new Set<string>();
+        let requests = new Map<string, string>();
         stream = t3.stream("peerLinks.subscribeThread", { environmentId, threadId }, (event: LinkedThreadEvent) => {
           if (event.kind === "snapshot") {
             delay = 1_000;
-            requests = new Set((event.projection.runtimeRequests ?? []).filter((request) => request.status === "pending").map((request) => request.id));
+            requests = new Map((event.projection.runtimeRequests ?? []).filter((request) => request.status === "pending").map((request) => [request.id, request.kind]));
           } else if (event.kind === "event" && event.event.type === "runtime-request.updated") {
             const request = event.event.payload;
-            if (request.status === "pending") requests.add(request.id);
+            if (request.status === "pending") requests.set(request.id, request.kind);
             else requests.delete(request.id);
           } else return;
-          update(requests.size > 0);
+          update(waitingKind(requests));
         });
         const ended = (error?: unknown) => {
           if (!live) return;
           const reason = peerFailure(error);
           if (reason === "incompatible") return readOnce();
-          if (reason && reason !== "unreachable") return update(false);
+          if (reason && reason !== "unreachable") return update(undefined);
           timer = setTimeout(subscribe, delay);
           delay = Math.min(delay * 2, 30_000);
         };

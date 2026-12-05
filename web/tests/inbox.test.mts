@@ -42,7 +42,9 @@ test('Mark as finished and Reopen use the confirmed lifecycle; archived Bots sta
  await click('Options for Sample');await click('Archive');
  assert.equal(useApp.getState().bots.sample.hidden,undefined);assert.ok(document.querySelector('[aria-label="Chat with Sample"]'));
  assert.equal(useApp.getState().threads.main.archivedAt,'2026-01-02');
- await click('Options for Sample');await click('Unarchive conversation');assert.equal(useApp.getState().threads.main.archivedAt,null);
+ // fork: the bot's main conversation is reopened by the gateway (mode first, then unarchive), not by the sidebar writing to T3.
+ const reopened=[];globalThis.fetch=async(url,init:RequestInit={})=>{if(String(url).endsWith('/reopen')){reopened.push([init.method,url]);thread={...thread,archivedAt:null};return Response.json({ok:true});}return Response.json({configured:false});};
+ await click('Options for Sample');await click('Unarchive conversation');assert.deepEqual(reopened,[['POST','/api/bots/sample/chats/main/reopen']]);assert.equal(commands.some(c=>c.type==='thread.unarchive'),false);assert.equal(useApp.getState().threads.main.archivedAt,null);
 });
 
 test('touch long press opens lifecycle menu and does not select the Bot',async()=>{

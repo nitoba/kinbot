@@ -1,43 +1,47 @@
-// fork: what the chat list can do to a bot's chats. Every action is a T3 command on the thread itself,
-// so the chats are T3's (they show in T3 Code too) and Kinbot stores nothing extra about them.
+// fork: what the chat list can do to a bot's chats. A chat is a T3 thread (it shows in T3 Code too) and Kinbot stores
+// nothing extra about it. Creating and reopening go through the gateway, which owns the bot's access level.
 import { archiveThread, selectThread, useApp } from "../../store";
-import { forgetThreadCopy, threadArrives } from "../../store/threadsSlice";
-import { runtimeMode } from "../../store/botsSlice";
+import { forgetThreadCopy, reconcileThread, threadArrives } from "../../store/threadsSlice";
+import { api } from "../api";
 import { chatModelSelection } from "../routines";
-import { t3, uuid } from "../t3";
+import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
-import { CHAT_TAG, NEW_CHAT_TITLE } from "./chats";
-
-const ACTOR = { createdBy: "user", creationSource: "web" } as const;
+import { botOfProject } from "./access";
+import { isBotChat } from "./chats";
 
 /**
- * A new chat with the bot: a fresh thread in its project, with the chat's model and access, tagged
- * as a chat, then opened. The bot's identity, instructions and memory live in its folder, so every
- * chat of the same bot starts with them.
+ * A new chat with the bot, created by the gateway at the bot's access level as it is now and tagged as a chat, then
+ * opened. A chat that can't be created is never opened. The bot's identity, instructions and memory live in its folder,
+ * so every chat of the same bot starts with them.
  */
 export async function createChat(bot: Bot) {
   if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
-  const main = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
-  const threadId = uuid();
-  await t3.dispatch(
-    {
-      type: "thread.create",
-      ...ACTOR,
-      threadId,
-      projectId: bot.projectId,
-      title: NEW_CHAT_TITLE,
-      modelSelection: chatModelSelection(bot),
-      runtimeMode: main?.runtimeMode ?? runtimeMode(),
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-    },
-    { timeoutMs: 30_000 },
-  );
-  await t3.dispatch({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true });
+  const threadId = await createChatOnce(bot);
   if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
   selectThread(bot, threadId);
   return threadId;
+}
+
+/**
+ * The id a chat creation was asked under, kept until the gateway answers for good. A creation whose answer was lost may
+ * have made the thread; asking again under the same id finishes that thread instead of making a second one.
+ */
+const creating = new Map<string, string>();
+
+async function createChatOnce(bot: Bot) {
+  const asked = creating.get(bot.slug) ?? uuid();
+  creating.set(bot.slug, asked);
+  try {
+    const { threadId } = await api.createBotChat(bot.slug, chatModelSelection(bot), asked);
+    creating.delete(bot.slug);
+    return threadId;
+  } catch (error) {
+    const { status, threadId } = error as { status?: number; threadId?: string };
+    // A refusal (4xx) made nothing, so the next try starts over. Anything else may have made the thread.
+    if (status !== undefined && status >= 400 && status < 500) creating.delete(bot.slug);
+    else if (threadId) creating.set(bot.slug, threadId);
+    throw error;
+  }
 }
 
 export async function renameChat(threadId: string, title: string) {
@@ -50,9 +54,26 @@ export async function pinChat(threadId: string, pinned: boolean) {
   await t3.dispatch({ type: pinned ? "thread.pin" : "thread.unpin", threadId });
 }
 
+/**
+ * Archive or reopen a thread. A bot's own chat, main conversation included, is reopened by the gateway, which sets the bot's access level on it
+ * before it unarchives it (a failed write leaves it archived, never live at the wrong level). Any other thread, such as
+ * the user's own T3 conversation in an adopted bot's project, is archived and unarchived as it always was.
+ */
+export async function setThreadArchived(threadId: string, archived: boolean) {
+  if (archived || threadTarget(threadId).environmentId) return archiveThread(threadId, archived); // another machine's threads aren't this app's bots'
+  const state = useApp.getState();
+  const thread = state.archivedThreads[threadId] ?? state.threads[threadId];
+  const bot = botOfProject(state.bots, thread?.projectId);
+  // The bot's main conversation is reopened by the gateway too: it is the bot's, and it is the one a bot works in.
+  if (!bot || !thread || !(thread.id === bot.mainThreadId || isBotChat(bot, thread)))
+    return archiveThread(threadId, archived);
+  await api.reopenBotChat(bot.slug, threadId);
+  await reconcileThread(threadId);
+}
+
 /** Archive or reopen. Archiving the chat you're in sends you back to the bot's main conversation. */
 export async function archiveChat(bot: Bot, threadId: string, archived: boolean) {
-  await archiveThread(threadId, archived);
+  await setThreadArchived(threadId, archived);
   if (archived && useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
 }
 

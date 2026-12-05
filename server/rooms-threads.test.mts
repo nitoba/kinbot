@@ -32,10 +32,11 @@ function fakeRpc(projection: unknown = { thread: { runtimeMode: "auto", modelSel
   return { rpc, calls };
 }
 
-test("inherit reads the Bot's main thread once", async () => {
+test("inherit reads the Bot's main thread once, for its model", async () => {
   const { rpc, calls } = fakeRpc();
+  // fork: the mode is the global default (or the bot's level), not the main thread's current mode.
   const resolved = await resolveMemberLaunch({ rpc, bot: bot("alpha"), settings: settings(), defaults: { runtimeMode: "full-access" } });
-  assert.equal(resolved.runtimeMode, "auto");
+  assert.equal(resolved.runtimeMode, "full-access");
   assert.deepEqual(resolved.modelSelection, { instanceId: "pi", model: "model-1" });
   assert.deepEqual(calls, [{ tag: "orchestration.getThreadProjection", payload: { threadId: "main-alpha" } }]);
 });

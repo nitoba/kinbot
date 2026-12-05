@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, Hand, MessageSquare, SquarePen } from "lucide-react";
-import { botStatus, selectThread, useApp } from "../../store";
+import { botStatus, selectThread, toast, useApp } from "../../store";
 import { botChats, groupChats } from "../../lib/fork/chats";
 import { createChat } from "../../lib/fork/chatActions";
 import { botTokens } from "../../lib/fork/botTokens";
@@ -150,7 +150,9 @@ function PeekCard({
           disabled={!bot.projectId}
           onClick={() => {
             onClose();
-            void createChat(bot).catch(() => {});
+            createChat(bot).catch((error) =>
+              toast(error instanceof Error ? error.message : "Couldn't start a new chat."),
+            );
           }}
           className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
         >

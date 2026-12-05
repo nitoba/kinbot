@@ -2,11 +2,9 @@
 // `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
 // conversation, room members, routines, drawing jobs, side chats and subagents.
 import type { Bot, ThreadShell } from "../types.ts";
-import { isSideChat } from "../sideChats.ts";
-import { isWorkflowStep } from "../workflowSteps.ts";
+import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
 
-export const CHAT_TAG = "kinbot:chat";
-export const NEW_CHAT_TITLE = "New chat";
+export { CHAT_TAG, NEW_CHAT_TITLE };
 
 export type ChatThread = Pick<
   ThreadShell,
@@ -16,17 +14,9 @@ export type ChatThread = Pick<
   createdAt?: string;
 };
 
-/** A chat this fork created: a tagged, top-level thread of the bot's project. */
+/** A chat this fork created: a tagged, top-level thread of the bot's project. The gateway reads the same rule. */
 export function isBotChat(bot: Pick<Bot, "projectId" | "mainThreadId">, thread: ChatThread) {
-  return (
-    !!bot.projectId &&
-    thread.projectId === bot.projectId &&
-    thread.id !== bot.mainThreadId &&
-    !thread.lineage?.parentThreadId &&
-    !isSideChat(thread) &&
-    !isWorkflowStep(thread) &&
-    (thread.tags ?? []).includes(CHAT_TAG)
-  );
+  return isTaggedBotChat(bot, thread);
 }
 
 export type ChatGroup = { id: "pinned" | "today" | "week" | "earlier"; label: string; chats: ChatRow[] };

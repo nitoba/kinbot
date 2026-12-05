@@ -2,6 +2,7 @@
 // project, titled `#<room>`, so the Bot's one-to-one conversation is not in the room's context.
 import { randomUUID } from "node:crypto";
 import type { Room, RoomSettings } from "./rooms.mts";
+import { effectiveRuntimeMode } from "../shared/access-level.mts"; // fork
 
 /** The slice of the T3 client the threads need; a test passes a fake. */
 export type RoomRpc = { call(tag: string, payload: object): Promise<unknown> };
@@ -12,6 +13,8 @@ export type RoomBot = {
   mainThreadId: string | null;
   /** The Bot's own model choice, when it has one. */
   model?: unknown;
+  /** fork: the Bot's own access level, when it has one. */
+  accessLevel?: unknown;
 };
 /** What the app would use for a Bot that has no main thread yet. */
 export type LaunchDefaults = { runtimeMode?: string; model?: unknown };
@@ -33,9 +36,8 @@ export async function resolveMemberLaunch({ rpc, bot, settings, defaults }: {
   if (bot.mainThreadId) {
     projection = (await rpc.call("orchestration.getThreadProjection", { threadId: bot.mainThreadId }).catch(() => null)) as Projection;
   }
-  const runtimeMode = (typeof projection?.thread?.runtimeMode === "string" && projection.thread.runtimeMode)
-    || defaults.runtimeMode
-    || "auto";
+  // fork: the bot's level, else the global default; never the main thread's mode, which may be stale or hand-set.
+  const runtimeMode = effectiveRuntimeMode(bot.accessLevel, defaults.runtimeMode || "auto");
   const modelSelection = settings.model !== "inherit" && settings.model !== undefined && settings.model !== null
     ? settings.model
     : (projection?.thread?.modelSelection ?? bot.model ?? defaults.model ?? null);

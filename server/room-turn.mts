@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
+import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -25,6 +26,8 @@ export type EngineDeps = {
   /** How often a run's projection is read. Tests pass 0. */
   pollMs?: number;
   nowMs?: () => number;
+  /** fork: every message to a member thread goes through this: the member's bot's saved mode is acknowledged by T3 and the message sent in the same turn of the bot's queue. */
+  withAccess?: WithThreadAccess;
 };
 
 type Projection = {
@@ -146,7 +149,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now() }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -317,7 +320,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const before = history.filter((line) => line.author.kind !== "user" || line.at < turn.at);
         if (state.abort) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
-        await rpc.dispatch({
+        const dispatchMessage = () => rpc.dispatch({
           type: "message.dispatch",
           threadId: member.threadId,
           messageId,
@@ -330,6 +333,15 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           creationSource: "server",
           dispatchMode: { type: "queue_after_active" },
         });
+        if (withAccess) {
+          // fork: the bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
+          const runtimeMode = await withAccess(member.slug, member.threadId, async (mode) => {
+            if (state.abort) throw new StoppedError();
+            await dispatchMessage();
+            return mode;
+          });
+          if (member.runtimeMode !== runtimeMode) await rooms.setMember(room.id, member.slug, { runtimeMode }).catch(() => {});
+        } else await dispatchMessage();
         // Accepted: the flag is spent, so a later message continues this new session.
         if (member.fresh === true) {
           member.fresh = false;

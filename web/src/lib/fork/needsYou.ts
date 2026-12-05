@@ -1,0 +1,350 @@
+// fork: the "Needs you" page (delivery 4; "04 · Needs you" in docs/design). What is waiting on the user across
+// every bot: approvals, questions, and work that failed. It reads Threebot's Work overview (workState's `needs`
+// group and its failed outcomes) and adds only the sorting, grouping and keys. Nothing here touches the store.
+import { isBotChat, type ChatThread } from "./chats.ts";
+import { requestQuestions } from "../runtimeRequests.ts";
+import type { Bot, ThreadShell, TurnItem } from "../types.ts";
+import type { WorkRow } from "../workOverview.ts";
+
+export type NeedsKind = "approval" | "question" | "failed";
+export type NeedsFilter = "all" | NeedsKind;
+export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "approval", label: "Approvals" },
+  { id: "question", label: "Questions" },
+  { id: "failed", label: "Failed" },
+];
+
+const DAY = 86_400_000;
+/** A failure older than this is history, not something waiting on you. */
+export const FAILED_WINDOW = 7 * DAY;
+
+export type NeedsItem = {
+  /** The thread the item belongs to (its id in the store). */
+  id: string;
+  bot: Bot;
+  kind: NeedsKind;
+  /** The thread's title: where the bot is asking. */
+  thread: string;
+  at: string;
+  /** The runtime request to answer, when it is on this machine. */
+  requestId: string | null;
+  /** Opens in the app; false for work that only exists on another machine. */
+  inApp: boolean;
+};
+
+/** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
+export function requestKindOf(kind: string | null | undefined): "approval" | "question" {
+  return !kind || kind === "user_input" || kind === "auth_refresh" ? "question" : "approval";
+}
+/** A linked thread waiting on you. `kind` is what the other machine's projection said the request is; null when it didn't say. */
+export type LinkedRequest = { kind: string | null };
+
+/** The kind to show for a linked thread's pending requests (id → kind): an approval wins, so it isn't filed under Questions. */
+export function waitingKind(requests: ReadonlyMap<string, string>): LinkedRequest | undefined {
+  if (!requests.size) return undefined;
+  const kinds = [...requests.values()];
+  return { kind: kinds.find((kind) => requestKindOf(kind) === "approval") ?? kinds[0] ?? null };
+}
+
+const requestKind = (thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefined) =>
+  requestKindOf(thread?.pendingRuntimeRequest?.kind);
+
+/**
+ * What a Work row says about the shell it came from: the kind of request and whether the thread is archived. A row
+ * carries it, so a thread on another machine (not in the local store) is classified by its own shell.
+ */
+export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt"> | undefined) {
+  return { requestKind: requestKind(shell), archived: !!shell?.archivedAt };
+}
+
+/**
+ * The Work overview's rows that block a bot: everything in its `needs` group, plus runs that failed in the
+ * last week. Newest first. Working and completed rows are not here.
+ */
+export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
+  const items = rows.flatMap<NeedsItem>((row) => {
+    if (row.group === "needs") {
+      return [
+        {
+          id: row.id,
+          bot: row.bot,
+          // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
+          kind: row.requestKind ?? "question",
+          thread: row.title,
+          at: row.at,
+          requestId: row.request.kind === "inline" ? row.request.id : null,
+          inApp: row.inApp,
+        },
+      ];
+    }
+    // An archived thread was put away on purpose: its old failure is not waiting on anyone.
+    if (row.group === "done" && row.status === "Failed" && !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW) {
+      return [
+        { id: row.id, bot: row.bot, kind: "failed", thread: row.title, at: row.at, requestId: null, inApp: row.inApp },
+      ];
+    }
+    return [];
+  });
+  return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
+  const count = (kind: NeedsKind) => items.filter((item) => item.kind === kind).length;
+  return { all: items.length, approval: count("approval"), question: count("question"), failed: count("failed") };
+}
+
+export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {
+  return filter === "all" ? [...items] : items.filter((item) => item.kind === filter);
+}
+
+export type NeedsGroup = { id: "today" | "earlier"; label: string; items: NeedsItem[] };
+
+/** Today first, then everything older. Empty groups are left out. */
+export function groupNeeds(items: readonly NeedsItem[], now: number): NeedsGroup[] {
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = items.filter((item) => Date.parse(item.at) >= startOfToday.getTime());
+  const earlier = items.filter((item) => Date.parse(item.at) < startOfToday.getTime());
+  return (
+    [
+      { id: "today", label: "Today", items: today },
+      { id: "earlier", label: "Earlier", items: earlier },
+    ] satisfies NeedsGroup[]
+  ).filter((group) => group.items.length > 0);
+}
+
+/** The order the keys walk: the groups' items top to bottom. */
+export const needsOrder = (groups: readonly NeedsGroup[]) => groups.flatMap((group) => group.items);
+
+/** The item to select after the list changes: the same one, else the one that took its place, else the first. */
+export function keepSelection(order: readonly NeedsItem[], previous: readonly NeedsItem[], selected: string | null) {
+  if (selected && order.some((item) => item.id === selected)) return selected;
+  const index = previous.findIndex((item) => item.id === selected);
+  return (order[Math.min(Math.max(index, 0), order.length - 1)] ?? null)?.id ?? null;
+}
+
+// ---- Keys ----
+
+export type NeedsKey = "next" | "previous" | "open" | "back";
+
+/** Anything that takes the keyboard from the page while it is open: a modal, a dialog or popover, a menu. */
+export const OVERLAY_SELECTOR =
+  '[data-bot-modal], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]';
+export const hasOpenOverlay = (root: Pick<ParentNode, "querySelector">) => !!root.querySelector(OVERLAY_SELECTOR);
+export type KeyLike = {
+  key: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  defaultPrevented?: boolean;
+  /** A DOM event's target, or a stand-in with the same few fields. */
+  target?: object | null;
+};
+type KeyTarget = { tagName?: string; isContentEditable?: boolean; getAttribute?: (name: string) => string | null };
+
+const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const ACTIVATES = new Set(["BUTTON", "A", "SUMMARY"]);
+
+/**
+ * J and K move, Enter opens, Escape goes back. Keys do nothing while someone is typing, with a modifier held,
+ * after something else handled them, while a dialog, popover or menu is open (`overlayOpen`), or (Enter) on a
+ * button or link, which Enter already activates.
+ */
+export function needsKey(event: KeyLike, { overlayOpen = false }: { overlayOpen?: boolean } = {}): NeedsKey | null {
+  if (overlayOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
+  const target = event.target as KeyTarget | null | undefined;
+  const tag = target?.tagName?.toUpperCase();
+  if ((tag && TYPING.has(tag)) || target?.isContentEditable) return null;
+  const role = target?.getAttribute?.("role");
+  switch (event.key) {
+    case "j":
+    case "J":
+      return "next";
+    case "k":
+    case "K":
+      return "previous";
+    case "Enter":
+      // A list row is a button, but Enter on it opens, like on the page's blank space.
+      return (tag && ACTIVATES.has(tag) && role !== "option") || role === "button" || role === "menuitem"
+        ? null
+        : "open";
+    case "Escape":
+      return "back";
+    default:
+      return null;
+  }
+}
+
+/** The id J or K lands on, never past either end. */
+export function stepSelection(order: readonly NeedsItem[], selected: string | null, key: "next" | "previous") {
+  if (!order.length) return null;
+  const index = order.findIndex((item) => item.id === selected);
+  if (index === -1) return order[key === "next" ? 0 : order.length - 1].id;
+  return order[Math.min(Math.max(index + (key === "next" ? 1 : -1), 0), order.length - 1)].id;
+}
+
+// ---- What a request says ----
+
+export type RequestInfo = { title: string; detail: string };
+
+const KIND_LABEL: Record<string, string> = {
+  command: "Run a command",
+  "file-change": "Change files",
+  "file-read": "Read files",
+  permission: "Use a tool",
+  "mcp-elicitation": "Use a connected app",
+};
+
+const sameRequest = (item: TurnItem, requestId: string) =>
+  typeof item.requestId === "string" &&
+  (item.requestId === requestId || item.requestId.endsWith(requestId) || requestId.endsWith(item.requestId));
+
+const first = (text: unknown) =>
+  typeof text === "string" ? (text.split("\n").find((line) => line.trim()) ?? "").trim() : "";
+
+/** A one-line title and a short detail for a pending request, from the thread's loaded items. */
+export function requestInfo(
+  items: Record<string, TurnItem> | undefined,
+  requestId: string | null,
+): RequestInfo | undefined {
+  if (!items || !requestId) return undefined;
+  const item = Object.values(items).find((candidate) => sameRequest(candidate, requestId));
+  if (!item) return undefined;
+  if (item.type === "approval_request") {
+    return {
+      title: item.title || KIND_LABEL[item.requestKind] || "Approve this action?",
+      detail: first(item.prompt) || first(item.reason),
+    };
+  }
+  if (item.type === "user_input_request") {
+    const [question] = requestQuestions(item.questions);
+    if (!question) return undefined;
+    const options = question.options.map((option) => option.label);
+    return {
+      title: question.question,
+      detail: options.length
+        ? `${options.length} option${options.length === 1 ? "" : "s"} · ${options.slice(0, 3).join(", ")}${options.length > 3 ? "…" : ""}`
+        : "Needs your answer",
+    };
+  }
+  return undefined;
+}
+
+// ---- Where things belong ----
+
+/**
+ * The bot's chats, as work roots: a chat is a top-level thread of the bot's project, so the Work overview
+ * would not find its owner by lineage. Without this a chat's approval would never reach Needs you.
+ * Bots are indexed by project and the threads scanned once.
+ */
+export function addChatRoots(roots: Map<string, Bot>, bots: readonly Bot[], threads: Record<string, ChatThread>) {
+  const byProject = new Map<string, Bot>();
+  for (const bot of bots) if (bot.projectId && !byProject.has(bot.projectId)) byProject.set(bot.projectId, bot);
+  for (const thread of Object.values(threads)) {
+    const bot = thread.projectId ? byProject.get(thread.projectId) : undefined;
+    if (bot && !roots.has(thread.id) && isBotChat(bot, thread)) roots.set(thread.id, bot);
+  }
+  return roots;
+}
+
+/** A room's threads: each member answers in its own thread of its bot's project, so an approval there is the bot's. */
+export function addRoomRoots(
+  roots: Map<string, Bot>,
+  bots: readonly Bot[],
+  rooms: readonly { members: readonly { slug: string; threadId?: string | null; removed?: boolean }[] }[],
+) {
+  const bySlug = new Map(bots.map((bot) => [bot.slug, bot]));
+  for (const room of rooms) {
+    for (const member of room.members) {
+      const bot = bySlug.get(member.slug);
+      if (bot && member.threadId && !member.removed && !roots.has(member.threadId)) roots.set(member.threadId, bot);
+    }
+  }
+  return roots;
+}
+
+export function addNeedsRoots(
+  roots: Map<string, Bot>,
+  bots: readonly Bot[],
+  threads: Record<string, ChatThread>,
+  rooms: Parameters<typeof addRoomRoots>[2],
+) {
+  return addRoomRoots(addChatRoots(roots, bots, threads), bots, rooms);
+}
+
+const retryDelay = (failures: number) => Math.min(2_000 * 2 ** (failures - 1), 30_000);
+
+/**
+ * Fetches each root's thread family once. A root counts as loaded only after its fetch succeeded: one that failed is
+ * fetched again after a delay that grows with that root's own failures, by calling `retry` (which should run `sync`
+ * again). Another root arriving, leaving or succeeding never shortens or resets a failing root's wait.
+ * `sync` is called whenever the wanted roots change; `reset` forgets everything (a reconnect); `stop` ends the retries.
+ */
+export function createFamilyLoader({
+  load,
+  retry,
+  delay = retryDelay,
+}: {
+  /** Resolves true when the family arrived. */
+  load: (id: string) => Promise<boolean>;
+  retry: () => void;
+  delay?: (failures: number) => number;
+}) {
+  const loaded = new Set<string>();
+  const loading = new Set<string>();
+  /** Per root: how many fetches failed in a row, and the timer to the next try (the root waits until it fires). */
+  const failures = new Map<string, number>();
+  const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+  let generation = 0;
+  let stopped = false;
+  const forget = (id: string) => {
+    failures.delete(id);
+    clearTimeout(waiting.get(id));
+    waiting.delete(id);
+  };
+  function failed(id: string) {
+    const count = (failures.get(id) ?? 0) + 1;
+    failures.set(id, count);
+    if (stopped) return;
+    waiting.set(
+      id,
+      setTimeout(() => {
+        waiting.delete(id);
+        retry();
+      }, delay(count)),
+    );
+  }
+  return {
+    sync(wanted: readonly string[]) {
+      const current = new Set(wanted);
+      for (const id of loaded) if (!current.has(id)) loaded.delete(id);
+      for (const id of failures.keys()) if (!current.has(id)) forget(id);
+      for (const id of current) {
+        if (loaded.has(id) || loading.has(id) || waiting.has(id)) continue;
+        loading.add(id);
+        const mine = generation;
+        void load(id)
+          .catch(() => false)
+          .then((ok) => {
+            if (mine !== generation) return;
+            loading.delete(id);
+            if (ok) {
+              loaded.add(id);
+              forget(id);
+            } else failed(id);
+          });
+      }
+    },
+    reset() {
+      generation += 1;
+      loaded.clear();
+      loading.clear();
+      for (const id of failures.keys()) forget(id);
+    },
+    stop() {
+      stopped = true;
+      for (const id of failures.keys()) forget(id);
+    },
+  };
+}

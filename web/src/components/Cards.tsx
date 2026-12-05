@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { SubagentRow } from "./ThreadFamily";
 import { sameTaskBot } from "../lib/threadFamily";
 import { Pill, Spinner } from "./ui";
+import { AlwaysForBot } from "./fork/AccessLevel"; // fork
 import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, selectThread, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
 import { clockTime, dayLabel, fullDay, fullTime } from "../lib/messageTime";
@@ -183,6 +184,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
             </Pill>
             {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
           </div>)}
+          <AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />{/* fork: raise the bot's access */}
         </div>
       )}
       <ResponseFeedback pending={pending} state={response.state} />

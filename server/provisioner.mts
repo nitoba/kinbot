@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { isT3Timeout, T3Client } from "./t3rpc.mts";
 import { syncBotProject } from "./bot-avatar.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
+import { effectiveRuntimeMode, globalRuntimeMode } from "../shared/access-level.mts"; // fork
+import type { WithThreadAccess } from "./fork-access.mts"; // fork
 
 /** A project as T3's /api/projects lists it; only the fields used here. */
 type T3Project = { id: string; workspaceRoot?: string; defaultModelSelection?: unknown; [key: string]: unknown };
@@ -113,7 +115,7 @@ async function checkMainThread(c: T3Client, bot: Bot, operation: MainOperation, 
   }
 }
 
-export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSettings, model: unknown, saveBot: SeedDeps["saveBot"], clock: () => number = Date.now) {
+export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSettings, model: unknown, saveBot: SeedDeps["saveBot"], clock: () => number = Date.now, withAccess?: WithThreadAccess) {
   const reserved = mainOperation(bot.provisioningMain);
   const pending = reserved?.projectId === bot.projectId ? reserved : null;
   const operation = pending ?? { projectId: bot.projectId!, threadId: randomUUID(), commandId: randomUUID() };
@@ -126,7 +128,7 @@ export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSet
       projectId: bot.projectId,
       title: bot.name,
       modelSelection: model ?? settings.defaultModel ?? DEFAULT_MODEL,
-      runtimeMode: settings.autoReview === false ? "full-access" : "auto",
+      runtimeMode: effectiveRuntimeMode(bot.accessLevel, globalRuntimeMode(settings)), // fork: the bot's own level wins
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
     });
@@ -143,26 +145,31 @@ export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSet
   const brief = text ? briefFor(bot, threadId, text) : null;
   await saveBot(bot.slug, { mainThreadId: threadId, provisioningMain: null, model: null, ...(brief ? { provisioningBrief: brief } : {}) });
   console.log(`[provisioner] started main thread for ${bot.slug}`);
-  if (brief) await deliverBrief(c, { ...bot, mainThreadId: threadId, provisioningBrief: brief }, saveBot);
+  // fork: the bot's saved mode is on the thread before anything is sent to it. A failure leaves the brief owed (the next tick sends it).
+  if (brief) await deliverBrief(c, { ...bot, mainThreadId: threadId, provisioningBrief: brief }, saveBot, withAccess);
+  else await withAccess?.(bot.slug, threadId, async () => {});
 }
 
-export async function deliverBrief(c: T3Client, bot: Bot, saveBot: SeedDeps["saveBot"]) {
+export async function deliverBrief(c: T3Client, bot: Bot, saveBot: SeedDeps["saveBot"], withAccess?: WithThreadAccess) {
   const text = briefText(bot);
   if (!text || !isString(bot.mainThreadId)) return;
   const operation = briefFor(bot, bot.mainThreadId, text);
   if (operation !== bot.provisioningBrief) await saveBot(bot.slug, { provisioningBrief: operation });
+  const threadId = bot.mainThreadId;
+  const send = () => c.dispatch({
+    commandId: operation.commandId,
+    type: "message.dispatch",
+    threadId,
+    messageId: operation.commandId,
+    text,
+    attachments: [],
+    createdBy: "agent",
+    creationSource: "server",
+    dispatchMode: { type: "queue_after_active" },
+  });
   try {
-    await c.dispatch({
-      commandId: operation.commandId,
-      type: "message.dispatch",
-      threadId: bot.mainThreadId,
-      messageId: operation.commandId,
-      text,
-      attachments: [],
-      createdBy: "agent",
-      creationSource: "server",
-      dispatchMode: { type: "queue_after_active" },
-    });
+    // fork: the mode is acknowledged and the brief sent in one turn of the bot's queue, so a level change can't land between them.
+    await (withAccess ? withAccess(bot.slug, threadId, send) : send());
   } catch (error) {
     // Still owed: the next tick sends it under a new ID.
     if (refused(error)) await saveBot(bot.slug, { provisioningBrief: { ...operation, commandId: randomUUID() } });
@@ -195,11 +202,13 @@ export async function seedInstructions(bot: Bot, { writeInstructions, saveBot, l
   return "written";
 }
 
-export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS }: {
+export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS, withAccess }: {
   t3Url: string; token: string; beforeRequest?: () => Promise<unknown>; listBots: () => Promise<Bot[]>; saveBot: (slug: string, patch: BotPatch) => Promise<unknown>;
   getSettings: () => Promise<ProvisionerSettings>; intervalMs?: number; callTimeoutMs?: number;
   /** Writes a Bot's standing instructions into its AGENTS.md; absent in tests that don't need files. */
   writeInstructions?: (bot: Bot, text: string) => Promise<unknown>;
+  /** fork: sets the bot's saved access mode on a thread, waits for T3's acknowledgement and sends the brief in the same turn of the bot's queue. */
+  withAccess?: WithThreadAccess;
 }) {
   let client: T3Client | null = null;
   let inFlight: Promise<void> | null = null;
@@ -233,8 +242,8 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
             const p = byId.get(bot.projectId)!;
             // A project the Bot was made from keeps its own title and icon.
             if (!bot.adopted) await syncBotProject(c, bot, p);
-            if (!bot.mainThreadId) await launchMain(c, bot, settings, p.defaultModelSelection, saveBot);
-            else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot);
+            if (!bot.mainThreadId) await launchMain(c, bot, settings, p.defaultModelSelection, saveBot, Date.now, withAccess);
+            else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot, withAccess);
           }
         } catch (error) {
           // A T3 that stopped answering would make every later Bot wait out its own timeout: end the tick and reconnect.
@@ -268,7 +277,7 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
     }
     await saveBot(bot.slug, { projectId });
     if (!bot.adopted) await syncBotProject(c, bot, { ...existing, id: projectId });
-    await launchMain(c, { ...bot, projectId }, settings, model, saveBot);
+    await launchMain(c, { ...bot, projectId }, settings, model, saveBot, Date.now, withAccess);
   }
 
   function runTick() {

@@ -104,6 +104,9 @@ test("a reconnect delivers queued messages once, including messages queued durin
   mock.method(localStorage, "getItem", (key: string) => saved.get(key) ?? null);
   mock.method(localStorage, "setItem", (key: string, value: string) => { saved.set(key, value); });
   mock.method(localStorage, "removeItem", (key: string) => { saved.delete(key); });
+  // fork: a replayed message to a bot's thread asks the gateway to put it at the bot's level first.
+  const ensured: string[] = [];
+  mock.method(globalThis, "fetch", async (url: string) => (ensured.push(url), Response.json({ ok: true, runtimeMode: "auto" })));
   const dispatch = mock.method(t3, "dispatch", async ({ text }: { commandId: string; text: string }) => {
     if (text === "first") {
       useApp.setState({ offline: true });
@@ -120,6 +123,7 @@ test("a reconnect delivers queued messages once, including messages queued durin
   await Promise.all([flushPendingOutbox(), flushPendingOutbox()]);
   assert.deepEqual(dispatch.mock.calls.map(({ arguments: [command] }) => [command.commandId, command.text]), [["message-1", "first"], ["message-2", "second"]]);
   assert.equal(await flushPendingOutbox(), 0);
+  assert.deepEqual(ensured, ["/api/bots/roka/chats/main/ensure", "/api/bots/roka/chats/main/ensure"], "each replayed message was put at the bot's level first");
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
 });

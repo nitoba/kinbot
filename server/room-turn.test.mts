@@ -118,8 +118,8 @@ async function roomWith(settings: Record<string, unknown> = {}): Promise<{ room:
   const rooms = createRooms({ file });
   const room = await rooms.create({ name: "Design", members: validateMembers(["alpha", "beta"], roster), settings });
   // The threads already exist, so a turn does not have to launch them.
-  await rooms.setMember(room.id, "alpha", { threadId: "thread-alpha", status: "ready" });
-  await rooms.setMember(room.id, "beta", { threadId: "thread-beta", status: "ready" });
+  await rooms.setMember(room.id, "alpha", { threadId: "thread-alpha", status: "ready", runtimeMode: "auto" });
+  await rooms.setMember(room.id, "beta", { threadId: "thread-beta", status: "ready", runtimeMode: "auto" });
   // The engine can still be writing rooms.json.tmp when a stop test finishes: retry the removal.
   return { room: (await rooms.get(room.id))!, file, done: () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }) };
 }
@@ -167,8 +167,8 @@ test("nobody mentioned means the lead answers; `everyone` wakes the room", async
 
   const everyone = await createRooms({ file: path.join(path.dirname(file), "rooms2.json") });
   const second = await everyone.create({ name: "All", members: validateMembers(["alpha", "beta"], roster), settings: { defaultResponder: "everyone" } });
-  await everyone.setMember(second.id, "alpha", { threadId: "thread-a2", status: "ready" });
-  await everyone.setMember(second.id, "beta", { threadId: "thread-b2", status: "ready" });
+  await everyone.setMember(second.id, "alpha", { threadId: "thread-a2", status: "ready", runtimeMode: "auto" });
+  await everyone.setMember(second.id, "beta", { threadId: "thread-b2", status: "ready", runtimeMode: "auto" });
   const runtime2 = fakeRuntime();
   const engine2 = createRoomEngine({ rooms: everyone, rpc: runtime2, bots: async () => bots, defaults: async () => ({}), pollMs: 1 });
   await engine2.send(second.id, { text: "todos" });

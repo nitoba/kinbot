@@ -7,7 +7,7 @@ import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./UsagePanel";
 import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
-import { archiveThread, archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
+import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
 import { api, signOutTarget } from "../lib/api";
@@ -16,6 +16,8 @@ import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import { availableSections } from "../lib/sections";
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
+import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
+import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 
 function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
@@ -37,7 +39,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
-  const selected = useApp((s) => s.page === "work" ? null : s.selected);
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" ? null : s.selected); // fork: needs
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);
@@ -221,6 +223,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     </div>
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
       <div className="flex justify-center"><ProfileSwitcher /></div>
+      <NeedsYouRow compact current={page === "needs"} />{/* fork */}
       <WorkRow compact current={page === "work"} />
       {[pinned, ...groups.map((g) => g.bots)].filter((group) => group.length).map((group, index) => <div key={index} className="flex flex-col items-center gap-2 border-b border-line py-3 last:border-0">{group.map((bot) => {
         const status = botStatus(bot);
@@ -255,6 +258,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         <div className={clsx("mb-1 grid gap-1", projectsOn && "grid-cols-2")}>
           {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
           <MapRow large={wide} current={page === "map"} />
+          <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}
           <WorkRow large={wide} current={page === "work"} />
         </div>
         {pinned.length > 0 && (
@@ -482,7 +486,7 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
   const report = (promise: Promise<unknown>) => promise.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update conversation"));
   return [
     { label: isSettled(thread) ? "Reopen" : "Mark as finished", icon: isSettled(thread) ? <RotateCcw size={14}/> : <Check size={14}/>, onSelect: () => report(setThreadDone(thread.id, !isSettled(thread))) },
-    { label: thread.archivedAt ? "Unarchive conversation" : "Archive", icon: <Archive size={14}/>, onSelect: () => report(archiveThread(thread.id, !thread.archivedAt)) },
+    { label: thread.archivedAt ? "Unarchive conversation" : "Archive", icon: <Archive size={14}/>, onSelect: () => report(setThreadArchived(thread.id, !thread.archivedAt)) }, // fork: a reopened thread takes its bot's current access
   ];
 }
 

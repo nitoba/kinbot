@@ -48,6 +48,11 @@ export function openWork() {
   set({ page: "work", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork: the Needs you page (delivery 4).
+export function openNeeds() {
+  set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 export function openDialog(dialog: Dialog) {
   set({ dialog });
 }

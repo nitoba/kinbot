@@ -1,0 +1,561 @@
+// fork: the Needs you list (what is waiting, grouped and filtered) and the page's keys.
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
+import { test } from "node:test";
+import { buildOnce, entryChunk } from "./support.mts";
+import {
+  addChatRoots,
+  addNeedsRoots,
+  addRoomRoots,
+  createFamilyLoader,
+  FAILED_WINDOW,
+  filterNeeds,
+  groupNeeds,
+  hasOpenOverlay,
+  keepSelection,
+  needsCounts,
+  needsItems,
+  needsKey,
+  needsOrder,
+  requestInfo,
+  requestKindOf,
+  stepSelection,
+  waitingKind,
+  workFacts,
+  type KeyLike,
+} from "../src/lib/fork/needsYou.ts";
+import { CHAT_TAG } from "../src/lib/fork/chats.ts";
+import type { Bot, TurnItem } from "../src/lib/types.ts";
+import type { WorkRow } from "../src/lib/workOverview.ts";
+
+const NOW = Date.parse("2026-01-10T15:00:00.000Z");
+const bot = (slug: string, extra: Partial<Bot> = {}) =>
+  ({ slug, name: slug, projectId: `p-${slug}`, mainThreadId: `${slug}-main`, ...extra }) as Bot;
+const atlas = bot("atlas");
+const dev = bot("dev");
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const needs = (id: string, at: string, over: Partial<Extract<WorkRow, { group: "needs" }>> = {}): WorkRow => ({
+  id,
+  title: id,
+  bot: atlas,
+  inApp: true,
+  group: "needs",
+  status: "Needs you",
+  request: { kind: "inline", id: `req-${id}` },
+  at,
+  ...over,
+});
+const done = (id: string, status: "Completed" | "Failed" | "Cancelled", at: string): WorkRow => ({
+  id,
+  title: id,
+  bot: dev,
+  inApp: true,
+  group: "done",
+  status,
+  at,
+});
+const working = (id: string): WorkRow => ({
+  id,
+  title: id,
+  bot: dev,
+  inApp: true,
+  group: "working",
+  status: "Working",
+  at: null,
+});
+const shell = (kind: string | null, archivedAt: string | null = null) => ({
+  pendingRuntimeRequest: kind ? { id: "r", kind, blocking: true } : null,
+  archivedAt,
+});
+/** A row as the Work overview builds it: with what its own shell said. */
+const fromShell = (row: WorkRow, thread: ReturnType<typeof shell> | undefined): WorkRow => ({
+  ...row,
+  ...workFacts(thread as never),
+});
+
+test("approvals, questions and recent failures are what needs you; working and completed are not", () => {
+  const rows = [
+    fromShell(needs("run", ago(2 * MIN)), shell("command")),
+    fromShell(needs("which", ago(HOUR)), shell("user_input")),
+    fromShell(needs("sign-in", ago(2 * HOUR)), shell("auth_refresh")),
+    fromShell(done("failed-new", "Failed", ago(3 * HOUR)), shell(null)),
+    done("failed-old", "Failed", ago(FAILED_WINDOW + MIN)),
+    fromShell(done("failed-archived", "Failed", ago(MIN)), shell(null, ago(MIN))),
+    done("fine", "Completed", ago(MIN)),
+    done("stopped", "Cancelled", ago(MIN)),
+    working("busy"),
+  ];
+  const items = needsItems(rows, NOW);
+  assert.deepEqual(
+    items.map((item) => [item.id, item.kind]),
+    [
+      ["run", "approval"],
+      ["which", "question"],
+      ["sign-in", "question"],
+      ["failed-new", "failed"],
+    ],
+  );
+  assert.deepEqual(needsCounts(items), { all: 4, approval: 1, question: 2, failed: 1 });
+});
+
+test("a request on another machine is classified by the shell that produced the row, not the local store", () => {
+  // Not in the local store at all: only the row knows what the remote shell said.
+  const remote = fromShell(needs("remote-run", ago(MIN), { inApp: true }), shell("file-change"));
+  const remoteAsk = fromShell(needs("remote-ask", ago(2 * MIN)), shell("user_input"));
+  const remoteArchived = fromShell(done("remote-old", "Failed", ago(MIN)), shell(null, ago(MIN)));
+  const items = needsItems([remote, remoteAsk, remoteArchived], NOW);
+  assert.deepEqual(
+    items.map((item) => [item.id, item.kind]),
+    [
+      ["remote-run", "approval"],
+      ["remote-ask", "question"],
+    ],
+  );
+  assert.deepEqual(workFacts(shell("command") as never), { requestKind: "approval", archived: false });
+  assert.deepEqual(workFacts(undefined), { requestKind: "question", archived: false });
+});
+
+test("a request on a linked machine is a question without a request to answer here", () => {
+  const [item] = needsItems([needs("far", ago(MIN), { request: { kind: "linked" }, inApp: false })], NOW);
+  assert.equal(item.kind, "question");
+  assert.equal(item.requestId, null);
+  assert.equal(item.inApp, false);
+});
+
+test("newest first, ties broken by id", () => {
+  const same = ago(MIN);
+  const items = needsItems([needs("b", same), needs("a", same), needs("old", ago(DAY)), needs("new", ago(1_000))], NOW);
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ["new", "a", "b", "old"],
+  );
+});
+
+test("filters keep one kind; All keeps everything", () => {
+  const items = needsItems(
+    [
+      fromShell(needs("a", ago(MIN)), shell("command")),
+      fromShell(needs("q", ago(2 * MIN)), shell("user_input")),
+      done("f", "Failed", ago(3 * MIN)),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    filterNeeds(items, "approval").map((item) => item.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    filterNeeds(items, "question").map((item) => item.id),
+    ["q"],
+  );
+  assert.deepEqual(
+    filterNeeds(items, "failed").map((item) => item.id),
+    ["f"],
+  );
+  assert.equal(filterNeeds(items, "all").length, 3);
+});
+
+test("Today comes before Earlier and empty groups are dropped", () => {
+  const items = needsItems([needs("recent", ago(HOUR)), needs("last-week", ago(3 * DAY))], NOW);
+  const groups = groupNeeds(items, NOW);
+  assert.deepEqual(
+    groups.map((group) => [group.id, group.items.map((item) => item.id)]),
+    [
+      ["today", ["recent"]],
+      ["earlier", ["last-week"]],
+    ],
+  );
+  assert.deepEqual(
+    groupNeeds(items.slice(1), NOW).map((group) => group.id),
+    ["earlier"],
+  );
+  assert.deepEqual(groupNeeds([], NOW), []);
+});
+
+test("selection stays on the same item, or moves to the one that took its place", () => {
+  const items = needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], NOW);
+  assert.equal(keepSelection(items, items, "b"), "b");
+  assert.equal(
+    keepSelection(
+      items.filter((item) => item.id !== "b"),
+      items,
+      "b",
+    ),
+    "c",
+    "the next one slides up",
+  );
+  assert.equal(
+    keepSelection(
+      items.filter((item) => item.id !== "c"),
+      items,
+      "c",
+    ),
+    "b",
+    "the last one falls back to the new last",
+  );
+  assert.equal(keepSelection(items, [], null), "a", "nothing selected: the first");
+  assert.equal(keepSelection([], items, "a"), null);
+});
+
+test("J and K step through the list and stop at either end", () => {
+  const order = needsOrder(
+    groupNeeds(needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], NOW), NOW),
+  );
+  assert.equal(stepSelection(order, "a", "next"), "b");
+  assert.equal(stepSelection(order, "b", "next"), "c");
+  assert.equal(stepSelection(order, "c", "next"), "c");
+  assert.equal(stepSelection(order, "b", "previous"), "a");
+  assert.equal(stepSelection(order, "a", "previous"), "a");
+  assert.equal(stepSelection(order, null, "next"), "a");
+  assert.equal(stepSelection(order, null, "previous"), "c");
+  assert.equal(stepSelection([], "a", "next"), null);
+});
+
+const key = (name: string, extra: Partial<KeyLike> = {}): KeyLike => ({ key: name, ...extra });
+const target = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, ...extra });
+
+test("J, K, Enter and Escape mean next, previous, open and back", () => {
+  assert.equal(needsKey(key("j")), "next");
+  assert.equal(needsKey(key("J")), "next");
+  assert.equal(needsKey(key("k")), "previous");
+  assert.equal(needsKey(key("Enter")), "open");
+  assert.equal(needsKey(key("Escape")), "back");
+  assert.equal(needsKey(key("x")), null);
+  assert.equal(needsKey(key("j", { target: target("BODY") })), "next");
+});
+
+test("keys do nothing while typing", () => {
+  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
+    for (const name of ["j", "k", "Enter", "Escape"])
+      assert.equal(needsKey(key(name, { target: target(tagName) })), null, `${tagName} ${name}`);
+  }
+  assert.equal(needsKey(key("j", { target: target("DIV", { isContentEditable: true }) })), null);
+});
+
+test("keys do nothing with a modifier or after another handler took them", () => {
+  assert.equal(needsKey(key("j", { metaKey: true })), null);
+  assert.equal(needsKey(key("j", { ctrlKey: true })), null);
+  assert.equal(needsKey(key("k", { altKey: true })), null);
+  assert.equal(needsKey(key("Escape", { defaultPrevented: true })), null);
+});
+
+test("keys do nothing while a dialog, popover or menu is open", () => {
+  for (const name of ["j", "J", "k", "K", "Enter", "Escape"])
+    assert.equal(needsKey(key(name), { overlayOpen: true }), null, name);
+  assert.equal(needsKey(key("j"), { overlayOpen: false }), "next");
+});
+
+const page = (html: string) => {
+  const window = new Window();
+  window.document.body.innerHTML = html;
+  return window.document as unknown as Document;
+};
+
+test("an open modal, dialog, popover or menu is found; the page's own list is not", () => {
+  assert.equal(hasOpenOverlay(page('<div role="listbox"></div><button>Needs you</button>')), false);
+  assert.equal(hasOpenOverlay(page("<div data-bot-modal></div>")), true);
+  assert.equal(hasOpenOverlay(page('<div role="dialog" aria-label="Update to v1.2"></div>')), true, "a popover dialog");
+  assert.equal(hasOpenOverlay(page('<div role="alertdialog"></div>')), true);
+  assert.equal(hasOpenOverlay(page('<div aria-modal="true"></div>')), true);
+  assert.equal(hasOpenOverlay(page('<div role="menu"></div>')), true);
+});
+
+test("Enter on a button or link activates it; on a list row it opens", () => {
+  assert.equal(needsKey(key("Enter", { target: target("BUTTON") })), null);
+  assert.equal(needsKey(key("Enter", { target: target("A") })), null);
+  assert.equal(
+    needsKey(
+      key("Enter", { target: target("DIV", { getAttribute: (name: string) => (name === "role" ? "button" : null) }) }),
+    ),
+    null,
+  );
+  assert.equal(
+    needsKey(
+      key("Enter", {
+        target: target("BUTTON", { getAttribute: (name: string) => (name === "role" ? "option" : null) }),
+      }),
+    ),
+    "open",
+  );
+  assert.equal(needsKey(key("j", { target: target("BUTTON") })), "next", "J and K still move from a focused button");
+  // The page focuses its list when it opens, so Enter doesn't press the sidebar button that opened it again.
+  assert.equal(
+    needsKey(
+      key("Enter", { target: target("DIV", { getAttribute: (name: string) => (name === "role" ? "listbox" : null) }) }),
+    ),
+    "open",
+  );
+});
+
+const item = (type: string, extra: Record<string, unknown>): TurnItem =>
+  ({
+    id: `i-${type}`,
+    threadId: "t",
+    runId: null,
+    ordinal: 1,
+    status: "waiting",
+    title: null,
+    type,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: "",
+    parentItemId: null,
+    ...extra,
+  }) as TurnItem;
+
+test("a request reads as a title and a detail from the thread's items", () => {
+  const items = {
+    a: item("approval_request", {
+      requestId: "req-1",
+      requestKind: "command",
+      title: "Run a command on prod",
+      prompt: "\ngit revert a3f9c21\n&& deploy",
+    }),
+    q: item("user_input_request", {
+      requestId: "req-2",
+      questions: [
+        {
+          id: "q1",
+          question: "Which session library?",
+          options: [{ label: "iron-session" }, { label: "lucia" }, { label: "auth.js" }, { label: "custom" }],
+        },
+      ],
+    }),
+  };
+  assert.deepEqual(requestInfo(items, "req-1"), { title: "Run a command on prod", detail: "git revert a3f9c21" });
+  assert.deepEqual(requestInfo(items, "req-2"), {
+    title: "Which session library?",
+    detail: "4 options · iron-session, lucia, auth.js…",
+  });
+  assert.equal(requestInfo(items, "req-3"), undefined);
+  assert.equal(requestInfo(undefined, "req-1"), undefined);
+  assert.equal(requestInfo(items, null), undefined);
+  assert.equal(
+    requestInfo({ x: item("approval_request", { requestId: "r", requestKind: "file-change" }) }, "r")?.title,
+    "Change files",
+  );
+});
+
+const shellOf = (id: string, projectId: string, tags: string[] = []) => ({
+  id,
+  projectId,
+  tags,
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+});
+
+test("a chat's approval reaches Needs you: chats are work roots of their bot", () => {
+  const threads = {
+    "atlas-main": shellOf("atlas-main", "p-atlas"),
+    chat: shellOf("chat", "p-atlas", [CHAT_TAG]),
+    "dev-chat": shellOf("dev-chat", "p-dev", [CHAT_TAG]),
+    stray: shellOf("stray", "p-atlas"),
+    elsewhere: shellOf("elsewhere", "p-none", [CHAT_TAG]),
+  } as never;
+  const roots = addChatRoots(new Map([["atlas-main", atlas]]), [atlas, dev], threads);
+  assert.equal(roots.get("chat"), atlas);
+  assert.equal(roots.get("dev-chat"), dev, "each chat goes to the bot whose project it is in");
+  assert.equal(roots.has("stray"), false, "only tagged chats");
+  assert.equal(roots.has("elsewhere"), false, "no bot owns that project");
+  assert.equal(roots.get("atlas-main"), atlas);
+});
+
+test("a room member's approval reaches Needs you: its thread is a work root of the member's bot", () => {
+  const rooms = [
+    {
+      members: [
+        { slug: "atlas", threadId: "room-atlas" },
+        { slug: "dev", threadId: "room-dev" },
+        { slug: "atlas", threadId: null },
+        { slug: "ghost", threadId: "room-ghost" },
+        { slug: "dev", threadId: "former-dev", removed: true },
+      ],
+    },
+  ];
+  const roots = addRoomRoots(new Map(), [atlas, dev], rooms);
+  assert.deepEqual(
+    [...roots].map(([id, owner]) => [id, owner.slug]),
+    [
+      ["room-atlas", "atlas"],
+      ["room-dev", "dev"],
+    ],
+  );
+  const rows = [fromShell(needs("room-atlas", ago(MIN), { bot: roots.get("room-atlas")! }), shell("command"))];
+  assert.deepEqual(
+    needsItems(rows, NOW).map((entry) => [entry.id, entry.bot.slug, entry.kind]),
+    [["room-atlas", "atlas", "approval"]],
+  );
+  const all = addNeedsRoots(new Map(), [atlas, dev], { chat: shellOf("chat", "p-atlas", [CHAT_TAG]) } as never, rooms);
+  assert.deepEqual([...all.keys()].toSorted(), ["chat", "room-atlas", "room-dev"]);
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("a root's family is fetched until it arrives, then not again; a reconnect fetches them all again", async () => {
+  const fetched: string[] = [];
+  const failing = new Set<string>();
+  let wanted = ["a", "b"];
+  const loader = createFamilyLoader({
+    load: async (id) => (fetched.push(id), !failing.has(id)),
+    retry: () => loader.sync(wanted),
+    delay: () => 1,
+  });
+  failing.add("b");
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched.toSorted(), ["a", "b", "b"], "b failed and was tried again by itself");
+  fetched.length = 0;
+  failing.clear();
+  await settle();
+  assert.deepEqual(fetched, ["b"], "retries go on until it works");
+  fetched.length = 0;
+  wanted = ["a", "b", "c"];
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched, ["c"], "one root added: only that one");
+  fetched.length = 0;
+  loader.sync(["b", "c"]);
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched, ["a"], "a root that left and came back is fetched again");
+  fetched.length = 0;
+  loader.reset();
+  loader.sync(wanted);
+  await settle();
+  assert.deepEqual(fetched.toSorted(), ["a", "b", "c"], "after a reconnect");
+  loader.stop();
+});
+
+test("a failed root is not marked loaded, and a family fetch that is still running isn't started twice", async () => {
+  let release!: (ok: boolean) => void;
+  const calls: string[] = [];
+  const loader = createFamilyLoader({
+    load: (id) => (calls.push(id), new Promise<boolean>((resolve) => (release = resolve))),
+    retry: () => loader.sync(["a"]),
+    delay: () => 1,
+  });
+  loader.sync(["a"]);
+  loader.sync(["a"]);
+  assert.deepEqual(calls, ["a"]);
+  release(false);
+  await settle();
+  assert.deepEqual(calls, ["a", "a"], "retried after the failure");
+  release(true);
+  await settle();
+  loader.sync(["a"]);
+  assert.deepEqual(calls, ["a", "a"], "loaded now");
+  loader.stop();
+});
+
+test("each root backs off on its own failures: other roots changing or succeeding never reset a failing one", async () => {
+  const waits: number[] = [];
+  let retries = 0;
+  const calls: string[] = [];
+  const loader = createFamilyLoader({
+    load: async (id) => (calls.push(id), id !== "b"),
+    retry: () => void (retries += 1),
+    delay: (failures) => (waits.push(failures), 2),
+  });
+  loader.sync(["a", "b"]);
+  await settle();
+  assert.deepEqual(waits, [1], "b failed once");
+  assert.equal(retries, 1);
+  loader.sync(["a", "b", "c"]); // a new root arrives and succeeds; b's retry is due
+  await settle();
+  assert.deepEqual(waits, [1, 2], "b's second failure waits as a second failure, not as a first");
+  loader.sync(["a", "b", "c", "d"]);
+  await settle();
+  assert.deepEqual(waits, [1, 2, 3], "and a third: d's success changed nothing about b");
+  assert.deepEqual(
+    calls.filter((id) => id !== "b"),
+    ["a", "c", "d"],
+    "the roots that loaded are not fetched again",
+  );
+  loader.sync(["a", "c"]);
+  loader.sync(["a", "b", "c"]);
+  await settle();
+  assert.deepEqual(waits, [1, 2, 3, 1], "a root that left and came back starts over");
+  loader.stop();
+});
+
+test("a root that is waiting out its backoff is not fetched by another root's sync", async () => {
+  const calls: string[] = [];
+  let retries = 0;
+  const loader = createFamilyLoader({
+    load: async (id) => (calls.push(id), id !== "b"),
+    retry: () => void (retries += 1),
+    delay: () => 60_000,
+  });
+  loader.sync(["a", "b"]);
+  await settle();
+  loader.sync(["a", "b", "c"]);
+  await settle();
+  assert.deepEqual(calls, ["a", "b", "c"], "b waits for its own timer, c is fetched at once");
+  assert.equal(retries, 0);
+  loader.stop();
+});
+
+const linked = (kind: string | null): WorkRow => ({
+  ...needs("linked", ago(MIN), { request: { kind: "linked" } }),
+  requestKind: requestKindOf(kind),
+});
+const kindsOf = (rows: WorkRow[]) => needsItems(rows, NOW).map((entry) => entry.kind);
+
+test("a linked approval keeps its kind; a question or an unknown kind stays a question", () => {
+  assert.deepEqual(kindsOf([linked("command")]), ["approval"]);
+  assert.deepEqual(kindsOf([linked("user_input")]), ["question"]);
+  assert.deepEqual(kindsOf([linked(null)]), ["question"], "the other machine didn't say");
+  assert.deepEqual(waitingKind(new Map()), undefined);
+  assert.deepEqual(waitingKind(new Map([["r1", "user_input"]])), { kind: "user_input" });
+  assert.deepEqual(
+    waitingKind(
+      new Map([
+        ["r1", "user_input"],
+        ["r2", "file-change"],
+      ]),
+    ),
+    { kind: "file-change" },
+    "an approval among the requests wins",
+  );
+});
+
+// Navigation reads app types, so it is bundled the way the other tests do rather than imported as source.
+const navigationFile = fileURLToPath(new URL("../src/lib/navigation.ts", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  plugins: [
+    {
+      name: "fork-navigation-test",
+      resolveId: (id) => (id.endsWith("virtual:fork-navigation") ? "\0fork-navigation" : undefined),
+      load: (id) => (id === "\0fork-navigation" ? `export * from ${JSON.stringify(navigationFile)};` : undefined),
+    },
+  ],
+  build: { ssr: "virtual:fork-navigation", write: false },
+  ssr: { noExternal: true },
+});
+const entry = entryChunk(bundle);
+assert.ok(entry);
+const { navigationFor, navigationUrl, readNavigation, restoreNavigation } = await import(
+  `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
+);
+
+test("the page has its own route: it is saved in history, in the address and restored from either", () => {
+  const state = {
+    selected: "atlas",
+    selectedThreadId: null,
+    exchangeBotSlug: null,
+    detailsOpen: false,
+    dialog: null,
+    page: "needs",
+  };
+  const route = navigationFor(state, false);
+  assert.deepEqual(route, { view: "needs" });
+  assert.equal(navigationUrl(route, "/"), "/?page=needs");
+  assert.deepEqual(readNavigation({ view: "needs" }), route);
+  assert.equal(restoreNavigation(route, {}).page, "needs");
+});

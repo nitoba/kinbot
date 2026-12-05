@@ -62,6 +62,7 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - 2026-12-04 — Precisa de você mostra só o que bloqueia um bot (aprovações, perguntas, falhas); não lidas ficam fora — o contador da mão sempre significa "algo parado esperando você".
 - 2026-12-04 — Sem aprovação em lote — cada aprovação roda algo diferente.
 - 2026-12-04 — Nível de acesso por bot: Ask first, Auto-review (padrão) e Full access; as regras "Always Ask" valem mesmo em Full access; Full access fica visível com selo no bot — evita pedir aprovação para tudo sem esconder que o bot age sozinho. O código hoje tem isso só global (`settings.autoReview`, `rules.alwaysAsk/allowWithoutAsking`).
+- 2026-12-05 — O nível de acesso fica em estado do operador (`.botapp/access-levels.json`), não no `bot.json` — todo bot é instruído a editar o próprio `bot.json` e poderia subir o próprio acesso. As regras "Always Ask" são instruções que o bot segue; o T3 não as impõe, e a tela de Full access diz isso.
 - 2026-12-04 — Sem conexão, aprovações não entram na fila — o estado pode ter mudado até a conexão voltar.
 
 - 2026-12-04 — Conversas não mudam de bot — cada thread pertence ao projeto T3 do bot; para outro bot, cria-se uma conversa nova que referencia a anterior.

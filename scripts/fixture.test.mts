@@ -1391,6 +1391,15 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     assert.equal((await levels()).alpha, 'ask-first');
     assert.equal(((await fixture.request('/api/bots')).body.bots as Json[]).some((bot) => bot.accessPending), false, 'nothing is pending');
 
+    // A Kinbot thread switched in T3 Code itself is put back by the gateway, with no send, ensure or reconnect; the user's own thread stays.
+    await rpc.dispatch({ type: 'thread.runtime-mode.set', threadId: 'thread-chat-backups', runtimeMode: 'full-access' });
+    await rpc.dispatch({ type: 'thread.runtime-mode.set', threadId: 'thread-user-own', runtimeMode: 'full-access' });
+    await waitFor(async () => (await modes())['thread-chat-backups'] === 'approval-required', 'the gateway to put the drifted chat back');
+    const repaired = (await commandsFor('thread-chat-backups')).length;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await commandsFor('thread-chat-backups')).length, repaired, 'its own write is not a drift: nothing loops');
+    assert.equal((await modes())['thread-user-own'], 'full-access', 'the user\'s own thread is left as the user set it');
+
     // A bot that edits its own bot.json gets nothing from it.
     const botJson = path.join(fixture.root, 'bots/gamma/.bot/bot.json');
     await writeFile(botJson, JSON.stringify({ ...JSON.parse(await readFile(botJson, 'utf8')), accessLevel: 'full-access' }, null, 2));

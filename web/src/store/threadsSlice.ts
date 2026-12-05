@@ -522,8 +522,9 @@ export async function markThreadUnread(threadId: string) {
   await threadClient(threadId).dispatch({ type: "thread.mark-unread", threadId: threadTarget(threadId).threadId });
 }
 
-const familyLoads = new Map<string, Promise<void>>();
-export function loadThreadFamily(threadId: string): Promise<void> {
+const familyLoads = new Map<string, Promise<boolean>>();
+/** Fetches a thread's family. Resolves false when the fetch failed (it never rejects), so a caller can retry. */ // fork: the outcome
+export function loadThreadFamily(threadId: string): Promise<boolean> {
   const pending = familyLoads.get(threadId);
   if (pending) return pending;
   const target = threadTarget(threadId);
@@ -541,7 +542,8 @@ export function loadThreadFamily(threadId: string): Promise<void> {
       }
       return { threads };
     });
-  }).catch(() => {}).finally(() => { familyLoads.delete(threadId); });
+    return true;
+  }).catch(() => false).finally(() => { familyLoads.delete(threadId); });
   familyLoads.set(threadId, request);
   return request;
 }

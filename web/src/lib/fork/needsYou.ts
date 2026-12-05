@@ -34,10 +34,21 @@ export type NeedsItem = {
 };
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
-function requestKind(thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefined): "approval" | "question" {
-  const kind = thread?.pendingRuntimeRequest?.kind;
+export function requestKindOf(kind: string | null | undefined): "approval" | "question" {
   return !kind || kind === "user_input" || kind === "auth_refresh" ? "question" : "approval";
 }
+/** A linked thread waiting on you. `kind` is what the other machine's projection said the request is; null when it didn't say. */
+export type LinkedRequest = { kind: string | null };
+
+/** The kind to show for a linked thread's pending requests (id → kind): an approval wins, so it isn't filed under Questions. */
+export function waitingKind(requests: ReadonlyMap<string, string>): LinkedRequest | undefined {
+  if (!requests.size) return undefined;
+  const kinds = [...requests.values()];
+  return { kind: kinds.find((kind) => requestKindOf(kind) === "approval") ?? kinds[0] ?? null };
+}
+
+const requestKind = (thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefined) =>
+  requestKindOf(thread?.pendingRuntimeRequest?.kind);
 
 /**
  * What a Work row says about the shell it came from: the kind of request and whether the thread is archived. A row
@@ -54,12 +65,12 @@ export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "ar
 export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
     if (row.group === "needs") {
-      const inline = row.request.kind === "inline";
       return [
         {
           id: row.id,
           bot: row.bot,
-          kind: inline ? (row.requestKind ?? "question") : "question",
+          // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
+          kind: row.requestKind ?? "question",
           thread: row.title,
           at: row.at,
           requestId: row.request.kind === "inline" ? row.request.id : null,
@@ -262,14 +273,71 @@ export function addNeedsRoots(
   return addRoomRoots(addChatRoots(roots, bots, threads), bots, rooms);
 }
 
+const retryDelay = (failures: number) => Math.min(2_000 * 2 ** (failures - 1), 30_000);
+
 /**
- * The roots whose thread family still has to be fetched. `loaded` is kept in step with `wanted`: a root that left
- * is forgotten, a new one is remembered as it is returned. Clear `loaded` on a reconnect to fetch everything again.
+ * Fetches each root's thread family once. A root counts as loaded only after its fetch succeeded: one that failed is
+ * fetched again, after a delay that grows with the failures, by calling `retry` (which should run `sync` again).
+ * `sync` is called whenever the wanted roots change; `reset` forgets everything (a reconnect); `stop` ends the retries.
  */
-export function familiesToLoad(loaded: Set<string>, wanted: readonly string[]) {
-  const current = new Set(wanted);
-  for (const id of loaded) if (!current.has(id)) loaded.delete(id);
-  const fresh = [...current].filter((id) => !loaded.has(id));
-  for (const id of fresh) loaded.add(id);
-  return fresh;
+export function createFamilyLoader({
+  load,
+  retry,
+  delay = retryDelay,
+}: {
+  /** Resolves true when the family arrived. */
+  load: (id: string) => Promise<boolean>;
+  retry: () => void;
+  delay?: (failures: number) => number;
+}) {
+  const loaded = new Set<string>();
+  const loading = new Set<string>();
+  let failures = 0;
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+  const clear = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  function later() {
+    if (timer || stopped) return;
+    failures += 1;
+    timer = setTimeout(() => {
+      timer = null;
+      retry();
+    }, delay(failures));
+  }
+  return {
+    sync(wanted: readonly string[]) {
+      const current = new Set(wanted);
+      for (const id of loaded) if (!current.has(id)) loaded.delete(id);
+      for (const id of current) {
+        if (loaded.has(id) || loading.has(id)) continue;
+        loading.add(id);
+        const mine = generation;
+        void load(id)
+          .catch(() => false)
+          .then((ok) => {
+            if (mine !== generation) return;
+            loading.delete(id);
+            if (ok) {
+              loaded.add(id);
+              failures = 0;
+            } else later();
+          });
+      }
+    },
+    reset() {
+      generation += 1;
+      loaded.clear();
+      loading.clear();
+      failures = 0;
+      clear();
+    },
+    stop() {
+      stopped = true;
+      clear();
+    },
+  };
 }

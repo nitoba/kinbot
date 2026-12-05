@@ -1,6 +1,6 @@
 // fork: runs the shared chat search (chatSearch.ts) for a typed query, for the All chats page. Messages and files are
 // asked at once; whichever answers first shows first, and an answer to an older query is dropped.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { t3 } from "../t3";
 import {
   foldHits,
@@ -29,48 +29,55 @@ export type ChatSearch = {
 };
 
 const DEBOUNCE_MS = 250;
+/** What has come back so far, and for which search (query, bots and attempt) it came. Anything else is stale. */
+type Answers = { key: string; hits: ChatHit[]; files: FileHit[]; failures: SearchFailure[]; pending: number };
+const NONE: Answers = { key: "", hits: [], files: [], failures: [], pending: 0 };
 
 export function useChatSearch(text: string, workspaces: readonly SearchWorkspace[]): ChatSearch {
   const query = searchQuery(text);
-  const [state, setState] = useState<Omit<ChatSearch, "query" | "retry">>({ hits: [], files: [], failures: [], loading: false });
+  const [answers, setAnswers] = useState<Answers>(NONE);
   const [attempt, setAttempt] = useState(0);
   // The bots' folders as text: a new bots object with the same folders must not search again.
   const folders = JSON.stringify(workspaces.map((bot) => [bot.slug, bot.name, bot.workspaceRoot]));
-  const latest = useRef(workspaces);
-  latest.current = workspaces;
+  const key = `${attempt}\n${folders}\n${query}`;
 
   useEffect(() => {
-    if (!query) {
-      setState({ hits: [], files: [], failures: [], loading: false });
-      return;
-    }
+    if (!query) return;
     let current = true;
-    setState((was) => ({ ...was, loading: true, failures: [] }));
+    const bots = (JSON.parse(folders) as [string, string, string][]).map(([slug, name, workspaceRoot]) => ({
+      slug,
+      name,
+      workspaceRoot,
+    }));
+    const arrive = (patch: (was: Answers) => Partial<Answers>) =>
+      current &&
+      setAnswers((was) => {
+        const base = was.key === key ? was : { ...NONE, key, pending: 2 };
+        const next = { ...base, ...patch(base) };
+        return { ...next, pending: base.pending - 1 };
+      });
     const timer = window.setTimeout(() => {
-      let pending = 2;
-      const failures: SearchFailure[] = [];
-      const settle = () => {
-        if (--pending === 0 && current) setState((was) => ({ ...was, loading: false }));
-      };
-      void searchMessages(t3Search, query).then(({ matches, failures: failed }) => {
-        if (!current) return;
-        failures.push(...failed);
-        setState((was) => ({ ...was, hits: foldHits(matches), failures: [...failures] }));
-        settle();
-      });
-      void searchFiles(t3Search, latest.current, query).then(({ files, failures: failed }) => {
-        if (!current) return;
-        failures.push(...failed);
-        setState((was) => ({ ...was, files, failures: [...failures] }));
-        settle();
-      });
+      void searchMessages(t3Search, query).then(({ matches, failures }) =>
+        arrive((was) => ({ hits: foldHits(matches), failures: [...was.failures, ...failures] })),
+      );
+      void searchFiles(t3Search, bots, query).then(({ files, failures }) =>
+        arrive((was) => ({ files, failures: [...was.failures, ...failures] })),
+      );
     }, DEBOUNCE_MS);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [query, folders, attempt]);
+  }, [query, folders, key]);
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
-  return { query, ...state, retry };
+  const fresh = answers.key === key;
+  return {
+    query,
+    hits: fresh ? answers.hits : [],
+    files: fresh ? answers.files : [],
+    failures: fresh ? answers.failures : [],
+    loading: !!query && !(fresh && answers.pending === 0),
+    retry,
+  };
 }

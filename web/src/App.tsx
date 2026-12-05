@@ -19,6 +19,7 @@ import { RoomDialog } from "./components/Rooms";
 import { RoomView } from "./components/RoomView";
 import { WorkPage } from "./components/Work";
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
+import { AllChatsPage } from "./components/fork/AllChats"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
@@ -176,6 +177,8 @@ function Shell() {
           <WorkPage onBack={narrow ? () => history.back() : undefined} />
         ) : page === "needs" ? ( // fork: the Needs you page
           <NeedsYouPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
+        ) : page === "chats" ? ( // fork: the All chats page
+          <ErrorBoundary key="chats"><AllChatsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
           <ErrorBoundary key={`room:${selectedRoom}`}><RoomView roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : bot ? (

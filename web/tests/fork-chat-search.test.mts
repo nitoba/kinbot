@@ -14,7 +14,11 @@ import {
   type SearchCall,
 } from "../src/lib/fork/chatSearch.ts";
 
-const marked = (text: string, query: string) => highlight(text, query).filter((s) => s.match).map((s) => s.text);
+const match = (threadId: string, snippet: string) => ({ threadId, projectId: "p", snippet });
+const marked = (text: string, query: string) =>
+  highlight(text, query)
+    .filter((s) => s.match)
+    .map((s) => s.text);
 
 test("a query needs two characters and is cut to the length T3 takes", () => {
   assert.equal(searchQuery(" a "), null);
@@ -58,7 +62,6 @@ test("a title matches when every word of the query is in it", () => {
 });
 
 test("message hits fold per chat and keep T3's order", () => {
-  const match = (threadId: string, snippet: string) => ({ threadId, projectId: "p", snippet });
   const hits = foldHits([match("a", "1"), match("b", "2"), match("a", "3")]);
   assert.deepEqual(
     hits.map((hit) => [hit.threadId, hit.count, hit.matches.map((m) => m.snippet)]),
@@ -84,33 +87,48 @@ test("the message search asks T3 once, bounded, and reports a failure instead of
 
 const bot = (slug: string) => ({ slug, name: slug, workspaceRoot: `/bots/${slug}` });
 
-test("files come from names and contents, merged by path, and one failing bot doesn't hide the others", async () => {
-  const call: SearchCall = async (tag, payload) => {
-    const { cwd } = payload as { cwd: string };
-    if (cwd === "/bots/dev") throw new Error("T3 timed out");
-    if (tag === "projects.searchEntries") return { entries: [{ path: "database.yml", kind: "file" }, { path: "notes", kind: "directory" }], truncated: false };
-    return { matches: [{ path: "database.yml", lineNumber: 14, lineContent: "  pool: 5  " }, { path: "ops.md", lineNumber: 2, lineContent: "pool" }], truncated: false };
-  };
-  const { files, failures } = await searchFiles(call, [bot("atlas"), bot("dev"), bot("saude")], "pool");
-  assert.deepEqual(
-    files.map((f) => [f.botSlug, f.path, f.line?.number ?? null, f.line?.text ?? null]).sort(),
-    [
-      ["atlas", "database.yml", 14, "pool: 5"],
-      ["atlas", "ops.md", 2, "pool"],
-      ["saude", "database.yml", 14, "pool: 5"],
-      ["saude", "ops.md", 2, "pool"],
+const mergedCall: SearchCall = async (tag, payload) => {
+  const { cwd } = payload as { cwd: string };
+  if (cwd === "/bots/dev") throw new Error("T3 timed out");
+  if (tag === "projects.searchEntries")
+    return {
+      entries: [
+        { path: "database.yml", kind: "file" },
+        { path: "notes", kind: "directory" },
+      ],
+      truncated: false,
+    };
+  return {
+    matches: [
+      { path: "database.yml", lineNumber: 14, lineContent: "  pool: 5  " },
+      { path: "ops.md", lineNumber: 2, lineContent: "pool" },
     ],
-  );
+    truncated: false,
+  };
+};
+
+test("files come from names and contents, merged by path, and one failing bot doesn't hide the others", async () => {
+  const { files, failures } = await searchFiles(mergedCall, [bot("atlas"), bot("dev"), bot("saude")], "pool");
+  assert.deepEqual(files.map((f) => [f.botSlug, f.path, f.line?.number ?? null, f.line?.text ?? null]).toSorted(), [
+    ["atlas", "database.yml", 14, "pool: 5"],
+    ["atlas", "ops.md", 2, "pool"],
+    ["saude", "database.yml", 14, "pool: 5"],
+    ["saude", "ops.md", 2, "pool"],
+  ]);
   assert.deepEqual(failures, [{ source: "files", botSlug: "dev", message: "T3 timed out" }]);
 });
 
+const contentsFail: SearchCall = async (tag) => {
+  if (tag === "projects.searchContents") throw new Error("unsupported");
+  return { entries: [{ path: "a.txt", kind: "file" }], truncated: false };
+};
+
 test("a bot whose content search fails still shows its file names", async () => {
-  const call: SearchCall = async (tag) => {
-    if (tag === "projects.searchContents") throw new Error("unsupported");
-    return { entries: [{ path: "a.txt", kind: "file" }], truncated: false };
-  };
-  const { files, failures } = await searchFiles(call, [bot("atlas")], "a");
-  assert.deepEqual(files.map((f) => f.path), ["a.txt"]);
+  const { files, failures } = await searchFiles(contentsFail, [bot("atlas")], "a");
+  assert.deepEqual(
+    files.map((f) => f.path),
+    ["a.txt"],
+  );
   assert.deepEqual(failures, []);
 });
 
@@ -125,6 +143,10 @@ test("file search never runs more than three bots at once", async () => {
     running--;
     return { entries: [] };
   };
-  await searchFiles(call, Array.from({ length: 8 }, (_, i) => bot(`b${i}`)), "x");
+  await searchFiles(
+    call,
+    Array.from({ length: 8 }, (_, i) => bot(`b${i}`)),
+    "x",
+  );
   assert.ok(peak <= 3, `peak was ${peak}`);
 });

@@ -11,6 +11,8 @@ import {
   freezeLayout,
   groupRows,
   isFiltered,
+  listKey,
+  previewMessages,
   rangeBetween,
   rowTime,
   runBulk,
@@ -29,7 +31,13 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const bot = (slug: string, extra: Partial<Bot> = {}) =>
-  ({ slug, name: slug[0]!.toUpperCase() + slug.slice(1), projectId: `p-${slug}`, mainThreadId: `${slug}-main`, ...extra }) as Bot;
+  ({
+    slug,
+    name: slug[0]!.toUpperCase() + slug.slice(1),
+    projectId: `p-${slug}`,
+    mainThreadId: `${slug}-main`,
+    ...extra,
+  }) as Bot;
 const atlas = bot("atlas");
 const dev = bot("dev");
 const shell = (id: string, projectId: string, extra: Partial<ChatShell> = {}): ChatShell => ({
@@ -52,28 +60,46 @@ const world = threads(
   shell("vps", "p-atlas", { title: "Compare VPS providers", updatedAt: ago(DAY + HOUR), status: "running" }),
   shell("old", "p-atlas", { title: "Black Friday", updatedAt: ago(20 * DAY), archivedAt: ago(19 * DAY) }),
   shell("dev-main", "p-dev", { title: "Main", tags: [] }),
-  shell("login", "p-dev", { title: "Login refactor", updatedAt: ago(3 * DAY), pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } }),
+  shell("login", "p-dev", {
+    title: "Login refactor",
+    updatedAt: ago(3 * DAY),
+    pendingRuntimeRequest: { id: "r", kind: "command", blocking: true },
+  }),
   // Not chats: a routine, a side chat, a subagent of the main conversation and an untagged thread.
   shell("routine", "p-atlas", { title: "Daily digest", tags: [] }),
-  shell("side", "p-atlas", { title: "Side", lineage: { parentThreadId: "monitor", relationshipToParent: "side", rootThreadId: "monitor", sideChat: true } }),
-  shell("sub", "p-dev", { title: "Subagent", lineage: { parentThreadId: "dev-main", relationshipToParent: "subagent", rootThreadId: "dev-main" } }),
+  shell("side", "p-atlas", {
+    title: "Side",
+    lineage: { parentThreadId: "monitor", relationshipToParent: "side", rootThreadId: "monitor", sideChat: true },
+  }),
+  shell("sub", "p-dev", {
+    title: "Subagent",
+    lineage: { parentThreadId: "dev-main", relationshipToParent: "subagent", rootThreadId: "dev-main" },
+  }),
 );
 const rows = allChatRows([atlas, dev], world);
 const titles = (list: readonly AllChatRow[]) => list.map((row) => row.title);
+const rowById = (id: string) => rows.find((row) => row.threadId === id)!;
+const rowsById = (...ids: string[]) => ids.map(rowById);
+const onlyWith = (filters: Partial<typeof DEFAULT_FILTERS>) =>
+  applyFilters(rows, { ...DEFAULT_FILTERS, ...filters }, NOW);
+const previewItem = (ordinal: number, type: string, text: string) => ({ id: `i${ordinal}`, ordinal, type, text });
 
 test("every bot's main conversation and chats are listed; routines, side chats and subagents are not", () => {
-  assert.deepEqual(
-    rows.map((row) => `${row.slug}:${row.threadId}`).toSorted(),
-    ["atlas:atlas-main", "atlas:monitor", "atlas:old", "atlas:vps", "dev:dev-main", "dev:login"],
-  );
+  assert.deepEqual(rows.map((row) => `${row.slug}:${row.threadId}`).toSorted(), [
+    "atlas:atlas-main",
+    "atlas:monitor",
+    "atlas:old",
+    "atlas:vps",
+    "dev:dev-main",
+    "dev:login",
+  ]);
 });
 
 test("a row says what the chat is doing: running, waiting on an approval, nothing", () => {
-  const by = (id: string) => rows.find((row) => row.threadId === id)!;
-  assert.equal(by("vps").state, "running");
-  assert.equal(by("login").state, "approval");
-  assert.equal(by("monitor").state, null);
-  assert.equal(by("monitor").empty, true, "no message yet");
+  assert.equal(rowById("vps").state, "running");
+  assert.equal(rowById("login").state, "approval");
+  assert.equal(rowById("monitor").state, null);
+  assert.equal(rowById("monitor").empty, true, "no message yet");
 });
 
 test("the default filters show open chats, newest first", () => {
@@ -83,12 +109,25 @@ test("the default filters show open chats, newest first", () => {
 });
 
 test("filters narrow by bot, by state, by period and sort by title", () => {
-  const only = (filters: Partial<typeof DEFAULT_FILTERS>) => applyFilters(rows, { ...DEFAULT_FILTERS, ...filters }, NOW);
-  assert.deepEqual(only({ bots: ["dev"] }).map((row) => row.slug), ["dev", "dev"]);
-  assert.deepEqual(titles(only({ state: "archived" })), ["Black Friday"]);
-  assert.equal(only({ state: "all" }).length, 6);
-  assert.deepEqual(titles(only({ period: "today" })), ["Main", "Main", "Choose a monitor"], "the last day's activity");
-  assert.deepEqual(titles(only({ state: "all", sort: "title" })), ["Black Friday", "Choose a monitor", "Compare VPS providers", "Login refactor", "Main", "Main"]);
+  assert.deepEqual(
+    onlyWith({ bots: ["dev"] }).map((row) => row.slug),
+    ["dev", "dev"],
+  );
+  assert.deepEqual(titles(onlyWith({ state: "archived" })), ["Black Friday"]);
+  assert.equal(onlyWith({ state: "all" }).length, 6);
+  assert.deepEqual(
+    titles(onlyWith({ period: "today" })),
+    ["Main", "Main", "Choose a monitor"],
+    "the last day's activity",
+  );
+  assert.deepEqual(titles(onlyWith({ state: "all", sort: "title" })), [
+    "Black Friday",
+    "Choose a monitor",
+    "Compare VPS providers",
+    "Login refactor",
+    "Main",
+    "Main",
+  ]);
   assert.ok(isFiltered({ ...DEFAULT_FILTERS, bots: ["dev"] }));
 });
 
@@ -104,7 +143,11 @@ test("open chats group by Today, Yesterday, This week and Earlier; archived ones
       ["Earlier", ["Black Friday"]],
     ],
   );
-  const archived = groupRows(applyFilters(rows, { ...DEFAULT_FILTERS, state: "archived" }, NOW), { ...DEFAULT_FILTERS, state: "archived" }, NOW);
+  const archived = groupRows(
+    applyFilters(rows, { ...DEFAULT_FILTERS, state: "archived" }, NOW),
+    { ...DEFAULT_FILTERS, state: "archived" },
+    NOW,
+  );
   assert.match(archived[0]!.label, /^Archived · /);
   assert.deepEqual(groupRows([], DEFAULT_FILTERS, NOW), []);
 });
@@ -117,17 +160,29 @@ test("a search keeps the chats whose title matches or that T3 found text in", ()
     { threadId: "gone", projectId: "p-dev", snippet: "a routine's message" },
   ]);
   const found = searchRows(all, "session", hits);
-  assert.deepEqual(found.map((item) => [item.row.threadId, item.count, item.titleMatch]), [["login", 2, false]]);
+  assert.deepEqual(
+    found.map((item) => [item.row.threadId, item.count, item.titleMatch]),
+    [["login", 2, false]],
+  );
   assert.deepEqual(found[0]!.snippets, ["Which session library?", "session cookies"]);
   const byTitle = searchRows(all, "monitor", []);
-  assert.deepEqual(byTitle.map((item) => [item.row.threadId, item.titleMatch, item.count]), [["monitor", true, 0]]);
+  assert.deepEqual(
+    byTitle.map((item) => [item.row.threadId, item.titleMatch, item.count]),
+    [["monitor", true, 0]],
+  );
   assert.deepEqual(searchRows(all, "kubernetes", []), []);
 });
 
 test("the subtitle counts chats, or says how many results a search found", () => {
   assert.equal(subtitle(rows, null), "5 chats across 2 bots · 1 archived");
-  assert.equal(subtitle(rows, { query: "pool", results: 7, chats: 4, archived: true }), "7 results in 4 chats · archived included");
-  assert.equal(subtitle(rows, { query: "pool", results: 1, chats: 1, archived: false }), "1 result in 1 chat · archived not searched");
+  assert.equal(
+    subtitle(rows, { query: "pool", results: 7, chats: 4, archived: true }),
+    "7 results in 4 chats · archived included",
+  );
+  assert.equal(
+    subtitle(rows, { query: "pool", results: 1, chats: 1, archived: false }),
+    "1 result in 1 chat · archived not searched",
+  );
 });
 
 test("the arrow keys walk the shown order and stop at its ends", () => {
@@ -142,13 +197,25 @@ test("the arrow keys walk the shown order and stop at its ends", () => {
 });
 
 test("bulk actions only touch what they can: no main conversation archived, only archived chats deleted", () => {
-  const by = (...ids: string[]) => ids.map((id) => rows.find((row) => row.threadId === id)!);
-  const plan = bulkPlan(by("atlas-main", "monitor", "vps", "old"));
-  assert.deepEqual(plan.archive.map((row) => row.threadId), ["monitor", "vps"]);
-  assert.deepEqual(plan.reopen.map((row) => row.threadId), ["old"]);
-  assert.deepEqual(plan.remove.map((row) => row.threadId), ["old"]);
+  const plan = bulkPlan(rowsById("atlas-main", "monitor", "vps", "old"));
+  assert.deepEqual(
+    plan.archive.map((row) => row.threadId),
+    ["monitor", "vps"],
+  );
+  assert.deepEqual(
+    plan.reopen.map((row) => row.threadId),
+    ["old"],
+  );
+  assert.deepEqual(
+    plan.remove.map((row) => row.threadId),
+    ["old"],
+  );
   assert.equal(plan.unpin, false);
-  assert.equal(bulkPlan([{ ...by("monitor")[0]!, pinned: true }]).unpin, true, "everything pinned: the action unpins");
+  assert.equal(
+    bulkPlan([{ ...rowById("monitor")[0]!, pinned: true }]).unpin,
+    true,
+    "everything pinned: the action unpins",
+  );
 });
 
 test("a bulk run reports what was done and what failed, and one failure doesn't stop the rest", async () => {
@@ -161,19 +228,40 @@ test("a bulk run reports what was done and what failed, and one failure doesn't 
   assert.equal(bulkSummary(verb, 4, result), "Archived 3 of 4 chats. 1 couldn't be done.");
   assert.equal(bulkSummary(verb, 3, { done: ["a", "b", "c"], failed: [] }), "Archived 3 chats");
   assert.equal(bulkSummary(verb, 1, { done: ["a"], failed: [] }), "Archived 1 chat");
-  assert.equal(bulkSummary(verb, 2, { done: [], failed: [{ threadId: "a", message: "x" }, { threadId: "b", message: "x" }] }), "Couldn't archive 2 chats");
+  assert.equal(
+    bulkSummary(verb, 2, {
+      done: [],
+      failed: [
+        { threadId: "a", message: "x" },
+        { threadId: "b", message: "x" },
+      ],
+    }),
+    "Couldn't archive 2 chats",
+  );
 });
 
 test("while the pointer is over the list a new reply updates its row but doesn't move it", () => {
   const open = applyFilters(rows, DEFAULT_FILTERS, NOW);
   const before = groupRows(open, DEFAULT_FILTERS, NOW);
   // The Login refactor chat gets a reply now, and a brand new chat appears.
-  const fresh = open.map((row) => (row.threadId === "login" ? { ...row, at: ago(1000), preview: "Which session library?" } : row));
+  const fresh = open.map((row) =>
+    row.threadId === "login" ? { ...row, at: ago(1000), preview: "Which session library?" } : row,
+  );
   const added: AllChatRow = { ...fresh[0]!, threadId: "new", title: "New chat" };
   const frozen = freezeLayout(before, [...fresh, added]);
-  assert.deepEqual(frozen.map((group) => [group.label, titles(group.rows)]), before.map((group) => [group.label, titles(group.rows)]));
-  assert.equal(frozen.flatMap((group) => group.rows).find((row) => row.threadId === "login")!.preview, "Which session library?", "its text is current");
-  assert.ok(!frozen.flatMap((group) => group.rows).some((row) => row.threadId === "new"), "a new chat waits for the pointer to leave");
+  assert.deepEqual(
+    frozen.map((group) => [group.label, titles(group.rows)]),
+    before.map((group) => [group.label, titles(group.rows)]),
+  );
+  assert.equal(
+    frozen.flatMap((group) => group.rows).find((row) => row.threadId === "login")!.preview,
+    "Which session library?",
+    "its text is current",
+  );
+  assert.ok(
+    !frozen.flatMap((group) => group.rows).some((row) => row.threadId === "new"),
+    "a new chat waits for the pointer to leave",
+  );
   assert.ok(freezeLayout(before, []).length === 0, "chats that are gone leave");
 });
 
@@ -184,4 +272,41 @@ test("the date cell reads like a message list", () => {
   assert.match(rowTime(ago(3 * DAY), NOW), /^[A-Z][a-z]{2}$/);
   assert.match(rowTime(ago(8 * DAY), NOW), /^[A-Z][a-z]{2} \d{1,2}$/);
   assert.match(rowTime(ago(20 * DAY), NOW), /2025/, "another year says so");
+});
+
+test("the page's keys: / searches, arrows and J K move, Enter opens, and typing or a dialog keeps its keys", () => {
+  const none = { querySelector: () => null };
+  const dialog = { querySelector: () => ({}) };
+  const key = (name: string, target: object = { tagName: "BODY" }) => listKey({ key: name, target }, none);
+  assert.equal(key("/"), "search");
+  assert.equal(key("ArrowDown"), "next");
+  assert.equal(key("k"), "previous");
+  assert.equal(key("Enter"), "open");
+  assert.equal(key(" "), "preview");
+  assert.equal(key("x"), "select");
+  assert.equal(key("Escape"), "escape");
+  assert.equal(key("j", { tagName: "INPUT" }), null, "typing in the search box");
+  assert.equal(key("Enter", { tagName: "BUTTON" }), null, "a focused button presses itself");
+  assert.equal(key("Enter", { tagName: "BUTTON", getAttribute: () => "option" }), "open", "a row opens");
+  assert.equal(listKey({ key: "j", target: { tagName: "BODY" } }, dialog), null, "a dialog is open");
+  assert.equal(listKey({ key: "j", metaKey: true, target: { tagName: "BODY" } }, none), null);
+});
+
+test("the preview shows the last messages of the chat, oldest first, and says how many came before", () => {
+  const items = Object.fromEntries(
+    [
+      previewItem(3, "assistant_message", "Here are 3."),
+      previewItem(1, "user_message", "A 27-inch monitor under $400"),
+      previewItem(2, "tool_call", "ls"),
+      previewItem(4, "assistant_message", "  "),
+    ].map((it) => [it.id, it]),
+  );
+  assert.deepEqual(previewMessages(items), {
+    total: 2,
+    messages: [
+      { id: "i1", role: "user", text: "A 27-inch monitor under $400" },
+      { id: "i3", role: "assistant", text: "Here are 3." },
+    ],
+  });
+  assert.equal(previewMessages(items, 1).messages[0]!.id, "i3");
 });

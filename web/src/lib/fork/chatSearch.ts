@@ -34,7 +34,7 @@ export function fold(text: string): Folded {
   let folded = "";
   const starts: number[] = [];
   const ends: number[] = [];
-  for (let at = 0; at < text.length; ) {
+  for (let at = 0; at < text.length;) {
     const char = String.fromCodePoint(text.codePointAt(at)!);
     const next = at + char.length;
     const piece = char.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -73,7 +73,9 @@ export function matchRanges(text: string, query: string): [number, number][] {
   const phrase = occurrences(source.text, fold(squash(query)).text);
   const found = phrase.length ? phrase : queryTerms(query).flatMap((term) => occurrences(source.text, term));
   const merged: [number, number][] = [];
-  for (const [from, to] of found.map(([a, b]) => [source.starts[a]!, source.ends[b - 1]!] as [number, number]).sort((a, b) => a[0] - b[0])) {
+  for (const [from, to] of found
+    .map(([a, b]) => [source.starts[a]!, source.ends[b - 1]!] as [number, number])
+    .toSorted((a, b) => a[0] - b[0])) {
     const last = merged.at(-1);
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else merged.push([from, to]);
@@ -125,7 +127,12 @@ export function titleMatches(title: string, query: string) {
 export function foldHits(matches: readonly MessageMatch[]): ChatHit[] {
   const byThread = new Map<string, ChatHit>();
   for (const match of matches) {
-    const hit = byThread.get(match.threadId) ?? { threadId: match.threadId, projectId: match.projectId, count: 0, matches: [] };
+    const hit = byThread.get(match.threadId) ?? {
+      threadId: match.threadId,
+      projectId: match.projectId,
+      count: 0,
+      matches: [],
+    };
     hit.count++;
     hit.matches.push(match);
     byThread.set(match.threadId, hit);
@@ -139,21 +146,35 @@ const failure = (error: unknown) => (error instanceof Error && error.message ? e
 /** Message text, across every bot. Never throws: a failure comes back in `failures`. */
 export async function searchMessages(call: SearchCall, query: string) {
   try {
-    const answer = await call("orchestration.searchThreads", { query, limit: MESSAGE_LIMIT }, { timeoutMs: DEADLINE_MS });
+    const answer = await call(
+      "orchestration.searchThreads",
+      { query, limit: MESSAGE_LIMIT },
+      { timeoutMs: DEADLINE_MS },
+    );
     const rows = isRecord(answer) && Array.isArray(answer.matches) ? answer.matches : [];
     const matches = rows.filter(
       (row): row is MessageMatch =>
-        isRecord(row) && typeof row.threadId === "string" && typeof row.projectId === "string" && typeof row.snippet === "string",
+        isRecord(row) &&
+        typeof row.threadId === "string" &&
+        typeof row.projectId === "string" &&
+        typeof row.snippet === "string",
     );
     return { matches, failures: [] as SearchFailure[] };
   } catch (error) {
-    return { matches: [] as MessageMatch[], failures: [{ source: "messages", message: failure(error) }] as SearchFailure[] };
+    return {
+      matches: [] as MessageMatch[],
+      failures: [{ source: "messages", message: failure(error) }] as SearchFailure[],
+    };
   }
 }
 
 async function botFiles(call: SearchCall, bot: SearchWorkspace, query: string) {
   const [names, contents] = await Promise.allSettled([
-    call("projects.searchEntries", { cwd: bot.workspaceRoot, query, limit: FILE_LIMIT, kind: "file" }, { timeoutMs: DEADLINE_MS }),
+    call(
+      "projects.searchEntries",
+      { cwd: bot.workspaceRoot, query, limit: FILE_LIMIT, kind: "file" },
+      { timeoutMs: DEADLINE_MS },
+    ),
     call(
       "projects.searchContents",
       { cwd: bot.workspaceRoot, query, limit: CONTENT_LIMIT, caseSensitive: false, wholeWord: false, useRegex: false },

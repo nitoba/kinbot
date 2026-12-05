@@ -3,10 +3,17 @@
 // bot's own list). This file only filters, sorts, groups and plans bulk actions; it reads no store and calls no RPC.
 import { botChats, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
+import { hasOpenOverlay, type KeyLike } from "./needsYou.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 
 export type ChatState = "running" | "approval" | "question" | "failed";
-export type ChatShell = ChatThread & Partial<Pick<ThreadShell, "status" | "activityRunStatus" | "pendingRuntimeRequest" | "lastVisitedAt" | "latestRunCompletedAt">>;
+export type ChatShell = ChatThread &
+  Partial<
+    Pick<
+      ThreadShell,
+      "status" | "activityRunStatus" | "pendingRuntimeRequest" | "lastVisitedAt" | "latestRunCompletedAt"
+    >
+  >;
 
 export type AllChatRow = ChatRow & {
   slug: string;
@@ -135,7 +142,8 @@ export function groupRows(rows: readonly AllChatRow[], filters: Filters, now: nu
   };
   for (const row of rows) {
     const at = Date.parse(row.at);
-    if (filters.state === "archived") put(`archived-${row.at.slice(0, 7)}`, `Archived · ${monthLabel(row.at, now)}`, row);
+    if (filters.state === "archived")
+      put(`archived-${row.at.slice(0, 7)}`, `Archived · ${monthLabel(row.at, now)}`, row);
     else if (at >= today) put("today", "Today", row);
     else if (at >= today - DAY) put("yesterday", "Yesterday", row);
     else if (at >= today - 6 * DAY) put("week", "This week", row);
@@ -145,7 +153,7 @@ export function groupRows(rows: readonly AllChatRow[], filters: Filters, now: nu
 }
 
 /** The titles and message hits that match, as one row per chat with what to show under its title. */
-export type SearchRow = { row: AllChatRow; count: number; titleMatch: boolean; snippets: string[] };
+export type SearchRow = { row: AllChatRow; count: number; titleMatch: boolean; snippets: string[]; messageId?: string };
 
 /** Rows whose title matches, or that T3 found text in. Order follows `rows` (the sort the caller chose). */
 export function searchRows(rows: readonly AllChatRow[], query: string, hits: readonly ChatHit[]): SearchRow[] {
@@ -154,7 +162,15 @@ export function searchRows(rows: readonly AllChatRow[], query: string, hits: rea
     const hit = byThread.get(row.threadId);
     const titleMatch = titleMatches(row.title, query);
     if (!hit && !titleMatch) return [];
-    return [{ row, count: hit?.count ?? 0, titleMatch, snippets: hit?.matches.map((match) => match.snippet) ?? [] }];
+    return [
+      {
+        row,
+        count: hit?.count ?? 0,
+        titleMatch,
+        snippets: hit?.matches.map((match) => match.snippet) ?? [],
+        messageId: hit?.matches.find((match) => match.messageId)?.messageId,
+      },
+    ];
   });
 }
 
@@ -206,7 +222,11 @@ export function bulkPlan(selected: readonly AllChatRow[]): BulkPlan {
 export type BulkResult = { done: string[]; failed: { threadId: string; message: string }[] };
 
 /** Runs `action` for each id, a few at a time. One failing id never stops the others. */
-export async function runBulk(ids: readonly string[], action: (threadId: string) => Promise<unknown>, pool = 3): Promise<BulkResult> {
+export async function runBulk(
+  ids: readonly string[],
+  action: (threadId: string) => Promise<unknown>,
+  pool = 3,
+): Promise<BulkResult> {
   const result: BulkResult = { done: [], failed: [] };
   let next = 0;
   await Promise.all(
@@ -236,7 +256,10 @@ export function bulkSummary(verb: { past: string; base: string }, asked: number,
 }
 
 /** The page's subtitle: how many chats there are, or how many results a search found. */
-export function subtitle(rows: readonly AllChatRow[], search: { query: string; results: number; chats: number; archived: boolean } | null) {
+export function subtitle(
+  rows: readonly AllChatRow[],
+  search: { query: string; results: number; chats: number; archived: boolean } | null,
+) {
   if (search) {
     const results = `${search.results} ${search.results === 1 ? "result" : "results"} in ${chats(search.chats)}`;
     return `${results} · archived ${search.archived ? "included" : "not searched"}`;
@@ -268,5 +291,73 @@ export function rowTime(at: string, now: number) {
   if (when >= today - DAY) return "Yesterday";
   if (when >= today - 6 * DAY) return then.toLocaleDateString([], { weekday: "short" });
   const sameYear = then.getFullYear() === new Date(now).getFullYear();
-  return then.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+  return then.toLocaleDateString(
+    [],
+    sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" },
+  );
+}
+
+export type ListKey = "search" | "next" | "previous" | "open" | "preview" | "select" | "escape";
+
+/**
+ * What a key does on the page, or null when it isn't the page's: typing and any open menu or dialog keep their keys, and
+ * a focused button keeps Enter and Space (a row is an option, so Enter there opens it).
+ */
+export function listKey(
+  event: KeyLike & { target?: object | null },
+  root: Pick<ParentNode, "querySelector">,
+): ListKey | null {
+  if (hasOpenOverlay(root) || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
+  const target = event.target as
+    | { tagName?: string; isContentEditable?: boolean; getAttribute?: (name: string) => string | null }
+    | null
+    | undefined;
+  const tag = target?.tagName?.toUpperCase();
+  if ((tag && ["INPUT", "TEXTAREA", "SELECT"].includes(tag)) || target?.isContentEditable) return null;
+  const onButton = !!tag && ["BUTTON", "A", "SUMMARY"].includes(tag) && target?.getAttribute?.("role") !== "option";
+  switch (event.key) {
+    case "/":
+      return "search";
+    case "ArrowDown":
+    case "j":
+      return "next";
+    case "ArrowUp":
+    case "k":
+      return "previous";
+    case "Enter":
+      return onButton ? null : "open";
+    case " ":
+      return onButton ? null : "preview";
+    case "x":
+      return "select";
+    case "Escape":
+      return "escape";
+    default:
+      return null;
+  }
+}
+
+export type PreviewMessage = { id: string; role: "user" | "assistant"; text: string };
+
+/** The last `limit` messages of a thread for the preview, oldest first, and how many there are in all. */
+export function previewMessages(
+  items: Readonly<Record<string, { id: string; type: string; ordinal: number; text?: unknown }>>,
+  limit = 6,
+) {
+  const messages = Object.values(items)
+    .filter(
+      (item) =>
+        (item.type === "user_message" || item.type === "assistant_message") &&
+        typeof item.text === "string" &&
+        item.text.trim(),
+    )
+    .toSorted((a, b) => a.ordinal - b.ordinal);
+  return {
+    total: messages.length,
+    messages: messages.slice(-limit).map((item): PreviewMessage => ({
+      id: item.id,
+      role: item.type === "user_message" ? "user" : "assistant",
+      text: String(item.text).trim().slice(0, 600),
+    })),
+  };
 }

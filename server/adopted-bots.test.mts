@@ -245,11 +245,28 @@ test('the exclude block never goes into a git folder a .git file points to', asy
   const entry = entryFor(dir, 'a', { git: info, files: [] });
   await writeExcludeBlock(dir, 'a', ['/.bot/']);
   assert.equal(await readFile(exclude, 'utf8'), before, 'adoption wrote into the pointed-to git folder');
-  // Release, for a block that is there (a registry entry from before this fix).
+  // A .git file rewritten after adoption to name another git folder: release doesn't follow it there.
   await writeFile(exclude, `${before}# threebot:a:start (x)\n/.bot/\n# threebot:a:end\n`);
   const planted = await readFile(exclude, 'utf8');
-  await undoAdoptionFiles({ ...entry, git: { exclude, prefix: '' } as AdoptedBot['git'] });
+  await undoAdoptionFiles(entry);
   assert.equal(await readFile(exclude, 'utf8'), planted, 'release wrote into the pointed-to git folder');
+});
+
+// fork: a worktree adopted before the fix has its exclude file in its registry record, written by the gateway at
+// adoption, before the Bot existed. Release takes the Bot's own block out of it and leaves the rest.
+test('releasing a worktree adopted before the fix removes its block from the recorded exclude file', async (t) => {
+  const outside = await tempDir(t, 'adopt-legacy-');
+  const dir = path.join(await tempDir(t, 'adopt-legacy-wt-'), 'project');
+  git(outside, 'init', '-q', '--separate-git-dir', path.join(outside, 'gitdir'), dir);
+  const exclude = path.join(outside, 'gitdir', 'info', 'exclude');
+  const before = await readFile(exclude, 'utf8');
+  await writeFile(exclude, `${before}# threebot:a:start (added when this folder became a Bot; removed when it stops being one)\n/.bot/\n# threebot:a:end\n`);
+  const botsRoot = await tempDir(t, 'adopt-legacy-root-');
+  await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
+  await writeFile(path.join(botsRoot, '.botapp', 'adopted.json'), JSON.stringify({ bots: [{ ...entryFor(dir, 'a', { files: [] }), git: { exclude, prefix: '' } }] }));
+  const [legacy] = await readAdopted(botsRoot);
+  await undoAdoptionFiles(legacy);
+  assert.equal(await readFile(exclude, 'utf8'), before, 'the old block stays and keeps the files hidden from git status');
 });
 
 // fork: a project in a repo's subfolder has no .git of its own; the repo's .git folder above it is the user's.

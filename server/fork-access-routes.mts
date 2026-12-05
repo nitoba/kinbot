@@ -1,8 +1,12 @@
 // fork: the routes behind a bot's access level and its chats (delivery 4). The caller has already checked the user is
 // signed in.
 //   PUT  /api/bots/:slug/access                        { level: "ask-first" | "auto-review" | "full-access" | null, confirmFullAccess?: true }
-//   POST /api/bots/:slug/chats                         { modelSelection? }  -> 201 { threadId }: a chat created at the bot's mode now
+//   POST /api/bots/:slug/chats                         { modelSelection?, threadId? }  -> 201 { threadId }: a chat created at the bot's mode now.
+//                                                      With the caller's own `threadId` a retry finishes the chat T3 already has instead of
+//                                                      creating another; a failure answers { error, threadId } so a retry can name it.
 //   POST /api/bots/:slug/chats/:threadId/reopen        no body: sets the bot's mode, then unarchives the chat
+//   POST /api/bots/:slug/chats/:threadId/ensure        no body: sets the bot's mode on its main thread or chat, once T3 acknowledged it (200)
+//                                                      the app calls this before it sends to a thread whose mode drifted
 // A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409
 // (`code: "confirm-full-access"`): the gateway enforces the confirmation, so an old tab or another client can't skip it.
 // A chat is created or reopened by the gateway, inside the bot's queue, so it is never live at a mode its level
@@ -12,7 +16,7 @@ import { ACCESS_LEVELS, parseAccessLevel } from "../shared/access-level.mts";
 import type { AccessReconciler } from "./fork-access.mts";
 
 const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
-const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/reopen)?$/;
+const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/;
 
 export function createAccessRoutes({
   reconciler,
@@ -32,10 +36,20 @@ export function createAccessRoutes({
 }) {
   const noStore = { "cache-control": "no-store" };
 
-  async function chats(req: IncomingMessage, res: ServerResponse, slug: string, threadId: string | undefined) {
+  async function chats(
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    threadId: string | undefined,
+    action: string | undefined,
+  ) {
     if (req.method !== "POST") return false;
     if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
     if (threadId !== undefined) {
+      if (action === "ensure") {
+        const runtimeMode = await reconciler.ensureChat(slug, threadId);
+        return (send(res, 200, { ok: true, runtimeMode }, noStore), true);
+      }
       await reconciler.reopenChat(slug, threadId);
       return (send(res, 200, { ok: true }, noStore), true);
     }
@@ -45,13 +59,32 @@ export function createAccessRoutes({
     if (modelSelection != null && (typeof modelSelection !== "object" || Array.isArray(modelSelection))) {
       return (send(res, 400, { error: "modelSelection must be an object or null" }), true);
     }
-    return (send(res, 201, await reconciler.createChat(slug, { modelSelection }), noStore), true);
+    const requested = body && typeof body === "object" ? body.threadId : undefined;
+    if (requested != null && typeof requested !== "string") {
+      return (send(res, 400, { error: "threadId must be a string" }), true);
+    }
+    try {
+      return (
+        send(
+          res,
+          201,
+          await reconciler.createChat(slug, { modelSelection, threadId: requested ?? undefined }),
+          noStore,
+        ),
+        true
+      );
+    } catch (error) {
+      // The chat's id goes with the error: a retry that names it recovers the same thread.
+      const failed = error as { status?: number; threadId?: string; message?: string };
+      if (!failed.threadId) throw error;
+      return (send(res, failed.status ?? 502, { error: failed.message, threadId: failed.threadId }, noStore), true);
+    }
   }
 
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       const chat = CHATS_ROUTE.exec(url.pathname);
-      if (chat) return chats(req, res, decodeURIComponent(chat[1]), chat[2] && decodeURIComponent(chat[2]));
+      if (chat) return chats(req, res, decodeURIComponent(chat[1]), chat[2] && decodeURIComponent(chat[2]), chat[3]);
       const match = ACCESS_ROUTE.exec(url.pathname);
       if (!match || req.method !== "PUT") return false;
       const slug = match[1];

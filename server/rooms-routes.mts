@@ -13,7 +13,7 @@ import {
 } from "./rooms.mts";
 import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
-import type { EnsureThreadAccess } from "./fork-access.mts"; // fork
+import type { WithThreadAccess } from "./fork-access.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -39,7 +39,7 @@ export type MemberView = RoomBotView & {
 };
 export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
 
-export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, ensureAccess }: {
+export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess }: {
   rooms: RoomsStore;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
@@ -58,8 +58,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   requireJson: (req: Req) => void;
   checkOrigin: (req: Req) => boolean;
   log?: (line: string) => void;
-  /** fork: sets a member's bot's saved access mode on its thread, and resolves once T3 acknowledged it. */
-  ensureAccess?: EnsureThreadAccess;
+  /** fork: a reset writes a member thread's settings in one turn of its bot's queue, right after the bot's saved mode is acknowledged. */
+  withAccess?: WithThreadAccess;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -270,13 +270,16 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             if (member.threadId && bot) {
               try {
                 const resolved = await resolveMemberLaunch({ rpc, bot: bot as RoomBot, settings: latest.settings, defaults });
-                // fork: the member's bot's saved level, read in its queue, is what the thread gets.
-                const runtimeMode = ensureAccess ? await ensureAccess(member.slug, member.threadId) : resolved.runtimeMode;
-                if (!ensureAccess && resolved.runtimeMode !== member.runtimeMode) {
-                  await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
-                }
-                if (JSON.stringify(resolved.modelSelection ?? null) !== JSON.stringify(member.model ?? null) && resolved.modelSelection) {
-                  await rpc.dispatch({ type: "thread.model-selection.set", threadId: member.threadId, modelSelection: resolved.modelSelection });
+                const setModel = async () => {
+                  if (JSON.stringify(resolved.modelSelection ?? null) !== JSON.stringify(member.model ?? null) && resolved.modelSelection) {
+                    await rpc.dispatch({ type: "thread.model-selection.set", threadId: member.threadId, modelSelection: resolved.modelSelection });
+                  }
+                };
+                // fork: the member's bot's saved level, read in its queue, is what the thread gets; the model write follows in the same turn.
+                const runtimeMode = withAccess ? await withAccess(member.slug, member.threadId, async (mode) => (await setModel(), mode)) : resolved.runtimeMode;
+                if (!withAccess) {
+                  if (resolved.runtimeMode !== member.runtimeMode) await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
+                  await setModel();
                 }
                 patch = { ...patch, runtimeMode, model: resolved.modelSelection };
               } catch (err) {

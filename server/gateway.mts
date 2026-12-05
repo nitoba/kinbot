@@ -90,7 +90,7 @@ import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
-import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
+import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -212,7 +212,7 @@ const roomEngine = createRoomEngine({
     });
   },
   log: (line) => console.log(line),
-  ensureAccess: (slug, threadId) => accessReconciler.ensureThreadAccess(slug, threadId), // fork: a member thread has its bot's level before a message goes to it
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
@@ -705,8 +705,10 @@ const mainBots = createMainBotRegistry({
 });
 // fork: a bot's access level comes from operator state (access-levels.json), never from its own bot.json.
 const accessLevels = createAccessLevelStore({ file: path.join(appDir, "access-levels.json") });
-const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels);
-const listBots = async () => withLevels(await mainBots.list(), accessLevels);
+// The bots whose level has not reached T3 yet (the reconciler fills it and keeps retrying); the Bot view says so.
+const accessPending = new Set<string>();
+const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
+const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
@@ -735,7 +737,7 @@ const saveBot = async (slug: string, patch: BotPatch) => {
   if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
   const saved = await mainBots.save(slug, await avatarImagePatch(bot, objectAvatarPatch(colorPatch(withoutLevel(patch))))); // fork: no level through a save
   events.emit("bots", { action: "updated", slug });
-  return (await withSavedLevel(saved, accessLevels))!; // fork
+  return (await withSavedLevel(saved, accessLevels, accessPending))!; // fork
 };
 // Codex only reads a project's .codex/config.toml when the project is trusted in its global config.
 const codexGlobalConfig = path.join(process.env.CODEX_HOME ?? path.join(homedir(), ".codex"), "config.toml");
@@ -1179,13 +1181,17 @@ function executorClient(backend: string = executorConfig.active) {
 let onT3Connected: () => void = () => {};
 const t3Link = createSharedConnection<T3Client>({
   open: async () => {
-    const c = new T3Client({ baseUrl: cfg.t3Url, token, clientLabel: "bot-gateway-vault", beforeRequest: checkProfileT3 });
+    // The client's own deadline bounds the ticket request and the WebSocket open; it is lifted once connected, so a call keeps its callers' limits.
+    const c = new T3Client({ baseUrl: cfg.t3Url, token, clientLabel: "bot-gateway-vault", beforeRequest: checkProfileT3, timeoutMs: T3_CONNECT_TIMEOUT_MS });
     await c.connect();
+    c.timeoutMs = undefined;
     return c;
   },
   watchClose: (c, closed) => c.ws.addEventListener("close", closed),
   onConnected: () => onT3Connected(),
   onLost: () => t3Reconnector.soon(),
+  onFailed: () => t3Reconnector.soon(), // a failed or timed-out open backs off, whoever asked for it
+  close: (c) => c.close(),
 });
 const t3Reconnector = createReconnector(() => t3rpc());
 function t3rpc() { return t3Link.get(); }
@@ -1324,6 +1330,8 @@ const accessReconciler = createAccessReconciler({
   thread: async (threadId) => (await roomRpc.call("orchestration.getThreadProjection", { threadId }))?.thread ?? null,
   rooms,
   dispatch: roomRpc.dispatch,
+  pending: accessPending,
+  onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
 });
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
@@ -1362,7 +1370,7 @@ const roomRoutes = createRoomRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
-  ensureAccess: (slug, threadId) => accessReconciler.ensureThreadAccess(slug, threadId), // fork
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {
@@ -1488,11 +1496,11 @@ const authRoutes = createAuthRoutes({
 // fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
-  return withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels);
+  return withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
 }
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
-  return { ...released, bots: await withLevels(released.bots, accessLevels) };
+  return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
 const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
@@ -1501,7 +1509,7 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   getBot,
   saveBot,
   createBot,
-  selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels), // fork
+  selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending), // fork
   removeBot: removeBotWithLevel, // fork
   archivedBotIdentities,
   adoptableProjects,
@@ -2021,10 +2029,15 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
 }
 const outageAlerts = createOutageAlerts({
   file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
-  post: async (mainThreadId, text) => (await withTimeout(t3rpc(), 10000, "T3 timed out")).dispatch({
-    type: "message.dispatch", threadId: mainThreadId, messageId: randomUUID(), text, attachments: [],
-    createdBy: "agent", creationSource: "server", dispatchMode: { type: "queue_after_active" },
-  }),
+  post: async (mainThreadId, text) => {
+    const send = async () => (await withTimeout(t3rpc(), 10000, "T3 timed out")).dispatch({
+      type: "message.dispatch", threadId: mainThreadId, messageId: randomUUID(), text, attachments: [],
+      createdBy: "agent", creationSource: "server", dispatchMode: { type: "queue_after_active" },
+    });
+    // fork: an alert goes to a bot's main thread, so it gets the bot's mode first, in the same turn of the bot's queue.
+    const owner = (await listBots()).find((bot) => bot.mainThreadId === mainThreadId);
+    return owner ? accessReconciler.withThreadAccess(owner.slug, mainThreadId, send) : send();
+  },
 });
 /** The Bots whose main threads have tasks still running on a machine. Throws after the rest if any couldn't be read, so they're tried again. */
 async function botWorkOn(environmentId: string): Promise<BotWork[]> {
@@ -2075,7 +2088,7 @@ function codingWorkPatch(value: unknown): CodingWork | null {
   return { preferred: machine(work.preferred), fallback: machine(work.fallback) };
 }
 
-const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, ensureAccess: (slug, threadId) => accessReconciler.ensureThreadAccess(slug, threadId) }); // fork
+const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
 
 // T3 settles a thread after a week idle; the threads Threebot owns stay active. A new thread is
 // caught within the hour, long before it could settle.

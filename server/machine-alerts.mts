@@ -61,7 +61,7 @@ export function createOutageAlerts({ file, post, now = Date.now, log = () => {} 
     for (const id of Object.keys(outages)) if (!listed.has(id)) { delete outages[id]; changed = true; }
     for (const machine of machines) {
       if (machine.local) continue;
-      let outage = outages[machine.environmentId];
+      let outage: Outage | undefined = outages[machine.environmentId];
       if (machine.status === "online") {
         if (!outage) continue;
         changed = true;

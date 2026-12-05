@@ -3,7 +3,12 @@
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { effectiveRuntimeMode, globalRuntimeMode, parseAccessLevel, type AccessLevel } from "../shared/access-level.mts";
+import {
+  effectiveRuntimeMode,
+  globalRuntimeMode,
+  parseAccessLevel,
+  type AccessLevel,
+} from "../shared/access-level.mts";
 
 export type AccessLevels = Record<string, AccessLevel>;
 
@@ -22,9 +27,12 @@ export function createAccessLevelStore({ file }: { file: string }) {
       parsed = JSON.parse(await fs.readFile(file, "utf8"));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-      throw new Error(`Kinbot couldn't read ${file}, so it won't guess any bot's access level. Fix or remove that file.`, {
-        cause: error,
-      });
+      throw new Error(
+        `Kinbot couldn't read ${file}, so it won't guess any bot's access level. Fix or remove that file.`,
+        {
+          cause: error,
+        },
+      );
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const levels: AccessLevels = {};
@@ -76,7 +84,10 @@ export async function withLevels<T extends { slug: string }>(bots: T[], store: A
   return bots.map((bot) => withLevel(bot, levels));
 }
 
-export async function withSavedLevel<T extends { slug: string }>(bot: T | null, store: AccessLevelStore): Promise<T | null> {
+export async function withSavedLevel<T extends { slug: string }>(
+  bot: T | null,
+  store: AccessLevelStore,
+): Promise<T | null> {
   return bot ? withLevel(bot, await store.all()) : null;
 }
 
@@ -133,7 +144,9 @@ export function createAccessReconciler({
     if (!bot) return;
     const memberRooms = (await rooms.list()).filter((room) => room.members.some((member) => member.slug === slug));
     const roomThreads = new Set(
-      memberRooms.flatMap((room) => room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : []))),
+      memberRooms.flatMap((room) =>
+        room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
+      ),
     );
     const live = (await threads()).filter(
       (thread) =>
@@ -145,16 +158,24 @@ export function createAccessReconciler({
     const results = await Promise.allSettled(
       live.map((thread) => dispatch({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode })),
     );
-    const switched = new Set(live.filter((_, index) => results[index].status === "fulfilled").map((thread) => thread.id));
+    const switched = new Set(
+      live.filter((_, index) => results[index].status === "fulfilled").map((thread) => thread.id),
+    );
     for (const room of memberRooms) {
       for (const member of room.members) {
         if (member.slug === slug && member.threadId && switched.has(member.threadId)) {
-          await rooms.setMember(room.id, slug, { runtimeMode }).catch((error) => log(`[access] room ${room.id}: ${error?.message ?? error}`));
+          await rooms
+            .setMember(room.id, slug, { runtimeMode })
+            .catch((error) => log(`[access] room ${room.id}: ${error?.message ?? error}`));
         }
       }
     }
     const failed = results.filter((result) => result.status === "rejected").length;
-    if (failed) throw Object.assign(new Error(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`), { status: 502 });
+    if (failed)
+      throw Object.assign(
+        new Error(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`),
+        { status: 502 },
+      );
   }
 
   return {
@@ -171,7 +192,8 @@ export function createAccessReconciler({
       const levels = await store.all();
       const followers = (await bots()).filter((bot) => !levels[bot.slug]);
       const results = await Promise.allSettled(followers.map((bot) => serial(bot.slug, () => reconcile(bot.slug))));
-      for (const result of results) if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
+      for (const result of results)
+        if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
     },
   };
 }

@@ -31,19 +31,19 @@ export function createAccessRoutes({
       if (!match || req.method !== "PUT") return false;
       const slug = match[1];
       requireJson(req);
-      if (!checkOrigin(req)) return send(res, 403, { error: "forbidden origin" }), true;
+      if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       const body = await readBody(req);
       const level = body && typeof body === "object" && "level" in body ? body.level : undefined;
       if (level !== null && !parseAccessLevel(level)) {
-        return send(res, 400, { error: `level must be one of ${ACCESS_LEVELS.join(", ")}, or null` }), true;
+        return (send(res, 400, { error: `level must be one of ${ACCESS_LEVELS.join(", ")}, or null` }), true);
       }
-      if (!(await botExists(slug))) return send(res, 404, { error: "Bot not found" }), true;
+      if (!(await botExists(slug))) return (send(res, 404, { error: "Bot not found" }), true);
       try {
         await reconciler.setLevel(slug, level);
       } finally {
         changed(slug);
       }
-      return send(res, 200, { ok: true, level }, { "cache-control": "no-store" }), true;
+      return (send(res, 200, { ok: true, level }, { "cache-control": "no-store" }), true);
     },
   };
 }

@@ -5,19 +5,15 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import {
-  createAccessLevelStore,
-  createAccessReconciler,
-  withLevel,
-  withLevels,
-  withoutLevel,
-} from "./fork-access.mts";
+import { createAccessLevelStore, createAccessReconciler, withLevel, withLevels, withoutLevel } from "./fork-access.mts";
 import { createAccessRoutes } from "./fork-access-routes.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { launchMain } from "./provisioner.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRooms, validateMembers, DEFAULT_SETTINGS } from "./rooms.mts";
 import { resolveMemberLaunch } from "./rooms-threads.mts";
+
+const save = async () => ({}) as never;
 
 async function tempDir(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-access-"));
@@ -110,8 +106,13 @@ test("a bot's main thread launches with its own level, and with the global setti
     call: async (_tag: string, payload: { runtimeMode: string }) => void launches.push(payload),
   } as never;
   const bot = { slug: "a", name: "A", projectId: "p" } as never;
-  const save = async () => ({}) as never;
-  await launchMain(client, { ...(bot as object), accessLevel: "ask-first" } as never, { autoReview: false }, null, save);
+  await launchMain(
+    client,
+    { ...(bot as object), accessLevel: "ask-first" } as never,
+    { autoReview: false },
+    null,
+    save,
+  );
   await launchMain(client, bot, { autoReview: false }, null, save);
   await launchMain(client, bot, { autoReview: true }, null, save);
   assert.deepEqual(
@@ -119,6 +120,8 @@ test("a bot's main thread launches with its own level, and with the global setti
     ["approval-required", "full-access", "auto"],
   );
 });
+
+const noDelay = async () => {};
 
 // A fake T3: threads with a mode, a shell listing them, and a dispatch that can be delayed.
 type FakeThread = { id: string; projectId: string; runtimeMode: string; archivedAt?: string | null };
@@ -148,7 +151,7 @@ async function world(t: TestContext, { autoReview = true }: { autoReview?: boole
   await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
   const settings = { autoReview };
   const log: string[] = [];
-  let delay: (command: { threadId: string; runtimeMode: string }) => Promise<void> = async () => {};
+  let delay: (command: { threadId: string; runtimeMode: string }) => Promise<void> = noDelay;
   const reconciler = createAccessReconciler({
     store,
     bots: async () => bots,
@@ -166,22 +169,43 @@ async function world(t: TestContext, { autoReview = true }: { autoReview?: boole
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
   return {
-    store, rooms, room, reconciler, threads, settings, log, modes, bots,
+    store,
+    rooms,
+    room,
+    reconciler,
+    threads,
+    settings,
+    log,
+    modes,
+    bots,
     setDelay: (next: typeof delay) => void (delay = next),
-    memberMode: async (slug: string) => (await rooms.get(room.id))!.members.find((member) => member.slug === slug)!.runtimeMode,
+    memberMode: async (slug: string) =>
+      (await rooms.get(room.id))!.members.find((member) => member.slug === slug)!.runtimeMode,
   };
 }
 
 test("a level reaches the bot's main thread, chats and room thread, and nobody else's", async (t) => {
   const w = await world(t);
   await w.reconciler.setLevel("alpha", "ask-first");
-  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["approval-required", "approval-required", "approval-required"]);
-  assert.equal(w.threads.find((thread) => thread.id === "old-alpha")!.runtimeMode, "auto", "an archived chat waits for reopening");
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), [
+    "approval-required",
+    "approval-required",
+    "approval-required",
+  ]);
+  assert.equal(
+    w.threads.find((thread) => thread.id === "old-alpha")!.runtimeMode,
+    "auto",
+    "an archived chat waits for reopening",
+  );
   assert.deepEqual(w.modes(["main-beta", "chat-beta", "room-beta"]), ["auto", "auto", "auto"]);
   assert.equal(await w.memberMode("alpha"), "approval-required", "the room's stored mode follows");
   assert.equal(await w.memberMode("beta"), "auto");
   await w.reconciler.setLevel("alpha", null);
-  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["auto", "auto", "auto"], "null: back to the default");
+  assert.deepEqual(
+    w.modes(["main-alpha", "chat-alpha", "room-alpha"]),
+    ["auto", "auto", "auto"],
+    "null: back to the default",
+  );
   assert.equal(await w.memberMode("alpha"), "auto");
 });
 
@@ -199,10 +223,7 @@ test("two quick changes end with T3 at the last saved level, even when the first
   release();
   await Promise.all([first, second]);
   assert.equal(await w.store.get("alpha"), "full-access");
-  assert.deepEqual(
-    w.modes(["main-alpha", "chat-alpha", "room-alpha"]),
-    ["full-access", "full-access", "full-access"],
-  );
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
   assert.equal(await w.memberMode("alpha"), "full-access");
 });
 
@@ -227,7 +248,11 @@ test("the global setting reaches chats and room threads of bots without a level,
   await w.reconciler.reconcileDefaults();
   assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
   assert.equal(await w.memberMode("alpha"), "full-access");
-  assert.deepEqual(w.modes(["main-beta", "chat-beta", "room-beta"]), ["approval-required", "approval-required", "approval-required"]);
+  assert.deepEqual(w.modes(["main-beta", "chat-beta", "room-beta"]), [
+    "approval-required",
+    "approval-required",
+    "approval-required",
+  ]);
   assert.equal(w.threads.find((thread) => thread.id === "old-alpha")!.runtimeMode, "auto");
 });
 
@@ -235,12 +260,7 @@ test("the global setting reaches chats and room threads of bots without a level,
 function fakeRes() {
   return { status: 0, body: undefined as any };
 }
-async function callRoute(
-  routes: ReturnType<typeof createAccessRoutes>,
-  method: string,
-  pathname: string,
-  body: unknown,
-) {
+async function callRoute(routes: ReturnType<typeof createAccessRoutes>, method: string, pathname: string) {
   const res = fakeRes();
   const handled = await routes.handle({ method } as never, res as never, new URL(`http://x${pathname}`));
   return { handled, res };
@@ -261,7 +281,7 @@ test("the access route validates, saves, clears with null and 404s an unknown bo
   });
   const put = (slug: string, payload: unknown) => {
     body = payload;
-    return callRoute(routes, "PUT", `/api/bots/${slug}/access`, payload);
+    return callRoute(routes, "PUT", `/api/bots/${slug}/access`);
   };
 
   for (const bad of [{ level: "root" }, { level: "" }, { level: 3 }, {}, null, "full-access"]) {
@@ -280,21 +300,29 @@ test("the access route validates, saves, clears with null and 404s an unknown bo
   assert.equal(await w.store.get("alpha"), undefined);
   assert.equal(w.modes(["main-alpha"])[0], "auto");
   assert.deepEqual(changed, ["alpha", "alpha"]);
-  assert.equal((await callRoute(routes, "GET", "/api/bots/alpha/access", null)).handled, false);
-  assert.equal((await callRoute(routes, "PUT", "/api/bots/alpha", null)).handled, false);
+  assert.equal((await callRoute(routes, "GET", "/api/bots/alpha/access")).handled, false);
+  assert.equal((await callRoute(routes, "PUT", "/api/bots/alpha")).handled, false);
 });
 
 test("a room message corrects a member launched at another mode before it runs", async (t) => {
   const dir = await tempDir(t);
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
-  const roster = [{ slug: "alpha", name: "Alpha" }, { slug: "beta", name: "Beta" }];
-  const room = await rooms.create({ name: "Pair", members: validateMembers(["alpha", "beta"], roster), settings: DEFAULT_SETTINGS });
+  const roster = [
+    { slug: "alpha", name: "Alpha" },
+    { slug: "beta", name: "Beta" },
+  ];
+  const room = await rooms.create({
+    name: "Pair",
+    members: validateMembers(["alpha", "beta"], roster),
+    settings: DEFAULT_SETTINGS,
+  });
   await rooms.setMember(room.id, "alpha", { threadId: "room-alpha", status: "ready", runtimeMode: "full-access" });
   await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
   const dispatched: Array<{ type: string; runtimeMode?: string; threadId?: string }> = [];
   const rpc = {
     call: async () => ({ runs: [], turnItems: [] }),
-    dispatch: async (command: { type: string; runtimeMode?: string; threadId?: string }) => void dispatched.push(command),
+    dispatch: async (command: { type: string; runtimeMode?: string; threadId?: string }) =>
+      void dispatched.push(command),
   };
   const engine = createRoomEngine({
     rooms,
@@ -316,7 +344,10 @@ test("a room message corrects a member launched at another mode before it runs",
     dispatched.filter((command) => command.type === "thread.runtime-mode.set"),
     [{ type: "thread.runtime-mode.set", threadId: "room-alpha", runtimeMode: "approval-required" }],
   );
-  assert.ok(types.indexOf("thread.runtime-mode.set") < types.indexOf("message.dispatch"), "the mode is set before the message goes out");
+  assert.ok(
+    types.indexOf("thread.runtime-mode.set") < types.indexOf("message.dispatch"),
+    "the mode is set before the message goes out",
+  );
   assert.equal((await rooms.get(room.id))!.members[0].runtimeMode, "approval-required");
 });
 

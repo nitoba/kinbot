@@ -1,4 +1,5 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import type { AccessLevel } from "../../../shared/access-level.mts"; // fork
 
 export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory";
 
@@ -10,6 +11,8 @@ export type Bot = {
   shape: string;
   color: string;
   material?: AvatarMaterialName;
+  /** fork: how much the Bot may do before it asks; absent follows Settings → Permissions; null in a patch clears it. */
+  accessLevel?: AccessLevel | null;
   avatarImage?: string | null;
   /** The Bot's own object look, for `shape: "object:<its id>"`. Unvalidated until read through objectAvatars. */
   avatarDefinition?: unknown;

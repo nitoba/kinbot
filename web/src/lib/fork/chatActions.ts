@@ -1,5 +1,6 @@
 // fork: what the chat list can do to a bot's chats. Every action is a T3 command on the thread itself,
 // so the chats are T3's (they show in T3 Code too) and Kinbot stores nothing extra about them.
+import { effectiveRuntimeMode } from "../../../../shared/access-level.mts";
 import { archiveThread, selectThread, useApp } from "../../store";
 import { forgetThreadCopy, threadArrives } from "../../store/threadsSlice";
 import { runtimeMode } from "../../store/botsSlice";
@@ -27,7 +28,7 @@ export async function createChat(bot: Bot) {
       projectId: bot.projectId,
       title: NEW_CHAT_TITLE,
       modelSelection: chatModelSelection(bot),
-      runtimeMode: main?.runtimeMode ?? runtimeMode(),
+      runtimeMode: effectiveRuntimeMode(bot.accessLevel, main?.runtimeMode ?? runtimeMode()),
       interactionMode: "default",
       branch: null,
       worktreePath: null,

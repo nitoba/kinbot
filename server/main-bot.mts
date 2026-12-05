@@ -2,11 +2,15 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
+import type { AccessLevel } from "../shared/access-level.mts"; // fork
+import { accessLevelProblem, withoutBadAccessLevel, withoutClearedAccessLevel } from "./fork-access.mts"; // fork
 
 /** A Bot as the app sees it: its `.bot/bot.json`, with defaults filled in, plus where its folder is. */
 export interface Bot {
   slug: string; workspaceRoot: string; name: string; label: string; shape: string; color: string;
   material?: AvatarMaterialName;
+  /** fork: how much the Bot may do before it asks; absent follows Settings → Permissions. */
+  accessLevel?: AccessLevel;
   section: string | null; pinned: boolean; hidden: boolean; primary: boolean; creator: boolean; notifications: boolean;
   projectId: string | null; mainThreadId: string | null; createdAt: string; updatedAt?: string;
   /** Made from an existing T3 project: it lives in that project's folder, with its own things in `.bot/`. */
@@ -47,7 +51,7 @@ function metadataProblem(meta: any): string | null {
   for (const key of ["pinned", "hidden", "primary", "creator", "notifications"]) {
     if (meta[key] !== undefined && typeof meta[key] !== "boolean") return `${key} must be a boolean`;
   }
-  return null;
+  return accessLevelProblem(meta); // fork
 }
 
 async function writeJson(file: string, value: unknown) {
@@ -94,7 +98,7 @@ export function createMainBotRegistry({
     const add = async (slug: string, entry: AdoptedBot | null) => {
       try {
         const file = metadataFile(slug);
-        const meta = JSON.parse(await fs.readFile(file, "utf8"));
+        const meta = withoutBadAccessLevel(JSON.parse(await fs.readFile(file, "utf8"))); // fork: a bad level is ignored
         const problem = metadataProblem(meta);
         if (problem) throw new Error(problem);
         const workspaceRoot = directory(slug);
@@ -212,7 +216,7 @@ export function createMainBotRegistry({
       }
       const { primary: requestedMain, ...clean } = withoutDerived(patch);
       if ("material" in clean) clean.material = avatarMaterial(clean.material);
-      const next = { ...current, ...clean, slug, primary: current?.primary ?? false, updatedAt: new Date().toISOString() };
+      const next = withoutClearedAccessLevel({ ...current, ...clean, slug, primary: current?.primary ?? false, updatedAt: new Date().toISOString() }); // fork: accessLevel null clears it
       if (requestedMain === true) next.hidden = false;
       // The loader skips a record with the wrong field types, so never write one.
       const problem = metadataProblem(withoutDerived(next));

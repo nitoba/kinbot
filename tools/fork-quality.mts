@@ -9,6 +9,7 @@ import path from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const FORK_PATHS = [
+  "shared/access-level.mts",
   "shared/brand.mts",
   "tools/fork-quality.mts",
   "tools/sync-upstream.mts",

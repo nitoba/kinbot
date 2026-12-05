@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { isT3Timeout, T3Client } from "./t3rpc.mts";
 import { syncBotProject } from "./bot-avatar.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
+import { effectiveRuntimeMode, globalRuntimeMode } from "../shared/access-level.mts"; // fork
 
 /** A project as T3's /api/projects lists it; only the fields used here. */
 type T3Project = { id: string; workspaceRoot?: string; defaultModelSelection?: unknown; [key: string]: unknown };
@@ -126,7 +127,7 @@ export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSet
       projectId: bot.projectId,
       title: bot.name,
       modelSelection: model ?? settings.defaultModel ?? DEFAULT_MODEL,
-      runtimeMode: settings.autoReview === false ? "full-access" : "auto",
+      runtimeMode: effectiveRuntimeMode(bot.accessLevel, globalRuntimeMode(settings)), // fork: the bot's own level wins
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
     });

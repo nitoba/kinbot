@@ -89,6 +89,7 @@ import { createT3Adapter } from "./t3-adapter.mts";
 import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -184,7 +185,7 @@ const projects = createProjects({ file: projectsFile, db });
 const rooms = createRooms({ file: path.join(appDir, "rooms.json"), onChange: () => events.emit("rooms"), db });
 const launchDefaults = async () => {
   const settings = await settingsOrDefaults();
-  return { runtimeMode: settings.autoReview === false ? "full-access" : "auto", model: settings.defaultModel ?? undefined };
+  return { runtimeMode: globalRuntimeMode(settings), model: settings.defaultModel ?? undefined };
 };
 /** The engine and the routes share one thin adapter over the reconnecting T3 client. */
 const roomRpc = {
@@ -1320,6 +1321,7 @@ const roomRoutes = createRoomRoutes({
     projectId: bot.projectId,
     mainThreadId: bot.mainThreadId,
     model: bot.model,
+    accessLevel: bot.accessLevel, // fork: a room thread follows the bot's own level
   })),
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.

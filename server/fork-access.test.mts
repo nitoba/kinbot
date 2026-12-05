@@ -28,7 +28,9 @@ const save = async () => ({}) as never;
 
 async function tempDir(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-access-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // The room engine drains in the background and may still be renaming rooms.json into place when a test ends;
+  // Windows then refuses the rmdir (ENOTEMPTY). Retry, as Threebot's room-turn tests do.
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   return dir;
 }
 

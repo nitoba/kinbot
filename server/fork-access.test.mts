@@ -21,6 +21,7 @@ import { createRoomEngine } from "./room-turn.mts";
 import { createRooms, validateMembers, DEFAULT_SETTINGS } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import { resolveMemberLaunch } from "./rooms-threads.mts";
+import { T3Client, T3TimeoutError } from "./t3rpc.mts";
 
 const save = async () => ({}) as never;
 
@@ -132,6 +133,16 @@ test("a bot's main thread launches with its own level, and with the global setti
     ["approval-required", "full-access", "auto"],
   );
 });
+
+/** What T3's client does with a call that has its own deadline: fail it after that, however slow the work is. */
+const withTransportDeadline = <T,>(work: Promise<T>, options?: { timeoutMs?: number }) => {
+  if (!options?.timeoutMs) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new T3TimeoutError("T3 did not answer in time")), options.timeoutMs);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
 
 const noDelay = async () => {};
 const never = (_command: Record<string, any>) => false;
@@ -262,7 +273,7 @@ async function world(
     rooms,
     newId: () => `new-chat-${++chats}`,
     ...(callTimeoutMs ? { callTimeoutMs } : {}),
-    dispatch: t3,
+    dispatch: (command, options) => withTransportDeadline(t3(command), options),
     ...(retryMs ? { retryMs } : {}),
     ...(maxRetryMs ? { maxRetryMs } : {}),
     pending: pendingSlugs,
@@ -867,18 +878,26 @@ test("a send is not made at a mode a settings save replaced while T3 was acknowl
   assert.deepEqual(w.sent, [], "not sent");
 });
 
-test("a send that calls back into its own bot's queue is cut by the deadline instead of hanging the queue", async (t) => {
-  const w = await world(t, { callTimeoutMs: 40 });
-  await assert.rejects(
-    w.reconciler.withThreadAccess("alpha", "main-alpha", () =>
-      w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => mode),
-    ),
-    { name: "TimeoutError", status: 504 },
-  );
+test("a slow send is not cut off: it settles on its own, and the queue is released only then", async (t) => {
+  const w = await world(t, { callTimeoutMs: 20 });
+  const order: string[] = [];
+  const slow = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
+    await new Promise((resolve) => setTimeout(resolve, 120)); // several times the access call limit
+    order.push("slow send done");
+    return mode;
+  });
+  const next = w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => (order.push("next send"), mode));
+  assert.equal(await slow, "auto", "the slow send's own answer, not a timeout");
+  await next;
+  assert.deepEqual(order, ["slow send done", "next send"], "the next task on the slug waited for it");
+  const failing = w.reconciler.withThreadAccess("alpha", "main-alpha", async () => {
+    throw new Error("send refused");
+  });
+  await assert.rejects(failing, /send refused/);
   assert.equal(
     await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => mode),
     "auto",
-    "the queue moved on",
+    "a failed send releases the queue too",
   );
 });
 
@@ -980,6 +999,66 @@ test("a room message to a member whose mode write fails is not dispatched, and t
   const alpha = (await w.rooms.get(w.room.id))!.turns[0].runs.find((run) => run.slug === "alpha")!;
   assert.equal(alpha.status, "failed");
   assert.match(alpha.error ?? "", /T3 refused/);
+});
+
+test("a room dispatch slower than the access call limit still records the reply, and a later task on that slug waits for it", async (t) => {
+  const w = await world(t, { callTimeoutMs: 25 });
+  await w.store.set("alpha", "ask-first");
+  const answered = new Map<string, string>();
+  const rpc = {
+    call: async (_tag: string, { threadId }: { threadId: string }) => {
+      const messageId = answered.get(threadId);
+      return messageId
+        ? {
+            thread: { runtimeMode: "approval-required" },
+            runs: [{ id: `run-${threadId}`, status: "completed", userMessageId: messageId }],
+            turnItems: [
+              { id: `u-${threadId}`, type: "user_message", messageId },
+              {
+                id: `a-${threadId}`,
+                runId: `run-${threadId}`,
+                type: "assistant_message",
+                status: "completed",
+                text: "here is my answer",
+                completedAt: "2026-01-01T00:00:05.000Z",
+              },
+            ],
+          }
+        : { thread: { runtimeMode: "approval-required" }, runs: [], turnItems: [] };
+    },
+    dispatch: async (command: { type: string; threadId?: string; messageId?: string }) => {
+      if (command.type === "message.dispatch") {
+        await new Promise((resolve) => setTimeout(resolve, 150)); // a slow dispatch, several times the call limit
+        answered.set(command.threadId!, command.messageId!);
+      }
+      await w.t3(command);
+    },
+  };
+  const engine = createRoomEngine({
+    rooms: w.rooms,
+    rpc,
+    bots: async () => new Map(w.bots.map((candidate) => [candidate.slug, candidate])),
+    defaults: async () => ({ runtimeMode: "auto" }),
+    notify: async () => {},
+    pollMs: 1,
+    withAccess: w.reconciler.withThreadAccess,
+  });
+  const started = Date.now();
+  await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
+  await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "alpha's message to be taken");
+  let waited = false;
+  const later = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => ((waited = true), mode));
+  await later;
+  assert.ok(Date.now() - started >= 150, "the later task ran after the slow dispatch, not beside it");
+  assert.equal(waited, true);
+  const alphaPart = async () => (await w.rooms.get(w.room.id))!.turns[0]?.runs.find((run) => run.slug === "alpha");
+  for (let i = 0; i < 500 && (await alphaPart())?.status !== "replied"; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const part = (await alphaPart())!;
+  assert.equal(part.status, "replied", "the reply was recorded, not lost");
+  assert.equal(part.runId, "run-room-alpha", "with its run id");
+  await engine.stop(w.room.id);
 });
 
 test("a later speaker is put at its bot's level read when it speaks, not the roster the turn started with", async (t) => {
@@ -1316,12 +1395,12 @@ test("a chat whose create answer was lost is finished, not created twice: T3 has
 
 test("a chat whose create answer was lost and whose existence can't be confirmed names its id, and a retry recovers the same thread", async (t) => {
   const w = await world(t);
-  let t3Reachable = false;
+  let t3Reachable = true;
   const lookup = w.threads;
   w.loseCreateAck(async () => {
+    t3Reachable = false; // T3 can't be asked about the thread right after the lost answer
     throw lostAnswer();
   });
-  // T3 can't be asked about the thread right after the lost answer.
   const reconciler = createAccessReconciler({
     store: w.store,
     bots: async () => w.bots,
@@ -1334,6 +1413,21 @@ test("a chat whose create answer was lost and whose existence can't be confirmed
     rooms: w.rooms,
     dispatch: w.t3,
   });
+  const unchecked = await createAccessReconciler({
+    store: w.store,
+    bots: async () => w.bots,
+    settings: async () => w.settings,
+    threads: async () => lookup,
+    thread: async () => {
+      throw new Error("T3 unreachable");
+    },
+    rooms: w.rooms,
+    dispatch: w.t3,
+  })
+    .createChat("alpha", { threadId: "lost-0005-eeee" })
+    .catch((error) => error);
+  assert.equal(unchecked.status, 502, "an id nobody reserved is not created while T3 can't say whether it has it");
+  assert.equal(w.commands.length, 0);
   const failure = await reconciler.createChat("alpha", { threadId: "lost-0002-bbbb" }).catch((error) => error);
   assert.equal(failure.threadId, "lost-0002-bbbb", "the error carries the id");
   assert.equal(failure.status, 504);
@@ -1391,6 +1485,88 @@ test("a chat id that belongs to another project, or isn't an id, is refused", as
     "another bot's thread",
   );
   assert.ok(!w.commands.some((command) => command.type === "thread.create" || command.type === "thread.tag.set"));
+});
+
+test("a chat request never adopts a thread it didn't reserve: an untagged conversation in an adopted bot's project is left alone", async (t) => {
+  const w = await world(t);
+  // The user's own T3 conversation in alpha's project, as an adopted bot's project holds it.
+  const before = structuredClone(w.threads.find((thread) => thread.id === "user-alpha"));
+  const refused = await w.reconciler.createChat("alpha", { threadId: "user-alpha" }).catch((error) => error);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.code, "chat-id-taken");
+  assert.match(refused.message, /left alone/);
+  assert.deepEqual(w.threads.find((thread) => thread.id === "user-alpha"), before, "not tagged, mode untouched");
+  assert.equal(w.commands.length, 0, "not one command was sent for it");
+  // Asking again, or naming a tagged chat of the bot, is no different: a thread that exists is never finished by a client id.
+  assert.equal(await statusOf(w.reconciler.createChat("alpha", { threadId: "chat-alpha" })), 409);
+  assert.equal(w.commands.length, 0);
+});
+
+test("after a gateway restart a chat whose answer was lost can't be recovered by its id: it gets a clear error, and a new chat works", async (t) => {
+  const w = await world(t);
+  w.loseCreateAck(async () => {
+    throw lostAnswer(); // T3 made the thread, the answer never came
+  });
+  w.failOn((command) => command.type === "thread.tag.set");
+  const failure = await w.reconciler.createChat("alpha", { threadId: "lost-0004-dddd" }).catch((error) => error);
+  assert.equal(failure.threadId, "lost-0004-dddd");
+  w.failOn(never);
+  w.loseCreateAck(async () => {});
+  // The same gateway still recovers it (the earlier tests); a restarted one has no reservation.
+  const restarted = createAccessReconciler({
+    store: w.store,
+    bots: async () => w.bots,
+    settings: async () => w.settings,
+    threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    thread: async (id) => w.threads.find((candidate) => candidate.id === id) ?? null,
+    rooms: w.rooms,
+    dispatch: w.t3,
+    newId: () => "fresh-chat-0001",
+  });
+  w.commands.length = 0;
+  const refused = await restarted.createChat("alpha", { threadId: "lost-0004-dddd" }).catch((error) => error);
+  assert.equal(refused.status, 409);
+  assert.match(refused.message, /Start a new chat/);
+  assert.equal(w.commands.length, 0, "the thread it can't vouch for was not touched");
+  assert.deepEqual(await restarted.createChat("alpha", {}), { threadId: "fresh-chat-0001" });
+  assert.deepEqual(typesOf(w.commands), ["thread.create", "thread.tag.set"]);
+  // An id T3 doesn't have yet is made and reserved: a lost answer after that is recovered as before.
+  assert.deepEqual(await restarted.createChat("alpha", { threadId: "client-pick-0002" }), {
+    threadId: "client-pick-0002",
+  });
+  assert.deepEqual(
+    await restarted.createChat("alpha", { threadId: "client-pick-0002" }),
+    { threadId: "client-pick-0002" },
+    "the same id again (the answer was lost on the wire) finishes nothing twice",
+  );
+  assert.equal(w.commands.filter((command) => command.type === "thread.create").length, 2, "no second create");
+});
+
+test("repeated access calls T3 never answers leave nothing behind in the client's pending map", async (t) => {
+  const w = await world(t);
+  const client = new T3Client({ baseUrl: "http://127.0.0.1:1", token: "t" }); // no client-wide deadline
+  const sent: string[] = [];
+  client.ws = { readyState: WebSocket.OPEN, send: (data: string) => void sent.push(data) } as unknown as WebSocket;
+  const reconciler = createAccessReconciler({
+    store: w.store,
+    bots: async () => w.bots,
+    settings: async () => w.settings,
+    threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    thread: async (threadId, options) =>
+      (await client.call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null,
+    rooms: w.rooms,
+    dispatch: (command, options) => client.dispatch(command, options),
+    callTimeoutMs: 15,
+  });
+  for (let round = 0; round < 4; round += 1) {
+    assert.equal(await statusOf(reconciler.ensureChat("alpha", "main-alpha")), 504, "the thread lookup is never answered");
+    assert.equal(await statusOf(reconciler.withThreadAccess("alpha", "main-alpha", async () => {})), 504, "nor the mode write");
+    assert.equal(client.pending.size, 0, `round ${round}: every timed-out call was forgotten`);
+  }
+  assert.equal(sent.length, 8, "each one really went out");
+  // Without a deadline of its own a call waits, as it always did for other callers.
+  void client.call("orchestration.getThreadProjection", { threadId: "x" }).catch(() => {});
+  assert.equal(client.pending.size, 1);
 });
 
 test("the chats route carries the failed chat's id in its answer and accepts it back", async (t) => {

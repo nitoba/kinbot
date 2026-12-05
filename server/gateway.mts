@@ -1327,9 +1327,9 @@ const accessReconciler = createAccessReconciler({
   bots: listBots,
   settings: settingsOrDefaults,
   threads: () => shellThreads(false),
-  thread: async (threadId) => (await roomRpc.call("orchestration.getThreadProjection", { threadId }))?.thread ?? null,
+  thread: async (threadId, options) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
   rooms,
-  dispatch: roomRpc.dispatch,
+  dispatch: async (command, options) => (await t3rpc()).dispatch(command, options), // fork: same
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
@@ -2029,11 +2029,11 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
 }
 const outageAlerts = createOutageAlerts({
   file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
-  post: async (mainThreadId, text) => {
+  post: async (mainThreadId, text, messageId = randomUUID()) => { // fork: a retried alert keeps its message id
     const send = async () => (await withTimeout(t3rpc(), 10000, "T3 timed out")).dispatch({
-      type: "message.dispatch", threadId: mainThreadId, messageId: randomUUID(), text, attachments: [],
+      type: "message.dispatch", threadId: mainThreadId, messageId, text, attachments: [],
       createdBy: "agent", creationSource: "server", dispatchMode: { type: "queue_after_active" },
-    });
+    }, { timeoutMs: 15000 }); // fork: the send has no queue deadline, so the client bounds it (and drops the pending entry)
     // fork: an alert goes to a bot's main thread, so it gets the bot's mode first, in the same turn of the bot's queue.
     const owner = (await listBots()).find((bot) => bot.mainThreadId === mainThreadId);
     return owner ? accessReconciler.withThreadAccess(owner.slug, mainThreadId, send) : send();

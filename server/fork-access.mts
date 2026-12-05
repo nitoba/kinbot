@@ -11,6 +11,7 @@ import {
   type AccessLevel,
 } from "../shared/access-level.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
+import { isT3Timeout } from "./t3rpc.mts";
 
 /** A bot's own level by slug. A Map, so a slug like `constructor` is never read off the prototype. */
 export type AccessLevels = ReadonlyMap<string, AccessLevel>;
@@ -159,8 +160,9 @@ const chatFailed = (error: unknown, threadId: string) =>
 /**
  * Puts a bot's saved access mode on one thread, then runs `send` before the bot's queue is released. Resolves with
  * what `send` resolves with; rejects, without running `send`, when T3 did not acknowledge the mode.
- * `send` runs inside the bot's queue: it must not call back into the reconciler for the same bot (it would wait for a
- * turn that can't start until it ends).
+ * `send` runs inside the bot's queue and has no deadline of its own: a slow send is a slow send, not a lost one (a room
+ * dispatch that outlasts a limit would be recorded as failed and its reply lost). It must not call back into the
+ * reconciler for the same bot: it would wait for a turn that can't start until it ends.
  */
 export type WithThreadAccess = <T>(
   slug: string,
@@ -168,14 +170,14 @@ export type WithThreadAccess = <T>(
   send: (runtimeMode: string) => Promise<T>,
 ) => Promise<T>;
 
-/** How long one call to T3 may take before the queue behind it is freed. */
+/** How long one access call to T3 (the mode write, the thread lookup) may take; the client drops it after that. */
 export const ACCESS_CALL_TIMEOUT_MS = 15_000;
 /** How long opening the shared connection to T3 (the ticket request and the WebSocket) may take. */
 export const T3_CONNECT_TIMEOUT_MS = 10_000;
 /** A client's own thread id: what a chat creation retried after a lost answer is recognised by. */
 const CLIENT_THREAD_ID = /^[A-Za-z0-9-]{8,64}$/;
 
-/** Rejects when `work` hasn't settled in `ms`: a call T3 never answers can't hold a bot's queue forever. */
+/** Rejects when `work` hasn't settled in `ms`. Not for RPCs: those use the client's own per-call deadline, which also drops the pending entry. */
 export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
@@ -224,14 +226,15 @@ export function createAccessReconciler({
   /** T3's live threads (the shell snapshot). Only used to find which threads a bot owns. */
   threads: () => Promise<ThreadRef[]>;
   /** One thread, archived or not (null: T3 doesn't have it). */
-  thread: (threadId: string) => Promise<ThreadRef | null>;
+  thread: (threadId: string, options: { timeoutMs: number }) => Promise<ThreadRef | null>;
   rooms: {
     list: () => Promise<RoomRef[]>;
     setMember: (roomId: string, slug: string, patch: { runtimeMode: string }) => Promise<unknown>;
   };
-  dispatch: (command: object) => Promise<unknown>;
+  /** `timeoutMs` is the transport's deadline: past it the call fails and the client forgets it (no pending entry is left). */
+  dispatch: (command: object, options: { timeoutMs: number }) => Promise<unknown>;
   newId?: () => string;
-  /** Every call to T3 made here gives up after this long. */
+  /** Every access call to T3 made here gives up after this long. */
   callTimeoutMs?: number;
   /** Backoff of the retry of a level that did not reach T3. */
   retryMs?: number;
@@ -242,6 +245,23 @@ export function createAccessReconciler({
   log?: (line: string) => void;
 }) {
   const queues = new Map<string, Promise<unknown>>();
+  /**
+   * The chat ids this gateway process chose, or accepted after T3 said it had no such thread, before it created them.
+   * Only a reserved id may be recovered after a failure (the thread is found, then finished): an id nobody reserved is
+   * never adopted, so a thread that was already there (an untagged conversation in an adopted bot's project) is never
+   * tagged and moved to a bot's mode by a chat request. The map is bounded; the oldest are forgotten first.
+   */
+  const reserved = new Map<string, { slug: string; projectId: string }>();
+  const MAX_RESERVED = 256;
+  const reserve = (threadId: string, slug: string, projectId: string) => {
+    reserved.delete(threadId);
+    reserved.set(threadId, { slug, projectId });
+    if (reserved.size > MAX_RESERVED) reserved.delete(reserved.keys().next().value!);
+  };
+  const isReserved = (threadId: string, slug: string, projectId: string) => {
+    const mine = reserved.get(threadId);
+    return mine?.slug === slug && mine.projectId === projectId;
+  };
   /** One run at a time per bot, in the order asked. A failed run doesn't stop the ones behind it. */
   function serial<T>(slug: string, operation: () => Promise<T>): Promise<T> {
     const run = (queues.get(slug) ?? Promise.resolve()).then(operation);
@@ -253,8 +273,19 @@ export function createAccessReconciler({
     return run;
   }
 
+  /** A call T3 never answers fails inside the client, which drops its pending entry: nothing is left behind. */
+  const timedOut = (error: unknown, what: string) =>
+    isT3Timeout(error)
+      ? Object.assign(httpError(`T3 did not answer ${what} in ${callTimeoutMs} ms`, 504), { name: "TimeoutError" })
+      : error;
   const send = (command: { type: string; [key: string]: unknown }) =>
-    withDeadline(dispatch(command), callTimeoutMs, command.type);
+    dispatch(command, { timeoutMs: callTimeoutMs }).catch((error) => {
+      throw timedOut(error, command.type);
+    });
+  const lookupThread = (threadId: string) =>
+    thread(threadId, { timeoutMs: callTimeoutMs }).catch((error) => {
+      throw timedOut(error, "the thread");
+    });
   /** The mode the saved level (else the global default) gives this bot, read now. */
   const modeFor = async (slug: string) =>
     effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings()));
@@ -267,7 +298,7 @@ export function createAccessReconciler({
   /** The bot's main thread, or one of its tagged chats. Archived or not. */
   async function ownedChat(slug: string, threadId: string) {
     const bot = await find(slug);
-    const chat = await withDeadline(thread(threadId), callTimeoutMs, "the thread");
+    const chat = await lookupThread(threadId);
     if (!chat || !(chat.id === bot.mainThreadId || isTaggedBotChat(bot, chat))) {
       throw httpError("That isn't one of this bot's chats.", 404);
     }
@@ -386,7 +417,8 @@ export function createAccessReconciler({
       if (writes >= 3) throw httpError("The access level kept changing, so nothing was sent. Try again.", 409);
       runtimeMode = latest;
     }
-    return withDeadline(work(runtimeMode), callTimeoutMs, "the send");
+    // No deadline: the send finishes (or fails) on its own, and the queue is released when it settles.
+    return work(runtimeMode);
   }
   const withThreadAccess: WithThreadAccess = (slug, threadId, work) =>
     serial(slug, () => applyThenSend(slug, threadId, work));
@@ -429,7 +461,8 @@ export function createAccessReconciler({
     /**
      * A new chat of the bot: created at the mode the saved level gives it now, tagged as a bot chat. `threadId`, when
      * the caller picked one, makes a retry safe: a chat T3 already has under that id is finished (mode, tag), never
-     * created twice. A failure after the id was chosen carries it (`error.threadId`).
+     * created twice. A failure after the id was chosen carries it (`error.threadId`). Only an id this gateway reserved
+     * before it created the thread is recovered; a thread that already exists under any other id is refused (409).
      */
     createChat: (
       slug: string,
@@ -443,11 +476,27 @@ export function createAccessReconciler({
         }
         const threadId = requested ?? newId();
         const runtimeMode = await modeFor(slug);
-        const lookup = () => withDeadline(thread(threadId), callTimeoutMs, "the thread");
-        // A retry of a creation whose answer was lost: T3 may already have the thread.
-        let existing = requested ? await lookup().catch(() => null) : null;
-        if (existing && existing.projectId !== bot.projectId) {
-          throw httpError("That chat id belongs to another project.", 409);
+        const lookup = () => lookupThread(threadId);
+        let existing: ThreadRef | null = null;
+        if (isReserved(threadId, slug, bot.projectId)) {
+          // A retry of a creation whose answer was lost: T3 may already have the thread this gateway was making.
+          existing = await lookup().catch(() => null);
+        } else {
+          // Not a chat this gateway is making: T3 must not have a thread under that id, whatever it is. After a gateway
+          // restart the lost-answer recovery is gone, so a thread that exists under a client id is refused, never adopted.
+          const found = requested
+            ? await lookup().catch((error) => {
+                throw httpError(`Couldn't check that chat id with T3: ${(error as Error)?.message ?? error}`, 502);
+              })
+            : null;
+          if (found) {
+            throw httpError(
+              "T3 already has a thread under that chat id and this gateway didn't create it, so it was left alone. Start a new chat.",
+              409,
+              "chat-id-taken",
+            );
+          }
+          reserve(threadId, slug, bot.projectId);
         }
         if (!existing) {
           try {

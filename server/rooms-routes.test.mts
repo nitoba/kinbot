@@ -218,7 +218,7 @@ test("start over replaces a member's thread that T3 no longer has", async () => 
   await done();
 });
 
-test("start over applies the room's current model and the Bot's current mode", async () => {
+test("start over applies the room's current model and the Bot's current access level", async () => {
   const { routes, rooms, done } = await setup();
   const created = await call(routes, request({ method: "POST", body: { name: "Refresh", members: ["alpha"] } }), "/api/rooms");
   assert.equal(created.res.status, 400, "a room still needs two members");
@@ -226,19 +226,21 @@ test("start over applies the room's current model and the Bot's current mode", a
   const id = (two.res.body as any).room.id;
   const original = rpc.call, originalDispatch = rpc.dispatch;
   const refreshes: any[] = [];
+  (bots[0] as any).accessLevel = "full-access"; // fork: alpha's level moved after its room thread launched; beta follows the default
   rpc.call = async (tag: string, payload: any) => {
-    if (tag === "orchestration.getThreadProjection") return { thread: { runtimeMode: "full-access", modelSelection: "model-2" } };
+    if (tag === "orchestration.getThreadProjection") return { thread: { runtimeMode: "auto", modelSelection: "model-2" } };
     return original(tag, payload);
   };
   rpc.dispatch = async (command: any) => { refreshes.push(command); return { ok: true }; };
   try {
     const reset = await call(routes, request({ method: "POST", body: {} }), `/api/rooms/${id}/reset`);
     assert.equal(reset.res.status, 200);
-    assert.deepEqual(refreshes.map((command) => command.type).sort(), ["thread.model-selection.set", "thread.runtime-mode.set", "thread.runtime-mode.set", "thread.model-selection.set"].sort());
+    assert.deepEqual(refreshes.map((command) => command.type).sort(), ["thread.model-selection.set", "thread.runtime-mode.set", "thread.model-selection.set"].sort());
     const alpha = (await rooms.get(id))!.members.find((member) => member.slug === "alpha")!;
     assert.equal(alpha.runtimeMode, "full-access");
     assert.equal(alpha.model, "model-2");
   } finally {
+    delete (bots[0] as any).accessLevel;
     rpc.call = original; rpc.dispatch = originalDispatch;
   }
   await done();

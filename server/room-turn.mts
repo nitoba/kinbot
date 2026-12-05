@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
+import { effectiveRuntimeMode } from "../shared/access-level.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -200,7 +201,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
   }
 
   async function ensureThread(room: Room, member: RoomMember, roster: Map<string, RoomBot>, launchDefaults: LaunchDefaults): Promise<RoomMember> {
-    if (member.threadId) return member;
+    if (member.threadId) return correctedMode(room, member, roster, launchDefaults); // fork
     const bot = roster.get(member.slug);
     if (!bot) throw new Error(`unknown Bot: ${member.slug}`);
     const launched = await launchRoomThread({ rpc, room, slug: member.slug, bot, settings: room.settings, defaults: launchDefaults });
@@ -211,6 +212,17 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       runtimeMode: launched.runtimeMode,
     });
     return updated.members.find((candidate) => candidate.slug === member.slug) ?? member;
+  }
+
+  // fork: a member launched at another mode than its bot's level now (a change T3 never got) runs at the right one.
+  async function correctedMode(room: Room, member: RoomMember, roster: Map<string, RoomBot>, launchDefaults: LaunchDefaults): Promise<RoomMember> {
+    const bot = roster.get(member.slug);
+    if (!bot || !member.threadId) return member;
+    const runtimeMode = effectiveRuntimeMode(bot.accessLevel, launchDefaults.runtimeMode || "auto");
+    if (member.runtimeMode === runtimeMode) return member;
+    await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
+    const updated = await rooms.setMember(room.id, member.slug, { runtimeMode });
+    return updated.members.find((candidate) => candidate.slug === member.slug) ?? { ...member, runtimeMode };
   }
 
   /**

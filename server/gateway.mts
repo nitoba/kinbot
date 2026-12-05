@@ -90,6 +90,8 @@ import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
+import { createAccessLevelStore, createAccessReconciler, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
+import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -700,8 +702,10 @@ const mainBots = createMainBotRegistry({
     catch (error) { console.error("refreshing Bot instructions failed", error); }
   },
 });
-const getBot = (slug: string) => mainBots.get(slug);
-const listBots = () => mainBots.list();
+// fork: a bot's access level comes from operator state (access-levels.json), never from its own bot.json.
+const accessLevels = createAccessLevelStore({ file: path.join(appDir, "access-levels.json") });
+const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels);
+const listBots = async () => withLevels(await mainBots.list(), accessLevels);
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
@@ -728,9 +732,9 @@ const colorPatch = <T extends { color?: unknown }>(patch: T): T => patch && patc
 const saveBot = async (slug: string, patch: BotPatch) => {
   const bot = await getBot(slug);
   if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
-  const saved = await mainBots.save(slug, await avatarImagePatch(bot, objectAvatarPatch(colorPatch(patch))));
+  const saved = await mainBots.save(slug, await avatarImagePatch(bot, objectAvatarPatch(colorPatch(withoutLevel(patch))))); // fork: no level through a save
   events.emit("bots", { action: "updated", slug });
-  return saved;
+  return (await withSavedLevel(saved, accessLevels))!; // fork
 };
 // Codex only reads a project's .codex/config.toml when the project is trusted in its global config.
 const codexGlobalConfig = path.join(process.env.CODEX_HOME ?? path.join(homedir(), ".codex"), "config.toml");
@@ -1146,7 +1150,8 @@ async function releaseAdopted(slug: string) {
     } finally { releasing.delete(slug); }
   });
   console.log(`bots: ${slug} is a plain project again${archive ? `; its memory and library are in ${archive}` : ""}`);
-  return { bots, archive };
+  await accessLevels.remove(slug); // fork
+  return { bots: await withLevels(bots, accessLevels), archive }; // fork
 }
 
 async function refreshAllAgentsMd() {
@@ -1306,6 +1311,25 @@ const botTools = createBotTools({
   extra: async () => combineExtras((await projectsOn()) ? projectTools : null),
 });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+// fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
+const accessReconciler = createAccessReconciler({
+  store: accessLevels,
+  bots: listBots,
+  settings: settingsOrDefaults,
+  threads: () => shellThreads(false),
+  rooms,
+  dispatch: roomRpc.dispatch,
+  log: (line) => console.log(line),
+});
+const accessRoutes = createAccessRoutes({
+  reconciler: accessReconciler,
+  botExists: async (slug) => (await getBot(slug)) !== null,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  changed: (slug) => events.emit("bots", { action: "updated", slug }),
+});
 const roomRoutes = createRoomRoutes({
   rooms,
   engine: roomEngine,
@@ -1453,6 +1477,12 @@ const authRoutes = createAuthRoutes({
   send,
   isHttps,
 });
+// fork: a deleted bot takes its saved access level with it.
+async function removeBotWithLevel(slug: string) {
+  const bots = await mainBots.remove(slug);
+  await accessLevels.remove(slug);
+  return withLevels(bots, accessLevels);
+}
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
 const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   appDir,
@@ -1460,8 +1490,8 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   getBot,
   saveBot,
   createBot,
-  selectMainBot: mainBots.select,
-  removeBot: mainBots.remove,
+  selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels), // fork
+  removeBot: removeBotWithLevel, // fork
   archivedBotIdentities,
   adoptableProjects,
   adoptProject,
@@ -1753,6 +1783,8 @@ const server = http.createServer(async (req, res) => {
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
         await writeJson(settingsPath, next);
         if (next.chatPermissions !== current.chatPermissions) await syncChatPermissions(next.chatPermissions);
+        // fork: the global default moved, so every thread of a bot without its own level moves with it.
+        if (globalRuntimeMode(next) !== globalRuntimeMode(current)) void accessReconciler.reconcileDefaults().catch((error) => console.error("access: reconciling the default failed", error));
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
@@ -1819,6 +1851,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (await roomRoutes.handle(req, res, url)) return;
+    if (await accessRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
     if (p === "/api/thread-meta/reactions" && req.method === "POST") {

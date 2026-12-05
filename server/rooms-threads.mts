@@ -36,10 +36,8 @@ export async function resolveMemberLaunch({ rpc, bot, settings, defaults }: {
   if (bot.mainThreadId) {
     projection = (await rpc.call("orchestration.getThreadProjection", { threadId: bot.mainThreadId }).catch(() => null)) as Projection;
   }
-  const inherited = (typeof projection?.thread?.runtimeMode === "string" && projection.thread.runtimeMode)
-    || defaults.runtimeMode
-    || "auto";
-  const runtimeMode = effectiveRuntimeMode(bot.accessLevel, inherited); // fork: the bot's own level wins
+  // fork: the bot's level, else the global default; never the main thread's mode, which may be stale or hand-set.
+  const runtimeMode = effectiveRuntimeMode(bot.accessLevel, defaults.runtimeMode || "auto");
   const modelSelection = settings.model !== "inherit" && settings.model !== undefined && settings.model !== null
     ? settings.model
     : (projection?.thread?.modelSelection ?? bot.model ?? defaults.model ?? null);

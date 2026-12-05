@@ -1,14 +1,15 @@
 // fork: the gateway writes into folders a bot controls (its own folder, an adopted project). The bot can put
 // links there, or swap the folder itself for one, so every such write checks the root, each folder on the way
 // down and the file itself with lstat, writes a new temp file that can't already exist, and renames it into
-// place. A link anywhere from the root down is refused. Links above the root (macOS's /var, a symlinked ~/code)
-// are the user's, not the bot's, and are followed.
+// place. Deletes check the root and each folder the same way; the last part may be a link, which rm and rmdir
+// remove without following. A link anywhere from the root down is refused. Links above the root (macOS's /var,
+// a symlinked ~/code) are the user's, not the bot's, and are followed.
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-const refuse = (file: string, why: string) =>
-  Object.assign(new Error(`Refusing to write ${file}: ${why}`), { status: 409, code: "EUNSAFEPATH" });
+const refuse = (file: string, why: string, doing = "write") =>
+  Object.assign(new Error(`Refusing to ${doing} ${file}: ${why}`), { status: 409, code: "EUNSAFEPATH" });
 
 const missing = (error: NodeJS.ErrnoException) => {
   if (error.code === "ENOENT") return null;
@@ -19,29 +20,58 @@ const alreadyThere = (error: NodeJS.ErrnoException) => {
   if (error.code !== "EEXIST") throw error;
 };
 
-/** Makes `dir`, which must be `root` or inside it, refusing a link at `root` or at any folder between. */
-export async function mkdirInside(root: string, dir: string) {
-  const relative = path.relative(root, dir);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) throw refuse(dir, `it isn't inside ${root}`);
+const inside = (root: string, file: string) => {
+  const relative = path.relative(root, file);
+  return relative.startsWith("..") || path.isAbsolute(relative) ? null : relative;
+};
+
+/**
+ * Checks `root` and every folder from it down to `dir` with lstat, refusing a link or a file among them. `make`
+ * makes the missing ones; without it, a missing one returns null.
+ */
+async function folderChain(root: string, dir: string, make: boolean, doing: string): Promise<string | null> {
+  const relative = inside(root, dir);
+  if (relative === null) throw refuse(dir, `it isn't inside ${root}`, doing);
   let current = path.resolve(root);
-  const folderHere = async () => {
-    if (!(await fs.lstat(current)).isDirectory()) throw refuse(dir, `${current} is a link or not a folder`);
-  };
-  await fs.mkdir(current, { recursive: true }).catch(alreadyThere);
-  await folderHere();
-  for (const part of relative ? relative.split(path.sep) : []) {
+  for (const part of ["", ...(relative ? relative.split(path.sep) : [])]) {
     current = path.join(current, part);
-    await fs.mkdir(current).catch(alreadyThere);
-    await folderHere();
+    if (make) await fs.mkdir(current, { recursive: !part }).catch(alreadyThere);
+    const found = await fs.lstat(current).catch(missing);
+    if (!found) return null;
+    if (!found.isDirectory()) throw refuse(dir, `${current} is a link or not a folder`, doing);
   }
   return current;
 }
 
+/** Makes `dir`, which must be `root` or inside it, refusing a link at `root` or at any folder between. */
+export async function mkdirInside(root: string, dir: string) {
+  return (await folderChain(root, dir, true, "write"))!;
+}
+
+/** Whether `dir` is a folder, refusing a link at `root`, at `dir` or at any folder between. */
+export async function folderInside(root: string, dir: string) {
+  return Boolean(await folderChain(root, dir, false, "use"));
+}
+
+/**
+ * Removes `target`, which must be inside `root`, refusing a link at `root` or at any folder between. A link at
+ * `target` itself is removed, never followed. A missing `target` is fine. "tree" removes a folder and all it
+ * holds; "empty folder" removes a folder only when it is empty.
+ */
+export async function removeInside(root: string, target: string, what: "file" | "tree" | "empty folder" = "file") {
+  if (!inside(root, target)) throw refuse(target, `it isn't inside ${root}`, "remove");
+  const dir = await folderChain(root, path.dirname(path.resolve(target)), false, "remove");
+  if (!dir) return;
+  const at = path.join(dir, path.basename(target));
+  if (what !== "empty folder") return fs.rm(at, { force: true, recursive: what === "tree" });
+  await fs.rmdir(at).catch((error: NodeJS.ErrnoException) => {
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST", "ENOTDIR"].includes(error.code ?? "")) throw error;
+  });
+}
+
 /** Writes `file`, which must be inside `root`, without following a link at it, at `root` or at any folder between. */
 export async function writeInside(root: string, file: string, content: string | Uint8Array, mode?: number) {
-  const relative = path.relative(root, file);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
-    throw refuse(file, `it isn't inside ${root}`);
+  if (!inside(root, file)) throw refuse(file, `it isn't inside ${root}`);
   const dir = await mkdirInside(root, path.dirname(path.resolve(file)));
   const target = path.join(dir, path.basename(file));
   const existing = await fs.lstat(target).catch(missing);

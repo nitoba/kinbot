@@ -49,7 +49,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { holdsFolder, writeInside } from "./fork-safe-write.mts"; // fork
+import { holdsFolder, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -1097,7 +1097,7 @@ async function adoptProject(input: AdoptRequest) {
   const { files, createdDirs } = await planAdoption(dir, git);
   const entry: AdoptedBot = { slug, path: dir, environmentId: LOCAL_ENVIRONMENT, projectId: project.id, adoptedAt: new Date().toISOString(), git, files, createdDirs, codexTrust: false };
   // Git ignores the Bot's files before the first one exists, so `git status` never shows them.
-  if (git) await writeExcludeBlock(git.exclude, slug, excludePatterns(entry));
+  if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry)); // fork
   try {
     await createAdoptedData(dir, name); // fork
     const shared = path.join(appDir, "shared-memory.md");
@@ -1124,7 +1124,7 @@ async function adoptProject(input: AdoptRequest) {
   } catch (error) {
     // Leave the project as it was found.
     await undoAdoption(entry).catch((undoError) => console.error(`undoing ${slug}'s adoption failed`, undoError));
-    await fs.rm(path.join(dir, ".bot"), { recursive: true, force: true });
+    await removeInside(dir, path.join(dir, ".bot"), "tree"); // fork: the project is the Bot's folder
     throw error;
   }
   console.log(`bots: made ${slug} from the project at ${dir}${threadId ? " with its existing thread" : ""}`);

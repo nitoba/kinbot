@@ -9,7 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
 import { ensureBotFavicon, renderBotAvatar } from "./bot-avatar.mts";
-import { writeInside } from "./fork-safe-write.mts";
+import { removeInside, writeInside } from "./fork-safe-write.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { revisionOf, saveMemoryFile } from "./memory.mts";
 
@@ -135,4 +135,32 @@ test("writeInside still writes when the root sits under a linked folder", async 
   await symlink(botsRoot, alias);
   await writeInside(path.join(alias, "alpha"), path.join(alias, "alpha", ".bot", "note.md"), "kept\n");
   assert.equal(await readFile(path.join(bot, ".bot", "note.md"), "utf8"), "kept\n");
+});
+
+test("removeInside removes a link itself, never what it points to, and refuses a linked folder or root", async (t) => {
+  const { botsRoot, bot, outside, target } = await setup(t);
+  await symlink(target, path.join(bot, "AGENTS.md"));
+  await symlink(outside, path.join(bot, ".claude"));
+  await removeInside(bot, path.join(bot, "AGENTS.md"));
+  assert.equal(existsSync(path.join(bot, "AGENTS.md")), false);
+  await removeInside(bot, path.join(bot, ".claude"), "tree");
+  assert.equal(existsSync(path.join(bot, ".claude")), false);
+  await symlink(outside, path.join(bot, ".claude"));
+  await assert.rejects(removeInside(bot, path.join(bot, ".claude", "target.txt")), { code: "EUNSAFEPATH" });
+  const alias = path.join(botsRoot, "alias");
+  await symlink(outside, alias);
+  await assert.rejects(removeInside(alias, path.join(alias, "target.txt")), { code: "EUNSAFEPATH" });
+  await assert.rejects(removeInside(bot, path.join(outside, "target.txt")), { code: "EUNSAFEPATH" });
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+  await removeInside(bot, path.join(bot, "missing", "file"));
+});
+
+test("removeInside removes an empty folder only, and a whole tree", async (t) => {
+  const { bot } = await setup(t);
+  await mkdir(path.join(bot, ".codex", "deep"), { recursive: true });
+  await removeInside(bot, path.join(bot, ".codex"), "empty folder");
+  assert.equal(existsSync(path.join(bot, ".codex", "deep")), true);
+  await removeInside(bot, path.join(bot, ".codex"), "tree");
+  assert.equal(existsSync(path.join(bot, ".codex")), false);
+  await removeInside(bot, path.join(bot, ".codex"), "empty folder");
 });

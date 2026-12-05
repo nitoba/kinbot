@@ -101,7 +101,6 @@ test('adoption keeps a git repo clean, never touches tracked files, and undo res
 
   const repoInfo = (await gitRepo(dir))!;
   assert.equal(repoInfo.prefix, '');
-  assert.equal(repoInfo.exclude, path.join(dir, '.git', 'info', 'exclude'));
   const { files, createdDirs } = await planAdoption(dir, repoInfo);
   assert.deepEqual(Object.fromEntries(files.map((f) => [f.path, f.mode])), {
     'CLAUDE.local.md': 'created', 'AGENTS.override.md': 'created', '.mcp.json': 'created',
@@ -109,7 +108,7 @@ test('adoption keeps a git repo clean, never touches tracked files, and undo res
   });
   assert.deepEqual(createdDirs, ['.codex', '.pi']);
   const entry = entryFor(dir, 'repo-bot', { git: repoInfo, files, createdDirs });
-  await writeExcludeBlock(repoInfo.exclude, entry.slug, excludePatterns(entry));
+  await writeExcludeBlock(dir, entry.slug, excludePatterns(entry));
 
   // What the gateway writes for an adopted Bot.
   await mkdir(path.join(dir, '.bot', 'memory'), { recursive: true });
@@ -188,16 +187,16 @@ test('exclude patterns are anchored and escape what git would read as a pattern'
 });
 
 test('the exclude block is replaced in place and removed without touching other lines', async (t) => {
-  const dir = await tempDir(t, 'adopt-exclude-');
-  const file = path.join(dir, 'exclude');
+  const dir = await repo(t);
+  const file = path.join(dir, '.git', 'info', 'exclude');
   await writeFile(file, '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp');
-  await writeExcludeBlock(file, 'a', ['/.bot/']);
-  await writeExcludeBlock(file, 'a', ['/.bot/', '/CLAUDE.local.md']);
+  await writeExcludeBlock(dir, 'a', ['/.bot/']);
+  await writeExcludeBlock(dir, 'a', ['/.bot/', '/CLAUDE.local.md']);
   const text = await readFile(file, 'utf8');
   assert.equal(text.match(/threebot:a:start/g)!.length, 1);
   assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n# threebot:a:end\n$/);
   const { removeExcludeBlock } = await import('./adopted-bots.mts');
-  await removeExcludeBlock(file, 'a');
+  await removeExcludeBlock(dir, 'a');
   assert.equal(await readFile(file, 'utf8'), '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n');
 });
 
@@ -224,11 +223,11 @@ test('the exclude block is never written through a link at the exclude file or i
   const exclude = path.join(dir, '.git', 'info', 'exclude');
   await rm(exclude, { force: true });
   await symlink(target, exclude);
-  await assert.rejects(writeExcludeBlock(exclude, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
+  await assert.rejects(writeExcludeBlock(dir, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
   assert.equal(await readFile(target, 'utf8'), 'not git\'s file\n');
   await rm(path.join(dir, '.git', 'info'), { recursive: true });
   await symlink(outside, path.join(dir, '.git', 'info'));
-  await assert.rejects(writeExcludeBlock(exclude, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
+  await assert.rejects(writeExcludeBlock(dir, 'a', ['/.bot/']), { code: 'EUNSAFEPATH' });
   assert.equal(await readFile(target, 'utf8'), 'not git\'s file\n');
   assert.equal(existsSync(path.join(outside, 'exclude')), false);
 });
@@ -244,13 +243,29 @@ test('the exclude block never goes into a git folder a .git file points to', asy
   const info = (await gitRepo(dir))!;
   assert.ok(info, 'still a git repo');
   const entry = entryFor(dir, 'a', { git: info, files: [] });
-  if ('exclude' in info) await writeExcludeBlock((info as { exclude: string }).exclude, 'a', ['/.bot/']);
+  await writeExcludeBlock(dir, 'a', ['/.bot/']);
   assert.equal(await readFile(exclude, 'utf8'), before, 'adoption wrote into the pointed-to git folder');
   // Release, for a block that is there (a registry entry from before this fix).
   await writeFile(exclude, `${before}# threebot:a:start (x)\n/.bot/\n# threebot:a:end\n`);
   const planted = await readFile(exclude, 'utf8');
   await undoAdoptionFiles({ ...entry, git: { exclude, prefix: '' } as AdoptedBot['git'] });
   assert.equal(await readFile(exclude, 'utf8'), planted, 'release wrote into the pointed-to git folder');
+});
+
+// fork: a project in a repo's subfolder has no .git of its own; the repo's .git folder above it is the user's.
+test("a project in a repo's subfolder still gets its exclude block, unless it holds a .git file", async (t) => {
+  const dir = await repo(t);
+  const sub = path.join(dir, 'packages', 'app');
+  await mkdir(sub, { recursive: true });
+  const exclude = path.join(dir, '.git', 'info', 'exclude');
+  const before = await readFile(exclude, 'utf8');
+  await writeExcludeBlock(sub, 'app', ['/packages/app/.bot/']);
+  assert.match(await readFile(exclude, 'utf8'), /threebot:app:start[^\n]*\n\/packages\/app\/\.bot\/\n/);
+  await undoAdoptionFiles(entryFor(sub, 'app', { git: { prefix: 'packages/app' } }));
+  assert.equal(await readFile(exclude, 'utf8'), before);
+  await writeFile(path.join(sub, '.git'), 'gitdir: /elsewhere\n');
+  await writeExcludeBlock(sub, 'app', ['/.bot/']);
+  assert.equal(await readFile(exclude, 'utf8'), before, 'a .git file is a repo of its own');
 });
 
 // fork: release deletes the files adoption created; a link the Bot planted on the way must not carry that delete out.

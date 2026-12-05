@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
-import { mkdirInside, writeInside } from "./fork-safe-write.mts"; // fork
+import { folderInside, mkdirInside, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -38,8 +38,8 @@ export type AdoptedBot = {
   environmentId: string;
   projectId: string;
   adoptedAt: string;
-  /** The repo's exclude file and this folder's path inside the repo; null when the folder isn't in a git repo. */
-  git: { exclude: string; prefix: string } | null;
+  /** This folder's path inside its git repo; null when the folder isn't in a git repo. */
+  git: { prefix: string } | null; // fork: the exclude file is found again each time, never stored
   files: AdoptedFile[];
   /** Folders adoption made (like `.codex`), removed again if empty. */
   createdDirs: string[];
@@ -65,7 +65,7 @@ export async function readAdopted(botsRoot: string): Promise<AdoptedBot[]> {
   return list.filter((entry): entry is AdoptedBot => {
     const e = entry as Partial<AdoptedBot> | null;
     return Boolean(e && typeof e.slug === "string" && typeof e.path === "string" && path.isAbsolute(e.path));
-  }).map((entry) => ({ ...entry, environmentId: entry.environmentId || LOCAL_ENVIRONMENT, files: entry.files ?? [], createdDirs: entry.createdDirs ?? [], codexTrust: Boolean(entry.codexTrust), git: entry.git ?? null }));
+  }).map((entry) => ({ ...entry, environmentId: entry.environmentId || LOCAL_ENVIRONMENT, files: entry.files ?? [], createdDirs: entry.createdDirs ?? [], codexTrust: Boolean(entry.codexTrust), git: entry.git ? { prefix: entry.git.prefix } : null })); // fork
 }
 
 async function writeAdopted(botsRoot: string, bots: AdoptedBot[]) {
@@ -103,10 +103,10 @@ export const runGit: Git = (cwd, args) => new Promise((resolve, reject) => {
   execFile("git", ["-C", cwd, ...args], { timeout: 15_000, maxBuffer: 8 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout) => error ? reject(error) : resolve(stdout));
 });
 
-/** The repo around `dir`: its exclude file and `dir`'s path inside it. Null when `dir` isn't in a git repo. */
+/** `dir`'s path inside the git repo around it. Null when `dir` isn't in a git repo. */
 export async function gitRepo(dir: string, git: Git = runGit): Promise<AdoptedBot["git"]> {
   let out: string;
-  try { out = await git(dir, ["rev-parse", "--show-toplevel", "--git-path", "info/exclude"]); }
+  try { out = await git(dir, ["rev-parse", "--show-toplevel"]); } // fork
   catch (error) {
     const e = error as Error & { code?: unknown };
     // 128: not a repo. Anything else (git missing, a broken repo) must not pass for "no repo".
@@ -114,12 +114,12 @@ export async function gitRepo(dir: string, git: Git = runGit): Promise<AdoptedBo
     if (!(await hasGitMarker(dir))) return null;
     throw failure(e.code === "ENOENT" ? "This project is a git repo, but git isn't installed on this machine." : `Couldn't read this project's git repo: ${e.message}`);
   }
-  const [top, exclude] = out.split("\n").map((line) => line.trim());
-  if (!top || !exclude) throw failure("Couldn't read this project's git repo.");
+  const top = out.trim(); // fork
+  if (!top) throw failure("Couldn't read this project's git repo.");
   const real = await fs.realpath(dir);
   const prefix = path.relative(await fs.realpath(top), real).split(path.sep).join("/");
   if (prefix.startsWith("..")) throw failure("Couldn't place this project inside its git repo.");
-  return { exclude: path.resolve(dir, exclude), prefix };
+  return { prefix }; // fork
 }
 
 async function hasGitMarker(dir: string) {
@@ -145,24 +145,39 @@ export function excludePattern(prefix: string, relative: string) {
   return "/" + full.replace(/[\\*?[\]!#]/g, (c) => `\\${c}`).replace(/ $/, "\\ ");
 }
 
-// fork: the exclude file is `<git folder>/info/exclude`, and a Bot working in the repo can write the git folder, so
-// both writes are rooted there: a link at the git folder, at info/ or at the file is refused. Rooting at the git
-// folder rather than the project keeps a project in a repo's subfolder, or in a worktree, adoptable.
-const gitFolder = (exclude: string) => path.dirname(path.dirname(exclude));
-
-/** Adds (or replaces) this Bot's block in the exclude file. */
-export async function writeExcludeBlock(exclude: string, slug: string, patterns: string[]) {
-  const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
-  const base = removeBlock(current, slug);
-  const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
-  await writeInside(gitFolder(exclude), exclude, (base && !base.endsWith("\n") ? base + "\n" : base) + block); // fork
+// fork: git's own answer for where the exclude file is follows a `.git` file, and a Bot can rewrite that file to
+// name any git folder, so the gateway finds it itself: the nearest `.git` at or above the project, by lstat, used
+// only when it is a real folder. A `.git` file (a worktree, a submodule, a separate git folder) gets no exclude
+// block, so `git status` there lists the Bot's files. A `.git` above the project is the user's, like a link above it.
+const absent = (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; };
+async function excludeFile(project: string) {
+  const parent = await fs.realpath(path.dirname(project)).catch(absent);
+  const start = parent && path.join(parent, path.basename(project));
+  if (!start || !(await folderInside(start, start))) return null;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    const marker = await fs.lstat(path.join(dir, ".git")).catch(absent);
+    if (marker) return marker.isDirectory() ? { root: dir, file: path.join(dir, ".git", "info", "exclude") } : null;
+    if (path.dirname(dir) === dir) return null;
+  }
 }
 
-export async function removeExcludeBlock(exclude: string, slug: string) {
-  const current = await fs.readFile(exclude, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
+/** Adds (or replaces) this Bot's block in the exclude file of the repo around `project`. */
+export async function writeExcludeBlock(project: string, slug: string, patterns: string[]) {
+  const exclude = await excludeFile(project); // fork
+  if (!exclude) return;
+  const current = await fs.readFile(exclude.file, "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
+  const base = removeBlock(current, slug);
+  const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
+  await writeInside(exclude.root, exclude.file, (base && !base.endsWith("\n") ? base + "\n" : base) + block); // fork
+}
+
+export async function removeExcludeBlock(project: string, slug: string) {
+  const exclude = await excludeFile(project); // fork
+  if (!exclude) return;
+  const current = await fs.readFile(exclude.file, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
   if (current === null) return;
   const next = removeBlock(current, slug);
-  if (next !== current) await writeInside(gitFolder(exclude), exclude, next); // fork
+  if (next !== current) await writeInside(exclude.root, exclude.file, next); // fork
 }
 
 function removeBlock(text: string, slug: string) {
@@ -304,7 +319,7 @@ async function unmergeJsonFile(root: string, file: string, keys: string[], origi
 export async function undoAdoptionFiles(entry: AdoptedBot) {
   for (const file of entry.files) {
     const full = path.join(entry.path, file.path);
-    if (file.mode === "created") await fs.rm(full, { force: true });
+    if (file.mode === "created") await removeInside(entry.path, full); // fork: the project is the Bot's folder
     else if (file.mode === "merged") {
       if (file.path.endsWith(".md")) {
         const text = await fs.readFile(full, "utf8").catch(() => null);
@@ -315,21 +330,25 @@ export async function undoAdoptionFiles(entry: AdoptedBot) {
       } else if (file.keys?.length || file.originals) await unmergeJsonFile(entry.path, full, file.keys ?? [], file.originals);
     }
   }
-  for (const folder of entry.createdDirs) await fs.rmdir(path.join(entry.path, folder)).catch(() => {});
-  if (entry.git) await removeExcludeBlock(entry.git.exclude, entry.slug);
+  for (const folder of entry.createdDirs) await removeInside(entry.path, path.join(entry.path, folder), "empty folder"); // fork
+  if (entry.git) await removeExcludeBlock(entry.path, entry.slug); // fork
 }
 
 /** Moves the Bot's own folder (profile, memory, library) to `.botapp/adopted-archive/`, never deleting it. */
 export async function archiveAdoptedData(botsRoot: string, entry: AdoptedBot, now = Date.now()) {
   const from = path.join(entry.path, ADOPTED_DATA);
-  if (!existsSync(from)) return null;
+  // fork: the project and its .bot are the Bot's. A linked project is refused; a .bot link is removed, never followed.
+  if (!(await folderInside(entry.path, entry.path))) return null;
+  const data = await fs.lstat(from).catch(absent);
+  if (!data) return null;
+  if (!data.isDirectory()) return removeInside(entry.path, from).then(() => null);
   const to = path.join(botsRoot, ".botapp", ADOPTED_ARCHIVE, `${entry.slug}-${now}`);
   await fs.mkdir(path.dirname(to), { recursive: true });
   try { await fs.rename(from, to); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
     await fs.cp(from, to, { recursive: true, errorOnExist: true });
-    await fs.rm(from, { recursive: true, force: true });
+    await removeInside(entry.path, from, "tree"); // fork
   }
   await fs.writeFile(path.join(to, "adopted-from.json"), JSON.stringify({ path: entry.path, environmentId: entry.environmentId, projectId: entry.projectId, adoptedAt: entry.adoptedAt, releasedAt: new Date(now).toISOString() }, null, 2) + "\n");
   return to;

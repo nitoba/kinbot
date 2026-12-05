@@ -2142,6 +2142,7 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
+  onShell: (event) => accessReconciler.noticeShell(event), // fork: a Kinbot thread whose mode was changed in T3 Code is put back
 });
 pushNotifier.start();
 

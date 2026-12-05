@@ -378,6 +378,7 @@ export function createPushNotifier({
   send,
   preview,
   routines,
+  onShell, // fork
   retryMs = 5_000,
   log = (line: string) => console.log(line),
   now = () => new Date(),
@@ -388,6 +389,7 @@ export function createPushNotifier({
   preview?: (threadId: string, stamp: string | null) => Promise<PushPreview | null>;
   /** Routine records from the gateway's store. Without it, routines stay on the old Bot-only path. */
   routines?: { alerts: (taskId: string) => Promise<RoutineRecord | null> };
+  onShell?: (event: ShellEvent) => void; // fork: every shell event, also to the access reconciler (a mode changed in T3 Code is put back)
   retryMs?: number;
   log?: (line: string) => void;
   now?: () => Date;
@@ -632,6 +634,7 @@ export function createPushNotifier({
   }
 
   function handle(event: ShellEvent) {
+    onShell?.(event); // fork
     // A project-only enrichment snapshot (no threads) is not the roster: it must not reset it.
     if (event.kind === "snapshot" && event.resolvedRepositoryIdentityRoots !== undefined && !event.snapshot?.threads?.length) return;
     if (event.kind === "snapshot") {

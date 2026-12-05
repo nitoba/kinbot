@@ -1864,3 +1864,32 @@ const waitFor = async (check: () => boolean, label: string) => {
   }
   throw new Error(`timed out waiting for ${label}`);
 };
+
+test("a Kinbot thread whose mode is changed in T3 Code is put back from the shell stream, once, and nothing else is", async (t) => {
+  const w = await world(t);
+  await w.reconciler.setLevel("alpha", "ask-first");
+  const shell = (threadIds: string[]) =>
+    w.threads.filter((thread) => threadIds.includes(thread.id)).map((thread) => ({ ...thread }));
+  const watched = ["main-alpha", "chat-alpha", "room-alpha", "user-alpha", "side-alpha"];
+  w.reconciler.noticeShell({ kind: "snapshot", snapshot: { threads: shell(watched) } });
+  const writes = () => w.commands.filter((command) => command.type === "thread.runtime-mode.set").length;
+  const before = writes();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(writes(), before, "a connection's first snapshot is left to the reconcile");
+  // The user switches threads in T3 Code: three of alpha's, then their own and a side chat.
+  for (const id of watched) w.threads.find((thread) => thread.id === id)!.runtimeMode = "full-access";
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  await waitFor(
+    () => w.modes(["main-alpha", "chat-alpha", "room-alpha"]).every((mode) => mode === "approval-required"),
+    "alpha's threads to be put back",
+  );
+  assert.deepEqual(w.modes(["user-alpha", "side-alpha"]), ["full-access", "full-access"], "not the bot's: left alone");
+  // T3 reports the gateway's own writes back: the same mode as the bot's, so nothing more is written.
+  const repaired = writes();
+  assert.equal(repaired, before + 3);
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(writes(), repaired, "no loop");
+  assert.equal(w.pendingSlugs.has("alpha"), false);
+});

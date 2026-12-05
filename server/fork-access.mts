@@ -139,6 +139,13 @@ type ThreadRef = {
   lineage?: BotChatThread["lineage"];
 };
 type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
+/** What T3's shell stream sends (`orchestration.subscribeShell`): a snapshot, then one event per changed thread. */
+type ShellEvent = {
+  kind: string;
+  snapshot?: { threads?: ThreadRef[] } | null;
+  thread?: ThreadRef | null;
+  threadId?: string;
+};
 type RoomRef = {
   id: string;
   members: Array<{ slug: string; threadId: string | null; runtimeMode?: string | null }>;
@@ -220,6 +227,8 @@ export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Pro
  * - `reconcileAll` brings every thread Kinbot owns to the level: after a level change, a settings save,
  *   and at startup and every reconnect. They never touch what isn't Kinbot's: an adopted bot's project also holds the
  *   user's own T3 conversations.
+ * - `noticeShell` watches T3's shell: a thread Kinbot owns whose mode is changed in T3 Code is put back at its bot's
+ *   level, in the bot's queue.
  * - A bot whose level did not reach T3 is `pending` until a run does, and the gateway retries it with backoff.
  */
 export function createAccessReconciler({
@@ -473,6 +482,66 @@ export function createAccessReconciler({
       void settled.then(() => unanswered.delete(threadId));
     }).then(() => sending);
   };
+  /**
+   * The mode T3's shell last showed per thread. Only a change from it is looked at, so a write of the mode a thread
+   * already shows (the gateway's own, seen again) never triggers another.
+   */
+  const shownModes = new Map<string, string>();
+  const repairing = new Set<string>();
+  /** The bot whose main thread, tagged chat or room thread this is. */
+  async function ownerOf(thread: ThreadRef) {
+    const all = await bots();
+    const bot = all.find((candidate) => candidate.mainThreadId === thread.id || isTaggedBotChat(candidate, thread));
+    if (bot) return bot.slug;
+    for (const room of await rooms.list()) {
+      const member = room.members.find((candidate) => candidate.threadId === thread.id);
+      if (member) return member.slug;
+    }
+    return undefined;
+  }
+  /** A thread's mode changed in T3 away from its bot's: the bot's mode is written again, in the bot's queue. */
+  async function repairDrift(thread: ThreadRef) {
+    if (repairing.has(thread.id)) return;
+    repairing.add(thread.id);
+    let slug: string | undefined;
+    try {
+      slug = await ownerOf(thread);
+      const owner = slug;
+      if (!owner) return;
+      await serial(owner, async () => {
+        const runtimeMode = await modeFor(owner);
+        // Read in the queue: a level change or a repair before this one may already have put it back.
+        if (shownModes.get(thread.id) === runtimeMode || unanswered.has(thread.id)) return;
+        await send({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode });
+      });
+    } catch (error) {
+      if (slug) markPending(slug);
+      log(`[access] couldn't put ${thread.id} back at its bot's level: ${(error as Error)?.message ?? error}`);
+    } finally {
+      repairing.delete(thread.id);
+    }
+  }
+  function noticeShell(event: ShellEvent) {
+    if (event.kind === "thread.removed" && event.threadId) {
+      shownModes.delete(event.threadId);
+      return;
+    }
+    const snapshot = event.kind === "snapshot";
+    const shown = snapshot
+      ? (event.snapshot?.threads ?? [])
+      : event.kind === "thread.updated" && event.thread
+        ? [event.thread]
+        : [];
+    for (const thread of shown) {
+      const mode = thread.runtimeMode;
+      if (!thread.id || !mode) continue;
+      const before = shownModes.get(thread.id);
+      shownModes.set(thread.id, mode);
+      // A first snapshot is the reconcile's to fix (it runs on every connection); after that only a change is looked at.
+      if (before === mode || (snapshot && before === undefined) || thread.archivedAt) continue;
+      void repairDrift(thread);
+    }
+  }
   const ensureChat = (slug: string, threadId: string) =>
     serial(slug, async () => {
       await ownedChat(slug, threadId);
@@ -613,6 +682,8 @@ export function createAccessReconciler({
       }),
     /** Startup, a T3 reconnect, a settings save (explicit levels too): every bot, one shell snapshot. */
     reconcileAll,
+    /** Every event of T3's shell stream: a Kinbot thread whose mode was changed in T3 Code is put back. */
+    noticeShell,
     /** The bots whose level has not reached all of their threads yet. */
     pending: () => pending as ReadonlySet<string>,
   };

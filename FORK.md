@@ -54,6 +54,12 @@ Merge a **tag**, never upstream `main`, and never rebase `main`. When a sync con
 - `package-lock.json` (deleted here, changed there): delete it again; `bun install` refreshes `bun.lock`.
 - Anything else: keep both behaviours; Kinbot code lives in its own files, so real conflicts should be rare.
 
+## Access levels
+
+A bot's access level (Ask first, Auto-review, Full access) is the gateway's own state, `<botsRoot>/.botapp/access-levels.json` (`{ [slug]: level }`, written atomically by `server/fork-access.mts`). It is never read from or written to a bot's `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be raised by the bot itself. `listBots`/`getBot` merge the saved level into the Bot the API returns; deleting a bot removes its entry.
+
+The app changes a level with `PUT /api/bots/:slug/access` (`{ level: "ask-first" | "auto-review" | "full-access" | null }`, `null` follows the global default). The gateway saves it, then sets T3's runtime mode on every live thread of the bot (main thread, chats and room members), one change at a time per bot, reading the saved level again after each await so the last change wins. Changing Settings → Permissions reconciles every bot without its own level the same way. `shared/access-level.mts` holds the level → runtime mode table that server and web share.
+
 ## Rules that keep syncs cheap
 
 - New UI goes in new files: `web/src/components/fork/`, `web/src/lib/fork/`, `web/src/fork.css`.

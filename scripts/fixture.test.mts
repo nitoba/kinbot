@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -1413,4 +1413,78 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     await rpc.connect(); // the fake T3 drops its sockets with the gateway's restart
     await waitFor(async () => { const now = await modes(); return now['thread-alpha'] === MODE[finalLevel] && now['thread-beta'] === 'full-access'; }, 'the gateway to apply every bot\'s level at startup');
   } finally { rpc.close(); await fixture.close(); }
+});
+
+// fork: a bot owns its folder and can plant links there; the gateway's writes into it must never follow one out.
+test('the gateway never writes through a link a Bot planted in its own folder', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const slug = ((await fixture.request('/api/bots')).body.bots as Json[])[0].slug as string;
+    const bot = path.join(fixture.root, 'bots', slug);
+    const outside = path.join(fixture.root, 'outside');
+    await mkdir(outside, { recursive: true });
+    const untouched = 'not the gateway\'s file\n';
+    const targets = [path.join(outside, 'codex.toml'), path.join(outside, 'mcp.json'), path.join(outside, 'bot.json')];
+    for (const target of targets) await writeFile(target, untouched);
+    await mkdir(path.join(bot, '.codex'), { recursive: true });
+    await rm(path.join(bot, '.codex', 'config.toml'), { force: true });
+    await symlink(targets[0], path.join(bot, '.codex', 'config.toml'));
+    await symlink(targets[1], path.join(bot, '.mcp.json.tmp'));
+    await symlink(targets[2], path.join(bot, '.bot', 'bot.json.tmp'));
+    await rm(path.join(bot, '.claude'), { recursive: true, force: true });
+    await symlink(outside, path.join(bot, '.claude'));
+    await fixture.request(`/api/bots/${slug}`, 'PUT', { label: 'Renamed' });
+    await fixture.request('/api/settings', 'PUT', { userName: 'Someone else' });
+    for (const target of targets) assert.equal(await readFile(target, 'utf8'), untouched, target);
+    assert.equal(existsSync(path.join(outside, 'settings.json')), false, 'nothing is written into the linked folder');
+  } finally { await fixture.close(); }
+});
+
+// fork: a Bot can write its own folder, so a project folder that holds the Bots folder (and the gateway's
+// .botapp: access levels, settings, the session secret) can't become one.
+test('a T3 project whose folder holds the Bots folder is never offered or adopted', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.equal((listed.body.projects as Json[]).some((project) => project.id === 'project-home'), false);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-home', name: 'Home Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.equal(existsSync(path.join(fixture.root, '.bot')), false, 'a refused adoption leaves nothing behind');
+  } finally { await fixture.close(); }
+});
+
+// fork: the gateway checks a Bot's folder itself before writing into it, so a project whose folder is a link
+// would never work as a Bot; it isn't offered, and adopting it is refused before anything is written.
+test('a T3 project whose folder is a link is never offered or adopted', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.equal((listed.body.projects as Json[]).some((project) => project.id === 'project-link-plain'), false);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Linked Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /link/);
+    assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
+  } finally { await fixture.close(); }
+});
+
+// fork: the adoption guard compares real paths, so a link above a project's folder can't hide that the folder
+// holds the Bots folder or the data folder, or that it is a Bot's own folder.
+test('a T3 project reached through a linked folder is judged by its real path', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const ids = ['project-via-link-home', 'project-via-link-data', 'project-via-link-bot'];
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id).filter((id) => ids.includes(id as string)), []);
+    for (const projectId of ids) {
+      const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId, name: 'Sneaky Keeper' });
+      assert.equal(adopted.status, 409, `${projectId}: ${JSON.stringify(adopted.body)}`);
+    }
+    assert.equal(existsSync(path.join(fixture.root, '.bot')), false, 'nothing is written in the folder that holds the Bots folder');
+    assert.equal(existsSync(path.join(fixture.root, 'home', '.bot')), false, 'nothing is written in the folder that holds the data folder');
+    const registry = await readFile(path.join(fixture.root, 'bots', '.botapp', 'adopted.json'), 'utf8').catch(() => '{"bots":[]}');
+    assert.deepEqual(JSON.parse(registry).bots, []);
+  } finally { await fixture.close(); }
 });

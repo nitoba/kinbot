@@ -1,4 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
+import { mkdirSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -130,6 +131,23 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    // fork: a project opened on a folder that holds the Bots folder (like the home folder) must never become a Bot.
+    projects.push({ id: 'project-home', title: 'Home', workspaceRoot: root, defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    // fork: projects whose folder is itself a link. A Bot could swap such a folder, so none of them becomes one.
+    const link = (name: string, to: string) => {
+      mkdirSync(path.join(root, 'links'), { recursive: true });
+      symlinkSync(to, path.join(root, 'links', name), 'junction');
+      projects.push({ id: `project-link-${name}`, title: `Linked ${name}`, workspaceRoot: path.join(root, 'links', name), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    };
+    mkdirSync(path.join(root, 'projects', 'plain'), { recursive: true });
+    link('plain', path.join(root, 'projects', 'plain'));
+    // fork: and projects reached through a linked parent folder, whose own folder isn't a link: only the real
+    // path shows that they hold the Bots folder, hold the data folder, or sit inside a Bot's folder.
+    link('up', path.dirname(root));
+    const viaLink = path.join(root, 'links', 'up', path.basename(root));
+    for (const [id, folder] of [['home', ''], ['data', 'home'], ['bot', path.join('bots', 'alpha')]]) {
+      projects.push({ id: `project-via-link-${id}`, title: `Via link ${id}`, workspaceRoot: path.join(viaLink, folder), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    }
     for (const [id, title] of [['thread-app-1', 'Fix the sample login form'], ['thread-app-2', 'Sample release notes']]) {
       threads.push({ ...makeThread('alpha'), id, projectId: 'project-app', title, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } });
     }

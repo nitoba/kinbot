@@ -1,8 +1,9 @@
 import sharp, { type SharpOptions } from 'sharp';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile, open, realpath, stat } from 'node:fs/promises';
+import { open, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import { writeInside } from './fork-safe-write.mts'; // fork
 
 export const MAX_AVATAR_BYTES = 25 * 1024 * 1024;
 export const AVATAR_BODY_LIMIT = Math.ceil(MAX_AVATAR_BYTES / 3) * 4 + 65536;
@@ -38,8 +39,7 @@ export async function decodeAvatarImage(value: unknown) {
 export async function storeAvatarImage({ workspaceRoot, slug }: { workspaceRoot: string; slug: string }, bytes: Buffer) {
   const revision = createHash('sha256').update(bytes).digest('hex');
   const file = path.join(workspaceRoot, '.bot/avatar-images', revision + '.png');
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, bytes, { flag: 'wx', mode: 0o600 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+  await writeInside(workspaceRoot, file, bytes, 0o600); // fork: never through a link the Bot planted
   return `/api/bots/${slug}/avatar/${revision}.png`;
 }
 export async function readAvatarImage(bot: { workspaceRoot: string }, image: unknown) {

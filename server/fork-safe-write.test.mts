@@ -1,0 +1,166 @@
+// fork: a bot owns its folder and can put links in it. The gateway writes there too (bot.json, its
+// memory, its favicon, its harness configs), and none of those writes may land outside the folder.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { mergeJsonFile } from "./adopted-bots.mts";
+import { ensureBotFavicon, renderBotAvatar } from "./bot-avatar.mts";
+import { removeInside, writeInside } from "./fork-safe-write.mts";
+import { createMainBotRegistry } from "./main-bot.mts";
+import { revisionOf, saveMemoryFile } from "./memory.mts";
+
+const UNTOUCHED = "not the gateway's file\n";
+
+/** A bots folder with one bot, and a folder outside it holding a file the bot must not get written. */
+async function setup(t: TestContext) {
+  const root = await mkdtemp(path.join(tmpdir(), "fork-safe-write-"));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const botsRoot = path.join(root, "bots");
+  const bot = path.join(botsRoot, "alpha");
+  const outside = path.join(root, "outside");
+  await mkdir(path.join(bot, ".bot"), { recursive: true });
+  await mkdir(outside, { recursive: true });
+  const meta = { name: "Alpha", shape: "sphere", color: "teal", createdAt: "2026-01-01T00:00:00Z" };
+  await writeFile(path.join(bot, ".bot", "bot.json"), JSON.stringify(meta));
+  const target = path.join(outside, "target.txt");
+  await writeFile(target, UNTOUCHED);
+  return { botsRoot, bot, outside, target, meta };
+}
+
+test("saving a bot never writes through the temp-file link it planted", async (t) => {
+  const { botsRoot, bot, target } = await setup(t);
+  await symlink(target, path.join(bot, ".bot", "bot.json.tmp"));
+  const registry = createMainBotRegistry({ botsRoot });
+  await registry.save("alpha", { label: "Renamed" }).catch(() => {});
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+});
+
+test("saving a bot never writes into a folder its .bot link points to", async (t) => {
+  const { botsRoot, bot, outside, meta } = await setup(t);
+  await rm(path.join(bot, ".bot"), { recursive: true });
+  await writeFile(path.join(outside, "bot.json"), JSON.stringify(meta));
+  await symlink(outside, path.join(bot, ".bot"));
+  const registry = createMainBotRegistry({ botsRoot });
+  await registry.save("alpha", { label: "Renamed" }).catch(() => {});
+  assert.equal(JSON.parse(await readFile(path.join(outside, "bot.json"), "utf8")).label, undefined);
+});
+
+test("saving the Memory tab never writes into a folder its memory link points to", async (t) => {
+  const { botsRoot, bot, outside } = await setup(t);
+  const outsideMemory = path.join(outside, "MEMORY.md");
+  await writeFile(outsideMemory, UNTOUCHED);
+  await symlink(outside, path.join(bot, "memory"));
+  const sharedFile = path.join(botsRoot, ".botapp", "shared-memory.md");
+  await saveMemoryFile({
+    botDir: bot,
+    sharedFile,
+    scope: "bot",
+    text: "planted",
+    expectedRevision: revisionOf(UNTOUCHED),
+  }).catch(() => {});
+  assert.equal(await readFile(outsideMemory, "utf8"), UNTOUCHED);
+});
+
+test("the favicon is never written through a link at its path", async (t) => {
+  const { bot, target } = await setup(t);
+  const look = { shape: "sphere", color: "teal" };
+  const revision = createHash("sha256").update(renderBotAvatar(look)).digest("hex").slice(0, 12);
+  await symlink(target, path.join(bot, ".bot", `avatar-${revision}.svg`));
+  await ensureBotFavicon({ ...look, workspaceRoot: bot }).catch(() => {});
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+});
+
+test("an adopted project's merged config is never written through a planted temp-file link", async (t) => {
+  const { bot, target } = await setup(t);
+  await symlink(target, path.join(bot, ".mcp.json.tmp"));
+  await mergeJsonFile(
+    path.join(bot, ".mcp.json"),
+    { "mcpServers.bot": { url: "http://127.0.0.1/mcp/bot" } },
+    { path: ".mcp.json", mode: "created" },
+  ).catch(() => {});
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+  assert.equal(existsSync(path.join(bot, ".mcp.json.tmp")), true, "the planted link is left alone");
+});
+
+test("an adopted project's merged config is never written into a folder its link points to", async (t) => {
+  const { bot, outside } = await setup(t);
+  await symlink(outside, path.join(bot, ".claude"));
+  const write = mergeJsonFile(
+    path.join(bot, ".claude", "settings.local.json"),
+    { enableAllProjectMcpServers: true },
+    { path: ".claude/settings.local.json", mode: "created" },
+    bot,
+  );
+  await assert.rejects(write, { code: "EUNSAFEPATH" });
+  assert.equal(existsSync(path.join(outside, "settings.local.json")), false);
+});
+
+test("writeInside makes the missing folders, replaces the file whole and keeps its mode", async (t) => {
+  const { bot } = await setup(t);
+  const file = path.join(bot, ".codex", "config.toml");
+  await writeInside(bot, file, "first\n", 0o600);
+  await writeInside(bot, file, "second\n");
+  assert.equal(await readFile(file, "utf8"), "second\n");
+  if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test("writeInside refuses a link at the file, a linked folder and a path outside the root", async (t) => {
+  const { bot, outside, target } = await setup(t);
+  await symlink(target, path.join(bot, "AGENTS.md"));
+  await assert.rejects(writeInside(bot, path.join(bot, "AGENTS.md"), "x"), { code: "EUNSAFEPATH" });
+  await symlink(outside, path.join(bot, "memory"));
+  await assert.rejects(writeInside(bot, path.join(bot, "memory", "MEMORY.md"), "x"), { code: "EUNSAFEPATH" });
+  await assert.rejects(writeInside(bot, path.join(bot, "..", "escape.txt"), "x"), { code: "EUNSAFEPATH" });
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+  assert.equal(existsSync(path.join(outside, "MEMORY.md")), false);
+});
+
+test("writeInside refuses a root the bot swapped for a link", async (t) => {
+  const { bot, outside } = await setup(t);
+  await rm(bot, { recursive: true });
+  await mkdir(path.join(outside, ".bot"), { recursive: true });
+  await symlink(outside, bot);
+  await assert.rejects(writeInside(bot, path.join(bot, ".bot", "bot.json"), "{}"), { code: "EUNSAFEPATH" });
+  assert.equal(existsSync(path.join(outside, ".bot", "bot.json")), false);
+});
+
+test("writeInside still writes when the root sits under a linked folder", async (t) => {
+  const { botsRoot, bot } = await setup(t);
+  // Like macOS's /var -> /private/var, or a symlinked ~/code: a link above the root is the user's, not the bot's.
+  const alias = path.join(path.dirname(botsRoot), "bots-alias");
+  await symlink(botsRoot, alias);
+  await writeInside(path.join(alias, "alpha"), path.join(alias, "alpha", ".bot", "note.md"), "kept\n");
+  assert.equal(await readFile(path.join(bot, ".bot", "note.md"), "utf8"), "kept\n");
+});
+
+test("removeInside removes a link itself, never what it points to, and refuses a linked folder or root", async (t) => {
+  const { botsRoot, bot, outside, target } = await setup(t);
+  await symlink(target, path.join(bot, "AGENTS.md"));
+  await symlink(outside, path.join(bot, ".claude"));
+  await removeInside(bot, path.join(bot, "AGENTS.md"));
+  assert.equal(existsSync(path.join(bot, "AGENTS.md")), false);
+  await removeInside(bot, path.join(bot, ".claude"), "tree");
+  assert.equal(existsSync(path.join(bot, ".claude")), false);
+  await symlink(outside, path.join(bot, ".claude"));
+  await assert.rejects(removeInside(bot, path.join(bot, ".claude", "target.txt")), { code: "EUNSAFEPATH" });
+  const alias = path.join(botsRoot, "alias");
+  await symlink(outside, alias);
+  await assert.rejects(removeInside(alias, path.join(alias, "target.txt")), { code: "EUNSAFEPATH" });
+  await assert.rejects(removeInside(bot, path.join(outside, "target.txt")), { code: "EUNSAFEPATH" });
+  assert.equal(await readFile(target, "utf8"), UNTOUCHED);
+  await removeInside(bot, path.join(bot, "missing", "file"));
+});
+
+test("removeInside removes an empty folder only, and a whole tree", async (t) => {
+  const { bot } = await setup(t);
+  await mkdir(path.join(bot, ".codex", "deep"), { recursive: true });
+  await removeInside(bot, path.join(bot, ".codex"), "empty folder");
+  assert.equal(existsSync(path.join(bot, ".codex", "deep")), true);
+  await removeInside(bot, path.join(bot, ".codex"), "tree");
+  assert.equal(existsSync(path.join(bot, ".codex")), false);
+  await removeInside(bot, path.join(bot, ".codex"), "empty folder");
+});

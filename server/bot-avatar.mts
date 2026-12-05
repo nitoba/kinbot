@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseHTML } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
 import { avatarInk, colorHex, NAMED_COLORS } from "../shared/avatar-color.mts";
 import { cutoutEyes } from "./avatar-eyes.mts";
+import { writeInside } from "./fork-safe-write.mts"; // fork
 import { decorateT3Avatar } from "./avatar-t3.mts";
 import { avatarImageFile } from "./avatar-images.mts";
 import { Character } from "./character.mts";
@@ -82,8 +83,7 @@ export async function ensureBotFavicon(bot: AvatarBot & { workspaceRoot: string;
     if (error.code !== "ENOENT") throw error;
     return null;
   }) !== svg) {
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, svg);
+    await writeInside(bot.workspaceRoot, file, svg); // fork: never through a link the Bot planted
   }
   return relativePath;
 }

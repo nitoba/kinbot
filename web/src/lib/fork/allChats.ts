@@ -361,3 +361,71 @@ export function previewMessages(
     })),
   };
 }
+
+export type ChatResult = {
+  threadId: string;
+  projectId: string;
+  title: string;
+  /** A chat of the page (a main or tagged chat), as opposed to any other thread a bot has. */
+  chat: boolean;
+  archived: boolean;
+  at: string | null;
+  /** How many messages matched. Zero when only the title did. */
+  count: number;
+  titleMatch: boolean;
+  snippets: string[];
+  messageId?: string;
+};
+
+type AnyThread = { id: string; projectId: string; title: string; archivedAt: string | null; updatedAt: string };
+
+/**
+ * The chats ⌘K lists for a query: those whose title matches (first, newest first), then the chats T3 found text in, in
+ * T3's order. A thread that isn't one of the page's chats (a routine, a side chat) still shows when T3 found text in it,
+ * as it did before, but it never matches by title.
+ */
+export function chatResults(
+  rows: readonly AllChatRow[],
+  threads: Readonly<Record<string, AnyThread>>,
+  hits: readonly ChatHit[],
+  query: string,
+): ChatResult[] {
+  const byThread = new Map(rows.map((row) => [row.threadId, row]));
+  const results = new Map<string, ChatResult>();
+  for (const row of rows.toSorted((a, b) => b.at.localeCompare(a.at))) {
+    if (titleMatches(row.title, query)) {
+      results.set(row.threadId, {
+        threadId: row.threadId,
+        projectId: threads[row.threadId]?.projectId ?? "",
+        title: row.title,
+        chat: true,
+        archived: row.archived,
+        at: row.at,
+        count: 0,
+        titleMatch: true,
+        snippets: [],
+      });
+    }
+  }
+  for (const hit of hits) {
+    const row = byThread.get(hit.threadId);
+    const thread = threads[hit.threadId];
+    const known = results.get(hit.threadId);
+    const result: ChatResult = known ?? {
+      threadId: hit.threadId,
+      projectId: hit.projectId,
+      title: row?.title ?? thread?.title ?? "Conversation",
+      chat: !!row,
+      archived: row?.archived ?? !!thread?.archivedAt,
+      at: row?.at ?? thread?.updatedAt ?? null,
+      count: 0,
+      titleMatch: false,
+      snippets: [],
+    };
+    result.count = hit.count;
+    result.snippets = hit.matches.map((match) => match.snippet);
+    result.messageId = hit.matches.find((match) => match.messageId)?.messageId;
+    results.set(hit.threadId, result);
+  }
+  return [...results.values()];
+}

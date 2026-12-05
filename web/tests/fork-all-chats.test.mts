@@ -7,6 +7,7 @@ import {
   applyFilters,
   bulkPlan,
   bulkSummary,
+  chatResults,
   DEFAULT_FILTERS,
   freezeLayout,
   groupRows,
@@ -309,4 +310,41 @@ test("the preview shows the last messages of the chat, oldest first, and says ho
     ],
   });
   assert.equal(previewMessages(items, 1).messages[0]!.id, "i3");
+});
+
+test("⌘K lists chats whose title matches first, then chats with matching messages, archived ones marked", () => {
+  const all = Object.fromEntries(
+    Object.entries(world).map(([id, t]) => [id, t as ChatShell & { archivedAt: string | null }]),
+  );
+  const hits = foldHits([
+    { threadId: "old", projectId: "p-atlas", snippet: "Raised the pool to 20", messageId: "m1" },
+    { threadId: "old", projectId: "p-atlas", snippet: "pool stays at 20" },
+    { threadId: "routine", projectId: "p-atlas", snippet: "the pool is healthy" },
+  ]);
+  const results = chatResults(rows, all, hits, "pool");
+  assert.deepEqual(
+    results.map((r) => [r.title, r.chat, r.archived, r.count, r.titleMatch]),
+    [
+      ["Black Friday", true, true, 2, false],
+      ["Daily digest", false, false, 1, false],
+    ],
+    "a routine still shows when T3 found text in it, but isn't a chat",
+  );
+  assert.equal(results[0]!.messageId, "m1");
+  const byTitle = chatResults(rows, all, [], "monitor");
+  assert.deepEqual(
+    byTitle.map((r) => [r.title, r.count, r.titleMatch]),
+    [["Choose a monitor", 0, true]],
+  );
+  const both = chatResults(
+    rows,
+    all,
+    foldHits([{ threadId: "monitor", projectId: "p-atlas", snippet: "27-inch monitor" }]),
+    "monitor",
+  );
+  assert.deepEqual(
+    both.map((r) => [r.title, r.count, r.titleMatch]),
+    [["Choose a monitor", 1, true]],
+    "one row per chat",
+  );
 });

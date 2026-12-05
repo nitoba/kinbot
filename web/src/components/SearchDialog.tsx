@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { FileText, Grid2x2Plus, Clock, MessageSquareText, Search, Sparkles, X } from "lucide-react";
+import { FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
-import { botReferenceKey, navigateSearchHit, openBotMap, openDialog, openProjects, saveSettings, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store";
-import { t3 } from "../lib/t3";
+import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openBotMap, openDialog, openProjects, saveSettings, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store";
+import { allChatRows, chatResults, type ChatResult } from "../lib/fork/allChats"; // fork
+import { foldHits, MESSAGE_LIMIT, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
+import { Highlight } from "./fork/Highlight"; // fork
+import { createChat } from "../lib/fork/chatActions"; // fork
+import { t3Search } from "../lib/fork/useChatSearch"; // fork
+import { ChatDetail, ChatMeta, FileDetail, GroupHeading, SearchFooter } from "./fork/SearchResultParts"; // fork
 import { executorApi, type ExecutorApp } from "../lib/executor";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
@@ -18,11 +23,15 @@ type MessageMatch = { threadId: string; projectId: string; snippet: string; mess
 type Result =
   | { kind: "bot"; key: string; bot: Bot; detail: string }
   | { kind: "room"; key: string; room: RoomSummary; detail: string }
-  | { kind: "message"; key: string; bot: Bot; detail: string; threadId: string; messageId?: string }
-  | { kind: "file"; key: string; bot: Bot; title: string; detail: string; path: string }
+  | { kind: "message"; key: string; bot: Bot; detail: string; threadId: string; messageId?: string; chat: ChatResult } // fork: a chat, with its match count and excerpts
+  | { kind: "file"; key: string; bot: Bot; title: string; detail: string; path: string; line?: { number: number; text: string } | null }
   | { kind: "app"; key: string; title: string; detail: string }
   | { kind: "routine"; key: string; bot: Bot; title: string; detail: string }
   | { kind: "action"; key: string; title: string; detail: string; run: () => void };
+
+// fork: the heading a result sits under.
+const GROUPS = { bot: "Bots", room: "Rooms", message: "Chats", routine: "Routines", file: "Files", app: "Apps", action: "Actions" } as const;
+const groupOf = (result: Result) => GROUPS[result.kind];
 
 export function SearchDialog() {
   const bots = useApp((s) => s.bots);
@@ -30,6 +39,8 @@ export function SearchDialog() {
   const historicalBots = useApp((s) => s.historicalBots);
   const previews = useApp((s) => s.previews);
   const tasks = useApp((s) => s.tasks);
+  const threads = useApp((s) => s.threads); // fork
+  const archivedThreads = useApp((s) => s.archivedThreads); // fork
   const [session] = useState(() => useApp.getState().searchSession);
   const [q, setQ] = useState(session.query);
   const [i, setI] = useState(session.index);
@@ -53,23 +64,13 @@ export function SearchDialog() {
       setLoading(true);
       const failures: string[] = [];
       const jobs: Promise<void>[] = [];
-      if (filter === "All" || filter === "Messages") jobs.push(t3.call<{ matches: MessageMatch[] }>("orchestration.searchThreads", { query: needle.slice(0, 200), limit: 50 }).then((r) => { if (current) setMatches(r.matches); }).catch((error: Error) => { failures.push(`Messages: ${error.message}`); }));
-      if (filter === "All" || filter === "Files") jobs.push((async () => {
-        const found: Extract<Result, { kind: "file" }>[] = [];
-        const workspaces = Object.values(bots); let next = 0;
-        // Bound concurrent searches; do not send one unbounded RPC burst per Bot.
-        await Promise.all(Array.from({ length: Math.min(3, workspaces.length) }, async () => {
-          while (current && next < workspaces.length) {
-            const bot = workspaces[next++];
-            try {
-              const result = await t3.call<{ entries: { path: string; kind: string }[]; truncated: boolean }>("projects.searchEntries", { cwd: bot.workspaceRoot, query: needle.slice(0, 200), limit: 20, kind: "file" });
-              for (const entry of result.entries) found.push({ kind: "file", key: `file:${bot.slug}:${entry.path}`, bot, title: entry.path.split("/").at(-1) ?? entry.path, detail: `${bot.name} · ${entry.path}`, path: entry.path });
-              if (result.truncated) failures.push(`${bot.name}: more file results are available; narrow your search.`);
-            } catch (error) { failures.push(`${bot.name} files: ${error instanceof Error ? error.message : "Search unavailable"}`); }
-          }
-        }));
-        if (current) setFiles(found);
-      })());
+      // fork: the same search source as the All chats page (lib/fork/chatSearch): one T3 search for message text.
+      if (filter === "All" || filter === "Messages") jobs.push(searchMessages(t3Search, needle).then((r) => { if (current) setMatches(r.matches); failures.push(...r.failures.map((failure) => `Messages: ${failure.message}`)); }));
+      // fork: file names and the lines inside files, a few bots at a time, a failing bot named and never fatal.
+      if (filter === "All" || filter === "Files") jobs.push(searchFiles(t3Search, Object.values(bots), needle).then((r) => {
+        failures.push(...r.failures.map((failure) => `${bots[failure.botSlug ?? ""]?.name ?? "Files"}: ${failure.message}`));
+        if (current) setFiles(r.files.flatMap((hit) => { const bot = bots[hit.botSlug]; return bot ? [{ kind: "file" as const, key: `file:${bot.slug}:${hit.path}`, bot, title: hit.path.split("/").at(-1) ?? hit.path, detail: `${bot.name} · ${hit.path}`, path: hit.path, line: hit.line }] : []; }));
+      }));
       if (filter === "All" || filter === "Apps") jobs.push(executorApi.status().then((r) => { if (current) setApps(r.connections); if (r.error) failures.push(`Apps: ${r.error}`); }).catch((error: Error) => { failures.push(`Apps: ${error.message}`); }));
       await Promise.all(jobs);
       if (current) { setErrors(failures); setLoading(false); }
@@ -96,9 +97,13 @@ export function SearchDialog() {
       }
     }
     if (filter === "All" || filter === "Messages") {
-      for (const match of matches) {
-        const bot = byThread.get(match.threadId) ?? byProject.get(match.projectId);
-        if (bot) found.push({ kind: "message", key: `message:${match.threadId}:${match.messageId ?? match.snippet}`, bot, detail: match.snippet, threadId: match.threadId, messageId: match.messageId });
+      // fork: one result per chat, titles included, with the number of matches and the excerpts (not one per message).
+      if (needle.length >= MIN_MESSAGE_QUERY) {
+        const rows = allChatRows(Object.values(bots).filter((bot) => !bot.hidden && bot.projectId), { ...archivedThreads, ...threads });
+        for (const chat of chatResults(rows, { ...archivedThreads, ...threads }, foldHits(matches), needle)) {
+          const bot = byThread.get(chat.threadId) ?? byProject.get(chat.projectId) ?? Object.values(bots).find((candidate) => rows.some((row) => row.threadId === chat.threadId && row.slug === candidate.slug));
+          if (bot) found.push({ kind: "message", key: `message:${chat.threadId}`, bot, detail: chat.snippets[0] ?? "", threadId: chat.threadId, messageId: chat.messageId, chat });
+        }
       }
     }
     if (filter === "All" || filter === "Routines") {
@@ -110,8 +115,10 @@ export function SearchDialog() {
     if (filter === "All" || filter === "Files") found.push(...files);
     if (filter === "All" || filter === "Apps") for (const app of apps) if (matching(app.name)) found.push({ kind: "app", key: `app:${app.id}`, title: app.name, detail: app.status === "connected" || app.status === "ready" ? "Installed app" : "Connection needed" });
     if (filter === "All" && needle) {
+      const chatBot = bots[useApp.getState().selected ?? ""] ?? Object.values(bots).find((bot) => bot.primary); // fork: where "New chat" starts
       const actions: Array<{ id: string; title: string; detail: string; run: () => void }> = [
         { id: "new-bot", title: "Create New Bot", detail: "Action · New Bot dialog", run: () => openDialog("new-bot") },
+        ...(chatBot?.projectId ? [{ id: "new-chat", title: `New chat with ${chatBot.name}`, detail: "Action · New chat", run: () => { openDialog(null); void createChat(chatBot).catch((error: Error) => toast(error.message)); } }] : []), // fork
         { id: "projects", title: "Open Projects Board", detail: "Action · Projects page", run: () => { openDialog(null); openProjects(); } },
         { id: "map", title: "Open Bot Map", detail: "Action · Bot Map", run: () => { openDialog(null); openBotMap(); } },
         { id: "settings", title: "Open Settings", detail: "Action · Settings", run: () => openDialog("settings") },
@@ -122,8 +129,9 @@ export function SearchDialog() {
       }
     }
     return found;
-  }, [bots, rooms, historicalBots, previews, tasks, matches, files, apps, filter, needle]);
+  }, [bots, rooms, historicalBots, previews, tasks, matches, files, apps, filter, needle, threads, archivedThreads]);
 
+  useEffect(() => { void loadArchivedThreads(); }, []); // fork: archived chats are searched by title too
   useEffect(() => { if (q !== session.query || filter !== session.filter) setI(0); }, [q, filter, session]);
   const restoreScroll = useRef(true);
   useEffect(() => {
@@ -142,7 +150,8 @@ export function SearchDialog() {
     if (result.kind === "file") { setResource(result); return; }
     if (result.kind === "app") { openDialog("connect-apps"); return; }
     if (result.kind === "room") { showRoom(result.room.id); return; }
-    if (result.kind === "message") void navigateSearchHit(result.bot, { threadId: result.threadId, messageId: result.messageId, query: needle }).catch((error: Error) => toast(error.message));
+    if (result.kind === "message" && result.chat.count === 0) selectThread(result.bot, result.threadId, true); // fork: a title match has no message to find
+    else if (result.kind === "message") void navigateSearchHit(result.bot, { threadId: result.threadId, messageId: result.messageId, query: needle }).catch((error: Error) => toast(error.message));
     else if (result.bot.mainThreadId) { selectThread(result.bot, result.bot.mainThreadId, true); if (result.kind === "routine") useApp.setState({ detailsOpen: true, detailsTab: "details" }); }
   };
   return (
@@ -178,17 +187,22 @@ export function SearchDialog() {
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">Searching…</p>}
         {errors.length > 0 && <p role="alert" className="px-3 py-2 text-[12px] text-muted">{errors.slice(0, 3).join(" ")}</p>}
         {!loading && results.length === 0 && <div className="grid h-full min-h-[120px] place-content-center justify-items-center gap-3 py-8 text-center text-[15px] text-muted"><Search size={28} aria-hidden="true" />No matches</div>}
+        {/* fork: results come in groups (Chats, Files, Actions, ...), a chat shows its match count and the excerpt lit up */}
         {results.map((r, idx) => (
-          <button key={r.key} role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>
+          <Fragment key={r.key}>
+          {(idx === 0 || groupOf(results[idx - 1]!) !== groupOf(r)) && <GroupHeading label={groupOf(r)} />}
+          <button role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>
             {r.kind === "room" ? <GroupAvatar members={r.room.members} size={30} /> : r.kind === "action" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Sparkles size={16} /></span> : r.kind === "app" || r.kind === "file" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">{r.kind === "file" ? <FileText size={16}/> : <Grid2x2Plus size={16}/>}</span> : r.kind === "routine" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Clock size={16} /></span> : <Avatar shape={r.bot.shape} color={r.bot.color} picture={r.bot.avatarImage} size={30} />}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px]">{r.kind === "room" ? r.room.name : "title" in r ? r.title : r.bot.name}</span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">{r.kind === "message" && <MessageSquareText size={13} className="shrink-0" />}<span className="min-w-0 truncate">{r.detail}</span></span>
+              <span className="block truncate text-[14px]">{r.kind === "room" ? r.room.name : r.kind === "message" ? <Highlight text={r.chat.title} query={needle} /> : "title" in r ? r.title : r.bot.name}</span>
+              <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">{r.kind === "message" ? <ChatDetail chat={r.chat} bot={r.bot.name} query={needle} /> : r.kind === "file" ? <FileDetail file={{ path: r.path, line: r.line }} bot={r.bot.name} query={needle} /> : <span className="min-w-0 truncate">{r.detail}</span>}</span>
             </span>
-            <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "message" ? "Message" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : r.kind === "action" ? "Action" : "Routine"}</span>
+            {r.kind === "message" ? <ChatMeta chat={r.chat} capped={matches.length >= MESSAGE_LIMIT} /> : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : r.kind === "action" ? "Action" : "Routine"}</span>}
           </button>
+          </Fragment>
         ))}
       </div>
+      <SearchFooter scope={`Searching ${Object.values(bots).length} ${Object.values(bots).length === 1 ? "bot" : "bots"}, their chats and files`} />{/* fork */}
       {resource && <WorkspaceResourceViewer resource={resource.bot.mainThreadId ? { _tag: "workspace-file", threadId: resource.bot.mainThreadId, path: resource.path } : null} title={resource.title} onClose={() => setResource(null)} />}
     </Modal>
   );

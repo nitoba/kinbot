@@ -1468,3 +1468,23 @@ test('a T3 project whose folder is a link is never offered or adopted', { timeou
     assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
   } finally { await fixture.close(); }
 });
+
+// fork: the adoption guard compares real paths, so a link above a project's folder can't hide that the folder
+// holds the Bots folder or the data folder, or that it is a Bot's own folder.
+test('a T3 project reached through a linked folder is judged by its real path', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  try {
+    const ids = ['project-via-link-home', 'project-via-link-data', 'project-via-link-bot'];
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200);
+    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id).filter((id) => ids.includes(id as string)), []);
+    for (const projectId of ids) {
+      const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId, name: 'Sneaky Keeper' });
+      assert.equal(adopted.status, 409, `${projectId}: ${JSON.stringify(adopted.body)}`);
+    }
+    assert.equal(existsSync(path.join(fixture.root, '.bot')), false, 'nothing is written in the folder that holds the Bots folder');
+    assert.equal(existsSync(path.join(fixture.root, 'home', '.bot')), false, 'nothing is written in the folder that holds the data folder');
+    const registry = await readFile(path.join(fixture.root, 'bots', '.botapp', 'adopted.json'), 'utf8').catch(() => '{"bots":[]}');
+    assert.deepEqual(JSON.parse(registry).bots, []);
+  } finally { await fixture.close(); }
+});

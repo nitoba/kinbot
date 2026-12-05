@@ -141,6 +141,13 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     };
     mkdirSync(path.join(root, 'projects', 'plain'), { recursive: true });
     link('plain', path.join(root, 'projects', 'plain'));
+    // fork: and projects reached through a linked parent folder, whose own folder isn't a link: only the real
+    // path shows that they hold the Bots folder, hold the data folder, or sit inside a Bot's folder.
+    link('up', path.dirname(root));
+    const viaLink = path.join(root, 'links', 'up', path.basename(root));
+    for (const [id, folder] of [['home', ''], ['data', 'home'], ['bot', path.join('bots', 'alpha')]]) {
+      projects.push({ id: `project-via-link-${id}`, title: `Via link ${id}`, workspaceRoot: path.join(viaLink, folder), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    }
     for (const [id, title] of [['thread-app-1', 'Fix the sample login form'], ['thread-app-2', 'Sample release notes']]) {
       threads.push({ ...makeThread('alpha'), id, projectId: 'project-app', title, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } });
     }

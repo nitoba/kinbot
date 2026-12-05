@@ -19,6 +19,7 @@ const bundle = await buildOnce({
           ? `export { useApp } from ${file("../src/store.ts")};
              export { loadThreadFamily } from ${file("../src/store/threadsSlice.ts")};
              export { t3 } from ${file("../src/lib/t3.ts")};
+             export { sendMessage, flushPendingOutbox } from ${file("../src/store/threadsSlice.ts")};
              export { createChat, setThreadArchived } from ${file("../src/lib/fork/chatActions.ts")};
              export { setAccessLevel, needsConfirmation } from ${file("../src/lib/fork/accessActions.ts")};`
           : undefined,
@@ -30,38 +31,74 @@ const bundle = await buildOnce({
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} } as unknown as Storage;
-const { useApp, loadThreadFamily, t3, createChat, setThreadArchived, setAccessLevel, needsConfirmation } = await import(
-  `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
-);
+const {
+  useApp,
+  loadThreadFamily,
+  t3,
+  createChat,
+  setThreadArchived,
+  setAccessLevel,
+  needsConfirmation,
+  sendMessage,
+  flushPendingOutbox,
+} = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const atlas = { slug: "atlas", name: "Atlas", projectId: "p-atlas", mainThreadId: "main", accessLevel: "ask-first" };
 let events: string[];
 let gateway: { status: number; body: unknown };
 let gatewayBodies: unknown[];
+/** What the gateway answers to a chat creation, in turn (the last one repeats); `fetch` failing is `"lost"`. */
+let creations: Array<{ status: number; body: unknown } | "lost">;
+let creationBodies: Array<{ threadId?: string }>;
+let messages: Array<{ threadId: string; messageId: string; mode: string | undefined }>;
+let dispatchFails: boolean;
 
 beforeEach(() => {
   mock.restoreAll();
   events = [];
   gateway = { status: 200, body: { ok: true } };
   gatewayBodies = [];
+  creations = [];
+  creationBodies = [];
+  messages = [];
+  dispatchFails = false;
   useApp.setState({
     bots: { atlas },
-    threads: {},
+    threads: {
+      main: { id: "main", projectId: "p-atlas", runtimeMode: "approval-required" },
+      chat: { id: "chat", projectId: "p-atlas", tags: ["kinbot:chat"], runtimeMode: "approval-required" },
+      // The user's own T3 conversation in the bot's project: not the bot's.
+      mine: { id: "mine", projectId: "p-atlas", tags: [], runtimeMode: "full-access" },
+    },
+    connection: "open",
+    offline: false,
     archivedThreads: {
       old: { id: "old", projectId: "p-atlas", archivedAt: "2026-01-01T00:00:00Z", tags: ["kinbot:chat"] },
       // A thread of the same project that is not one of Kinbot's chats (an adopted bot's own T3 conversation).
       plain: { id: "plain", projectId: "p-atlas", archivedAt: "2026-01-01T00:00:00Z", tags: [] },
+      // The bot's main conversation, archived.
+      "old-main": { id: "old-main", projectId: "p-atlas", archivedAt: "2026-01-01T00:00:00Z" },
     },
     selectedThreadId: null,
     settings: { autoReview: true },
   });
-  mock.method(t3, "dispatch", async (command: { type: string; threadId: string }) => {
+  mock.method(t3, "dispatch", async (command: { type: string; threadId: string; messageId?: string }) => {
     events.push(`t3:${command.type}`);
+    if (command.type === "message.dispatch") {
+      messages.push({
+        threadId: command.threadId,
+        messageId: command.messageId!,
+        mode: useApp.getState().threads[command.threadId]?.runtimeMode,
+      });
+      if (dispatchFails) throw new Error("T3 down");
+    }
     return { sequence: 1 };
   });
   mock.method(t3, "call", async (tag: string, payload: { threadId: string }) => {
     if (tag === "orchestration.getThreadProjection") {
-      const reopened = events.includes("gateway:POST /chats/old/reopen") || events.includes("t3:thread.unarchive");
+      const reopened =
+        events.some((event) => event.startsWith("gateway:POST /chats/") && event.endsWith("/reopen")) ||
+        events.includes("t3:thread.unarchive");
       return {
         thread: { id: payload.threadId, projectId: "p-atlas", archivedAt: reopened ? null : "2026-01-01T00:00:00Z" },
       };
@@ -70,10 +107,24 @@ beforeEach(() => {
   });
   mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
-    const match = /^\/api\/bots\/atlas(\/access|\/chats(?:\/[^/]+\/reopen)?)$/.exec(url);
+    const match = /^\/api\/bots\/atlas(\/access|\/chats(?:\/[^/]+\/(?:reopen|ensure))?)$/.exec(url);
     if (!match) return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     events.push(`gateway:${method} ${match[1]}`);
     if (init.body) gatewayBodies.push(JSON.parse(String(init.body)));
+    if (match[1] === "/chats" && creations.length) {
+      creationBodies.push(JSON.parse(String(init.body)));
+      const answer = creations.length > 1 ? creations.shift()! : creations[0];
+      if (answer === "lost") throw new TypeError("network error");
+      return Response.json(answer.body, { status: answer.status });
+    }
+    if (match[1].endsWith("/ensure") && gateway.status === 200) {
+      // The gateway repaired the thread: T3's shell stream now shows the bot's mode.
+      const threadId = match[1].split("/")[2];
+      useApp.setState((state) => ({
+        threads: { ...state.threads, [threadId]: { ...state.threads[threadId], runtimeMode: "approval-required" } },
+      }));
+      return Response.json({ ok: true, runtimeMode: "approval-required" });
+    }
     if (gateway.status === 200 && match[1] === "/chats") {
       // The shell stream brings the new thread, as T3 does once the gateway created it.
       useApp.setState((state) => ({
@@ -108,7 +159,12 @@ test("a new chat is made by the gateway alone, then opened; this page writes no 
     ["gateway:POST /chats", "t3:thread.visit"],
     "the gateway call, then only the visit that opening a chat always sends: no create, no tag, no mode from here",
   );
-  assert.deepEqual(gatewayBodies, [{ modelSelection: null }]);
+  assert.equal(gatewayBodies.length, 1);
+  assert.deepEqual(
+    Object.keys(gatewayBodies[0] as object).toSorted(),
+    ["modelSelection", "threadId"],
+    "the id the page chose rides along",
+  );
   assert.equal(useApp.getState().selectedThreadId, "new-chat");
 });
 
@@ -132,6 +188,13 @@ test("a reopened chat whose mode can't be set stays archived and the failure sur
   assert.ok(useApp.getState().archivedThreads.old, "still archived here");
 });
 
+test("the bot's main conversation is reopened by the gateway too, never unarchived from the sidebar directly", async () => {
+  useApp.setState({ bots: { atlas: { ...atlas, mainThreadId: "old-main" } } });
+  await setThreadArchived("old-main", false);
+  assert.deepEqual(events, ["gateway:POST /chats/old-main/reopen"], "mode first, then unarchive, both by the gateway");
+  assert.equal(useApp.getState().archivedThreads["old-main"], undefined);
+});
+
 test("a thread that isn't one of Kinbot's chats is unarchived as before, with no mode change", async () => {
   await setThreadArchived("plain", false);
   assert.deepEqual(events, ["t3:thread.unarchive"]);
@@ -149,4 +212,96 @@ test("a family fetch says whether it worked, and never throws", async () => {
     throw new Error("T3 down");
   });
   assert.equal(await loadThreadFamily("other"), false);
+});
+
+test("a chat creation whose answer was lost is retried under the same id, until the gateway answers for good", async () => {
+  creations = ["lost", { status: 201, body: { threadId: "new-chat" } }];
+  await assert.rejects(createChat(atlas), /network error/);
+  useApp.setState((state) => ({
+    threads: { ...state.threads, "new-chat": { id: "new-chat", projectId: "p-atlas", tags: ["kinbot:chat"] } },
+  }));
+  assert.equal(await createChat(atlas), "new-chat");
+  assert.equal(creationBodies.length, 2);
+  assert.ok(creationBodies[0].threadId, "the page picked the id before it asked");
+  assert.equal(creationBodies[1].threadId, creationBodies[0].threadId, "the retry named the same chat");
+  creations = [{ status: 201, body: { threadId: "new-chat" } }];
+  await createChat(atlas);
+  assert.notEqual(creationBodies[2].threadId, creationBodies[0].threadId, "a finished creation is not reused");
+});
+
+test("a chat creation the gateway named in its error is retried under that id, and a refusal starts over", async () => {
+  creations = [{ status: 502, body: { error: "T3 refused", threadId: "server-picked-id" } }];
+  await assert.rejects(createChat(atlas), /T3 refused/);
+  creations = [{ status: 400, body: { error: "threadId must be 8 to 64 letters, digits or dashes." } }];
+  await assert.rejects(createChat(atlas), /must be 8 to 64/);
+  assert.equal(creationBodies[1].threadId, "server-picked-id", "the id from the error was sent back");
+  await assert.rejects(createChat(atlas), /must be 8 to 64/);
+  assert.notEqual(creationBodies[2].threadId, "server-picked-id", "a 4xx made nothing: the next try is a new chat");
+});
+
+test("a message to a thread whose mode drifted waits for the gateway to repair it, then goes out under its own id", async () => {
+  useApp.setState((state) => ({
+    threads: { ...state.threads, main: { ...state.threads.main, runtimeMode: "full-access" } },
+  }));
+  await sendMessage("atlas", "hello", [], "main", "message-1");
+  assert.deepEqual(events, ["gateway:POST /chats/main/ensure", "t3:message.dispatch"], "repair first, then the send");
+  assert.deepEqual(messages, [{ threadId: "main", messageId: "message-1", mode: "approval-required" }]);
+});
+
+test("a message to a chat at the bot's mode is sent without asking the gateway", async () => {
+  await sendMessage("atlas", "hello", [], "main", "message-1");
+  await sendMessage("atlas", "hello", [], "chat", "message-2");
+  assert.deepEqual(events, ["t3:message.dispatch", "t3:message.dispatch"]);
+});
+
+test("a drifted chat is repaired first too, and a thread that isn't the bot's is never touched", async () => {
+  useApp.setState((state) => ({
+    threads: { ...state.threads, chat: { ...state.threads.chat, runtimeMode: "auto" } },
+  }));
+  await sendMessage("atlas", "hello", [], "chat", "message-1");
+  await sendMessage("atlas", "hello", [], "mine", "message-2"); // full-access, the user's own thread in atlas's project
+  assert.deepEqual(events, ["gateway:POST /chats/chat/ensure", "t3:message.dispatch", "t3:message.dispatch"]);
+});
+
+test("when the gateway can't repair the thread nothing is sent, and the retry sends the same message id", async () => {
+  useApp.setState((state) => ({
+    threads: { ...state.threads, main: { ...state.threads.main, runtimeMode: "full-access" } },
+  }));
+  gateway = { status: 502, body: { error: "T3 refused" } };
+  await assert.rejects(
+    sendMessage("atlas", "hello", [], "main", "message-1"),
+    /isn't applied to this chat yet.*T3 refused/,
+  );
+  assert.deepEqual(events, ["gateway:POST /chats/main/ensure"], "no message.dispatch");
+  assert.deepEqual(messages, []);
+  gateway = { status: 200, body: { ok: true } };
+  await sendMessage("atlas", "hello", [], "main", "message-1");
+  assert.deepEqual(messages, [{ threadId: "main", messageId: "message-1", mode: "approval-required" }]);
+});
+
+test("a message queued while offline is repaired first when the outbox flushes, and stays queued when it can't be", async () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: globalThis }); // toast schedules its own dismissal
+  useApp.setState((state) => ({
+    offline: true,
+    threads: { ...state.threads, main: { ...state.threads.main, runtimeMode: "full-access" } },
+  }));
+  await sendMessage("atlas", "later", [], "main", "queued-1");
+  assert.deepEqual(events, [], "offline: nothing went anywhere");
+  useApp.setState({ offline: false });
+  gateway = { status: 502, body: { error: "T3 refused" } };
+  assert.equal(await flushPendingOutbox(), 0);
+  assert.deepEqual(messages, [], "not sent at the wrong mode");
+  assert.match(String(useApp.getState().toast ?? ""), /isn't applied to this chat yet/);
+  assert.ok(store.get("threebot.outbox.v1")?.includes("queued-1"), "still queued, with its id");
+  gateway = { status: 200, body: { ok: true } };
+  assert.equal(await flushPendingOutbox(), 1);
+  assert.deepEqual(messages, [{ threadId: "main", messageId: "queued-1", mode: "approval-required" }]);
+  assert.equal(store.get("threebot.outbox.v1"), undefined);
 });

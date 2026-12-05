@@ -4,6 +4,8 @@
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import type { Bot } from "../types.ts";
 
+export const botsOf = (bots: Record<string, Bot>) => Object.values(bots);
+
 /** The bot whose project a thread is in. */
 export function botOfProject(bots: Record<string, Bot>, projectId: string | undefined) {
   return projectId ? Object.values(bots).find((bot) => bot.projectId === projectId) : undefined;

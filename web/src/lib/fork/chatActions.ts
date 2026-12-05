@@ -4,7 +4,7 @@ import { archiveThread, selectThread, useApp } from "../../store";
 import { forgetThreadCopy, reconcileThread, threadArrives } from "../../store/threadsSlice";
 import { api } from "../api";
 import { chatModelSelection } from "../routines";
-import { t3, threadTarget } from "../t3";
+import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
 import { botOfProject } from "./access";
 import { isBotChat } from "./chats";
@@ -16,10 +16,32 @@ import { isBotChat } from "./chats";
  */
 export async function createChat(bot: Bot) {
   if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
-  const { threadId } = await api.createBotChat(bot.slug, chatModelSelection(bot));
+  const threadId = await createChatOnce(bot);
   if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
   selectThread(bot, threadId);
   return threadId;
+}
+
+/**
+ * The id a chat creation was asked under, kept until the gateway answers for good. A creation whose answer was lost may
+ * have made the thread; asking again under the same id finishes that thread instead of making a second one.
+ */
+const creating = new Map<string, string>();
+
+async function createChatOnce(bot: Bot) {
+  const asked = creating.get(bot.slug) ?? uuid();
+  creating.set(bot.slug, asked);
+  try {
+    const { threadId } = await api.createBotChat(bot.slug, chatModelSelection(bot), asked);
+    creating.delete(bot.slug);
+    return threadId;
+  } catch (error) {
+    const { status, threadId } = error as { status?: number; threadId?: string };
+    // A refusal (4xx) made nothing, so the next try starts over. Anything else may have made the thread.
+    if (status !== undefined && status >= 400 && status < 500) creating.delete(bot.slug);
+    else if (threadId) creating.set(bot.slug, threadId);
+    throw error;
+  }
 }
 
 export async function renameChat(threadId: string, title: string) {
@@ -33,7 +55,7 @@ export async function pinChat(threadId: string, pinned: boolean) {
 }
 
 /**
- * Archive or reopen a thread. A bot's own chat is reopened by the gateway, which sets the bot's access level on it
+ * Archive or reopen a thread. A bot's own chat, main conversation included, is reopened by the gateway, which sets the bot's access level on it
  * before it unarchives it (a failed write leaves it archived, never live at the wrong level). Any other thread, such as
  * the user's own T3 conversation in an adopted bot's project, is archived and unarchived as it always was.
  */
@@ -42,7 +64,9 @@ export async function setThreadArchived(threadId: string, archived: boolean) {
   const state = useApp.getState();
   const thread = state.archivedThreads[threadId] ?? state.threads[threadId];
   const bot = botOfProject(state.bots, thread?.projectId);
-  if (!bot || !thread || !isBotChat(bot, thread)) return archiveThread(threadId, archived);
+  // The bot's main conversation is reopened by the gateway too: it is the bot's, and it is the one a bot works in.
+  if (!bot || !thread || !(thread.id === bot.mainThreadId || isBotChat(bot, thread)))
+    return archiveThread(threadId, archived);
   await api.reopenBotChat(bot.slug, threadId);
   await reconcileThread(threadId);
 }

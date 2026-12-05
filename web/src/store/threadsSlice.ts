@@ -13,6 +13,7 @@ import {
 } from "../lib/t3";
 import { forgetRecords, readView, ROOM_VIEW_BYTES, writeView } from "../lib/threadCache";
 import { agentStatus, isProjectEnrichment } from "../lib/threadFamily";
+import { AccessNotApplied, ensureAccessBeforeSend } from "../lib/fork/sendAccess"; // fork
 import type { Bot, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
@@ -568,6 +569,7 @@ export async function sendMessage(slug: string, text: string, attachments: Attac
 }
 
 async function dispatchMessage(threadId: string, text: string, attachments: Attachment[], messageId: string, fresh: boolean) {
+  await ensureAccessBeforeSend(threadId); // fork: a thread whose mode drifted from its bot's level is repaired first; if it can't be, nothing is sent
   const effort = get().threads[threadId]?.modelSelection?.options?.find((o) => o.id === "effort")?.value;
   const body = effort === "ultrathink" && text && !/^ultrathink:/i.test(text) ? `Ultrathink: ${text}` : text;
   await threadClient(threadId).dispatch({
@@ -580,7 +582,7 @@ async function dispatchMessage(threadId: string, text: string, attachments: Atta
 
 export async function flushPendingOutbox() {
   if (get().connection !== "open" || get().offline || navigator.onLine === false) return 0;
-  return flushOutbox((entry) => dispatchMessage(entry.threadId, entry.text, entry.attachments, entry.id, entry.fresh));
+  return flushOutbox((entry) => dispatchMessage(entry.threadId, entry.text, entry.attachments, entry.id, entry.fresh).catch((error) => { if (error instanceof AccessNotApplied) toast(error.message); throw error; })); // fork: a held message says why
 }
 
 export async function interrupt(threadId: string) {

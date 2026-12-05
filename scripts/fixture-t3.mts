@@ -250,8 +250,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: (items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
-  const fail = (ws: FixtureSocket, id: string, message: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
-    exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error: { message } }] } }));
+  const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
+    exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error: { message, ...(tag ? { _tag: tag } : {}) } }] } }));
   const publish = () => {
     for (const [ws, subs] of subscriptions) for (const [id, sub] of subs) {
       if (sub.tag === 'orchestration.subscribeShell') chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(sub.omitIdleSubagents) });
@@ -430,7 +430,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         }
         if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? [] }); }
         if (tag === 'orchestration.getThreadProjection') {
-          if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread');
+          // fork: T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
+          if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread', 'ProjectionStoreThreadNotFoundError');
           return exit(ws, id, projection(payload.threadId));
         }
         if (tag === 'orchestration.subscribeThread') {

@@ -403,7 +403,10 @@ test("⌘K keeps a hit in a routine out of Chats: it comes after the chats, unde
   assert.match(results[0], /Production server/, "the chat comes first");
   assert.match(results[1], /Daily digest/, "the routine's message after it");
   const text = dialog.textContent;
-  assert.ok(text.lastIndexOf("Messages") > text.indexOf("Production server"), "under its own Messages heading, past the filter chip");
+  assert.ok(
+    text.lastIndexOf("Messages") > text.indexOf("Production server"),
+    "under its own Messages heading, past the filter chip",
+  );
   useApp.setState({ dialog: null });
 });
 

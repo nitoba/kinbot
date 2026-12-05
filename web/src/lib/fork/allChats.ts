@@ -261,12 +261,9 @@ export function subtitle(
   search: { query: string; results: number; chats: number; archived: boolean; capped?: boolean } | null,
 ) {
   if (search) {
-    // T3 stops at its message limit: then the total is a floor, said once here rather than on every chat.
-    const count = search.capped
-      ? `${search.results}+ results`
-      : `${search.results} ${search.results === 1 ? "result" : "results"}`;
-    const results = `${count} in ${chats(search.chats)}`;
-    return `${results} · archived ${search.archived ? "included" : "not searched"}`;
+    const results = `${search.results} ${search.results === 1 ? "result" : "results"} in ${chats(search.chats)}`;
+    // T3 stops at its message limit: the counts shown stay exact, and the subtitle says there may be more.
+    return `${results} · archived ${search.archived ? "included" : "not searched"}${search.capped ? " · more may match" : ""}`;
   }
   const open = rows.filter((row) => !row.archived).length;
   const bots = new Set(rows.map((row) => row.slug)).size;

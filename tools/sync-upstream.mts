@@ -4,7 +4,8 @@
 // way. It never pushes and never touches main; open the PR yourself after `bun run check`.
 //   bun tools/sync-upstream.mts [vX.Y.Z]
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -31,15 +32,41 @@ export function newestTag(tags: string[]) {
     .at(-1);
 }
 
-function keepOurVersion(file: string) {
-  const ours = JSON.parse(git(["show", `HEAD:${file}`]).out).version as string;
-  const merged = readFileSync(path.join(root, file), "utf8");
-  if (merged.includes("<<<<<<<")) {
-    git(["checkout", "--theirs", "--", file]);
+/**
+ * Kinbot's package file with Threebot's changes merged in. The three sides are merged with every version pinned to
+ * Kinbot's, so the version line never conflicts and nothing else Kinbot changed (scripts, dependencies) is dropped.
+ */
+export function mergeKeepingVersion(ours: string, base: string, theirs: string) {
+  const version = JSON.parse(ours).version as string;
+  const pin = (text: string) => text.replace(/"version": "[^"]+"/, `"version": "${version}"`);
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-sync-"));
+  try {
+    const files = Object.entries({ ours, base, theirs }).map(([name, text]) => {
+      const file = path.join(dir, name);
+      writeFileSync(file, pin(text));
+      return file;
+    });
+    const labels = ["-L", "Kinbot", "-L", "base", "-L", "Threebot"];
+    const merged = spawnSync("git", ["merge-file", "-p", ...labels, ...files], { encoding: "utf8" });
+    // merge-file exits with the number of conflicts, or above 127 when it failed.
+    if (merged.status === null || merged.status > 127) throw new Error(`git merge-file failed:\n${merged.stderr}`);
+    return { text: merged.stdout, clean: merged.status === 0 };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  const text = readFileSync(path.join(root, file), "utf8").replace(/"version": "[^"]+"/, `"version": "${ours}"`);
+}
+
+function keepOurVersion(file: string, tag: string) {
+  const show = (rev: string) => {
+    const result = spawnSync("git", ["show", `${rev}:${file}`], { cwd: root, encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`git show ${rev}:${file} failed:\n${result.stderr}`);
+    return result.stdout;
+  };
+  const base = git(["merge-base", "HEAD", tag]).out;
+  const { text, clean } = mergeKeepingVersion(show("HEAD"), show(base), show(tag));
   writeFileSync(path.join(root, file), text);
-  git(["add", file]);
+  // A real conflict keeps its markers and stays unmerged, so the script lists it below.
+  if (clean) git(["add", file]);
 }
 
 if (import.meta.main) {
@@ -56,7 +83,7 @@ if (import.meta.main) {
   git(["switch", "-c", branch, "main"]);
   const merge = git(["merge", "--no-ff", "--no-commit", tag], true);
   for (const lock of LOCKS) if (existsSync(path.join(root, lock))) git(["rm", "-q", "--force", lock], true);
-  for (const file of PACKAGES) keepOurVersion(file);
+  for (const file of PACKAGES) keepOurVersion(file, tag);
   for (const dir of ["web", "server"]) spawnSync("bun", ["install"], { cwd: path.join(root, dir), stdio: "inherit" });
   git(["add", "web/bun.lock", "server/bun.lock"]);
   const sha = git(["rev-list", "-n", "1", tag]).out;

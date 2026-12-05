@@ -34,6 +34,7 @@ import { createEnvironmentRouter, environmentPath, type EnvironmentTarget } from
 import { createThreadLinkResolver } from "./thread-link.mts";
 import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLink } from "./machines.mts";
 import { createOutageAlerts, remoteThreads, type BotWork } from "./machine-alerts.mts";
+import { createAlertPost } from "./fork-alert-post.mts"; // fork
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
@@ -2033,15 +2034,8 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
 }
 const outageAlerts = createOutageAlerts({
   file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
-  post: async (mainThreadId, text, messageId = randomUUID()) => { // fork: a retried alert keeps its message id
-    const send = async () => (await withTimeout(t3rpc(), 10000, "T3 timed out")).dispatch({
-      type: "message.dispatch", threadId: mainThreadId, messageId, text, attachments: [],
-      createdBy: "agent", creationSource: "server", dispatchMode: { type: "queue_after_active" },
-    }, { timeoutMs: 15000 }); // fork: the send has no queue deadline, so the client bounds it (and drops the pending entry)
-    // fork: an alert goes to a bot's main thread, so it gets the bot's mode first, in the same turn of the bot's queue.
-    const owner = (await listBots()).find((bot) => bot.mainThreadId === mainThreadId);
-    return owner ? accessReconciler.withThreadAccess(owner.slug, mainThreadId, send) : send();
-  },
+  // fork: the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
+  post: createAlertPost({ connect: () => withTimeout(t3rpc(), 10000, "T3 timed out"), bots: listBots, withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }),
 });
 /** The Bots whose main threads have tasks still running on a machine. Throws after the rest if any couldn't be read, so they're tried again. */
 async function botWorkOn(environmentId: string): Promise<BotWork[]> {
@@ -2152,6 +2146,7 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
+  onShell: (event) => accessReconciler.noticeShell(event), // fork: a Kinbot thread whose mode was changed in T3 Code is put back
 });
 pushNotifier.start();
 

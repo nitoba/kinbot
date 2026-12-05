@@ -34,23 +34,37 @@ export function botOfThread(state: ReturnType<typeof get>, threadId: string): Bo
 /**
  * Before a send: when the thread belongs to a bot, the gateway puts it at the bot's mode
  * (`POST /api/bots/:slug/chats/:threadId/ensure`). A live send asks only when the thread's mode differs from the bot's
- * effective one; a `replay` (an outbox entry) always asks. Resolves when the thread is at the bot's mode; rejects otherwise.
+ * effective one; a `replay` (an outbox entry) always asks, and for a thread this device hasn't loaded it asks the gateway
+ * by the thread's id alone (`POST /api/access/threads/:threadId/ensure`), since only the gateway knows whose it is.
+ * Resolves when the thread is at its bot's mode, or is no bot's; rejects otherwise.
  */
 export async function ensureAccessBeforeSend(threadId: string, { replay = false }: { replay?: boolean } = {}) {
   if (threadTarget(threadId).environmentId) return; // another machine's threads aren't this gateway's bots'
   const state = get();
   const bot = botOfThread(state, threadId);
-  if (!bot) return;
+  if (!bot) {
+    if (replay && !state.threads[threadId]) {
+      await ensureOrHold("The", () => api.ensureThreadAccess(threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)));
+    }
+    return;
+  }
   const shown = state.threads[threadId]?.runtimeMode;
   // T3's shell always carries the mode; a thread this device hasn't got a shell for has nothing to compare.
   if (!replay && (!shown || shown === runtimeMode(state, bot))) return;
+  // Bounded: the bot's queue can be busy (a slow room send), and a held message must not stall the outbox.
+  await ensureOrHold(`${bot.name}'s`, () =>
+    api.ensureBotThread(bot.slug, threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS)),
+  );
+}
+
+/** The gateway's ensure, or an `AccessNotApplied` that holds the message back. */
+async function ensureOrHold(whose: string, ensure: () => Promise<unknown>) {
   try {
-    // Bounded: the bot's queue can be busy (a slow room send), and a held message must not stall the outbox.
-    await api.ensureBotThread(bot.slug, threadId, AbortSignal.timeout(ENSURE_TIMEOUT_MS));
+    await ensure();
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new AccessNotApplied(
-      `${bot.name}'s access level isn't applied to this chat yet, so the message wasn't sent. ${why}`,
+      `${whose} access level isn't applied to this chat yet, so the message wasn't sent. ${why}`,
     );
   }
 }

@@ -335,12 +335,12 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         });
         if (withAccess) {
           // fork: the bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
-          const runtimeMode = await withAccess(member.slug, member.threadId, async (mode) => {
+          await withAccess(member.slug, member.threadId, async (mode) => {
             if (state.abort) throw new StoppedError();
+            // fork: stored inside the queue turn, so a level change after a slow send isn't overwritten by this older mode.
+            if (member.runtimeMode !== mode) await rooms.setMember(room.id, member.slug, { runtimeMode: mode }).catch(() => {});
             await dispatchMessage();
-            return mode;
           });
-          if (member.runtimeMode !== runtimeMode) await rooms.setMember(room.id, member.slug, { runtimeMode }).catch(() => {});
         } else await dispatchMessage();
         // Accepted: the flag is spent, so a later message continues this new session.
         if (member.fresh === true) {

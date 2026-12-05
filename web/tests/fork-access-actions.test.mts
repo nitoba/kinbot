@@ -112,6 +112,13 @@ beforeEach(() => {
   });
   mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
+    const byId = /^\/api\/access\/threads\/([^/]+)\/ensure$/.exec(url);
+    if (byId) {
+      // The gateway finds the thread's bot itself: "far" is one of atlas's chats this device hasn't loaded.
+      events.push(`gateway:${method} /threads/${byId[1]}/ensure`);
+      if (refusedEnsures.has(byId[1])) return Response.json({ error: "T3 refused" }, { status: 502 });
+      return Response.json({ ok: true, runtimeMode: byId[1] === "far" ? "approval-required" : null });
+    }
     const match = /^\/api\/bots\/atlas(\/access|\/chats(?:\/[^/]+\/(?:reopen|ensure))?)$/.exec(url);
     if (!match) return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     events.push(`gateway:${method} ${match[1]}`);
@@ -366,6 +373,33 @@ test("a replayed message always asks the gateway first, even when the cached lev
   useApp.setState({ offline: false });
   assert.equal(await flushPendingOutbox(), 1);
   assert.deepEqual(events, ["t3:message.dispatch"]);
+});
+
+test("a replayed message to a chat this device hasn't loaded still asks the gateway, which knows whose it is", async () => {
+  const store = useOutboxStorage();
+  useApp.setState({ offline: true });
+  await sendMessage("atlas", "later", [], "far", "far-1");
+  await sendMessage("atlas", "later", [], "elsewhere", "elsewhere-1");
+  useApp.setState({ offline: false });
+  refusedEnsures = new Set(["far"]);
+  assert.equal(await flushPendingOutbox(), 1, "the thread no bot owns went out");
+  assert.deepEqual(
+    messages.map((message) => message.messageId),
+    ["elsewhere-1"],
+    "the bot's chat wasn't sent before the gateway put it at the bot's level",
+  );
+  assert.deepEqual(queued(store), ["far-1"], "held, with its id");
+  refusedEnsures = new Set();
+  assert.equal(await flushPendingOutbox(), 1);
+  assert.deepEqual(
+    events.filter((event) => event.startsWith("gateway:")),
+    ["gateway:POST /threads/far/ensure", "gateway:POST /threads/elsewhere/ensure", "gateway:POST /threads/far/ensure"],
+  );
+  assert.deepEqual(
+    messages.map((message) => message.messageId),
+    ["elsewhere-1", "far-1"],
+  );
+  assert.deepEqual(queued(store), []);
 });
 
 test("a held outbox entry doesn't block other threads, keeps its place and id, and is sent once after the repair works", async () => {

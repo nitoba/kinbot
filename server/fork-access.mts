@@ -139,6 +139,13 @@ type ThreadRef = {
   lineage?: BotChatThread["lineage"];
 };
 type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
+/** What T3's shell stream sends (`orchestration.subscribeShell`): a snapshot, then one event per changed thread. */
+type ShellEvent = {
+  kind: string;
+  snapshot?: { threads?: ThreadRef[] } | null;
+  thread?: ThreadRef | null;
+  threadId?: string;
+};
 type RoomRef = {
   id: string;
   members: Array<{ slug: string; threadId: string | null; runtimeMode?: string | null }>;
@@ -174,11 +181,13 @@ const chatFailed = (error: unknown, threadId: string) =>
   );
 
 /**
- * Puts a bot's saved access mode on one thread, then runs `send` before the bot's queue is released. Resolves with
- * what `send` resolves with; rejects, without running `send`, when T3 did not acknowledge the mode.
- * `send` runs inside the bot's queue and has no deadline of its own: a slow send is a slow send, not a lost one (a room
- * dispatch that outlasts a limit would be recorded as failed and its reply lost). It must not call back into the
- * reconciler for the same bot: it would wait for a turn that can't start until it ends.
+ * Puts a bot's saved access mode on one thread, then runs `send` in the bot's queue. Resolves with what `send` resolves
+ * with; rejects, without running `send`, when T3 did not acknowledge the mode.
+ * `send` has no deadline of its own: a slow send is a slow send, not a lost one (a room dispatch that outlasts a limit
+ * would be recorded as failed and its reply lost). The queue waits for it as long as an access call may take; past that
+ * the bot's other work goes on, its own thread included. A mode write that lands before T3 takes a late send is the
+ * bot's level at that moment, so the send still runs at the bot's current level.
+ * It must not call back into the reconciler for the same bot: it would wait for a turn that can't start until it ends.
  */
 export type WithThreadAccess = <T>(
   slug: string,
@@ -210,14 +219,17 @@ export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Pro
  * the saved level and the global setting again inside that queue, so the last change wins.
  *
  * The level is enforced at the moment of use, not after:
- * - `withThreadAccess` sets one thread's mode, waits for T3's acknowledgement and runs a send before the queue is
- *   released. A server send (a brief, a room message, an alert) goes through it, so nothing reaches a thread at a mode
- *   the bot's level doesn't allow, and a settings save can't land between the check and the send.
+ * - `withThreadAccess` sets one thread's mode, waits for T3's acknowledgement and runs a send in the same queue turn.
+ *   A server send (a brief, a room message, an alert) goes through it, so nothing reaches a thread at a mode the bot's
+ *   level doesn't allow, and a settings save can't land between the check and the send. A send T3 is slow to answer
+ *   holds the queue for one access call's limit at most.
  * - `createChat` creates the thread at the resolved mode, and `reopenChat` sets the mode before it unarchives.
  *   `ensureChat` is the same write for a thread the app is about to send to.
  * - `reconcileAll` brings every thread Kinbot owns to the level: after a level change, a settings save,
  *   and at startup and every reconnect. They never touch what isn't Kinbot's: an adopted bot's project also holds the
  *   user's own T3 conversations.
+ * - `noticeShell` watches T3's shell: a thread Kinbot owns whose mode is changed in T3 Code is put back at its bot's
+ *   level, in the bot's queue.
  * - A bot whose level did not reach T3 is `pending` until a run does, and the gateway retries it with backoff.
  */
 export function createAccessReconciler({
@@ -417,11 +429,11 @@ export function createAccessReconciler({
   }
 
   /**
-   * Inside the bot's queue: the mode, acknowledged by T3, then `work` before the queue is released. A change to the
-   * global default is saved outside the queue, so the level is read again after the acknowledgement; if it moved
-   * meanwhile the new mode is written and acknowledged too, and `work` never runs at a mode that was already replaced.
+   * Inside the bot's queue: the mode, acknowledged by T3. A change to the global default is saved outside the queue, so
+   * the level is read again after the acknowledgement; if it moved meanwhile the new mode is written and acknowledged
+   * too, and the caller never sends at a mode that was already replaced.
    */
-  async function applyThenSend<T>(slug: string, threadId: string, work: (runtimeMode: string) => Promise<T>) {
+  async function applyMode(slug: string, threadId: string) {
     let runtimeMode = await modeFor(slug);
     for (let writes = 1; ; writes += 1) {
       try {
@@ -435,11 +447,97 @@ export function createAccessReconciler({
       if (writes >= 3) throw httpError("The access level kept changing, so nothing was sent. Try again.", 409);
       runtimeMode = latest;
     }
-    // No deadline: the send finishes (or fails) on its own, and the queue is released when it settles.
-    return work(runtimeMode);
+    return runtimeMode;
   }
-  const withThreadAccess: WithThreadAccess = (slug, threadId, work) =>
-    serial(slug, () => applyThenSend(slug, threadId, work));
+  /** Runs `send` once its thread is at the bot's mode. The queue waits for it at most `callTimeoutMs`. */
+  const withThreadAccess: WithThreadAccess = <T,>(
+    slug: string,
+    threadId: string,
+    work: (runtimeMode: string) => Promise<T>,
+  ) => {
+    let sending!: Promise<T>;
+    return serial(slug, async () => {
+      sending = work(await applyMode(slug, threadId));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        sending.catch(() => {}),
+        new Promise((resolve) => (timer = setTimeout(resolve, callTimeoutMs))),
+      ]);
+      clearTimeout(timer);
+    }).then(() => sending);
+  };
+  /**
+   * The mode T3's shell last showed per thread. Only a change from it is looked at, so a write of the mode a thread
+   * already shows (the gateway's own, seen again) never triggers another.
+   */
+  const shownModes = new Map<string, string>();
+  const repairing = new Set<string>();
+  /** The bot whose main thread, tagged chat or room thread this is. */
+  async function ownerOf(drifted: ThreadRef) {
+    const all = await bots();
+    const bot = all.find((candidate) => candidate.mainThreadId === drifted.id || isTaggedBotChat(candidate, drifted));
+    if (bot) return bot.slug;
+    for (const room of await rooms.list()) {
+      const member = room.members.find((candidate) => candidate.threadId === drifted.id);
+      if (member) return member.slug;
+    }
+    return undefined;
+  }
+  /** A thread's mode changed in T3 away from its bot's: the bot's mode is written again, in the bot's queue. */
+  async function repairDrift(drifted: ThreadRef) {
+    if (repairing.has(drifted.id)) return;
+    repairing.add(drifted.id);
+    let slug: string | undefined;
+    try {
+      slug = await ownerOf(drifted);
+      const owner = slug;
+      if (!owner) return;
+      await serial(owner, async () => {
+        const runtimeMode = await modeFor(owner);
+        // Read in the queue: a level change or a repair before this one may already have put it back, and a thread the
+        // shell no longer shows (archived or removed meanwhile) gets its mode when it is reopened.
+        const shown = shownModes.get(drifted.id);
+        if (shown === undefined || shown === runtimeMode) return;
+        await send({ type: "thread.runtime-mode.set", threadId: drifted.id, runtimeMode });
+      });
+    } catch (error) {
+      if (slug) markPending(slug);
+      log(`[access] couldn't put ${drifted.id} back at its bot's level: ${(error as Error)?.message ?? error}`);
+    } finally {
+      repairing.delete(drifted.id);
+    }
+  }
+  function noticeShell(event: ShellEvent) {
+    if (event.kind === "thread.removed" && event.threadId) {
+      shownModes.delete(event.threadId);
+      return;
+    }
+    const snapshot = event.kind === "snapshot";
+    const changed = snapshot
+      ? (event.snapshot?.threads ?? [])
+      : event.kind === "thread.updated" && event.thread
+        ? [event.thread]
+        : [];
+    // A full snapshot is every thread T3 has: one removed while the stream was down is forgotten here.
+    if (snapshot) {
+      const live = new Set(changed.map((candidate) => candidate.id));
+      for (const id of shownModes.keys()) if (!live.has(id)) shownModes.delete(id);
+    }
+    for (const drifted of changed) {
+      const mode = drifted.runtimeMode;
+      if (!drifted.id || !mode) continue;
+      const before = shownModes.get(drifted.id);
+      shownModes.set(drifted.id, mode);
+      // A first snapshot is the reconcile's to fix (it runs on every connection); after that only a change is looked at.
+      if (before === mode || (snapshot && before === undefined) || drifted.archivedAt) continue;
+      void repairDrift(drifted);
+    }
+  }
+  const ensureChat = (slug: string, threadId: string) =>
+    serial(slug, async () => {
+      await ownedChat(slug, threadId);
+      return applyMode(slug, threadId);
+    });
 
   return {
     /**
@@ -471,11 +569,20 @@ export function createAccessReconciler({
      * Puts a thread of the bot at its saved mode and resolves with that mode once T3 acknowledged it. The app calls
      * this before it sends to a thread whose mode it saw drift. Only the bot's main thread and chats qualify.
      */
-    ensureChat: (slug: string, threadId: string) =>
-      serial(slug, async () => {
-        await ownedChat(slug, threadId);
-        return applyThenSend(slug, threadId, async (runtimeMode) => runtimeMode);
-      }),
+    ensureChat,
+    /**
+     * `ensureChat` for a thread named by its id alone (the app replays a message to a chat it hasn't loaded): the bot
+     * whose main thread or chat it is, else null when it is no bot's. Ownership is checked again in the bot's queue.
+     */
+    ensureThread: async (threadId: string): Promise<string | null> => {
+      const all = await bots();
+      let owner = all.find((bot) => bot.mainThreadId === threadId);
+      if (!owner) {
+        const found = await lookupThread(threadId);
+        owner = found ? all.find((bot) => isTaggedBotChat(bot, found)) : undefined;
+      }
+      return owner ? ensureChat(owner.slug, threadId) : null;
+    },
     /**
      * A new chat of the bot: created at the mode the saved level gives it now, tagged as a bot chat. `threadId`, when
      * the caller picked one, makes a retry safe: a chat T3 already has under that id is finished (mode, tag), never
@@ -553,7 +660,7 @@ export function createAccessReconciler({
     reopenChat: (slug: string, threadId: string) =>
       serial(slug, async () => {
         const chat = await ownedChat(slug, threadId);
-        await applyThenSend(slug, threadId, async () => {});
+        await applyMode(slug, threadId);
         if (chat.archivedAt) await send({ type: "thread.unarchive", threadId });
       }),
     /** Runs a change to the bot's existence (delete, release) in the bot's queue, then forgets its level. */
@@ -566,6 +673,8 @@ export function createAccessReconciler({
       }),
     /** Startup, a T3 reconnect, a settings save (explicit levels too): every bot, one shell snapshot. */
     reconcileAll,
+    /** Every event of T3's shell stream: a Kinbot thread whose mode was changed in T3 Code is put back. */
+    noticeShell,
     /** The bots whose level has not reached all of their threads yet. */
     pending: () => pending as ReadonlySet<string>,
   };

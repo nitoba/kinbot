@@ -881,7 +881,7 @@ test("a send is not made at a mode a settings save replaced while T3 was acknowl
   assert.deepEqual(w.sent, [], "not sent");
 });
 
-test("a slow send is not cut off: it settles on its own, and the queue is released only then", async (t) => {
+test("a slow send is not cut off, and past the access limit the bot's other work goes on, its own thread included", async (t) => {
   const w = await world(t, { callTimeoutMs: 20 });
   const order: string[] = [];
   const slow = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
@@ -889,10 +889,10 @@ test("a slow send is not cut off: it settles on its own, and the queue is releas
     order.push("slow send done");
     return mode;
   });
-  const next = w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => (order.push("next send"), mode));
+  await w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => (order.push("other thread"), mode));
+  await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => (order.push("same thread"), mode));
   assert.equal(await slow, "auto", "the slow send's own answer, not a timeout");
-  await next;
-  assert.deepEqual(order, ["slow send done", "next send"], "the next task on the slug waited for it");
+  assert.deepEqual(order, ["other thread", "same thread", "slow send done"], "nothing waited for it past the limit");
   const failing = w.reconciler.withThreadAccess("alpha", "main-alpha", async () => {
     throw new Error("send refused");
   });
@@ -1004,7 +1004,7 @@ test("a room message to a member whose mode write fails is not dispatched, and t
   assert.match(alpha.error ?? "", /T3 refused/);
 });
 
-test("a room dispatch slower than the access call limit still records the reply, and a later task on that slug waits for it", async (t) => {
+test("a room dispatch slower than the access call limit still records the reply", async (t) => {
   const w = await world(t, { callTimeoutMs: 25 });
   await w.store.set("alpha", "ask-first");
   const answered = new Map<string, string>();
@@ -1046,14 +1046,7 @@ test("a room dispatch slower than the access call limit still records the reply,
     pollMs: 1,
     withAccess: w.reconciler.withThreadAccess,
   });
-  const started = Date.now();
   await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
-  await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "alpha's message to be taken");
-  let waited = false;
-  const later = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => ((waited = true), mode));
-  await later;
-  assert.ok(Date.now() - started >= 150, "the later task ran after the slow dispatch, not beside it");
-  assert.equal(waited, true);
   const alphaPart = async () => (await w.rooms.get(w.room.id))!.turns[0]?.runs.find((run) => run.slug === "alpha");
   for (let i = 0; i < 500 && (await alphaPart())?.status !== "replied"; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1062,6 +1055,72 @@ test("a room dispatch slower than the access call limit still records the reply,
   assert.equal(part.status, "replied", "the reply was recorded, not lost");
   assert.equal(part.runId, "run-room-alpha", "with its run id");
   await engine.stop(w.room.id);
+});
+
+/** `work`, or "still waiting" when it hasn't settled in a second. */
+const within = <T,>(work: Promise<T>) =>
+  Promise.race([work, new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 1_000))]);
+test("a room send T3 takes late holds the bot's queue only for the access limit, and runs at the bot's level then", async (t) => {
+  const w = await world(t, { callTimeoutMs: 25 });
+  await w.store.set("alpha", "ask-first");
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  let waiting = false;
+  const rpc = {
+    call: async () => ({ thread: { runtimeMode: "approval-required" }, runs: [], turnItems: [] }),
+    dispatch: async (command: { type: string; threadId?: string }) => {
+      // T3 takes the message to alpha's room thread only once the test lets it.
+      if (command.type === "message.dispatch" && command.threadId === "room-alpha") {
+        waiting = true;
+        await answered;
+      }
+      await w.t3(command);
+    },
+  };
+  const engine = createRoomEngine({
+    rooms: w.rooms,
+    rpc,
+    bots: async () => new Map(w.bots.map((candidate) => [candidate.slug, candidate])),
+    defaults: async () => ({ runtimeMode: "auto" }),
+    notify: async () => {},
+    pollMs: 1,
+    withAccess: w.reconciler.withThreadAccess,
+  });
+  t.after(() => {
+    answer();
+    return engine.stop(w.room.id);
+  });
+  const roomWrites = () =>
+    w.commands
+      .filter((command) => command.threadId === "room-alpha" && command.type === "thread.runtime-mode.set")
+      .map((command) => command.runtimeMode);
+  await engine.send(w.room.id, { text: "hello", mentions: ["alpha"] });
+  await waitFor(() => waiting, "alpha's room message to be on its way");
+  assert.equal(
+    await within(w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => mode)),
+    "approval-required",
+    "another thread of the same bot is not held behind the unanswered send",
+  );
+  assert.equal(
+    await within(w.reconciler.withThreadAccess("alpha", "room-alpha", async (mode) => mode)),
+    "approval-required",
+    "nor is the same thread, once the access limit passed",
+  );
+  // A level change while T3 still hasn't taken the message reaches every thread, the waiting one included.
+  await within(w.reconciler.setLevel("alpha", "auto-review"));
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["auto", "auto", "auto"]);
+  assert.ok(!w.pendingSlugs.has("alpha"), "nothing is left pending");
+  assert.deepEqual(roomWrites(), ["approval-required", "approval-required", "auto"], "each write was the level then");
+  answer();
+  await waitFor(() => w.sent.some((message) => message.threadId === "room-alpha"), "T3 to take the late message");
+  assert.equal(
+    w.sent.find((message) => message.threadId === "room-alpha")!.mode,
+    "auto",
+    "the late message runs at the bot's level now",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(roomWrites(), ["approval-required", "approval-required", "auto"], "no older mode follows it");
+  assert.equal(await w.memberMode("alpha"), "auto", "the room still shows the bot's level now");
 });
 
 test("a later speaker is put at its bot's level read when it speaks, not the roster the turn started with", async (t) => {
@@ -1273,6 +1332,38 @@ test("the access route validates, saves, clears with null and 404s an unknown bo
   assert.deepEqual(changed, ["alpha", "alpha"]);
   assert.equal((await callRoute(routes, "GET", "/api/bots/alpha/access")).handled, false);
   assert.equal((await callRoute(routes, "PUT", "/api/bots/alpha")).handled, false);
+});
+
+test("a thread named by its id alone is put at the mode of the bot that owns it; any other thread is answered as no bot's", async (t) => {
+  const w = await world(t);
+  await w.store.set("alpha", "ask-first");
+  const routes = createAccessRoutes({
+    reconciler: w.reconciler,
+    send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
+    readBody: async () => ({}),
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  const ensure = (threadId: string) => callRoute(routes, "POST", `/api/access/threads/${threadId}/ensure`);
+  for (const [threadId, runtimeMode] of [
+    ["chat-alpha", "approval-required"],
+    ["main-alpha", "approval-required"],
+    ["chat-beta", "auto"],
+  ] as const) {
+    const { handled, res } = await ensure(threadId);
+    assert.equal(handled, true, threadId);
+    assert.deepEqual([res.status, res.body], [200, { ok: true, runtimeMode }], threadId);
+  }
+  assert.deepEqual(w.modes(["chat-alpha", "main-alpha", "chat-beta"]), [
+    "approval-required",
+    "approval-required",
+    "auto",
+  ]);
+  for (const threadId of ["user-alpha", "side-alpha", "step-alpha", "no-such-thread"]) {
+    const { res } = await ensure(threadId);
+    assert.deepEqual([res.status, res.body], [200, { ok: true, runtimeMode: null }], `${threadId} is no bot's`);
+  }
+  assert.deepEqual(w.modes(["user-alpha", "side-alpha", "step-alpha"]), ["full-access", "full-access", "full-access"]);
 });
 
 // Handlers reject with an error carrying a status; the gateway turns it into the response.
@@ -1782,3 +1873,32 @@ const waitFor = async (check: () => boolean, label: string) => {
   }
   throw new Error(`timed out waiting for ${label}`);
 };
+
+test("a Kinbot thread whose mode is changed in T3 Code is put back from the shell stream, once, and nothing else is", async (t) => {
+  const w = await world(t);
+  await w.reconciler.setLevel("alpha", "ask-first");
+  const shell = (threadIds: string[]) =>
+    w.threads.filter((thread) => threadIds.includes(thread.id)).map((thread) => ({ ...thread }));
+  const watched = ["main-alpha", "chat-alpha", "room-alpha", "user-alpha", "side-alpha"];
+  w.reconciler.noticeShell({ kind: "snapshot", snapshot: { threads: shell(watched) } });
+  const writes = () => w.commands.filter((command) => command.type === "thread.runtime-mode.set").length;
+  const before = writes();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(writes(), before, "a connection's first snapshot is left to the reconcile");
+  // The user switches threads in T3 Code: three of alpha's, then their own and a side chat.
+  for (const id of watched) w.threads.find((thread) => thread.id === id)!.runtimeMode = "full-access";
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  await waitFor(
+    () => w.modes(["main-alpha", "chat-alpha", "room-alpha"]).every((mode) => mode === "approval-required"),
+    "alpha's threads to be put back",
+  );
+  assert.deepEqual(w.modes(["user-alpha", "side-alpha"]), ["full-access", "full-access"], "not the bot's: left alone");
+  // T3 reports the gateway's own writes back: the same mode as the bot's, so nothing more is written.
+  const repaired = writes();
+  assert.equal(repaired, before + 3);
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  for (const thread of shell(watched)) w.reconciler.noticeShell({ kind: "thread.updated", thread });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(writes(), repaired, "no loop");
+  assert.equal(w.pendingSlugs.has("alpha"), false);
+});

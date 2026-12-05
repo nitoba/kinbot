@@ -41,6 +41,6 @@ export function createAlertPost({
         { timeoutMs },
       );
     const owner = (await bots()).find((bot) => bot.mainThreadId === mainThreadId);
-    return owner ? withThreadAccess(owner.slug, mainThreadId, send, { messageId }) : send();
+    return owner ? withThreadAccess(owner.slug, mainThreadId, send) : send();
   };
 }

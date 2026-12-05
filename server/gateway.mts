@@ -213,7 +213,7 @@ const roomEngine = createRoomEngine({
     });
   },
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send, options) => accessReconciler.withThreadAccess(slug, threadId, send, options), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
@@ -1329,7 +1329,6 @@ const accessReconciler = createAccessReconciler({
   settings: settingsOrDefaults,
   threads: () => shellThreads(false),
   thread: async (threadId, options) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
-  sentMessageIds: async (threadId, options) => ((await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, options))?.turnItems ?? []).flatMap((item: { type?: string; messageId?: string }) => (item.type === "user_message" && item.messageId ? [item.messageId] : [])), // fork: a send whose answer was lost is confirmed by its message
   rooms,
   dispatch: async (command, options) => (await t3rpc()).dispatch(command, options), // fork: same
   pending: accessPending,
@@ -1372,7 +1371,7 @@ const roomRoutes = createRoomRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send, options) => accessReconciler.withThreadAccess(slug, threadId, send, options), // fork
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {
@@ -2032,7 +2031,7 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
 const outageAlerts = createOutageAlerts({
   file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
   // fork: the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
-  post: createAlertPost({ connect: () => withTimeout(t3rpc(), 10000, "T3 timed out"), bots: listBots, withThreadAccess: (slug, threadId, send, options) => accessReconciler.withThreadAccess(slug, threadId, send, options) }),
+  post: createAlertPost({ connect: () => withTimeout(t3rpc(), 10000, "T3 timed out"), bots: listBots, withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }),
 });
 /** The Bots whose main threads have tasks still running on a machine. Throws after the rest if any couldn't be read, so they're tried again. */
 async function botWorkOn(environmentId: string): Promise<BotWork[]> {
@@ -2083,7 +2082,7 @@ function codingWorkPatch(value: unknown): CodingWork | null {
   return { preferred: machine(work.preferred), fallback: machine(work.fallback) };
 }
 
-const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, withAccess: (slug, threadId, send, options) => accessReconciler.withThreadAccess(slug, threadId, send, options) }); // fork
+const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
 
 // T3 settles a thread after a week idle; the threads Threebot owns stay active. A new thread is
 // caught within the hour, long before it could settle.

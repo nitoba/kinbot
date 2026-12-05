@@ -113,8 +113,9 @@ export class T3Client {
     }
   }
 
-  /** Unary RPC. */
-  call(tag: string, payload: object = {}): Promise<RpcValue> {
+  /** Unary RPC. `timeoutMs` (fork) bounds this call alone; without it the client's own `timeoutMs` applies, if any. */
+  call(tag: string, payload: object = {}, options: { timeoutMs?: number } = {}): Promise<RpcValue> { // fork: per-call deadline
+    const limit = options.timeoutMs ?? this.timeoutMs; // fork
     // A closed socket drops what is sent without an error, so the answer would never come.
     if (this.ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("socket not open"));
     const id = String(this.nextId++);
@@ -122,12 +123,12 @@ export class T3Client {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const settle = <T,>(fn: (value: T) => void) => (value: T) => { clearTimeout(timer); fn(value); };
       this.pending.set(id, { resolve: settle(resolve), reject: settle(reject) });
-      if (this.timeoutMs) {
+      if (limit) { // fork: `limit` is the per-call deadline, else the client's
         timer = setTimeout(() => {
           // A late answer finds no pending entry and is dropped.
           this.pending.delete(id);
-          reject(new T3TimeoutError(`T3 did not answer ${tag} in ${this.timeoutMs} ms`));
-        }, this.timeoutMs);
+          reject(new T3TimeoutError(`T3 did not answer ${tag} in ${limit} ms`));
+        }, limit);
       }
       this.#send({ _tag: "Request", id, tag, payload, headers: [] });
     });
@@ -154,8 +155,8 @@ export class T3Client {
     };
   }
 
-  dispatch(command: object): Promise<RpcValue> {
-    return this.call("orchestration.dispatchCommand", { commandId: randomUUID(), ...command });
+  dispatch(command: object, options?: { timeoutMs?: number }): Promise<RpcValue> { // fork: per-call deadline
+    return this.call("orchestration.dispatchCommand", { commandId: randomUUID(), ...command }, options);
   }
 }
 

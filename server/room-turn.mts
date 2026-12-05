@@ -339,7 +339,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
             if (state.abort) throw new StoppedError();
             await dispatchMessage();
             return mode;
-          });
+          }, { messageId });
           if (member.runtimeMode !== runtimeMode) await rooms.setMember(room.id, member.slug, { runtimeMode }).catch(() => {});
         } else await dispatchMessage();
         // Accepted: the flag is spent, so a later message continues this new session.

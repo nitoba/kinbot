@@ -170,6 +170,22 @@ export function threadNotFound(error: unknown): boolean {
   return has(error);
 }
 
+/**
+ * T3 answered the call with a failure it raised (every reason of the wire cause is a `Fail`): it did not take the
+ * command. Anything else (a timeout, a dropped connection, a defect) leaves open whether it did.
+ */
+export function t3Refused(error: unknown): boolean {
+  const cause = (error as { cause?: unknown })?.cause;
+  const reasons = Array.isArray(cause) ? cause : ((cause as { failures?: unknown[] })?.failures ?? [cause]);
+  return (
+    reasons.length > 0 &&
+    reasons.every((reason) => {
+      const { _tag } = (reason ?? {}) as { _tag?: unknown };
+      return _tag === "Fail";
+    })
+  );
+}
+
 /** An error that carries the id of the chat that was (or may have been) created, so a retry recovers that chat. */
 const chatFailed = (error: unknown, threadId: string) =>
   Object.assign(
@@ -185,13 +201,15 @@ const chatFailed = (error: unknown, threadId: string) =>
  * with; rejects, without running `send`, when T3 did not acknowledge the mode.
  * `send` has no deadline of its own: a slow send is a slow send, not a lost one (a room dispatch that outlasts a limit
  * would be recorded as failed and its reply lost). The queue waits for it as long as an access call may take; past that
- * the bot's other threads go on, and its own thread gets no other mode write until T3 answers the send. It must not call
- * back into the reconciler for the same bot: it would wait for a turn that can't start until it ends.
+ * the bot's other threads go on, and its own thread gets no other mode write until T3's acceptance is known (see
+ * `unanswered`). `messageId` is the message the send carries, if any: T3 showing it on the thread confirms the send.
+ * It must not call back into the reconciler for the same bot: it would wait for a turn that can't start until it ends.
  */
 export type WithThreadAccess = <T>(
   slug: string,
   threadId: string,
   send: (runtimeMode: string) => Promise<T>,
+  options?: { messageId?: string },
 ) => Promise<T>;
 
 /** How long one access call to T3 (the mode write, the thread lookup) may take; the client drops it after that. */
@@ -237,6 +255,7 @@ export function createAccessReconciler({
   settings,
   threads,
   thread,
+  sentMessageIds,
   rooms,
   dispatch,
   newId = randomUUID,
@@ -254,6 +273,8 @@ export function createAccessReconciler({
   threads: () => Promise<ThreadRef[]>;
   /** One thread, archived or not (null: T3 doesn't have it). */
   thread: (threadId: string, options: { timeoutMs: number }) => Promise<ThreadRef | null>;
+  /** The ids of the messages T3 has taken on one thread. */
+  sentMessageIds: (threadId: string, options: { timeoutMs: number }) => Promise<readonly string[]>;
   rooms: {
     list: () => Promise<RoomRef[]>;
     setMember: (roomId: string, slug: string, patch: { runtimeMode: string }) => Promise<unknown>;
@@ -273,10 +294,11 @@ export function createAccessReconciler({
 }) {
   const queues = new Map<string, Promise<unknown>>();
   /**
-   * Threads with a send T3 hasn't answered within an access call's limit. The bot's queue no longer waits for it, so
-   * nothing else writes a mode to that thread until it settles: the send stays at the mode it was sent at.
+   * Threads whose last send T3 may still take: it wasn't answered within an access call's limit, or its answer was
+   * lost (a timeout, a dropped connection). The bot's queue no longer waits for it, so nothing else writes a mode to
+   * that thread until T3's acceptance is known: the send stays at the mode it was sent at.
    */
-  const unanswered = new Set<string>();
+  const unanswered = new Map<string, object>();
   /**
    * The chat ids this gateway process chose, or accepted after T3 said it had no such thread, before it created them.
    * Only a reserved id may be recovered after a failure (the thread is found, then finished): an id nobody reserved is
@@ -458,28 +480,65 @@ export function createAccessReconciler({
     }
     return runtimeMode;
   }
-  /** Runs `send` once its thread is at the bot's mode. The queue waits for it at most `callTimeoutMs` (see `unanswered`). */
+  type Outcome = "accepted" | "refused" | "unknown";
+  /**
+   * Blocks a thread whose send may still be taken, until one of: the send succeeds, T3 refuses it, T3 shows its
+   * message on the thread, or, once the send has failed without a refusal, T3 answers a read of the thread an access
+   * call's limit later and still hasn't it. Reads go on with backoff while T3 can't be asked, so the thread stays
+   * blocked only while T3 itself is unreachable or a send without a deadline is still out.
+   */
+  function hold(threadId: string, messageId: string | undefined, outcome: Promise<Outcome>) {
+    const entry = {};
+    unanswered.set(threadId, entry);
+    let failedAt: number | null = null;
+    const release = () => {
+      if (unanswered.get(threadId) === entry) unanswered.delete(threadId);
+    };
+    const confirm = createReconnector(
+      async () => {
+        if (unanswered.get(threadId) !== entry) return;
+        const shown = await sentMessageIds(threadId, { timeoutMs: callTimeoutMs }).catch((error): readonly string[] => {
+          if (threadNotFound(error)) return [];
+          throw error;
+        });
+        if (messageId && shown.includes(messageId)) return release();
+        if (failedAt !== null && Date.now() - failedAt >= callTimeoutMs) {
+          log(`[access] T3 never showed the last send to ${threadId}; it is taken as not received`);
+          return release();
+        }
+        throw new Error("the send isn't confirmed yet");
+      },
+      retryMs,
+      maxRetryMs,
+    );
+    void outcome.then((result) => {
+      if (result !== "unknown") return release();
+      failedAt = Date.now();
+      confirm.soon();
+    });
+    confirm.soon();
+  }
+  /** Runs `send` once its thread is at the bot's mode. The queue waits for it at most `callTimeoutMs` (see `hold`). */
   const withThreadAccess: WithThreadAccess = <T,>(
     slug: string,
     threadId: string,
     work: (runtimeMode: string) => Promise<T>,
+    { messageId }: { messageId?: string } = {},
   ) => {
     let sending!: Promise<T>;
     return serial(slug, async () => {
       sending = work(await applyMode(slug, threadId));
-      const settled = sending.then(
-        () => true,
-        () => true,
+      const outcome = sending.then(
+        (): Outcome => "accepted",
+        (error): Outcome => (t3Refused(error) ? "refused" : "unknown"),
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const answered = await Promise.race([
-        settled,
-        new Promise<false>((resolve) => (timer = setTimeout(resolve, callTimeoutMs, false))),
+      const first = await Promise.race([
+        outcome,
+        new Promise<"waiting">((resolve) => (timer = setTimeout(resolve, callTimeoutMs, "waiting"))),
       ]);
       clearTimeout(timer);
-      if (answered) return;
-      unanswered.add(threadId);
-      void settled.then(() => unanswered.delete(threadId));
+      if (first !== "accepted" && first !== "refused") hold(threadId, messageId, outcome);
     }).then(() => sending);
   };
   /**
@@ -510,8 +569,12 @@ export function createAccessReconciler({
       if (!owner) return;
       await serial(owner, async () => {
         const runtimeMode = await modeFor(owner);
-        // Read in the queue: a level change or a repair before this one may already have put it back.
-        if (shownModes.get(drifted.id) === runtimeMode || unanswered.has(drifted.id)) return;
+        // Read in the queue: a level change or a repair before this one may already have put it back, and a thread the
+        // shell no longer shows (archived or removed meanwhile) gets its mode when it is reopened.
+        const shown = shownModes.get(drifted.id);
+        if (shown === undefined || shown === runtimeMode) return;
+        // Left to the pending retry, which writes it once the thread's last send is confirmed.
+        if (unanswered.has(drifted.id)) throw httpError("its last send isn't confirmed yet", 503);
         await send({ type: "thread.runtime-mode.set", threadId: drifted.id, runtimeMode });
       });
     } catch (error) {
@@ -532,6 +595,11 @@ export function createAccessReconciler({
       : event.kind === "thread.updated" && event.thread
         ? [event.thread]
         : [];
+    // A full snapshot is every thread T3 has: one removed while the stream was down is forgotten here.
+    if (snapshot) {
+      const live = new Set(changed.map((candidate) => candidate.id));
+      for (const id of shownModes.keys()) if (!live.has(id)) shownModes.delete(id);
+    }
     for (const drifted of changed) {
       const mode = drifted.runtimeMode;
       if (!drifted.id || !mode) continue;

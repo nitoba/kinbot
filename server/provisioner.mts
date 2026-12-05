@@ -169,7 +169,7 @@ export async function deliverBrief(c: T3Client, bot: Bot, saveBot: SeedDeps["sav
   });
   try {
     // fork: the mode is acknowledged and the brief sent in one turn of the bot's queue, so a level change can't land between them.
-    await (withAccess ? withAccess(bot.slug, threadId, send) : send());
+    await (withAccess ? withAccess(bot.slug, threadId, send, { messageId: operation.commandId }) : send());
   } catch (error) {
     // Still owed: the next tick sends it under a new ID.
     if (refused(error)) await saveBot(bot.slug, { provisioningBrief: { ...operation, commandId: randomUUID() } });

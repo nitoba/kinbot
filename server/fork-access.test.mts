@@ -150,7 +150,9 @@ const withTransportDeadline = <T,>(work: Promise<T>, options?: { timeoutMs?: num
 const noDelay = async () => {};
 /** How T3 answers a command it refuses: an Exit whose cause is a typed failure it raised. */
 const t3Refusal = (message: string) =>
-  Object.assign(new Error(message), { cause: [{ _tag: "Fail", error: { _tag: "OrchestratorCommandInvariantError" } }] });
+  Object.assign(new Error(message), {
+    cause: [{ _tag: "Fail", error: { _tag: "OrchestratorCommandInvariantError" } }],
+  });
 const never = (_command: Record<string, any>) => false;
 
 // A fake T3: threads with a mode, a shell listing them, and a dispatch that can be delayed.
@@ -534,6 +536,7 @@ test("reconcileAll never throws: a malformed access file, a failing bot list or 
       bots: async () => [{ slug: "alpha", projectId: "p", mainThreadId: "main" }],
       settings: async () => ({}),
       threads: async () => [{ id: "main", projectId: "p", runtimeMode: "auto" }],
+      sentMessageIds: async () => [],
       thread: async () => null,
       rooms: { list: async () => [], setMember: async () => {} },
       dispatch: async () => {},
@@ -982,9 +985,9 @@ test("a lost send T3 never shows frees its thread once T3 answers again and stil
   w.setReadsDown(false);
   const started = Date.now();
   for (;;) {
-    const mode = await w.reconciler.withThreadAccess("alpha", "main-alpha", async (runtimeMode) => runtimeMode).catch(
-      (error) => (error.status === 503 ? null : Promise.reject(error)),
-    );
+    const mode = await w.reconciler
+      .withThreadAccess("alpha", "main-alpha", async (runtimeMode) => runtimeMode)
+      .catch((error) => (error.status === 503 ? null : Promise.reject(error)));
     if (mode) {
       assert.equal(mode, "auto");
       break;
@@ -1572,6 +1575,7 @@ test("a chat whose create answer was lost and whose existence can't be confirmed
     bots: async () => w.bots,
     settings: async () => w.settings,
     threads: async () => lookup.filter((thread) => !thread.archivedAt),
+    sentMessageIds: async () => [],
     thread: async (id) => {
       if (!t3Reachable) throw new Error("T3 unreachable");
       return lookup.find((candidate) => candidate.id === id) ?? null;
@@ -1584,6 +1588,7 @@ test("a chat whose create answer was lost and whose existence can't be confirmed
     bots: async () => w.bots,
     settings: async () => w.settings,
     threads: async () => lookup,
+    sentMessageIds: async () => [],
     thread: async () => {
       throw new Error("T3 unreachable");
     },
@@ -1623,6 +1628,7 @@ test("a fresh chat id is created even though T3 answers an unknown id with a not
     bots: async () => w.bots,
     settings: async () => w.settings,
     threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    sentMessageIds: async () => [],
     thread: async (id) => {
       const found = w.threads.find((candidate) => candidate.id === id);
       if (!found) throw notFound();
@@ -1714,6 +1720,7 @@ test("after a gateway restart a chat whose answer was lost can't be recovered by
     bots: async () => w.bots,
     settings: async () => w.settings,
     threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    sentMessageIds: async () => [],
     thread: async (id) => w.threads.find((candidate) => candidate.id === id) ?? null,
     rooms: w.rooms,
     dispatch: w.t3,
@@ -1748,6 +1755,7 @@ test("repeated access calls T3 never answers leave nothing behind in the client'
     bots: async () => w.bots,
     settings: async () => w.settings,
     threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    sentMessageIds: async () => [],
     thread: async (threadId, options) =>
       (await client.call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null,
     rooms: w.rooms,

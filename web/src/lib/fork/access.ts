@@ -1,16 +1,8 @@
 // fork: per-bot access level (delivery 4), the parts that don't touch the store. The level -> runtime mode table is
-// shared/access-level.mts. Changing a level is the gateway's job (it saves it and applies it to every thread of the
-// bot), so what is left here is the mode a thread created or reopened from the app starts with.
-import { effectiveRuntimeMode, globalRuntimeMode, type AccessLevel } from "../../../../shared/access-level.mts";
+// shared/access-level.mts. Setting a thread's mode is the gateway's job (it changes the level, creates and reopens
+// chats and sends to threads at the bot's mode), so the app only decides what to show and when to ask.
+import type { AccessLevel } from "../../../../shared/access-level.mts";
 import type { Bot } from "../types.ts";
-
-/** The runtime mode a bot's thread runs with now: its own level, else the global default. Never another thread's mode. */
-export function botRuntimeMode(
-  bot: Pick<Bot, "accessLevel"> | undefined,
-  settings: { autoReview?: boolean } | null | undefined,
-) {
-  return effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(settings));
-}
 
 /** The bot whose project a thread is in. */
 export function botOfProject(bots: Record<string, Bot>, projectId: string | undefined) {

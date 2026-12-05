@@ -28,7 +28,8 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: init.body ? { "content-type": "application/json", ...(init.headers ?? {}) } : init.headers,
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { status: res.status });
+  // fork: the gateway's machine-readable `code` rides along, so a caller can tell one 409 from another.
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { status: res.status, ...(typeof body.code === "string" ? { code: body.code } : {}) });
   return body as T;
 }
 
@@ -149,7 +150,8 @@ export const api = {
   createBot: (input: Partial<Bot> & { label?: string; instructions?: string }) => req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }),
   saveBot: (slug: string, patch: Partial<Bot>) => req<Bot>(`/api/bots/${slug}`, { method: "PUT", body: JSON.stringify(patch) }),
   setBotAccess: (slug: string, level: AccessLevel | null, confirmFullAccess = false) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, { method: "PUT", body: JSON.stringify({ level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) }) }), // fork
-  applyBotAccess: (slug: string) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access/apply`, { method: "POST" }), // fork
+  createBotChat: (slug: string, modelSelection: unknown) => req<{ threadId: string }>(`/api/bots/${encodeURIComponent(slug)}/chats`, { method: "POST", body: JSON.stringify({ modelSelection: modelSelection ?? null }) }), // fork: the gateway creates the chat at the bot's mode
+  reopenBotChat: (slug: string, threadId: string) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(threadId)}/reopen`, { method: "POST" }), // fork: the gateway sets the bot's mode, then unarchives
   setMainBot: (slug: string) => req<{ bots: Bot[] }>("/api/main-bot", { method: "PUT", body: JSON.stringify({ slug }) }),
   deleteBot: (slug: string) => req<{ ok: true; bots: Bot[] }>(`/api/bots/${slug}`, { method: "DELETE" }),
   adoptableProjects: () => req<{ projects: AdoptableProject[] }>("/api/adoptable-projects").then((r) => r.projects),

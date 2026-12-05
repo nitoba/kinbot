@@ -655,7 +655,7 @@ export async function snoozeThread(threadId: string, snoozedUntil: string | null
   await threadClient(threadId).dispatch({ type: snoozedUntil ? "thread.snooze" : "thread.unsnooze", threadId: threadTarget(threadId).threadId, ...(snoozedUntil ? { snoozedUntil } : { reason: "user" }) });
   await reconcileThread(threadId);
 }
-async function reconcileThread(key: string) {
+export async function reconcileThread(key: string) { // fork: a chat the gateway reopened is read back here
   const target = threadTarget(key);
   const projection = await threadClient(key).call<{ thread: ThreadShell }>("orchestration.getThreadProjection", { threadId: target.threadId });
   const thread = scopedShell(projection.thread, target.environmentId);

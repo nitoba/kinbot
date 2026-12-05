@@ -1,5 +1,7 @@
 // fork: changing a bot's access level. The gateway saves it (in its own state, not the bot's bot.json) and applies it
 // to every thread of the bot, one change at a time, so the level shown and T3's runtime mode can't drift apart.
+// A chat created or reopened from the app goes through the gateway too (lib/fork/chatActions.ts), which puts it at the
+// bot's level before it is live.
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import { api } from "../api";
 import { refreshBots } from "../../store/botsSlice";
@@ -18,14 +20,11 @@ export async function setAccessLevel(bot: Bot, level: AccessLevel | null, confir
   }
 }
 
-/** The gateway wants the Full access confirmation (this page was out of date about the bot's level). */
-export const needsConfirmation = (error: unknown) => (error as { status?: number } | null)?.status === 409;
-
 /**
- * Asks the gateway to apply the bot's saved level to its threads again. Called after a thread was created or reopened:
- * the mode this page gave it came from what it knew, and the gateway is the one place that enforces the saved level.
- * Failing is not fatal: the next apply, reconnect or startup finishes the job.
+ * The gateway wants the Full access confirmation (this page was out of date about the bot's level). Only the access
+ * route's own code counts: any other 409 (a profile pointing at another T3, say) is an ordinary failure.
  */
-export async function applyAccessLevel(slug: string) {
-  await api.applyBotAccess(slug).catch(() => {});
-}
+export const needsConfirmation = (error: unknown) => {
+  const { status, code } = (error ?? {}) as { status?: number; code?: string };
+  return status === 409 && code === "confirm-full-access";
+};

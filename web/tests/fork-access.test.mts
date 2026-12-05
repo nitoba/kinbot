@@ -11,7 +11,7 @@ import {
   levelsAbove,
   parseAccessLevel,
 } from "../../shared/access-level.mts";
-import { botOfProject, botRuntimeMode, needsFullAccessConfirm } from "../src/lib/fork/access.ts";
+import { botOfProject, needsFullAccessConfirm } from "../src/lib/fork/access.ts";
 
 test("each level maps to one T3 runtime mode", () => {
   assert.deepEqual(ACCESS_RUNTIME_MODE, {
@@ -55,19 +55,6 @@ test("the menu on an approval can only raise the level", () => {
 });
 
 const bot = { projectId: "p-atlas", mainThreadId: "main" };
-
-test("a new or reopened thread takes the bot's level, else the global default, never another thread's mode", () => {
-  assert.equal(botRuntimeMode({ accessLevel: "ask-first" }, { autoReview: false }), "approval-required");
-  assert.equal(botRuntimeMode({ accessLevel: "full-access" }, { autoReview: true }), "full-access");
-  assert.equal(botRuntimeMode({}, { autoReview: false }), "full-access", "a bot without a level follows the setting");
-  assert.equal(botRuntimeMode({}, { autoReview: true }), "auto");
-  assert.equal(botRuntimeMode(undefined, null), "auto");
-  assert.equal(
-    botRuntimeMode({ accessLevel: "root" as never }, { autoReview: true }),
-    "auto",
-    "a bad value is no level",
-  );
-});
 
 test("full access asks for confirmation whenever it is where the choice ends and the bot isn't there yet", () => {
   assert.equal(needsFullAccessConfirm("auto-review", "full-access", "auto-review"), true);

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -247,6 +247,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // fork: the Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
   for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
   const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
+  if (scenario === 'all-chats') seedAllChats({ threads, items }); // fork: the All chats page and ⌘K
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou;
   const receipts = new Map<string, { sequence: number }>();
@@ -470,7 +471,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'orchestration.getThreadFamily') return exit(ws, id, { threads: threads.filter((thread) => thread.lineage.rootThreadId === threads.find((t) => t.id === payload.threadId)?.lineage.rootThreadId) });
         if (tag === 'orchestration.getArchivedShellSnapshot') return exit(ws, id, { snapshotSequence: sequence, projects, threads: threads.filter((t) => t.archivedAt) });
         if (tag === 'orchestration.getOlderSettledThreads') return exit(ws, id, { snapshotSequence: sequence, threads: threads.filter((t) => t.settledAt && !t.archivedAt && (t.settledAt < payload.before.settledAt || (t.settledAt === payload.before.settledAt && t.id > (payload.before.threadId ?? '\uffff')))).sort((a,b) => b.settledAt!.localeCompare(a.settledAt!) || a.id.localeCompare(b.id)).slice(0, payload.limit), counts: [] });
-        if (tag === 'orchestration.searchThreads') return exit(ws, id, { matches: threads.flatMap((t) => (items.get(t.id) ?? []).filter((item) => /^(user|assistant)_message$/.test(item.type) && item.text!.toLowerCase().includes(payload.query.toLowerCase())).slice(0,1).map((item) => ({ threadId: t.id, projectId: t.projectId, messageId: item.id, snippet: item.text!.slice(0,240), source: item.type === 'user_message' ? 'user' : 'assistant', messageCreatedAt: item.updatedAt }))).slice(0, payload.limit) });
+        if (tag === 'orchestration.searchThreads') return exit(ws, id, { matches: threads.flatMap((t) => (items.get(t.id) ?? []).filter((item) => /^(user|assistant)_message$/.test(item.type) && item.text!.toLowerCase().includes(payload.query.toLowerCase())).slice(0, scenario === 'all-chats' ? 5 : 1).map((item) => ({ threadId: t.id, projectId: t.projectId, messageId: item.id, snippet: item.text!.slice(0,240), source: item.type === 'user_message' ? 'user' : 'assistant', messageCreatedAt: item.updatedAt }))).slice(0, payload.limit) });
         if (tag === 'orchestration.searchThread') { const match = (items.get(payload.threadId) ?? []).find((item) => item.text?.toLowerCase().includes(payload.query.toLowerCase())); return exit(ws, id, { snapshotSequence: sequence, totalMatches: match ? 1 : 0, activeIndex: 0, match: match ? { entryId: match.id, runId: match.runId, occurrence: 0 } : null, navigation: [] }); }
         if (scenario === 'rooms' && tag === 'orchestration.dispatchCommand' && payload.type === 'thread.delete') {
           const index = threads.findIndex((t) => t.id === payload.threadId);
@@ -480,7 +481,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if ((scenario === 'chats' || scenario === 'per-bot-access') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'all-chats') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');
@@ -512,6 +513,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }
+        // fork: all-chats — a file whose line holds "pool", for the page's and ⌘K's file hits. Other bots' folders answer the same.
+        if (scenario === 'all-chats' && tag === 'projects.searchContents') return exit(ws, id, { matches: ' pool: 5'.includes(payload.query.toLowerCase().trim()) ? [{ path: 'config/database.yml', lineNumber: 14, lineContent: '  pool: 5' }] : [], truncated: false });
         if (tag === 'projects.searchEntries') return exit(ws, id, { entries: 'sample-notes.txt'.includes(payload.query.toLowerCase()) ? [{ path: 'sample-notes.txt', kind: 'file' }] : [], truncated: false });
         if (tag === 'projects.listEntries') return exit(ws, id, { entries: payload.directoryPath === 'library' && projects.some(p => p.workspaceRoot === payload.cwd) ? [...library.keys()].map(path => ({ path, kind: 'file' })) : [], truncated: false });
         if (tag === 'projects.readFile') return exit(ws, id, { contents: null });

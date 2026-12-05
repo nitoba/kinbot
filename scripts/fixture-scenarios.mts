@@ -80,7 +80,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'chats', 'needs-you', 'per-bot-access'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, chats, needs-you or per-bot-access.');
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, work, chats, needs-you or per-bot-access.');
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -896,3 +896,60 @@ export const ACCESS_SAMPLES: FixtureSample[] = [
   { slug: 'gamma', name: 'Gamma', shape: 'sparkle', color: 'purple', primary: false },
 ];
 export const ACCESS_MODES: Record<string, string> = { 'ask-first': 'approval-required', 'auto-review': 'auto', 'full-access': 'full-access' };
+
+// fork: the All chats page and ⌘K (delivery 5). Three bots with chats of every kind: running, waiting on a question,
+// failed, empty, archived (one far back, one on the same word), and threads that are not chats (an untagged one and a
+// side chat) that say the same words, so a search must leave them out. Words to search: "pool" (several chats, several
+// matches in one), "monitor", "kubernetes" (nothing). The files search finds `database.yml` for "pool" and "database".
+export function seedAllChats({ threads, items }: { threads: FixtureThread[]; items: Map<string, FixtureItem[]> }) {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const byId = (id: string) => threads.find((thread) => thread.id === id)!;
+  const say = (thread: FixtureThread, lines: [string, string, number][]) => {
+    const list = lines.map(([role, text, minutes], index): FixtureItem => {
+      const at = ago(minutes);
+      return { id: `${thread.id}-m${index}`, threadId: thread.id, ordinal: index + 1, type: role === 'user' ? 'user_message' : 'assistant_message', status: 'completed',
+        runId: null, startedAt: at, completedAt: at, updatedAt: at, text };
+    });
+    items.set(thread.id, list);
+    const last = list.at(-1);
+    if (last) thread.latestVisibleMessage = { id: last.id, role: last.type === 'user_message' ? 'user' : 'assistant', text: last.text!, updatedAt: last.updatedAt };
+    thread.updatedAt = last?.updatedAt ?? thread.updatedAt;
+  };
+  const chat = (id: string, bot: string, title: string, lines: [string, string, number][], extra: Partial<FixtureThread> = {}) => {
+    const thread: FixtureThread = { ...byId(`thread-${bot}`), id, title, tags: ['kinbot:chat'], pendingRuntimeRequest: null, pinnedAt: null, archivedAt: null, latestVisibleMessage: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id }, ...extra };
+    threads.push(thread);
+    say(thread, lines);
+    return thread;
+  };
+  say(byId('thread-alpha'), [['user', 'Remember: prod Postgres pool must stay at 20.', 60 * 24 * 40], ['assistant', 'Noted. I will keep it at 20.', 60 * 24 * 40]]);
+  say(byId('thread-beta'), [['user', 'What is on my plate this week?', 90], ['assistant', 'Two reviews and the login refactor.', 88]]);
+  say(byId('thread-gamma'), [['assistant', 'Your sleep average was 7h 10m.', 60 * 26]]);
+  chat('thread-ac-prod', 'alpha', 'Production server', [
+    ['user', "Yesterday's deploy made the server slow. Can we roll it back?", 120],
+    ['assistant', 'Commit a3f9c21 dropped the Postgres pool from 20 to 5 connections.', 118],
+    ['assistant', 'database.yml pool: 5 is the line to revert.', 117],
+    ['user', 'Revert it and keep the pool at 20.', 100],
+  ]);
+  chat('thread-ac-vps', 'alpha', 'Compare VPS providers', [['user', 'Which VPS is cheapest for a small API?', 30], ['assistant', 'Checking Hetzner pricing…', 1]], { status: 'running', activeRunId: 'run-ac-vps', activityRunStatus: 'running' });
+  chat('thread-ac-monitor', 'alpha', 'Choose a monitor', [['user', 'I need a 27" monitor for coding under $400.', 60 * 5], ['assistant', 'Here are 3 that fit. All are 4K IPS with USB-C.', 60 * 5 - 2]]);
+  chat('thread-ac-kitchen', 'alpha', 'Kitchen renovation budget', [['user', 'Plan the kitchen budget.', 60 * 24 * 3], ['assistant', '4 phases, $18.4k total.', 60 * 24 * 3 - 5]]);
+  chat('thread-ac-login', 'beta', 'Login refactor', [['user', 'Refactor the login flow.', 60 * 26], ['assistant', 'Which session library?', 60 * 26 - 4]],
+    { pendingRuntimeRequest: { id: 'request-ac-login', kind: 'user_input', blocking: true }, status: 'waiting' });
+  chat('thread-ac-sales', 'beta', 'Black Friday traffic prep', [
+    ['user', 'How many connections do we need for the sale?', 60 * 24 * 21],
+    ['assistant', 'Raised the Postgres pool to 20 before the sale.', 60 * 24 * 21 - 3],
+    ['assistant', 'The pool stays at 20 until Monday.', 60 * 24 * 21 - 6],
+  ], { archivedAt: ago(60 * 24 * 19) });
+  chat('thread-ac-selfhost', 'beta', 'Self-hosting notes', [['assistant', 'PgBouncer in transaction mode keeps the pool small.', 60 * 24 * 70]], { archivedAt: ago(60 * 24 * 68) });
+  chat('thread-ac-health', 'gamma', 'Weekly health summary', [['user', 'Summarise my week.', 60 * 24 * 5], ['assistant', "Couldn't run: usage limit.", 60 * 24 * 5 - 1]], { status: 'failed' });
+  chat('thread-ac-trip', 'gamma', 'Trip to Floripa', [['user', 'Plan 4 days in Florianópolis for Ana and me.', 60 * 24 * 40], ['assistant', 'Saved the plan to your Library as floripa-march.md.', 60 * 24 * 40 - 2]], { archivedAt: ago(60 * 24 * 38) });
+  chat('thread-ac-empty', 'gamma', 'New chat', []);
+  // Not chats: they never show on the page, whatever they say.
+  const routine: FixtureThread = { ...byId('thread-alpha'), id: 'thread-ac-routine', title: 'Daily digest', tags: [], lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-ac-routine' } };
+  threads.push(routine);
+  say(routine, [['assistant', 'Digest: the pool is healthy.', 45]]);
+  const side: FixtureThread = { ...byId('thread-alpha'), id: 'thread-ac-side', title: 'Side question', tags: [], lineage: { parentThreadId: 'thread-ac-prod', relationshipToParent: 'side', rootThreadId: 'thread-ac-prod', sideChat: true } };
+  threads.push(side);
+  say(side, [['user', 'What is a pool?', 50]]);
+}

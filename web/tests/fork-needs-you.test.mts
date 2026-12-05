@@ -1,13 +1,18 @@
 // fork: the Needs you list (what is waiting, grouped and filtered) and the page's keys.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
 import { test } from "node:test";
 import { buildOnce, entryChunk } from "./support.mts";
 import {
   addChatRoots,
+  addNeedsRoots,
+  addRoomRoots,
+  familiesToLoad,
   FAILED_WINDOW,
   filterNeeds,
   groupNeeds,
+  hasOpenOverlay,
   keepSelection,
   needsCounts,
   needsItems,
@@ -15,6 +20,7 @@ import {
   needsOrder,
   requestInfo,
   stepSelection,
+  workFacts,
   type KeyLike,
 } from "../src/lib/fork/needsYou.ts";
 import { CHAT_TAG } from "../src/lib/fork/chats.ts";
@@ -64,26 +70,25 @@ const shell = (kind: string | null, archivedAt: string | null = null) => ({
   pendingRuntimeRequest: kind ? { id: "r", kind, blocking: true } : null,
   archivedAt,
 });
+/** A row as the Work overview builds it: with what its own shell said. */
+const fromShell = (row: WorkRow, thread: ReturnType<typeof shell> | undefined): WorkRow => ({
+  ...row,
+  ...workFacts(thread as never),
+});
 
 test("approvals, questions and recent failures are what needs you; working and completed are not", () => {
   const rows = [
-    needs("run", ago(2 * MIN)),
-    needs("which", ago(HOUR)),
-    needs("sign-in", ago(2 * HOUR)),
-    done("failed-new", "Failed", ago(3 * HOUR)),
+    fromShell(needs("run", ago(2 * MIN)), shell("command")),
+    fromShell(needs("which", ago(HOUR)), shell("user_input")),
+    fromShell(needs("sign-in", ago(2 * HOUR)), shell("auth_refresh")),
+    fromShell(done("failed-new", "Failed", ago(3 * HOUR)), shell(null)),
     done("failed-old", "Failed", ago(FAILED_WINDOW + MIN)),
-    done("failed-archived", "Failed", ago(MIN)),
+    fromShell(done("failed-archived", "Failed", ago(MIN)), shell(null, ago(MIN))),
     done("fine", "Completed", ago(MIN)),
     done("stopped", "Cancelled", ago(MIN)),
     working("busy"),
   ];
-  const threads = {
-    run: shell("command"),
-    which: shell("user_input"),
-    "sign-in": shell("auth_refresh"),
-    "failed-archived": shell(null, ago(MIN)),
-  };
-  const items = needsItems(rows, threads, NOW);
+  const items = needsItems(rows, NOW);
   assert.deepEqual(
     items.map((item) => [item.id, item.kind]),
     [
@@ -96,8 +101,25 @@ test("approvals, questions and recent failures are what needs you; working and c
   assert.deepEqual(needsCounts(items), { all: 4, approval: 1, question: 2, failed: 1 });
 });
 
+test("a request on another machine is classified by the shell that produced the row, not the local store", () => {
+  // Not in the local store at all: only the row knows what the remote shell said.
+  const remote = fromShell(needs("remote-run", ago(MIN), { inApp: true }), shell("file-change"));
+  const remoteAsk = fromShell(needs("remote-ask", ago(2 * MIN)), shell("user_input"));
+  const remoteArchived = fromShell(done("remote-old", "Failed", ago(MIN)), shell(null, ago(MIN)));
+  const items = needsItems([remote, remoteAsk, remoteArchived], NOW);
+  assert.deepEqual(
+    items.map((item) => [item.id, item.kind]),
+    [
+      ["remote-run", "approval"],
+      ["remote-ask", "question"],
+    ],
+  );
+  assert.deepEqual(workFacts(shell("command") as never), { requestKind: "approval", archived: false });
+  assert.deepEqual(workFacts(undefined), { requestKind: "question", archived: false });
+});
+
 test("a request on a linked machine is a question without a request to answer here", () => {
-  const [item] = needsItems([needs("far", ago(MIN), { request: { kind: "linked" }, inApp: false })], {}, NOW);
+  const [item] = needsItems([needs("far", ago(MIN), { request: { kind: "linked" }, inApp: false })], NOW);
   assert.equal(item.kind, "question");
   assert.equal(item.requestId, null);
   assert.equal(item.inApp, false);
@@ -105,11 +127,7 @@ test("a request on a linked machine is a question without a request to answer he
 
 test("newest first, ties broken by id", () => {
   const same = ago(MIN);
-  const items = needsItems(
-    [needs("b", same), needs("a", same), needs("old", ago(DAY)), needs("new", ago(1_000))],
-    {},
-    NOW,
-  );
+  const items = needsItems([needs("b", same), needs("a", same), needs("old", ago(DAY)), needs("new", ago(1_000))], NOW);
   assert.deepEqual(
     items.map((item) => item.id),
     ["new", "a", "b", "old"],
@@ -118,8 +136,11 @@ test("newest first, ties broken by id", () => {
 
 test("filters keep one kind; All keeps everything", () => {
   const items = needsItems(
-    [needs("a", ago(MIN)), needs("q", ago(2 * MIN)), done("f", "Failed", ago(3 * MIN))],
-    { a: shell("command"), q: shell("user_input") },
+    [
+      fromShell(needs("a", ago(MIN)), shell("command")),
+      fromShell(needs("q", ago(2 * MIN)), shell("user_input")),
+      done("f", "Failed", ago(3 * MIN)),
+    ],
     NOW,
   );
   assert.deepEqual(
@@ -138,7 +159,7 @@ test("filters keep one kind; All keeps everything", () => {
 });
 
 test("Today comes before Earlier and empty groups are dropped", () => {
-  const items = needsItems([needs("recent", ago(HOUR)), needs("last-week", ago(3 * DAY))], {}, NOW);
+  const items = needsItems([needs("recent", ago(HOUR)), needs("last-week", ago(3 * DAY))], NOW);
   const groups = groupNeeds(items, NOW);
   assert.deepEqual(
     groups.map((group) => [group.id, group.items.map((item) => item.id)]),
@@ -155,7 +176,7 @@ test("Today comes before Earlier and empty groups are dropped", () => {
 });
 
 test("selection stays on the same item, or moves to the one that took its place", () => {
-  const items = needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], {}, NOW);
+  const items = needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], NOW);
   assert.equal(keepSelection(items, items, "b"), "b");
   assert.equal(
     keepSelection(
@@ -181,7 +202,7 @@ test("selection stays on the same item, or moves to the one that took its place"
 
 test("J and K step through the list and stop at either end", () => {
   const order = needsOrder(
-    groupNeeds(needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], {}, NOW), NOW),
+    groupNeeds(needsItems([needs("a", ago(MIN)), needs("b", ago(2 * MIN)), needs("c", ago(3 * MIN))], NOW), NOW),
   );
   assert.equal(stepSelection(order, "a", "next"), "b");
   assert.equal(stepSelection(order, "b", "next"), "c");
@@ -221,6 +242,27 @@ test("keys do nothing with a modifier or after another handler took them", () =>
   assert.equal(needsKey(key("Escape", { defaultPrevented: true })), null);
 });
 
+test("keys do nothing while a dialog, popover or menu is open", () => {
+  for (const name of ["j", "J", "k", "K", "Enter", "Escape"])
+    assert.equal(needsKey(key(name), { overlayOpen: true }), null, name);
+  assert.equal(needsKey(key("j"), { overlayOpen: false }), "next");
+});
+
+const page = (html: string) => {
+  const window = new Window();
+  window.document.body.innerHTML = html;
+  return window.document as unknown as Document;
+};
+
+test("an open modal, dialog, popover or menu is found; the page's own list is not", () => {
+  assert.equal(hasOpenOverlay(page('<div role="listbox"></div><button>Needs you</button>')), false);
+  assert.equal(hasOpenOverlay(page("<div data-bot-modal></div>")), true);
+  assert.equal(hasOpenOverlay(page('<div role="dialog" aria-label="Update to v1.2"></div>')), true, "a popover dialog");
+  assert.equal(hasOpenOverlay(page('<div role="alertdialog"></div>')), true);
+  assert.equal(hasOpenOverlay(page('<div aria-modal="true"></div>')), true);
+  assert.equal(hasOpenOverlay(page('<div role="menu"></div>')), true);
+});
+
 test("Enter on a button or link activates it; on a list row it opens", () => {
   assert.equal(needsKey(key("Enter", { target: target("BUTTON") })), null);
   assert.equal(needsKey(key("Enter", { target: target("A") })), null);
@@ -239,6 +281,13 @@ test("Enter on a button or link activates it; on a list row it opens", () => {
     "open",
   );
   assert.equal(needsKey(key("j", { target: target("BUTTON") })), "next", "J and K still move from a focused button");
+  // The page focuses its list when it opens, so Enter doesn't press the sidebar button that opened it again.
+  assert.equal(
+    needsKey(
+      key("Enter", { target: target("DIV", { getAttribute: (name: string) => (name === "role" ? "listbox" : null) }) }),
+    ),
+    "open",
+  );
 });
 
 const item = (type: string, extra: Record<string, unknown>): TurnItem =>
@@ -290,31 +339,67 @@ test("a request reads as a title and a detail from the thread's items", () => {
   );
 });
 
+const shellOf = (id: string, projectId: string, tags: string[] = []) => ({
+  id,
+  projectId,
+  tags,
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+});
+
 test("a chat's approval reaches Needs you: chats are work roots of their bot", () => {
   const threads = {
-    "atlas-main": {
-      id: "atlas-main",
-      projectId: "p-atlas",
-      tags: [],
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "atlas-main" },
-    },
-    chat: {
-      id: "chat",
-      projectId: "p-atlas",
-      tags: [CHAT_TAG],
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "chat" },
-    },
-    stray: {
-      id: "stray",
-      projectId: "p-atlas",
-      tags: [],
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "stray" },
-    },
+    "atlas-main": shellOf("atlas-main", "p-atlas"),
+    chat: shellOf("chat", "p-atlas", [CHAT_TAG]),
+    "dev-chat": shellOf("dev-chat", "p-dev", [CHAT_TAG]),
+    stray: shellOf("stray", "p-atlas"),
+    elsewhere: shellOf("elsewhere", "p-none", [CHAT_TAG]),
   } as never;
   const roots = addChatRoots(new Map([["atlas-main", atlas]]), [atlas, dev], threads);
   assert.equal(roots.get("chat"), atlas);
+  assert.equal(roots.get("dev-chat"), dev, "each chat goes to the bot whose project it is in");
   assert.equal(roots.has("stray"), false, "only tagged chats");
+  assert.equal(roots.has("elsewhere"), false, "no bot owns that project");
   assert.equal(roots.get("atlas-main"), atlas);
+});
+
+test("a room member's approval reaches Needs you: its thread is a work root of the member's bot", () => {
+  const rooms = [
+    {
+      members: [
+        { slug: "atlas", threadId: "room-atlas" },
+        { slug: "dev", threadId: "room-dev" },
+        { slug: "atlas", threadId: null },
+        { slug: "ghost", threadId: "room-ghost" },
+        { slug: "dev", threadId: "former-dev", removed: true },
+      ],
+    },
+  ];
+  const roots = addRoomRoots(new Map(), [atlas, dev], rooms);
+  assert.deepEqual(
+    [...roots].map(([id, owner]) => [id, owner.slug]),
+    [
+      ["room-atlas", "atlas"],
+      ["room-dev", "dev"],
+    ],
+  );
+  const rows = [fromShell(needs("room-atlas", ago(MIN), { bot: roots.get("room-atlas")! }), shell("command"))];
+  assert.deepEqual(
+    needsItems(rows, NOW).map((entry) => [entry.id, entry.bot.slug, entry.kind]),
+    [["room-atlas", "atlas", "approval"]],
+  );
+  const all = addNeedsRoots(new Map(), [atlas, dev], { chat: shellOf("chat", "p-atlas", [CHAT_TAG]) } as never, rooms);
+  assert.deepEqual([...all.keys()].toSorted(), ["chat", "room-atlas", "room-dev"]);
+});
+
+test("only a root that is new gets its family fetched; a reconnect fetches them all again", () => {
+  const loaded = new Set<string>();
+  assert.deepEqual(familiesToLoad(loaded, ["a", "b"]), ["a", "b"]);
+  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["c"], "one root added: only that one");
+  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), []);
+  assert.deepEqual(familiesToLoad(loaded, ["b", "c"]), [], "a root leaving fetches nothing");
+  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["a"], "and is fetched again if it returns");
+  loaded.clear();
+  assert.deepEqual(familiesToLoad(loaded, ["a", "b", "c"]), ["a", "b", "c"], "after a reconnect");
 });
 
 // Navigation reads app types, so it is bundled the way the other tests do rather than imported as source.

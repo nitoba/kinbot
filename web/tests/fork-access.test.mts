@@ -62,12 +62,20 @@ test("a new or reopened thread takes the bot's level, else the global default, n
   assert.equal(botRuntimeMode({}, { autoReview: false }), "full-access", "a bot without a level follows the setting");
   assert.equal(botRuntimeMode({}, { autoReview: true }), "auto");
   assert.equal(botRuntimeMode(undefined, null), "auto");
-  assert.equal(botRuntimeMode({ accessLevel: "root" as never }, { autoReview: true }), "auto", "a bad value is no level");
+  assert.equal(
+    botRuntimeMode({ accessLevel: "root" as never }, { autoReview: true }),
+    "auto",
+    "a bad value is no level",
+  );
 });
 
 test("full access asks for confirmation whenever it is where the choice ends and the bot isn't there yet", () => {
   assert.equal(needsFullAccessConfirm("auto-review", "full-access", "auto-review"), true);
-  assert.equal(needsFullAccessConfirm("ask-first", null, "full-access"), true, "Use default, with Full access as the default");
+  assert.equal(
+    needsFullAccessConfirm("ask-first", null, "full-access"),
+    true,
+    "Use default, with Full access as the default",
+  );
   assert.equal(needsFullAccessConfirm("auto-review", null, "auto-review"), false);
   assert.equal(needsFullAccessConfirm("full-access", "full-access", "auto-review"), false, "already there");
   assert.equal(needsFullAccessConfirm("full-access", null, "full-access"), false);

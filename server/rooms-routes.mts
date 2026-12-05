@@ -101,7 +101,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       section: room.section,
       pinned: room.pinned,
       mode: room.settings.mode,
-      members: full.members.map(({ slug, name, label, color, shape, avatarImage }) => ({ slug, name, label, color, shape, avatarImage })),
+      members: full.members.map(({ slug, name, label, color, shape, avatarImage, threadId }) => ({ slug, name, label, color, shape, avatarImage, threadId })), // fork: Needs you watches the members' threads
       lastTurnAt: room.turns.at(-1)?.at ?? null,
       lastActivityAt: activity,
       lastText: room.turns.at(-1)?.text.slice(0, 80) ?? room.description,

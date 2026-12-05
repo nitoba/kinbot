@@ -67,7 +67,10 @@ export type WorkState =
   | { group: "working"; status: "Working"; at: string | null }
   | { group: "done"; status: "Completed" | "Failed" | "Cancelled"; at: string };
 
-export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & WorkState;
+export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & WorkState & {
+  /** fork: what the shell that produced the row said, so Needs you needn't look the thread up (a remote one isn't in the store). */
+  requestKind?: "approval" | "question"; archived?: boolean;
+};
 
 export function workState(thread: ThreadShell | undefined, agent?: Subagent): WorkState | undefined {
   const request = thread?.pendingRuntimeRequest;

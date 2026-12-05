@@ -5,7 +5,7 @@ import { environmentT3, threadKey, threadTarget } from "../lib/t3";
 import type { Machine, Subagent, ThreadShell } from "../lib/types";
 import { recentWork, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY, type RoutineOrigin, type WorkRow } from "../lib/workOverview";
 import { isWorkflowStep } from "../lib/workflowSteps";
-import { addChatRoots } from "../lib/fork/needsYou"; // fork
+import { addNeedsRoots, familiesToLoad, workFacts } from "../lib/fork/needsYou"; // fork
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
@@ -79,6 +79,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
   const tasks = useApp((s) => s.tasks);
   const records = useApp((s) => s.routineAlerts);
   const connection = useApp((s) => s.connection);
+  const rooms = useApp((s) => s.rooms); // fork: room members' threads are work roots too
   const machines = useApp((s) => s.machines) ?? NO_MACHINES;
   const direct = machines.filter((machine) => machine.route === "direct").map((machine) => machine.environmentId).sort().join("\n");
   const remote = useRemoteWorkShells(direct);
@@ -159,14 +160,18 @@ export function useWorkOverview(open: boolean): WorkRow[] {
       const bot = roster.unbound.get(routine.taskId);
       if (bot && !next.has(id)) next.set(id, bot);
     }
-    addChatRoots(next, Object.values(bots), local); // fork: a bot's chats are work roots too
+    addNeedsRoots(next, Object.values(bots), local, Object.values(rooms)); // fork: a bot's chats and room threads are work roots too
     return next;
-  }, [roster, origins, bots, local]);
+  }, [roster, origins, bots, local, rooms]);
 
   const familyIds = [...roots.keys()].sort().join("\n");
+  // fork: only the roots not loaded yet are fetched; a reconnect loads them all again.
+  const familiesLoaded = useRef(new Set<string>());
   useEffect(() => {
-    if (connection !== "open" || !familyIds) return;
-    for (const id of familyIds.split("\n")) void loadThreadFamily(id);
+    if (connection !== "open") { familiesLoaded.current.clear(); return; }
+    for (const id of familiesToLoad(familiesLoaded.current, familyIds ? familyIds.split("\n") : [])) {
+      loadThreadFamily(id).catch(() => familiesLoaded.current.delete(id));
+    }
   }, [connection, familyIds]);
 
   const ownerOf = (id: string) => workOwner(id, ancestry, roots);
@@ -226,7 +231,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     const child = agent?.remoteChild;
     const route = child ? routes.get(child.environmentId) : undefined;
     const inApp = !child || !!shell || route === "linked" || route === "direct";
-    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp };
+    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp, ...workFacts(shell) }; // fork: the row says what its own shell said
     if (route === "linked" && state.group === "working" && linkedRequests[id] && agent) {
       rows.push({ ...common, group: "needs", status: "Needs you", request: { kind: "linked" }, at: agent.updatedAt });
     } else rows.push({ ...common, ...state });

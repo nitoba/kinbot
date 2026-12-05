@@ -40,14 +40,18 @@ function requestKind(thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefi
 }
 
 /**
+ * What a Work row says about the shell it came from: the kind of request and whether the thread is archived. A row
+ * carries it, so a thread on another machine (not in the local store) is classified by its own shell.
+ */
+export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt"> | undefined) {
+  return { requestKind: requestKind(shell), archived: !!shell?.archivedAt };
+}
+
+/**
  * The Work overview's rows that block a bot: everything in its `needs` group, plus runs that failed in the
  * last week. Newest first. Working and completed rows are not here.
  */
-export function needsItems(
-  rows: readonly WorkRow[],
-  threads: Record<string, Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt"> | undefined>,
-  now: number,
-): NeedsItem[] {
+export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
     if (row.group === "needs") {
       const inline = row.request.kind === "inline";
@@ -55,7 +59,7 @@ export function needsItems(
         {
           id: row.id,
           bot: row.bot,
-          kind: inline ? requestKind(threads[row.id]) : "question",
+          kind: inline ? (row.requestKind ?? "question") : "question",
           thread: row.title,
           at: row.at,
           requestId: row.request.kind === "inline" ? row.request.id : null,
@@ -64,12 +68,7 @@ export function needsItems(
       ];
     }
     // An archived thread was put away on purpose: its old failure is not waiting on anyone.
-    if (
-      row.group === "done" &&
-      row.status === "Failed" &&
-      !threads[row.id]?.archivedAt &&
-      Date.parse(row.at) >= now - FAILED_WINDOW
-    ) {
+    if (row.group === "done" && row.status === "Failed" && !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW) {
       return [
         { id: row.id, bot: row.bot, kind: "failed", thread: row.title, at: row.at, requestId: null, inApp: row.inApp },
       ];
@@ -117,6 +116,11 @@ export function keepSelection(order: readonly NeedsItem[], previous: readonly Ne
 // ---- Keys ----
 
 export type NeedsKey = "next" | "previous" | "open" | "back";
+
+/** Anything that takes the keyboard from the page while it is open: a modal, a dialog or popover, a menu. */
+export const OVERLAY_SELECTOR =
+  '[data-bot-modal], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]';
+export const hasOpenOverlay = (root: Pick<ParentNode, "querySelector">) => !!root.querySelector(OVERLAY_SELECTOR);
 export type KeyLike = {
   key: string;
   metaKey?: boolean;
@@ -133,10 +137,11 @@ const ACTIVATES = new Set(["BUTTON", "A", "SUMMARY"]);
 
 /**
  * J and K move, Enter opens, Escape goes back. Keys do nothing while someone is typing, with a modifier held,
- * after something else handled them, or (Enter) on a button or link, which Enter already activates.
+ * after something else handled them, while a dialog, popover or menu is open (`overlayOpen`), or (Enter) on a
+ * button or link, which Enter already activates.
  */
-export function needsKey(event: KeyLike): NeedsKey | null {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
+export function needsKey(event: KeyLike, { overlayOpen = false }: { overlayOpen?: boolean } = {}): NeedsKey | null {
+  if (overlayOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
   const target = event.target as KeyTarget | null | undefined;
   const tag = target?.tagName?.toUpperCase();
   if ((tag && TYPING.has(tag)) || target?.isContentEditable) return null;
@@ -220,11 +225,51 @@ export function requestInfo(
 /**
  * The bot's chats, as work roots: a chat is a top-level thread of the bot's project, so the Work overview
  * would not find its owner by lineage. Without this a chat's approval would never reach Needs you.
+ * Bots are indexed by project and the threads scanned once.
  */
 export function addChatRoots(roots: Map<string, Bot>, bots: readonly Bot[], threads: Record<string, ChatThread>) {
-  for (const bot of bots) {
-    for (const thread of Object.values(threads))
-      if (isBotChat(bot, thread) && !roots.has(thread.id)) roots.set(thread.id, bot);
+  const byProject = new Map<string, Bot>();
+  for (const bot of bots) if (bot.projectId && !byProject.has(bot.projectId)) byProject.set(bot.projectId, bot);
+  for (const thread of Object.values(threads)) {
+    const bot = thread.projectId ? byProject.get(thread.projectId) : undefined;
+    if (bot && !roots.has(thread.id) && isBotChat(bot, thread)) roots.set(thread.id, bot);
   }
   return roots;
+}
+
+/** A room's threads: each member answers in its own thread of its bot's project, so an approval there is the bot's. */
+export function addRoomRoots(
+  roots: Map<string, Bot>,
+  bots: readonly Bot[],
+  rooms: readonly { members: readonly { slug: string; threadId?: string | null; removed?: boolean }[] }[],
+) {
+  const bySlug = new Map(bots.map((bot) => [bot.slug, bot]));
+  for (const room of rooms) {
+    for (const member of room.members) {
+      const bot = bySlug.get(member.slug);
+      if (bot && member.threadId && !member.removed && !roots.has(member.threadId)) roots.set(member.threadId, bot);
+    }
+  }
+  return roots;
+}
+
+export function addNeedsRoots(
+  roots: Map<string, Bot>,
+  bots: readonly Bot[],
+  threads: Record<string, ChatThread>,
+  rooms: Parameters<typeof addRoomRoots>[2],
+) {
+  return addRoomRoots(addChatRoots(roots, bots, threads), bots, rooms);
+}
+
+/**
+ * The roots whose thread family still has to be fetched. `loaded` is kept in step with `wanted`: a root that left
+ * is forgotten, a new one is remembered as it is returned. Clear `loaded` on a reconnect to fetch everything again.
+ */
+export function familiesToLoad(loaded: Set<string>, wanted: readonly string[]) {
+  const current = new Set(wanted);
+  for (const id of loaded) if (!current.has(id)) loaded.delete(id);
+  const fresh = [...current].filter((id) => !loaded.has(id));
+  for (const id of fresh) loaded.add(id);
+  return fresh;
 }

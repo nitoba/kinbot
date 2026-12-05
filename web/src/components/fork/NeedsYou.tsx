@@ -8,6 +8,7 @@ import { selectThread, useApp } from "../../store";
 import {
   filterNeeds,
   groupNeeds,
+  hasOpenOverlay,
   keepSelection,
   NEEDS_FILTERS,
   needsCounts,
@@ -51,6 +52,12 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // Narrow screens show the list or one item, never both.
   const [showItem, setShowItem] = useState(false);
   const now = useNow();
+  const list = useRef<HTMLDivElement>(null);
+
+  // The page opens with the list focused: Enter would otherwise press the sidebar button that opened it again.
+  useEffect(() => {
+    if (!narrow || !showItem) list.current?.focus({ preventScroll: true });
+  }, [narrow, showItem]);
 
   const counts = useMemo(() => needsCounts(items), [items]);
   const groups = useMemo(() => groupNeeds(filterNeeds(items, filter), now), [items, filter, now]);
@@ -75,12 +82,11 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     setShowItem(true);
   };
 
-  // Keys. One listener for the page; typing and open menus or dialogs are left alone.
+  // Keys. One listener for the page; typing and any open menu, popover or dialog are left alone.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const action = needsKey(event);
+      const action = needsKey(event, { overlayOpen: hasOpenOverlay(document) });
       if (!action) return;
-      if (document.querySelector('[data-bot-modal], [role="menu"]')) return;
       if (action === "next" || action === "previous") {
         const to = stepSelection(order, selectedId, action);
         if (to) {
@@ -134,9 +140,12 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {!order.length && <FilterEmpty filter={filter} counts={counts} onShowAll={() => setFilter("all")} />}
         <div
+          ref={list}
           role="listbox"
+          tabIndex={-1}
           aria-label="Waiting on you"
           aria-activedescendant={selectedId ? domId(selectedId) : undefined}
+          className="outline-none"
         >
           {groups.map((group) => (
             <div key={group.id} role="group" aria-label={group.label}>

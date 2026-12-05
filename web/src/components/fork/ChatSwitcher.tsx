@@ -39,7 +39,7 @@ export function ChatSwitcher({
     close.current = onClose;
   });
   const [drag, setDrag] = useState<number | null>(null);
-  const gesture = useRef<{ y: number; at: number } | null>(null);
+  const gesture = useRef<{ pointerId: number; y: number; at: number } | null>(null);
 
   // Focus goes into the sheet and comes back to the control that opened it. Esc closes it, and Tab stays inside.
   useEffect(() => {
@@ -95,18 +95,20 @@ export function ChatSwitcher({
     </button>
   );
 
-  // Swipe down on the grabber or the heading to close. The list keeps its own scroll.
+  // Swipe down on the grabber or the heading to close. The list keeps its own scroll. Only the finger that started
+  // the drag moves or ends it; another finger landing meanwhile is ignored.
   const begin = (event: ReactPointerEvent) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-    gesture.current = { y: event.clientY, at: event.timeStamp };
+    if (gesture.current || event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    gesture.current = { pointerId: event.pointerId, y: event.clientY, at: event.timeStamp };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setDrag(0);
   };
   const move = (event: ReactPointerEvent) => {
-    if (gesture.current) setDrag(Math.max(0, event.clientY - gesture.current.y));
+    if (gesture.current?.pointerId === event.pointerId) setDrag(Math.max(0, event.clientY - gesture.current.y));
   };
   const end = (event: ReactPointerEvent) => {
     const start = gesture.current;
+    if (start?.pointerId !== event.pointerId) return;
     gesture.current = null;
     setDrag(null);
     if (start && swipeDismisses(event.clientY - start.y, event.timeStamp - start.at)) onClose();
@@ -135,7 +137,8 @@ export function ChatSwitcher({
           onPointerDown={begin}
           onPointerMove={move}
           onPointerUp={end}
-          onPointerCancel={() => {
+          onPointerCancel={(event) => {
+            if (gesture.current?.pointerId !== event.pointerId) return;
             gesture.current = null;
             setDrag(null);
           }}

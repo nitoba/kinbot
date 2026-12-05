@@ -1302,8 +1302,9 @@ test('needs-you scenario: four things wait on you and answering one resolves it'
   } finally { rpc.close(); await fake.close(); }
 });
 
-// fork: each bot's access level lives in its bot.json, and the fake T3's threads carry the matching mode.
-test('per-bot-access scenario: levels are stored per bot, validated, and match the threads\' modes', { timeout: 30000 }, async () => {
+// fork: each bot's access level is the gateway's own state. The app changes it through one route, the gateway applies it
+// to the fake T3's threads, and nothing the bot writes in its own bot.json counts.
+test("per-bot-access scenario: a level is saved by the gateway, applied to every thread, and a bot can't raise its own", { timeout: 60000 }, async () => {
   const fixture = await createFixture({ scenario: 'per-bot-access' });
   const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
   const levels = async () => Object.fromEntries((await fixture.request('/api/bots')).body.bots.map((bot: Json) => [bot.slug, bot.accessLevel ?? null]));
@@ -1314,19 +1315,52 @@ test('per-bot-access scenario: levels are stored per bot, validated, and match t
     stream.cancel();
     return Object.fromEntries(snapshot.threads.map((thread: Json) => [thread.id, thread.runtimeMode]));
   };
+  const setLevel = (slug: string, level: unknown) => fixture.request(`/api/bots/${slug}/access`, 'PUT', { level });
+  const MODE = { 'ask-first': 'approval-required', 'auto-review': 'auto', 'full-access': 'full-access' } as Record<string, string>;
+  const waitFor = async (check: () => Promise<boolean>, label: string) => {
+    for (let i = 0; i < 80; i++) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 50)); }
+    throw new Error(`timed out waiting for ${label}`);
+  };
   try {
     await rpc.connect();
     assert.deepEqual(await levels(), { alpha: 'ask-first', beta: 'full-access', gamma: null });
     const seeded = await modes();
     assert.deepEqual([seeded['thread-alpha'], seeded['thread-chat-backups'], seeded['thread-beta'], seeded['thread-gamma']], ['approval-required', 'approval-required', 'full-access', 'auto']);
-    assert.equal((await fixture.request('/api/bots/gamma', 'PUT', { accessLevel: 'auto-review' })).body.accessLevel, 'auto-review');
-    for (const bad of ['root', '', 3]) assert.equal((await fixture.request('/api/bots/gamma', 'PUT', { accessLevel: bad })).status, 400, `${JSON.stringify(bad)} is refused`);
-    assert.equal((await levels()).gamma, 'auto-review', 'a refused save changes nothing');
-    assert.equal((await fixture.request('/api/bots/gamma', 'PUT', { accessLevel: null })).status, 200);
+    assert.equal((await readFile(path.join(fixture.root, 'bots/alpha/.bot/bot.json'), 'utf8')).includes('accessLevel'), false, 'the level is not in the bot\'s own file');
+
+    // The route validates, saves and applies: the main thread and the chat move together.
+    for (const bad of ['root', '', 3, undefined]) assert.equal((await setLevel('gamma', bad)).status, 400, `${JSON.stringify(bad)} is refused`);
+    assert.equal((await setLevel('ghost', 'ask-first')).status, 404);
+    assert.equal((await levels()).gamma, null, 'a refused change saves nothing');
+    assert.equal((await setLevel('alpha', 'full-access')).status, 200);
+    assert.equal((await levels()).alpha, 'full-access');
+    const raised = await modes();
+    assert.deepEqual([raised['thread-alpha'], raised['thread-chat-backups'], raised['thread-beta']], ['full-access', 'full-access', 'full-access'], 'every thread of the bot, and only its bot');
+    assert.equal((await setLevel('gamma', 'ask-first')).status, 200);
+    assert.equal((await modes())['thread-gamma'], 'approval-required');
+    assert.equal((await setLevel('gamma', null)).status, 200);
     assert.equal((await levels()).gamma, null, 'null puts the bot back on the default');
-    // What the app sends after a change: the new mode on the main thread and every chat.
-    for (const threadId of ['thread-alpha', 'thread-chat-backups']) await rpc.dispatch({ type: 'thread.runtime-mode.set', threadId, runtimeMode: 'full-access' });
-    const after = await modes();
-    assert.deepEqual([after['thread-alpha'], after['thread-chat-backups'], after['thread-beta']], ['full-access', 'full-access', 'full-access']);
+    assert.equal((await modes())['thread-gamma'], 'auto');
+
+    // Two quick changes, sent together: T3 ends at the level the gateway saved last, whichever that is.
+    await Promise.all([setLevel('alpha', 'ask-first'), setLevel('alpha', 'auto-review'), setLevel('alpha', 'full-access'), setLevel('alpha', 'ask-first')]);
+    const finalLevel = (await levels()).alpha as string;
+    const final = await modes();
+    assert.deepEqual([final['thread-alpha'], final['thread-chat-backups']], [MODE[finalLevel], MODE[finalLevel]], 'the level shown is the mode T3 runs');
+
+    // A bot that edits its own bot.json gets nothing from it.
+    const botJson = path.join(fixture.root, 'bots/gamma/.bot/bot.json');
+    await writeFile(botJson, JSON.stringify({ ...JSON.parse(await readFile(botJson, 'utf8')), accessLevel: 'full-access' }, null, 2));
+    assert.equal((await levels()).gamma, null, 'what the bot wrote is ignored');
+    assert.equal((await fixture.request('/api/bots/gamma', 'PUT', { accessLevel: 'full-access' })).status, 200);
+    assert.equal((await levels()).gamma, null, 'a save through the API can\'t set it either');
+    assert.equal((await modes())['thread-gamma'], 'auto');
+
+    // The global setting moves the bots that follow it, in every thread, and leaves the ones with a level alone.
+    assert.equal((await fixture.request('/api/settings', 'PUT', { autoReview: false })).status, 200);
+    await waitFor(async () => (await modes())['thread-gamma'] === 'full-access', 'the default to reach Gamma');
+    const global = await modes();
+    assert.equal(global['thread-alpha'], MODE[finalLevel], 'Alpha has its own level');
+    assert.equal(global['thread-beta'], 'full-access');
   } finally { rpc.close(); await fixture.close(); }
 });

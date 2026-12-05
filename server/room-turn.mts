@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
-import { effectiveRuntimeMode } from "../shared/access-level.mts"; // fork
+import type { EnsureThreadAccess } from "./fork-access.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -26,8 +26,8 @@ export type EngineDeps = {
   /** How often a run's projection is read. Tests pass 0. */
   pollMs?: number;
   nowMs?: () => number;
-  /** fork: told after a member's thread was launched and stored, so the bot's access level is applied to it. */
-  threadLaunched?: (slug: string) => void;
+  /** fork: sets the member's bot's saved access mode on its thread, and resolves once T3 acknowledged it. Awaited before every message to a member thread. */
+  ensureAccess?: EnsureThreadAccess;
 };
 
 type Projection = {
@@ -149,7 +149,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), threadLaunched = () => {} }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), ensureAccess }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -203,7 +203,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
   }
 
   async function ensureThread(room: Room, member: RoomMember, roster: Map<string, RoomBot>, launchDefaults: LaunchDefaults): Promise<RoomMember> {
-    if (member.threadId) return correctedMode(room, member, roster, launchDefaults); // fork
+    if (member.threadId) return member;
     const bot = roster.get(member.slug);
     if (!bot) throw new Error(`unknown Bot: ${member.slug}`);
     const launched = await launchRoomThread({ rpc, room, slug: member.slug, bot, settings: room.settings, defaults: launchDefaults });
@@ -213,19 +213,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       model: launched.modelSelection,
       runtimeMode: launched.runtimeMode,
     });
-    threadLaunched(member.slug); // fork: the new thread gets the bot's saved mode, whatever changed while it launched
     return updated.members.find((candidate) => candidate.slug === member.slug) ?? member;
-  }
-
-  // fork: a member launched at another mode than its bot's level now (a change T3 never got) runs at the right one.
-  async function correctedMode(room: Room, member: RoomMember, roster: Map<string, RoomBot>, launchDefaults: LaunchDefaults): Promise<RoomMember> {
-    const bot = roster.get(member.slug);
-    if (!bot || !member.threadId) return member;
-    const runtimeMode = effectiveRuntimeMode(bot.accessLevel, launchDefaults.runtimeMode || "auto");
-    if (member.runtimeMode === runtimeMode) return member;
-    await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
-    const updated = await rooms.setMember(room.id, member.slug, { runtimeMode });
-    return updated.members.find((candidate) => candidate.slug === member.slug) ?? { ...member, runtimeMode };
   }
 
   /**
@@ -332,6 +320,12 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const before = history.filter((line) => line.author.kind !== "user" || line.at < turn.at);
         if (state.abort) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
+        // fork: the bot's level now (read in its queue, not from this turn's roster) is on the thread before the message goes. A failure ends this member's part without sending.
+        if (ensureAccess) {
+          const runtimeMode = await ensureAccess(member.slug, member.threadId);
+          if (member.runtimeMode !== runtimeMode) await rooms.setMember(room.id, member.slug, { runtimeMode }).catch(() => {});
+          if (state.abort) throw new StoppedError();
+        }
         await rpc.dispatch({
           type: "message.dispatch",
           threadId: member.threadId,

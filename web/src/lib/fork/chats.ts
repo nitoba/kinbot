@@ -2,10 +2,9 @@
 // `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
 // conversation, room members, routines, drawing jobs, side chats and subagents.
 import type { Bot, ThreadShell } from "../types.ts";
-import { CHAT_TAG, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
+import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
 
-export { CHAT_TAG };
-export const NEW_CHAT_TITLE = "New chat";
+export { CHAT_TAG, NEW_CHAT_TITLE };
 
 export type ChatThread = Pick<
   ThreadShell,

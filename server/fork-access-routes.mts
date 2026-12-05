@@ -1,13 +1,18 @@
-// fork: the routes behind a bot's access level (delivery 4). The caller has already checked the user is signed in.
-//   PUT  /api/bots/:slug/access        { level: "ask-first" | "auto-review" | "full-access" | null, confirmFullAccess?: true }
-//   POST /api/bots/:slug/access/apply  no body: applies the saved level again to the bot's threads (idempotent)
-// A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409: the
-// gateway enforces the confirmation, so an old tab or another client can't skip it.
+// fork: the routes behind a bot's access level and its chats (delivery 4). The caller has already checked the user is
+// signed in.
+//   PUT  /api/bots/:slug/access                        { level: "ask-first" | "auto-review" | "full-access" | null, confirmFullAccess?: true }
+//   POST /api/bots/:slug/chats                         { modelSelection? }  -> 201 { threadId }: a chat created at the bot's mode now
+//   POST /api/bots/:slug/chats/:threadId/reopen        no body: sets the bot's mode, then unarchives the chat
+// A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409
+// (`code: "confirm-full-access"`): the gateway enforces the confirmation, so an old tab or another client can't skip it.
+// A chat is created or reopened by the gateway, inside the bot's queue, so it is never live at a mode its level
+// doesn't allow.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ACCESS_LEVELS, parseAccessLevel } from "../shared/access-level.mts";
 import type { AccessReconciler } from "./fork-access.mts";
 
-const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access(\/apply)?$/;
+const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
+const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/reopen)?$/;
 
 export function createAccessRoutes({
   reconciler,
@@ -25,19 +30,32 @@ export function createAccessRoutes({
   /** Told after the level was saved, applied or not, so other devices reload the bot. */
   changed?: (slug: string) => void;
 }) {
+  const noStore = { "cache-control": "no-store" };
+
+  async function chats(req: IncomingMessage, res: ServerResponse, slug: string, threadId: string | undefined) {
+    if (req.method !== "POST") return false;
+    if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+    if (threadId !== undefined) {
+      await reconciler.reopenChat(slug, threadId);
+      return (send(res, 200, { ok: true }, noStore), true);
+    }
+    requireJson(req);
+    const body = await readBody(req);
+    const modelSelection = body && typeof body === "object" ? body.modelSelection : undefined;
+    if (modelSelection != null && (typeof modelSelection !== "object" || Array.isArray(modelSelection))) {
+      return (send(res, 400, { error: "modelSelection must be an object or null" }), true);
+    }
+    return (send(res, 201, await reconciler.createChat(slug, { modelSelection }), noStore), true);
+  }
+
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+      const chat = CHATS_ROUTE.exec(url.pathname);
+      if (chat) return chats(req, res, decodeURIComponent(chat[1]), chat[2] && decodeURIComponent(chat[2]));
       const match = ACCESS_ROUTE.exec(url.pathname);
-      if (!match) return false;
+      if (!match || req.method !== "PUT") return false;
       const slug = match[1];
-      const apply = match[2] !== undefined;
-      if (req.method !== (apply ? "POST" : "PUT")) return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
-      const noStore = { "cache-control": "no-store" };
-      if (apply) {
-        await reconciler.applyCurrent(slug);
-        return (send(res, 200, { ok: true }, noStore), true);
-      }
       requireJson(req);
       const body = await readBody(req);
       const level = body && typeof body === "object" && "level" in body ? body.level : undefined;

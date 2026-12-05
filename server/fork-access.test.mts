@@ -9,13 +9,14 @@ import {
   createAccessLevelStore,
   createAccessReconciler,
   createReconnector,
+  createSharedConnection,
   withLevel,
   withLevels,
   withoutLevel,
 } from "./fork-access.mts";
 import { createAccessRoutes } from "./fork-access-routes.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
-import { launchMain } from "./provisioner.mts";
+import { deliverBrief, launchMain } from "./provisioner.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRooms, validateMembers, DEFAULT_SETTINGS } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
@@ -133,6 +134,7 @@ test("a bot's main thread launches with its own level, and with the global setti
 });
 
 const noDelay = async () => {};
+const never = (_command: Record<string, any>) => false;
 
 // A fake T3: threads with a mode, a shell listing them, and a dispatch that can be delayed.
 type FakeThread = {
@@ -144,7 +146,10 @@ type FakeThread = {
   lineage?: { parentThreadId?: string | null; sideChat?: boolean; workflowStep?: boolean };
 };
 const TAGGED = ["kinbot:chat"];
-async function world(t: TestContext, { autoReview = true }: { autoReview?: boolean } = {}) {
+async function world(
+  t: TestContext,
+  { autoReview = true, callTimeoutMs }: { autoReview?: boolean; callTimeoutMs?: number } = {},
+) {
   const dir = await tempDir(t);
   const store = createAccessLevelStore({ file: path.join(dir, "access-levels.json") });
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
@@ -196,20 +201,48 @@ async function world(t: TestContext, { autoReview = true }: { autoReview?: boole
   await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
   const settings = { autoReview };
   const log: string[] = [];
+  /** Every command the fake T3 got, in the order it got them. */
+  const commands: Array<Record<string, any>> = [];
+  let snapshots = 0;
   let delay: (command: { threadId: string; runtimeMode: string }) => Promise<void> = noDelay;
+  let failOn = never;
+  let chats = 0;
   const reconciler = createAccessReconciler({
     store,
     bots: async () => bots,
     settings: async () => settings,
-    threads: async () => threads.map((thread) => ({ ...thread })),
+    threads: async () => {
+      snapshots += 1;
+      return threads.filter((thread) => !thread.archivedAt).map((thread) => ({ ...thread }));
+    },
+    thread: async (id) => {
+      const found = threads.find((candidate) => candidate.id === id);
+      return found ? { ...found } : null;
+    },
     rooms,
+    newId: () => `new-chat-${++chats}`,
+    ...(callTimeoutMs ? { callTimeoutMs } : {}),
     dispatch: async (command) => {
-      const set = command as { type: string; threadId: string; runtimeMode: string };
-      assert.equal(set.type, "thread.runtime-mode.set");
-      await delay(set);
-      const thread = threads.find((candidate) => candidate.id === set.threadId)!;
-      thread.runtimeMode = set.runtimeMode;
-      log.push(`${set.threadId}=${set.runtimeMode}`);
+      const set = command as Record<string, any>;
+      commands.push(set);
+      if (failOn(set)) throw new Error("T3 refused");
+      if (set.type === "thread.create") {
+        threads.push({ id: set.threadId, projectId: set.projectId, runtimeMode: set.runtimeMode });
+      } else if (set.type === "thread.tag.set") {
+        threads.find((candidate) => candidate.id === set.threadId)!.tags = [set.tag];
+      } else if (set.type === "thread.unarchive") {
+        threads.find((candidate) => candidate.id === set.threadId)!.archivedAt = null;
+      } else if (set.type === "thread.delete") {
+        threads.splice(
+          threads.findIndex((candidate) => candidate.id === set.threadId),
+          1,
+        );
+      } else {
+        assert.equal(set.type, "thread.runtime-mode.set");
+        await delay(set as never);
+        threads.find((candidate) => candidate.id === set.threadId)!.runtimeMode = set.runtimeMode;
+        log.push(`${set.threadId}=${set.runtimeMode}`);
+      }
     },
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
@@ -223,6 +256,9 @@ async function world(t: TestContext, { autoReview = true }: { autoReview?: boole
     log,
     modes,
     bots,
+    commands,
+    snapshots: () => snapshots,
+    failOn: (next: typeof failOn) => void (failOn = next),
     setDelay: (next: typeof delay) => void (delay = next),
     memberMode: async (slug: string) =>
       (await rooms.get(room.id))!.members.find((member) => member.slug === slug)!.runtimeMode,
@@ -290,22 +326,23 @@ test("a failed dispatch is reported, keeps the saved level, and the next run fin
   assert.equal(await w.store.get("alpha"), "full-access");
   assert.deepEqual(w.modes(["main-alpha", "chat-alpha"]), ["full-access", "auto-accept-edits"]);
   fail = false;
-  await w.reconciler.reconcileBot("alpha");
+  await w.reconciler.reconcileAll();
   assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
 });
 
-test("the global setting reaches chats and room threads of bots without a level, and skips the others", async (t) => {
+test("a settings save reaches bots that follow the default, and repairs the ones with a level of their own", async (t) => {
   const w = await world(t, { autoReview: true });
   await w.reconciler.setLevel("beta", "ask-first");
+  w.threads.find((thread) => thread.id === "chat-beta")!.runtimeMode = "full-access"; // drifted while T3 was away
   w.settings.autoReview = false;
-  await w.reconciler.reconcileDefaults();
+  await w.reconciler.reconcileAll();
   assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
   assert.equal(await w.memberMode("alpha"), "full-access");
-  assert.deepEqual(w.modes(["main-beta", "chat-beta", "room-beta"]), [
-    "approval-required",
-    "approval-required",
-    "approval-required",
-  ]);
+  assert.deepEqual(
+    w.modes(["main-beta", "chat-beta", "room-beta"]),
+    ["approval-required", "approval-required", "approval-required"],
+    "an explicit level is applied again by the same pass, so the drifted chat is repaired",
+  );
   assert.equal(w.threads.find((thread) => thread.id === "old-alpha")!.runtimeMode, "auto");
   assert.equal(w.modes(["user-alpha"])[0], "full-access", "the user's own thread stays as it was");
   assert.equal(
@@ -322,7 +359,7 @@ test("only Kinbot's threads change: an untagged thread of an adopted bot's proje
   await w.reconciler.setLevel("alpha", "ask-first");
   await w.reconciler.reconcileAll();
   w.settings.autoReview = false;
-  await w.reconciler.reconcileDefaults();
+  await w.reconciler.reconcileAll();
   assert.equal(user.runtimeMode, "auto-accept-edits");
   assert.ok(!w.log.some((line) => line.startsWith("user-alpha=")), "no command was sent to it");
   assert.ok(w.log.some((line) => line.startsWith("main-alpha=")));
@@ -334,22 +371,29 @@ test("a thread that already runs the saved mode gets no command", async (t) => {
   const w = await world(t);
   await w.reconciler.setLevel("alpha", "ask-first");
   const sent = w.log.length;
-  await w.reconciler.reconcileBot("alpha");
+  const roomWrites = (await w.rooms.get(w.room.id))!;
+  await w.reconciler.reconcileAll();
   assert.equal(w.log.length, sent);
   assert.equal(await w.memberMode("alpha"), "approval-required");
+  assert.deepEqual((await w.rooms.get(w.room.id))!, roomWrites, "the rooms file is not written again");
 });
 
-test("a chat made after a level change, at a stale mode, ends at the saved mode once the level is applied again", async (t) => {
+test("a pass over every bot reads the shell once and writes a room only when its stored mode differs", async (t) => {
   const w = await world(t);
-  await w.reconciler.setLevel("alpha", "ask-first");
-  // A stale tab created this chat with the old default.
-  w.threads.push({ id: "new-chat", projectId: "project-alpha", runtimeMode: "auto", tags: TAGGED });
-  await w.reconciler.applyCurrent("alpha");
-  assert.equal(w.modes(["new-chat"])[0], "approval-required");
-  await assert.rejects(w.reconciler.applyCurrent("ghost"), { status: 404 });
+  await w.store.set("alpha", "ask-first");
+  await w.store.set("beta", "ask-first");
+  let roomSaves = 0;
+  const setMember = w.rooms.setMember.bind(w.rooms);
+  w.rooms.setMember = async (...args: Parameters<typeof setMember>) => (roomSaves++, setMember(...args));
+  const before = w.snapshots();
+  await w.reconciler.reconcileAll();
+  assert.equal(w.snapshots() - before, 1, "three bots, one shell snapshot");
+  assert.equal(roomSaves, 2, "one write per member whose stored mode was behind");
+  await w.reconciler.reconcileAll();
+  assert.equal(roomSaves, 2, "nothing left to write");
 });
 
-test("an apply queued behind a slow change reads the level saved by then", async (t) => {
+test("a thread is put at the saved mode in the bot's queue, behind a slow change, and T3 must acknowledge it", async (t) => {
   const w = await world(t);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
@@ -357,12 +401,64 @@ test("an apply queued behind a slow change reads the level saved by then", async
     if (command.runtimeMode === "approval-required") await gate;
   });
   const first = w.reconciler.setLevel("alpha", "ask-first");
-  w.threads.push({ id: "new-chat", projectId: "project-alpha", runtimeMode: "full-access", tags: TAGGED });
   const second = w.reconciler.setLevel("alpha", "auto-review");
-  const apply = w.reconciler.applyCurrent("alpha");
+  const ensured = w.reconciler.ensureThreadAccess("alpha", "room-alpha");
+  let settled = false;
+  void ensured.then(() => (settled = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(settled, false, "it waits for the changes ahead of it");
   release();
-  await Promise.all([first, second, apply]);
-  assert.equal(w.modes(["new-chat", "main-alpha"]).join(), "auto,auto");
+  await Promise.all([first, second]);
+  assert.equal(await ensured, "auto", "the level saved by the time it ran, not the one when it was asked");
+  assert.equal(w.modes(["room-alpha"])[0], "auto");
+  w.failOn((command) => command.type === "thread.runtime-mode.set" && command.threadId === "main-alpha");
+  await assert.rejects(w.reconciler.ensureThreadAccess("alpha", "main-alpha"), /T3 refused/);
+});
+
+test("a dispatch T3 never answers times out, and the bot's queue moves on", async (t) => {
+  const w = await world(t, { callTimeoutMs: 30 });
+  w.setDelay(async (command) => {
+    if (command.threadId === "main-alpha") await new Promise(() => {}); // never answers
+  });
+  await assert.rejects(w.reconciler.ensureThreadAccess("alpha", "main-alpha"), { name: "TimeoutError", status: 504 });
+  const next = await w.reconciler.ensureThreadAccess("alpha", "chat-alpha");
+  assert.equal(next, "auto", "the next change in the same queue ran");
+  w.setDelay(async () => new Promise(() => {}));
+  await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"), /didn't switch/, "a hung reconcile reports it too");
+  w.setDelay(noDelay);
+  await w.reconciler.reconcileAll();
+  assert.equal(w.modes(["main-alpha"])[0], "approval-required");
+});
+
+test("reconcileAll never throws: a malformed access file, a failing bot list or a failing shell is logged", async (t) => {
+  const dir = await tempDir(t);
+  const file = path.join(dir, "access-levels.json");
+  const store = createAccessLevelStore({ file });
+  const lines: string[] = [];
+  const make = (overrides: Partial<Parameters<typeof createAccessReconciler>[0]> = {}) =>
+    createAccessReconciler({
+      store,
+      bots: async () => [{ slug: "alpha", projectId: "p", mainThreadId: "main" }],
+      settings: async () => ({}),
+      threads: async () => [{ id: "main", projectId: "p", runtimeMode: "auto" }],
+      thread: async () => null,
+      rooms: { list: async () => [], setMember: async () => {} },
+      dispatch: async () => {},
+      log: (line) => void lines.push(line),
+      ...overrides,
+    });
+  await writeFile(file, "{ not json");
+  await make().reconcileAll();
+  assert.ok(
+    lines.some((line) => /won't guess/.test(line)),
+    `logged: ${lines}`,
+  );
+  // The same file through the bot list, the way the gateway reads it (listBots merges the saved levels).
+  await make({ bots: async () => (await withLevels([{ slug: "alpha" }], store)) as never }).reconcileAll();
+  await make({ bots: async () => Promise.reject(new Error("list failed")) }).reconcileAll();
+  await make({ threads: async () => Promise.reject(new Error("shell down")) }).reconcileAll();
+  assert.ok(lines.some((line) => /list failed/.test(line)));
+  assert.ok(lines.some((line) => /shell down/.test(line)));
 });
 
 test("every bot is reconciled at startup or after a reconnect, and a failed one is retried by the next run", async (t) => {
@@ -388,11 +484,15 @@ test("the reconnector retries until T3 answers and again after a drop", async ()
   let up = false;
   let attempts = 0;
   let connected = 0;
-  const reconnector = createReconnector(async () => {
-    attempts += 1;
-    if (!up) throw new Error("T3 down");
-    connected += 1;
-  }, 1);
+  const reconnector = createReconnector(
+    async () => {
+      attempts += 1;
+      if (!up) throw new Error("T3 down");
+      connected += 1;
+    },
+    1,
+    4,
+  );
   reconnector.soon(0);
   await waitFor(() => attempts >= 3, "retries while T3 is down");
   up = true;
@@ -401,6 +501,74 @@ test("the reconnector retries until T3 answers and again after a drop", async ()
   assert.equal(connected, 1, "connected: no more attempts");
   reconnector.soon();
   await waitFor(() => connected === 2, "a reconnect after a drop");
+});
+
+test("the reconnector has one attempt in flight, and backs off up to a bound while T3 stays down", async () => {
+  const times: number[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let inFlight = 0;
+  let overlap = 0;
+  const reconnector = createReconnector(
+    async () => {
+      times.push(Date.now());
+      inFlight += 1;
+      overlap = Math.max(overlap, inFlight);
+      await gate;
+      inFlight -= 1;
+      throw new Error("T3 down");
+    },
+    10,
+    40,
+  );
+  reconnector.soon(0);
+  await waitFor(() => times.length === 1, "the first attempt");
+  reconnector.soon(0); // a drop reported while an attempt is still pending
+  reconnector.soon(0);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(times.length, 1, "no second attempt while one is pending");
+  release();
+  await waitFor(() => times.length >= 6, "failing attempts keep coming");
+  const gaps = times.slice(1).map((at, index) => at - times[index]);
+  assert.equal(overlap, 1);
+  const waits = gaps.slice(1); // the first gap includes the time the first attempt was held
+  assert.ok(waits.at(-1)! >= 30 && waits.at(-1)! < 200, `backed off to the bound, not beyond: ${waits}`);
+  assert.ok(waits[1] > waits[0] + 5, `the wait grows while T3 stays down: ${waits}`);
+});
+
+test("callers that arrive while T3 connects share one connection, and a replaced socket's close is ignored", async () => {
+  type Link = { id: number };
+  const opened: Link[] = [];
+  const events: string[] = [];
+  let releaseOpen!: () => void;
+  const gate = new Promise<void>((resolve) => (releaseOpen = resolve));
+  const listeners = new Map<number, () => void>();
+  const link = createSharedConnection<Link>({
+    open: async () => {
+      await gate;
+      const connection = { id: opened.length + 1 };
+      opened.push(connection);
+      return connection;
+    },
+    watchClose: (connection, closed) => void listeners.set(connection.id, closed),
+    onConnected: (connection) => void events.push(`connected:${connection.id}`),
+    onLost: () => void events.push("lost"),
+  });
+  const callers = [link.get(), link.get(), link.get()];
+  releaseOpen();
+  const connections = await Promise.all(callers);
+  assert.equal(opened.length, 1, "one real connection for three callers");
+  assert.ok(connections.every((connection) => connection === connections[0]));
+  assert.deepEqual(events, ["connected:1"], "one reconcile per real connection");
+  assert.equal(await link.get(), connections[0], "an open connection is reused");
+
+  listeners.get(1)!(); // the socket drops
+  assert.deepEqual(events, ["connected:1", "lost"]);
+  const next = await link.get();
+  assert.equal(next.id, 2);
+  listeners.get(1)!(); // the old socket reports its close again, late
+  assert.deepEqual(events, ["connected:1", "lost", "connected:2"], "a close from a superseded socket is no loss");
+  assert.equal(await link.get(), next, "the new connection is still the live one");
 });
 
 test("a bot removed while a save waits in its queue gets no entry back", async (t) => {
@@ -445,12 +613,39 @@ test("Full access needs the gateway's confirmation when the bot isn't there yet"
   await w.reconciler.setLevel("alpha", "full-access");
 });
 
-test("a thread a bot gets (main thread, room members, a reset) is followed by an apply of that bot", async (t) => {
-  const launched: string[] = [];
-  const mainLaunches: Array<[string, string]> = [];
+// What a send does: the order of the commands a fake T3 sees.
+test("a brief is never sent before its thread's mode write is acknowledged, and not at all when that fails", async () => {
+  const seen: string[] = [];
+  let failEnsure = false;
   const client = {
-    call: async (_tag: string, payload: { runtimeMode: string }) => void mainLaunches.push(["x", payload.runtimeMode]),
+    call: async (tag: string) => void seen.push(tag),
+    dispatch: async (command: { type: string }) => void seen.push(command.type),
   };
+  const ensureAccess = async (slug: string, threadId: string) => {
+    seen.push(`ensure:${slug}:${threadId.length > 0}`);
+    await new Promise((resolve) => setTimeout(resolve, 5)); // T3 takes a moment to acknowledge
+    if (failEnsure) throw new Error("T3 refused");
+    seen.push("acknowledged");
+    return "approval-required";
+  };
+  const bot = { slug: "alpha", name: "A", projectId: "p", instructions: undefined, brief: "Say hi" } as never;
+  await launchMain(client as never, bot, { autoReview: true }, null, save, Date.now, ensureAccess);
+  assert.deepEqual(seen, ["orchestration.launchThread", "ensure:alpha:true", "acknowledged", "message.dispatch"]);
+
+  seen.length = 0;
+  failEnsure = true;
+  await assert.rejects(
+    deliverBrief(
+      client as never,
+      { slug: "alpha", mainThreadId: "main", brief: "Say hi" } as never,
+      save,
+      ensureAccess,
+    ),
+    /T3 refused/,
+  );
+  assert.ok(!seen.includes("message.dispatch"), "the brief stays owed: nothing was sent");
+  failEnsure = false;
+  seen.length = 0;
   await launchMain(
     client as never,
     { slug: "alpha", name: "A", projectId: "p" } as never,
@@ -458,50 +653,177 @@ test("a thread a bot gets (main thread, room members, a reset) is followed by an
     null,
     save,
     Date.now,
-    (slug) => void launched.push(`main:${slug}`),
+    ensureAccess,
   );
-  assert.deepEqual(launched, ["main:alpha"]);
+  assert.deepEqual(
+    seen,
+    ["orchestration.launchThread", "ensure:alpha:true", "acknowledged"],
+    "no brief: still put at its level",
+  );
+});
 
+async function roomWorld(t: TestContext, ensure: (slug: string, threadId: string) => Promise<string>) {
+  const dir = await tempDir(t);
+  const rooms = createRooms({ file: path.join(dir, "rooms.json") });
+  const roster = [
+    { slug: "alpha", name: "Alpha" },
+    { slug: "beta", name: "Beta" },
+  ];
+  const room = await rooms.create({
+    name: "Pair",
+    members: validateMembers(["alpha", "beta"], roster),
+    settings: { ...DEFAULT_SETTINGS, mode: "roundtable", maxWaves: 1 },
+  });
+  await rooms.setMember(room.id, "alpha", { threadId: "room-alpha", status: "ready", runtimeMode: "auto" });
+  await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
+  /** What a fake T3 saw, in order: `ensure:` when a mode write started, `acknowledged:` when T3 answered it. */
+  const seen: string[] = [];
+  const messages = new Map<string, string>();
+  const rpc = {
+    // A thread that was sent a message has answered it by the time anyone asks.
+    call: async (_tag: string, { threadId }: { threadId: string }) => {
+      const messageId = messages.get(threadId);
+      return messageId
+        ? {
+            runs: [{ id: `run-${threadId}`, status: "completed", userMessageId: messageId }],
+            turnItems: [
+              { id: `u-${threadId}`, type: "user_message", messageId },
+              {
+                id: `a-${threadId}`,
+                runId: `run-${threadId}`,
+                type: "assistant_message",
+                status: "completed",
+                text: "ok",
+                completedAt: "2026-01-01T00:00:05.000Z",
+              },
+            ],
+          }
+        : { runs: [], turnItems: [] };
+    },
+    dispatch: async (command: { type: string; threadId?: string; messageId?: string }) => {
+      seen.push(`${command.type}:${command.threadId}`);
+      if (command.type === "message.dispatch") messages.set(command.threadId!, command.messageId!);
+    },
+  };
+  const engine = createRoomEngine({
+    rooms,
+    rpc,
+    bots: async () =>
+      new Map([
+        ["alpha", { slug: "alpha", name: "Alpha", projectId: "p", mainThreadId: null, accessLevel: "full-access" }],
+        ["beta", { slug: "beta", name: "Beta", projectId: "q", mainThreadId: null }],
+      ]),
+    defaults: async () => ({ runtimeMode: "auto" }),
+    notify: async () => {},
+    pollMs: 1,
+    ensureAccess: async (slug, threadId) => {
+      seen.push(`ensure:${threadId}`);
+      await new Promise((resolve) => setTimeout(resolve, 5)); // T3 takes a moment to acknowledge
+      const mode = await ensure(slug, threadId);
+      seen.push(`acknowledged:${threadId}`);
+      return mode;
+    },
+  });
+  return { rooms, room, seen, engine, rpc };
+}
+
+test("a room message is not dispatched until its thread's mode is acknowledged, for every speaker of a roundtable", async (t) => {
+  const w = await roomWorld(t, async (slug) => (slug === "alpha" ? "approval-required" : "auto"));
+  await w.engine.send(w.room.id, { text: "hello", mentions: ["all"] });
+  await waitFor(() => w.seen.filter((line) => line.startsWith("message.dispatch")).length === 2, "both messages");
+  await w.engine.stop(w.room.id);
+  for (const threadId of ["room-alpha", "room-beta"]) {
+    const message = w.seen.indexOf(`message.dispatch:${threadId}`);
+    assert.ok(w.seen.indexOf(`ensure:${threadId}`) < w.seen.indexOf(`acknowledged:${threadId}`));
+    assert.ok(
+      w.seen.indexOf(`acknowledged:${threadId}`) < message,
+      `${threadId}: acknowledged before the message: ${w.seen}`,
+    );
+  }
+  assert.equal(
+    (await w.rooms.get(w.room.id))!.members[0].runtimeMode,
+    "approval-required",
+    "the room shows the mode that was set",
+  );
+});
+
+test("a room message to a member whose mode write fails is not dispatched, and the part reports why", async (t) => {
+  const w = await roomWorld(t, async (slug) => {
+    if (slug === "alpha") throw new Error("T3 refused");
+    return "auto";
+  });
+  await w.engine.send(w.room.id, { text: "hello", mentions: ["alpha", "beta"] });
+  await waitFor(() => w.seen.includes("message.dispatch:room-beta"), "beta's message");
+  await w.engine.stop(w.room.id);
+  assert.ok(w.seen.includes("ensure:room-alpha"), "the mode write was tried");
+  assert.ok(!w.seen.includes("message.dispatch:room-alpha"), "and the message never went out");
+  const alpha = (await w.rooms.get(w.room.id))!.turns[0].runs.find((run) => run.slug === "alpha")!;
+  assert.equal(alpha.status, "failed");
+  assert.match(alpha.error ?? "", /T3 refused/);
+});
+
+test("a later speaker is put at its bot's level read when it speaks, not the roster the turn started with", async (t) => {
+  let betaLevel = "auto";
+  const w = await roomWorld(t, async (slug) => (slug === "beta" ? betaLevel : "auto"));
+  const dispatch = w.rpc.dispatch;
+  w.rpc.dispatch = async (command: { type: string; threadId?: string }) => {
+    await dispatch(command);
+    // The level changes while alpha is speaking, after the turn read its roster.
+    if (command.type === "message.dispatch" && command.threadId === "room-alpha") betaLevel = "approval-required";
+  };
+  await w.engine.send(w.room.id, { text: "hello", mentions: ["alpha", "beta"] });
+  await waitFor(() => w.seen.includes("message.dispatch:room-beta"), "beta's message");
+  await w.engine.stop(w.room.id);
+  assert.equal((await w.rooms.get(w.room.id))!.members[1].runtimeMode, "approval-required");
+  assert.ok(w.seen.indexOf("acknowledged:room-beta") < w.seen.indexOf("message.dispatch:room-beta"));
+});
+
+test("a reset that keeps the room's threads puts each member at its bot's saved mode through the same primitive", async (t) => {
   const dir = await tempDir(t);
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const roster = [
     { slug: "alpha", name: "Alpha", projectId: "project-alpha", mainThreadId: "main-alpha" },
     { slug: "beta", name: "Beta", projectId: "project-beta", mainThreadId: "main-beta" },
   ];
-  const rpc = {
-    call: async (tag: string) =>
-      tag === "orchestration.launchThread" ? { ok: true } : { thread: { runtimeMode: "auto" } },
-    dispatch: async () => ({ ok: true }),
-  };
+  const room = await rooms.create({
+    name: "Pair",
+    members: validateMembers(["alpha", "beta"], roster),
+    settings: DEFAULT_SETTINGS,
+  });
+  await rooms.setMember(room.id, "alpha", { threadId: "room-alpha", status: "ready", runtimeMode: "auto" });
+  await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
+  const seen: string[] = [];
   const routes = createRoomRoutes({
     rooms,
     engine: { isBusy: () => false, stop: async () => true } as never,
-    rpc,
+    rpc: {
+      call: async (tag: string) =>
+        tag === "orchestration.getThreadProjection" ? { thread: { runtimeMode: "auto" } } : {},
+      dispatch: async (command: { type: string }) => void seen.push(command.type),
+    },
     bots: async () => roster,
     launch: async () => ({ runtimeMode: "auto" }),
-    freshContext: async () => false,
+    freshContext: async () => true,
     send: (res: any, status: number, body: unknown) => void Object.assign(res, { status, body }),
-    readBody: async (req: any) => req.body,
+    readBody: async () => ({}),
     requireJson: () => {},
     checkOrigin: () => true,
-    threadLaunched: (slug) => void launched.push(`room:${slug}`),
+    ensureAccess: async (slug, threadId) => {
+      seen.push(`ensure:${slug}:${threadId}`);
+      return "approval-required";
+    },
   });
-  const call = async (method: string, pathname: string, body?: unknown) => {
-    const res = { status: 0, body: undefined as any };
-    await routes.handle({ method, body, headers: {} } as never, res as never, new URL(`http://x${pathname}`));
-    return res;
-  };
-  launched.length = 0;
-  const created = await call("POST", "/api/rooms", { name: "Pair", members: ["alpha", "beta"] });
-  assert.equal(created.status, 201);
-  assert.deepEqual(launched.toSorted(), ["room:alpha", "room:beta"]);
-  launched.length = 0;
-  const reset = await call("POST", `/api/rooms/${created.body.room.id}/reset`);
-  assert.equal(reset.status, 200);
+  const res = { status: 0, body: undefined as any };
+  await routes.handle(
+    { method: "POST", headers: {} } as never,
+    res as never,
+    new URL(`http://x/api/rooms/${room.id}/reset`),
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen.toSorted(), ["ensure:alpha:room-alpha", "ensure:beta:room-beta"]);
   assert.deepEqual(
-    launched.toSorted(),
-    ["room:alpha", "room:beta"],
-    "a reset that launches new threads applies the level to them",
+    (await rooms.get(room.id))!.members.map((member) => member.runtimeMode),
+    ["approval-required", "approval-required"],
   );
 });
 
@@ -561,7 +883,7 @@ const statusOf = async (promise: Promise<unknown>) =>
     )) as { status?: number } | null
   )?.status;
 
-test("the route asks for confirmFullAccess before raising to Full access, and applies the saved level on request", async (t) => {
+test("the route asks for confirmFullAccess before raising to Full access, with a code the page can tell apart", async (t) => {
   const w = await world(t);
   let body: unknown = {};
   const routes = createAccessRoutes({
@@ -590,60 +912,125 @@ test("the route asks for confirmFullAccess before raising to Full access, and ap
   );
   assert.equal(await w.store.get("alpha"), "full-access");
   assert.equal(await statusOf(call("PUT", "/api/bots/ghost/access", { level: "ask-first" })), 404);
-
-  w.threads.push({ id: "new-chat", projectId: "project-alpha", runtimeMode: "auto", tags: TAGGED });
-  assert.equal((await call("POST", "/api/bots/alpha/access/apply")).res.status, 200);
-  assert.equal(w.modes(["new-chat"])[0], "full-access", "apply: the saved level reaches the new chat");
-  assert.equal((await call("POST", "/api/bots/alpha/access/apply")).res.status, 200, "idempotent");
-  assert.equal(await statusOf(call("POST", "/api/bots/ghost/access/apply")), 404);
-  assert.equal((await call("GET", "/api/bots/alpha/access/apply")).handled, false);
+  const refusal = await call("PUT", "/api/bots/beta/access", { level: "full-access" }).catch((error) => error);
+  assert.equal(refusal.code, "confirm-full-access", "the 409 says which 409 it is");
+  assert.equal(
+    (await call("POST", "/api/bots/alpha/access/apply")).handled,
+    false,
+    "there is no apply route: a thread is put at its level when it is created, reopened or sent to",
+  );
 });
 
-test("a room message corrects a member launched at another mode before it runs", async (t) => {
-  const dir = await tempDir(t);
-  const rooms = createRooms({ file: path.join(dir, "rooms.json") });
-  const roster = [
-    { slug: "alpha", name: "Alpha" },
-    { slug: "beta", name: "Beta" },
-  ];
-  const room = await rooms.create({
-    name: "Pair",
-    members: validateMembers(["alpha", "beta"], roster),
-    settings: DEFAULT_SETTINGS,
+test("a new chat is created by the gateway at the mode the saved level gives it now, tagged, and returned", async (t) => {
+  const w = await world(t);
+  let body: unknown = {};
+  const routes = createAccessRoutes({
+    reconciler: w.reconciler,
+    send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
+    readBody: async () => body,
+    requireJson: () => {},
+    checkOrigin: () => true,
   });
-  await rooms.setMember(room.id, "alpha", { threadId: "room-alpha", status: "ready", runtimeMode: "full-access" });
-  await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
-  const dispatched: Array<{ type: string; runtimeMode?: string; threadId?: string }> = [];
-  const rpc = {
-    call: async () => ({ runs: [], turnItems: [] }),
-    dispatch: async (command: { type: string; runtimeMode?: string; threadId?: string }) =>
-      void dispatched.push(command),
+  const post = async (pathname: string, payload?: unknown) => {
+    body = payload;
+    const res = fakeRes();
+    const handled = await routes.handle({ method: "POST" } as never, res as never, new URL(`http://x${pathname}`));
+    return { handled, res };
   };
-  const engine = createRoomEngine({
-    rooms,
-    rpc,
-    bots: async () =>
-      new Map([
-        ["alpha", { slug: "alpha", name: "Alpha", projectId: "p", mainThreadId: null, accessLevel: "ask-first" }],
-        ["beta", { slug: "beta", name: "Beta", projectId: "q", mainThreadId: null }],
-      ]),
-    defaults: async () => ({ runtimeMode: "auto" }),
-    notify: async () => {},
-    pollMs: 1,
-  });
-  await engine.send(room.id, { text: "hello", mentions: ["alpha"] });
-  await waitFor(() => dispatched.some((command) => command.type === "message.dispatch"), "the message");
-  await engine.stop(room.id);
-  const types = dispatched.map((command) => command.type);
+  await w.reconciler.setLevel("alpha", "ask-first");
+  w.commands.length = 0;
+  const { res } = await post("/api/bots/alpha/chats", { modelSelection: { provider: "codex", model: "m" } });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body, { threadId: "new-chat-1" });
   assert.deepEqual(
-    dispatched.filter((command) => command.type === "thread.runtime-mode.set"),
-    [{ type: "thread.runtime-mode.set", threadId: "room-alpha", runtimeMode: "approval-required" }],
+    w.commands.map((command) => command.type),
+    ["thread.create", "thread.tag.set"],
+    "the thread is born at its mode: create is the first and only mode write, nothing else touched it before",
   );
-  assert.ok(
-    types.indexOf("thread.runtime-mode.set") < types.indexOf("message.dispatch"),
-    "the mode is set before the message goes out",
+  assert.deepEqual(w.commands[0], {
+    type: "thread.create",
+    createdBy: "user",
+    creationSource: "web",
+    threadId: "new-chat-1",
+    projectId: "project-alpha",
+    title: "New chat",
+    modelSelection: { provider: "codex", model: "m" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+  });
+  assert.deepEqual(w.commands[1], { type: "thread.tag.set", threadId: "new-chat-1", tag: "kinbot:chat", tagged: true });
+  assert.equal(w.modes(["new-chat-1"])[0], "approval-required");
+  // A level saved while another create waits in the queue is the one the chat gets.
+  w.settings.autoReview = false;
+  assert.equal(await statusOf(post("/api/bots/ghost/chats", {})), 404);
+  assert.equal((await post("/api/bots/alpha/chats", { modelSelection: [] })).res.status, 400);
+  const beta = await post("/api/bots/beta/chats", {});
+  assert.equal(beta.res.status, 201);
+  assert.equal(
+    w.modes(["new-chat-2"])[0],
+    "full-access",
+    "a bot with no level of its own gets the default as it is now",
   );
-  assert.equal((await rooms.get(room.id))!.members[0].runtimeMode, "approval-required");
+  assert.equal((await post("/api/bots/alpha/chats/x/reopen/extra")).handled, false);
+});
+
+test("a chat whose tag can't be set is removed instead of being left as nobody's thread", async (t) => {
+  const w = await world(t);
+  w.failOn((command) => command.type === "thread.tag.set");
+  await assert.rejects(w.reconciler.createChat("alpha"), /T3 refused/);
+  assert.ok(!w.threads.some((thread) => thread.id === "new-chat-1"));
+  assert.ok(w.commands.some((command) => command.type === "thread.delete"));
+});
+
+test("a reopened chat gets its mode first and is unarchived only after that is acknowledged; it stays archived when the write fails", async (t) => {
+  const w = await world(t);
+  await w.reconciler.setLevel("alpha", "ask-first");
+  w.commands.length = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  w.setDelay(async () => void (await gate)); // T3 is slow to acknowledge the mode write
+  const reopening = w.reconciler.reopenChat("alpha", "old-alpha");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(
+    w.commands.map((command) => command.type),
+    ["thread.runtime-mode.set"],
+    "unarchive hasn't been sent: the mode isn't acknowledged yet",
+  );
+  assert.ok(w.threads.find((thread) => thread.id === "old-alpha")!.archivedAt);
+  release();
+  await reopening;
+  assert.deepEqual(
+    w.commands.map((command) => [command.type, command.threadId, command.runtimeMode]),
+    [
+      ["thread.runtime-mode.set", "old-alpha", "approval-required"],
+      ["thread.unarchive", "old-alpha", undefined],
+    ],
+  );
+  assert.equal(w.threads.find((thread) => thread.id === "old-alpha")!.archivedAt, null);
+
+  w.threads.find((thread) => thread.id === "old-alpha")!.archivedAt = "2026-01-01T00:00:00Z";
+  w.setDelay(noDelay);
+  w.failOn((command) => command.type === "thread.runtime-mode.set");
+  w.commands.length = 0;
+  await assert.rejects(w.reconciler.reopenChat("alpha", "old-alpha"), /T3 refused/);
+  assert.deepEqual(
+    w.commands.map((command) => command.type),
+    ["thread.runtime-mode.set"],
+    "no unarchive after a failed write",
+  );
+  assert.ok(w.threads.find((thread) => thread.id === "old-alpha")!.archivedAt, "still archived");
+});
+
+test("only the bot's own chats can be reopened through its route", async (t) => {
+  const w = await world(t);
+  w.threads.find((thread) => thread.id === "user-alpha")!.archivedAt = "2026-01-01T00:00:00Z";
+  await assert.rejects(w.reconciler.reopenChat("alpha", "user-alpha"), { status: 404 }, "the user's own thread");
+  await assert.rejects(w.reconciler.reopenChat("alpha", "chat-beta"), { status: 404 }, "another bot's chat");
+  await assert.rejects(w.reconciler.reopenChat("alpha", "nope"), { status: 404 });
+  await assert.rejects(w.reconciler.reopenChat("ghost", "old-alpha"), { status: 404 });
+  assert.deepEqual(w.commands, [], "nothing was sent for any of them");
 });
 
 const waitFor = async (check: () => boolean, label: string) => {

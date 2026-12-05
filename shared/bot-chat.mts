@@ -3,6 +3,7 @@
 // the user's own T3 conversations) is not the bot's to list or to change.
 
 export const CHAT_TAG = "kinbot:chat";
+export const NEW_CHAT_TITLE = "New chat";
 
 export type BotChatBot = { projectId?: string | null; mainThreadId?: string | null };
 export type BotChatThread = {

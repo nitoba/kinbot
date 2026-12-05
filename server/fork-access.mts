@@ -1,6 +1,7 @@
 // fork: a bot's access level (delivery 4). The level is operator state, kept in `<appDir>/access-levels.json`,
 // never in the bot's own `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -9,7 +10,7 @@ import {
   parseAccessLevel,
   type AccessLevel,
 } from "../shared/access-level.mts";
-import { isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
+import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 
 /** A bot's own level by slug. A Map, so a slug like `constructor` is never read off the prototype. */
 export type AccessLevels = ReadonlyMap<string, AccessLevel>;
@@ -109,25 +110,54 @@ type ThreadRef = {
   lineage?: BotChatThread["lineage"];
 };
 type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
-type RoomRef = { id: string; members: Array<{ slug: string; threadId: string | null }> };
+type RoomRef = {
+  id: string;
+  members: Array<{ slug: string; threadId: string | null; runtimeMode?: string | null }>;
+};
 
 const httpError = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
+/** Puts a bot's saved access mode on one thread; resolves with that mode once T3 acknowledged it, else rejects. */
+export type EnsureThreadAccess = (slug: string, threadId: string) => Promise<string>;
+
+/** How long one call to T3 may take before the queue behind it is freed. */
+export const ACCESS_CALL_TIMEOUT_MS = 15_000;
+
+/** Rejects when `work` hasn't settled in `ms`: a call T3 never answers can't hold a bot's queue forever. */
+export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(Object.assign(httpError(`T3 did not answer ${what} in ${ms} ms`, 504), { name: "TimeoutError" })),
+      ms,
+    );
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
 /**
- * Makes T3's runtime mode on a bot's threads match its saved level, one bot at a time. Everything that changes
- * what a bot's mode should be goes through here, so the level the app shows and the mode T3 runs with can't drift.
+ * The one place a bot's access level is enforced. Every change goes through one queue per bot, and every run reads
+ * the saved level and the global setting again inside that queue, so the last change wins.
  *
- * It only touches what Kinbot owns: the bot's main thread, its tagged chats and its room threads. An adopted bot's
- * project also holds the user's own T3 conversations, and those are never changed.
+ * The level is enforced at the moment of use, not after:
+ * - `ensureThreadAccess` sets one thread's mode and resolves only once T3 acknowledged it. A server send (a brief, a
+ *   room message) awaits it before it dispatches, so nothing reaches a thread at a mode the bot's level doesn't allow.
+ * - `createChat` creates the thread at the resolved mode, and `reopenChat` sets the mode before it unarchives.
+ * - `reconcileAll`/`reconcileBot` bring every thread Kinbot owns to the level: after a level change, a settings save,
+ *   and at startup and every reconnect. They never touch what isn't Kinbot's: an adopted bot's project also holds the
+ *   user's own T3 conversations.
  */
 export function createAccessReconciler({
   store,
   bots,
   settings,
   threads,
+  thread,
   rooms,
   dispatch,
+  newId = randomUUID,
+  callTimeoutMs = ACCESS_CALL_TIMEOUT_MS,
   log = () => {},
 }: {
   store: AccessLevelStore;
@@ -135,11 +165,16 @@ export function createAccessReconciler({
   settings: () => Promise<{ autoReview?: boolean }>;
   /** T3's live threads (the shell snapshot). */
   threads: () => Promise<ThreadRef[]>;
+  /** One thread, archived or not (null: T3 doesn't have it). */
+  thread: (threadId: string) => Promise<ThreadRef | null>;
   rooms: {
     list: () => Promise<RoomRef[]>;
     setMember: (roomId: string, slug: string, patch: { runtimeMode: string }) => Promise<unknown>;
   };
   dispatch: (command: object) => Promise<unknown>;
+  newId?: () => string;
+  /** Every call to T3 made here gives up after this long. */
+  callTimeoutMs?: number;
   log?: (line: string) => void;
 }) {
   const queues = new Map<string, Promise<unknown>>();
@@ -154,7 +189,20 @@ export function createAccessReconciler({
     return run;
   }
 
-  async function reconcile(slug: string) {
+  const send = (command: { type: string; [key: string]: unknown }) =>
+    withDeadline(dispatch(command), callTimeoutMs, command.type);
+  /** The mode the saved level (else the global default) gives this bot, read now. */
+  const modeFor = async (slug: string) =>
+    effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings()));
+  const exists = async (slug: string) => (await bots()).some((bot) => bot.slug === slug);
+  const find = async (slug: string) => {
+    const bot = (await bots()).find((candidate) => candidate.slug === slug);
+    if (!bot) throw httpError("Bot not found", 404);
+    return bot;
+  };
+
+  /** Brings what Kinbot owns of one bot to its level. `snapshot` lets a pass over many bots read the shell once. */
+  async function reconcile(slug: string, snapshot: () => Promise<ThreadRef[]> = threads) {
     const bot = (await bots()).find((candidate) => candidate.slug === slug);
     if (!bot) return;
     const memberRooms = (await rooms.list()).filter((room) => room.members.some((member) => member.slug === slug));
@@ -163,25 +211,32 @@ export function createAccessReconciler({
         room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
       ),
     );
-    const owned = (thread: ThreadRef) =>
-      thread.id === bot.mainThreadId || roomThreads.has(thread.id) || isTaggedBotChat(bot, thread);
-    const live = (await threads()).filter((thread) => !thread.archivedAt && owned(thread));
+    const owned = (candidate: ThreadRef) =>
+      candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate);
+    const live = (await withDeadline(snapshot(), callTimeoutMs, "the thread list")).filter(
+      (candidate) => !candidate.archivedAt && owned(candidate),
+    );
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
-    const level = await store.get(slug);
-    const runtimeMode = effectiveRuntimeMode(level, globalRuntimeMode(await settings()));
+    const runtimeMode = await modeFor(slug);
     const results = await Promise.allSettled(
-      live.map((thread) =>
-        thread.runtimeMode === runtimeMode
+      live.map((candidate) =>
+        candidate.runtimeMode === runtimeMode
           ? Promise.resolve()
-          : dispatch({ type: "thread.runtime-mode.set", threadId: thread.id, runtimeMode }),
+          : send({ type: "thread.runtime-mode.set", threadId: candidate.id, runtimeMode }),
       ),
     );
     const switched = new Set(
-      live.filter((_, index) => results[index].status === "fulfilled").map((thread) => thread.id),
+      live.filter((_, index) => results[index].status === "fulfilled").map((candidate) => candidate.id),
     );
     for (const room of memberRooms) {
       for (const member of room.members) {
-        if (member.slug === slug && member.threadId && switched.has(member.threadId)) {
+        // A room's stored mode is rewritten only when it differs: the write is a save of the whole rooms file.
+        if (
+          member.slug === slug &&
+          member.threadId &&
+          switched.has(member.threadId) &&
+          member.runtimeMode !== runtimeMode
+        ) {
           await rooms
             .setMember(room.id, slug, { runtimeMode })
             .catch((error) => log(`[access] room ${room.id}: ${error?.message ?? error}`));
@@ -193,7 +248,20 @@ export function createAccessReconciler({
       throw httpError(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`, 502);
   }
 
-  const exists = async (slug: string) => (await bots()).some((bot) => bot.slug === slug);
+  /** Every bot, one queue each, one shell snapshot for the pass. Never throws: a failure is logged, the next run retries. */
+  async function reconcileAll() {
+    try {
+      let shell: Promise<ThreadRef[]> | null = null;
+      const snapshot = () => (shell ??= threads());
+      const results = await Promise.allSettled(
+        (await bots()).map((bot) => serial(bot.slug, () => reconcile(bot.slug, snapshot))),
+      );
+      for (const result of results)
+        if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
+    } catch (error) {
+      log(`[access] reconciling every bot failed: ${(error as Error)?.message ?? error}`);
+    }
+  }
 
   return {
     /**
@@ -220,13 +288,55 @@ export function createAccessReconciler({
         await store.set(slug, level);
         await reconcile(slug);
       }),
-    /** Applies what is saved now, for a bot whose threads may have changed (not its level). Idempotent. */
-    reconcileBot: (slug: string) => serial(slug, () => reconcile(slug)),
-    /** Applies what is saved now, 404 when the bot is gone. The route behind "a thread was just created or reopened". */
-    applyCurrent: (slug: string) =>
+    /**
+     * Puts one thread of the bot at its saved mode and resolves only when T3 acknowledged it; rejects otherwise.
+     * A server send awaits this before it dispatches, and doesn't dispatch when this rejects.
+     */
+    ensureThreadAccess: (slug: string, threadId: string) =>
       serial(slug, async () => {
-        if (!(await exists(slug))) throw httpError("Bot not found", 404);
-        await reconcile(slug);
+        const runtimeMode = await modeFor(slug);
+        await send({ type: "thread.runtime-mode.set", threadId, runtimeMode });
+        return runtimeMode;
+      }),
+    /** A new chat of the bot: created at the mode the saved level gives it now, tagged as a bot chat. */
+    createChat: (slug: string, { modelSelection = null }: { modelSelection?: unknown } = {}) =>
+      serial(slug, async () => {
+        const bot = await find(slug);
+        if (!bot.projectId) throw httpError(`${slug} has no T3 project yet.`, 409, "no-project");
+        const runtimeMode = await modeFor(slug);
+        const threadId = newId();
+        await send({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          threadId,
+          projectId: bot.projectId,
+          title: NEW_CHAT_TITLE,
+          modelSelection,
+          runtimeMode,
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        try {
+          await send({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true });
+        } catch (error) {
+          // An untagged thread would sit in the bot's project as nobody's chat.
+          await send({ type: "thread.delete", threadId }).catch(() => {});
+          throw error;
+        }
+        return { threadId };
+      }),
+    /** Reopens an archived chat of the bot: its mode is set first, and it stays archived when that fails. */
+    reopenChat: (slug: string, threadId: string) =>
+      serial(slug, async () => {
+        const bot = await find(slug);
+        const chat = await withDeadline(thread(threadId), callTimeoutMs, "the thread");
+        if (!chat || !(chat.id === bot.mainThreadId || isTaggedBotChat(bot, chat))) {
+          throw httpError("That isn't one of this bot's chats.", 404);
+        }
+        await send({ type: "thread.runtime-mode.set", threadId, runtimeMode: await modeFor(slug) });
+        if (chat.archivedAt) await send({ type: "thread.unarchive", threadId });
       }),
     /** Runs a change to the bot's existence (delete, release) in the bot's queue, then forgets its level. */
     removeBot: <T,>(slug: string, remove: () => Promise<T>) =>
@@ -235,39 +345,79 @@ export function createAccessReconciler({
         await store.remove(slug);
         return result;
       }),
-    /** Every bot, one queue each: startup, a T3 reconnect, a settings save. A failure is logged, the next run retries. */
-    async reconcileAll() {
-      const results = await Promise.allSettled(
-        (await bots()).map((bot) => serial(bot.slug, () => reconcile(bot.slug))),
-      );
-      for (const result of results)
-        if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
-    },
-    /** The global setting changed: every bot without its own level follows it, in every thread. */
-    async reconcileDefaults() {
-      const levels = await store.all();
-      const followers = (await bots()).filter((bot) => !levels.has(bot.slug));
-      const results = await Promise.allSettled(followers.map((bot) => serial(bot.slug, () => reconcile(bot.slug))));
-      for (const result of results)
-        if (result.status === "rejected") log(`[access] ${result.reason?.message ?? result.reason}`);
-    },
+    /** Startup, a T3 reconnect, a settings save (explicit levels too): every bot, one shell snapshot. */
+    reconcileAll,
   };
 }
 export type AccessReconciler = ReturnType<typeof createAccessReconciler>;
 
 /**
- * Keeps trying `connect` until it works, and again whenever the connection drops (`soon`). One attempt at a time.
- * The gateway connects to T3 lazily; this makes the first connection happen at startup and a lost one come back
- * even when nobody asks for T3, so the access levels are reapplied without waiting for a request.
+ * One connection to T3 at a time. Callers that arrive while it is opening share that attempt, so a start or a drop
+ * ends in one new connection and one `onConnected`, not one per caller. A socket that closes after it was replaced
+ * (or after it was dropped) is ignored: only the current connection's close is a loss.
  */
-export function createReconnector(connect: () => Promise<unknown>, retryMs = 5_000) {
+export function createSharedConnection<C>({
+  open,
+  watchClose,
+  onConnected = () => {},
+  onLost = () => {},
+}: {
+  open: () => Promise<C>;
+  /** Calls `closed` once when `connection`'s socket closes. */
+  watchClose: (connection: C, closed: () => void) => void;
+  onConnected?: (connection: C) => void;
+  onLost?: () => void;
+}) {
+  let current: C | null = null;
+  let pending: Promise<C> | null = null;
+  function get(): Promise<C> {
+    if (current) return Promise.resolve(current);
+    pending ??= open()
+      .then((connection) => {
+        watchClose(connection, () => {
+          if (current !== connection) return;
+          current = null;
+          onLost();
+        });
+        current = connection;
+        onConnected(connection);
+        return connection;
+      })
+      .finally(() => {
+        pending = null;
+      });
+    return pending;
+  }
+  return { get };
+}
+
+/**
+ * Keeps trying `connect` until it works, and again whenever the connection drops (`soon`). One attempt at a time,
+ * and a failing T3 is asked less and less often (doubling from `retryMs`, never more than `maxRetryMs`), so a T3
+ * that stays down isn't hammered. The gateway connects to T3 lazily; this makes the first connection happen at
+ * startup and a lost one come back even when nobody asks for T3, so the access levels are reapplied without a request.
+ */
+export function createReconnector(connect: () => Promise<unknown>, retryMs = 5_000, maxRetryMs = 60_000) {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let running = false;
+  let failures = 0;
   const attempt = () => {
     timer = null;
-    connect().catch(() => soon());
+    running = true;
+    connect().then(
+      () => {
+        failures = 0;
+        running = false;
+      },
+      () => {
+        failures += 1;
+        running = false;
+        soon(Math.min(maxRetryMs, retryMs * 2 ** (failures - 1)));
+      },
+    );
   };
   function soon(delayMs = retryMs) {
-    if (timer) return;
+    if (timer || running) return;
     timer = setTimeout(attempt, delayMs);
     timer.unref?.();
   }

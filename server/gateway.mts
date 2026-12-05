@@ -1045,15 +1045,22 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
   const { projects } = await projectsClient.http("/api/projects", { signal: AbortSignal.timeout(timeout) });
   return (projects ?? []).filter((project: T3ProjectRow) => project.id && project.workspaceRoot && !project.deletedAt);
 }
-// fork: a Bot can write its own folder, so a folder that holds the Bots folder (and .botapp: access levels,
-// settings, the session secret) or the data folder (tokens, the Vault key) never becomes one.
-const holdsGatewayData = (dir: string) => within(dir, cfg.botsRoot) || within(dir, dataRoot);
+// fork: why a project's folder can't become a Bot, or null. A Bot can write its own folder, so a folder that holds
+// the Bots folder (and .botapp: access levels, settings, the session secret) or the data folder (tokens, the Vault
+// key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
+async function adoptionRefusal(dir: string) {
+  if (within(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
+  if (within(dir, cfg.botsRoot) || within(dir, dataRoot)) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink()) return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
+  return null;
+}
 /** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
-  const taken = (project: T3ProjectRow) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || within(cfg.botsRoot, project.workspaceRoot!) || holdsGatewayData(project.workspaceRoot!); // fork
-  return Promise.all(projects.filter((project) => !taken(project)).map(async (project) => ({
+  const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
+  const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
+    || refused[index] !== null; // fork
+  return Promise.all(projects.filter((project, index) => !taken(project, index)).map(async (project) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
     git: await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
@@ -1072,8 +1079,8 @@ async function adoptProject(input: AdoptRequest) {
   const dir = project.workspaceRoot!;
   const bots = await listBots();
   if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir))) throw Object.assign(new Error("That project is already a Bot."), { status: 409 });
-  if (within(cfg.botsRoot, dir)) throw Object.assign(new Error("Projects in the Bots folder are Bots already."), { status: 409 });
-  if (holdsGatewayData(dir)) throw Object.assign(new Error("This project's folder holds the Bots folder, which a Bot must not be able to change."), { status: 409 }); // fork
+  const refusal = await adoptionRefusal(dir); // fork
+  if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
   if (!(await fs.stat(dir).then((stat) => stat.isDirectory(), () => false))) throw Object.assign(new Error("That project's folder isn't on this machine."), { status: 409 });
   if (threadId) {
     const thread = (await shellThreads(false)).find((candidate) => candidate.id === threadId) as (BotThread & { worktreePath?: string | null }) | undefined;

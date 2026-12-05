@@ -1,6 +1,8 @@
 // fork: the gateway writes into folders a bot controls (its own folder, an adopted project). The bot can put
-// links there, so every such write checks each folder on the way down and the file itself with lstat, writes a
-// new temp file that can't already exist, and renames it into place. A link anywhere on the path is refused.
+// links there, or swap the folder itself for one, so every such write checks the root, each folder on the way
+// down and the file itself with lstat, writes a new temp file that can't already exist, and renames it into
+// place. A link anywhere from the root down is refused. Links above the root (macOS's /var, a symlinked ~/code)
+// are the user's, not the bot's, and are followed.
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -13,21 +15,34 @@ const missing = (error: NodeJS.ErrnoException) => {
   throw error;
 };
 
-/** Writes `file`, which must be inside `root`, without following a link at it or at any folder between. */
+const alreadyThere = (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EEXIST") throw error;
+};
+
+/** Makes `dir`, which must be `root` or inside it, refusing a link at `root` or at any folder between. */
+export async function mkdirInside(root: string, dir: string) {
+  const relative = path.relative(root, dir);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw refuse(dir, `it isn't inside ${root}`);
+  let current = path.resolve(root);
+  const folderHere = async () => {
+    if (!(await fs.lstat(current)).isDirectory()) throw refuse(dir, `${current} is a link or not a folder`);
+  };
+  await fs.mkdir(current, { recursive: true }).catch(alreadyThere);
+  await folderHere();
+  for (const part of relative ? relative.split(path.sep) : []) {
+    current = path.join(current, part);
+    await fs.mkdir(current).catch(alreadyThere);
+    await folderHere();
+  }
+  return current;
+}
+
+/** Writes `file`, which must be inside `root`, without following a link at it, at `root` or at any folder between. */
 export async function writeInside(root: string, file: string, content: string | Uint8Array, mode?: number) {
   const relative = path.relative(root, file);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     throw refuse(file, `it isn't inside ${root}`);
-  let dir = path.resolve(root);
-  await fs.mkdir(dir, { recursive: true });
-  for (const part of path.dirname(relative).split(path.sep)) {
-    if (part === ".") continue;
-    dir = path.join(dir, part);
-    await fs.mkdir(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    if (!(await fs.lstat(dir)).isDirectory()) throw refuse(file, `${dir} is a link or not a folder`);
-  }
+  const dir = await mkdirInside(root, path.dirname(path.resolve(file)));
   const target = path.join(dir, path.basename(file));
   const existing = await fs.lstat(target).catch(missing);
   if (existing && !existing.isFile()) throw refuse(file, "it is a link or not a file");

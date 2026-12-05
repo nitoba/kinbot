@@ -26,7 +26,7 @@ import { createMainBotRegistry, type Bot, type BotPatch } from "./main-bot.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
 import {
   CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
-  projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents, within,
+  projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents,
   writeExcludeBlock, type AdoptedBot, type AdoptedFile,
 } from "./adopted-bots.mts";
 import { createHash } from "node:crypto";
@@ -49,7 +49,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { writeInside } from "./fork-safe-write.mts"; // fork
+import { holdsFolder, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -1048,9 +1048,10 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
 // fork: why a project's folder can't become a Bot, or null. A Bot can write its own folder, so a folder that holds
 // the Bots folder (and .botapp: access levels, settings, the session secret) or the data folder (tokens, the Vault
 // key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
+// Real paths are compared, so a link above the folder can't hide what it holds.
 async function adoptionRefusal(dir: string) {
-  if (within(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
-  if (within(dir, cfg.botsRoot) || within(dir, dataRoot)) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
+  if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot))) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
   if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink()) return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
   return null;
 }

@@ -69,3 +69,24 @@ async function renameReplacing(from: string, to: string) {
     }
   }
 }
+
+// macOS and Windows file systems ignore case by default, so `/Users/Me` and `/users/me` are one folder there.
+// Folding case on those platforms can only make holdsFolder answer yes more often, which refuses more.
+const foldCase = process.platform === "darwin" || process.platform === "win32";
+
+/** `file` with every link resolved; a missing tail is kept as written after its nearest existing folder. */
+async function realPath(file: string): Promise<string> {
+  const resolved = path.resolve(file);
+  const real = await fs.realpath(resolved).catch(missing);
+  if (real) return real;
+  const parent = path.dirname(resolved);
+  return parent === resolved ? resolved : path.join(await realPath(parent), path.basename(resolved));
+}
+
+/** Whether `outer` is `inner` or a folder above it, by real path, so a link on either path can't hide it. */
+export async function holdsFolder(outer: string, inner: string) {
+  let [a, b] = await Promise.all([realPath(outer), realPath(inner)]);
+  if (foldCase) [a, b] = [a.toLowerCase(), b.toLowerCase()];
+  const relative = path.relative(a, b);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}

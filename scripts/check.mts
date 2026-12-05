@@ -50,6 +50,6 @@ if (runs('rest')) {
   run('bun', ['check', '--no-script', '-p', 'tools/tsconfig.json', '--no-pretty']);
   run('bun', ['tools/fork-quality.mts', 'lint']);
   run('bun', ['tools/fork-quality.mts', 'fmt:check']);
-  run('bun', ['test', './tools/sync-upstream.test.mts']);
+  run('bun', ['test', './tools/sync-upstream.test.mts', './tools/fork-quality.test.mts']);
 }
 console.log(part === 'all' ? 'All checks passed.' : `Checks passed: ${process.argv[2]}.`);

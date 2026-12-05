@@ -5,7 +5,7 @@ import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
 import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openBotMap, openDialog, openProjects, saveSettings, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store";
 import { allChatRows, chatResults, type ChatResult } from "../lib/fork/allChats"; // fork
-import { foldHits, MESSAGE_LIMIT, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
+import { foldHits, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
 import { Highlight } from "./fork/Highlight"; // fork
 import { createChat } from "../lib/fork/chatActions"; // fork
 import { t3Search } from "../lib/fork/useChatSearch"; // fork
@@ -31,7 +31,8 @@ type Result =
 
 // fork: the heading a result sits under.
 const GROUPS = { bot: "Bots", room: "Rooms", message: "Chats", routine: "Routines", file: "Files", app: "Apps", action: "Actions" } as const;
-const groupOf = (result: Result) => GROUPS[result.kind];
+// fork: a hit in a routine or side chat of a bot's project is a message, not a chat
+const groupOf = (result: Result) => (result.kind === "message" && !result.chat.chat ? "Messages" : GROUPS[result.kind]);
 
 export function SearchDialog() {
   const bots = useApp((s) => s.bots);
@@ -197,7 +198,7 @@ export function SearchDialog() {
               <span className="block truncate text-[14px]">{r.kind === "room" ? r.room.name : r.kind === "message" ? <Highlight text={r.chat.title} query={needle} /> : "title" in r ? r.title : r.bot.name}</span>
               <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">{r.kind === "message" ? <ChatDetail chat={r.chat} bot={r.bot.name} query={needle} /> : r.kind === "file" ? <FileDetail file={{ path: r.path, line: r.line }} bot={r.bot.name} query={needle} /> : <span className="min-w-0 truncate">{r.detail}</span>}</span>
             </span>
-            {r.kind === "message" ? <ChatMeta chat={r.chat} capped={matches.length >= MESSAGE_LIMIT} /> : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : r.kind === "action" ? "Action" : "Routine"}</span>}
+            {r.kind === "message" ? <ChatMeta chat={r.chat} /> : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : r.kind === "action" ? "Action" : "Routine"}</span>}
           </button>
           </Fragment>
         ))}

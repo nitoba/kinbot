@@ -19,8 +19,7 @@ const PILL: Record<ChatState | "archived", { label: string; className: string }>
   archived: { label: "Archived", className: "bg-fill-1 text-muted" },
 };
 
-const matches = (count: number, capped: boolean) =>
-  `${count}${capped ? "+" : ""} ${count === 1 && !capped ? "match" : "matches"}`;
+const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
 
 export function StatePill({ kind }: { kind: ChatState | "archived" }) {
   const pill = PILL[kind];
@@ -43,7 +42,7 @@ export type RowProps = {
   /** A row that just came back or moved: lit for a moment in the bot's colour. */
   flash: boolean;
   /** What a search found in this chat. */
-  found?: { query: string; count: number; snippets: readonly string[]; capped: boolean };
+  found?: { query: string; count: number; snippets: readonly string[] };
   renaming: boolean;
   onPick: (event: { shiftKey: boolean }) => void;
   onOpen: () => void;
@@ -166,7 +165,7 @@ export function AllChatRowItem(props: RowProps) {
           </span>
           {narrow &&
             (found && found.count > 0 ? (
-              <span className="mt-0.5 block text-[11.5px] text-muted">{matches(found.count, found.capped)}</span>
+              <span className="mt-0.5 block text-[11.5px] text-muted">{matches(found.count)}</span>
             ) : pill ? (
               <span className="mt-0.5 block">
                 <StatePill kind={pill} />
@@ -176,7 +175,7 @@ export function AllChatRowItem(props: RowProps) {
         {!narrow && (
           <span className="flex w-[110px] shrink-0 items-center">
             {found && found.count > 0 ? (
-              <span className="tabular text-[12px] text-muted">{matches(found.count, found.capped)}</span>
+              <span className="tabular text-[12px] text-muted">{matches(found.count)}</span>
             ) : pill ? (
               <StatePill kind={pill} />
             ) : row.unread ? (

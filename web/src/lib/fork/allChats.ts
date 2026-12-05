@@ -258,10 +258,14 @@ export function bulkSummary(verb: { past: string; base: string }, asked: number,
 /** The page's subtitle: how many chats there are, or how many results a search found. */
 export function subtitle(
   rows: readonly AllChatRow[],
-  search: { query: string; results: number; chats: number; archived: boolean } | null,
+  search: { query: string; results: number; chats: number; archived: boolean; capped?: boolean } | null,
 ) {
   if (search) {
-    const results = `${search.results} ${search.results === 1 ? "result" : "results"} in ${chats(search.chats)}`;
+    // T3 stops at its message limit: then the total is a floor, said once here rather than on every chat.
+    const count = search.capped
+      ? `${search.results}+ results`
+      : `${search.results} ${search.results === 1 ? "result" : "results"}`;
+    const results = `${count} in ${chats(search.chats)}`;
     return `${results} · archived ${search.archived ? "included" : "not searched"}`;
   }
   const open = rows.filter((row) => !row.archived).length;
@@ -427,5 +431,7 @@ export function chatResults(
     result.messageId = hit.matches.find((match) => match.messageId)?.messageId;
     results.set(hit.threadId, result);
   }
-  return [...results.values()];
+  // Chats first, then hits in other threads of a bot's project (routines, side chats), which ⌘K groups apart.
+  const all = [...results.values()];
+  return [...all.filter((result) => result.chat), ...all.filter((result) => !result.chat)];
 }

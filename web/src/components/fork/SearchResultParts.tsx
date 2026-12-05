@@ -5,8 +5,7 @@ import type { ChatResult } from "../../lib/fork/allChats";
 import { excerpt, type FileHit } from "../../lib/fork/chatSearch";
 import { Highlight } from "./Highlight";
 
-export const matchesLabel = (count: number, capped: boolean) =>
-  `${count}${capped ? "+" : ""} ${count === 1 && !capped ? "match" : "matches"}`;
+export const matchesLabel = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
 
 export function GroupHeading({ label }: { label: string }) {
   return (
@@ -32,10 +31,8 @@ export function ChatDetail({ chat, bot, query }: { chat: ChatResult; bot: string
 }
 
 /** The right edge of a chat result: how many matches, or that it's archived. */
-export function ChatMeta({ chat, capped }: { chat: ChatResult; capped: boolean }) {
-  const parts = [chat.archived ? "archived" : null, chat.count > 0 ? matchesLabel(chat.count, capped) : null].filter(
-    Boolean,
-  );
+export function ChatMeta({ chat }: { chat: ChatResult }) {
+  const parts = [chat.archived ? "archived" : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(Boolean);
   return <span className="text-[11.5px] text-faint">{parts.join(" · ") || "Chat"}</span>;
 }
 

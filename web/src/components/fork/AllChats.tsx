@@ -273,6 +273,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           results: found.reduce((sum, item) => sum + Math.max(item.count, 1), 0),
           chats: found.length,
           archived: filters.state !== "open",
+          capped: search.hits.reduce((sum, h) => sum + h.count, 0) >= MESSAGE_LIMIT,
         }
       : null,
   );
@@ -318,7 +319,6 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             query: search.query,
             count: item.count,
             snippets: item.snippets,
-            capped: search.hits.reduce((sum, h) => sum + h.count, 0) >= MESSAGE_LIMIT,
           }
         : undefined;
     return (

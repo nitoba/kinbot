@@ -53,6 +53,11 @@ export function openNeeds() {
   set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork: the All chats page (delivery 5).
+export function openAllChats() {
+  set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 export function openDialog(dialog: Dialog) {
   set({ dialog });
 }

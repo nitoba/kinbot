@@ -71,10 +71,20 @@ export async function setThreadArchived(threadId: string, archived: boolean) {
   await reconcileThread(threadId);
 }
 
+/**
+ * A chat that goes away (archived or deleted) stops being the open one: you land on the bot's main conversation. From a
+ * page (All chats) nothing is open, so only the remembered chat is cleared and the page stays.
+ */
+function leaveChat(bot: Bot, threadId: string) {
+  if (useApp.getState().selectedThreadId !== threadId) return;
+  if (useApp.getState().page) useApp.setState({ selectedThreadId: null });
+  else selectThread(bot, bot.mainThreadId ?? threadId);
+}
+
 /** Archive or reopen. Archiving the chat you're in sends you back to the bot's main conversation. */
 export async function archiveChat(bot: Bot, threadId: string, archived: boolean) {
   await setThreadArchived(threadId, archived);
-  if (archived && useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
+  if (archived) leaveChat(bot, threadId);
 }
 
 /** Deletes an archived chat from T3 for good. Open chats must be archived first. */
@@ -89,5 +99,5 @@ export async function deleteChat(bot: Bot, threadId: string) {
     const { [threadId]: _live, ...threads } = state.threads;
     return { archivedThreads, threads };
   });
-  if (useApp.getState().selectedThreadId === threadId) selectThread(bot, bot.mainThreadId ?? threadId);
+  leaveChat(bot, threadId);
 }

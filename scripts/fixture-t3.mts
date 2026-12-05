@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
+import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const { WebSocketServer } = require('ws');
@@ -98,6 +98,8 @@ export type FixtureLink = {
   readBudget?: number;
   /** An older T3 that refuses arguments it doesn't declare (`beforePosition`). */
   strictArgs?: boolean;
+  /** Its MCP servers as `t3_mcp_servers_read` shows them; unset: a T3 without MCP server settings. */
+  mcpServers?: Record<string, unknown>;
 };
 export const FIXTURE_PAIRING_CODE = 'FIXTURE-PAIR-ONLY';
 
@@ -248,7 +250,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
   const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou;
+  const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;
@@ -311,6 +314,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     const link = links!.find((candidate) => candidate.environmentId === args.environmentId);
     if (!link) return toolResult({ message: 'That environment is not linked.' }, true);
     if (link.status !== 'reachable') return toolResult({ message: `${link.label} did not answer.` }, true);
+    // An older T3 without MCP server settings has no such tool.
+    if (body.params.name === 't3_mcp_servers_read') return link.mcpServers ? toolResult({ servers: args.projectId ? {} : link.mcpServers }) : toolResult({ message: 'Unknown tool: t3_mcp_servers_read' }, true);
     const thread = link.threads.find((candidate) => candidate.threadId === args.threadId);
     if (!thread) return toolResult({ message: 'Thread not found there.' }, true);
     if (body.params.name === 't3_thread_read') {

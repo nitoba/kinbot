@@ -20,11 +20,15 @@ export function createAlertPost({
   withThreadAccess: WithThreadAccess;
   timeoutMs?: number;
 }) {
-  /** Posts `text` to a bot's main thread under `messageId`: a retry of the same alert passes the same id. */
+  /**
+   * Posts `text` to a bot's main thread under `messageId`: a retry of the same alert passes the same id. The command id
+   * is the message id, so a retry after a lost answer is the same command and T3 runs it once.
+   */
   return async (mainThreadId: string, text: string, messageId: string = randomUUID()) => {
     const send = async () =>
       (await connect()).dispatch(
         {
+          commandId: messageId,
           type: "message.dispatch",
           threadId: mainThreadId,
           messageId,

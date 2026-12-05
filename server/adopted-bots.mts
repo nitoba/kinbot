@@ -39,7 +39,9 @@ export type AdoptedBot = {
   projectId: string;
   adoptedAt: string;
   /** This folder's path inside its git repo; null when the folder isn't in a git repo. */
-  git: { prefix: string } | null; // fork: the exclude file is found again each time, never stored
+  // fork: the exclude file is found again each time. `exclude` is only on records from before that: the gateway
+  // wrote it at adoption, before the Bot ran, so release still takes the Bot's block out of it.
+  git: { prefix: string; exclude?: string } | null;
   files: AdoptedFile[];
   /** Folders adoption made (like `.codex`), removed again if empty. */
   createdDirs: string[];
@@ -65,7 +67,7 @@ export async function readAdopted(botsRoot: string): Promise<AdoptedBot[]> {
   return list.filter((entry): entry is AdoptedBot => {
     const e = entry as Partial<AdoptedBot> | null;
     return Boolean(e && typeof e.slug === "string" && typeof e.path === "string" && path.isAbsolute(e.path));
-  }).map((entry) => ({ ...entry, environmentId: entry.environmentId || LOCAL_ENVIRONMENT, files: entry.files ?? [], createdDirs: entry.createdDirs ?? [], codexTrust: Boolean(entry.codexTrust), git: entry.git ? { prefix: entry.git.prefix } : null })); // fork
+  }).map((entry) => ({ ...entry, environmentId: entry.environmentId || LOCAL_ENVIRONMENT, files: entry.files ?? [], createdDirs: entry.createdDirs ?? [], codexTrust: Boolean(entry.codexTrust), git: entry.git ? { prefix: entry.git.prefix, ...(entry.git.exclude && { exclude: entry.git.exclude }) } : null })); // fork
 }
 
 async function writeAdopted(botsRoot: string, bots: AdoptedBot[]) {
@@ -171,8 +173,9 @@ export async function writeExcludeBlock(project: string, slug: string, patterns:
   await writeInside(exclude.root, exclude.file, (base && !base.endsWith("\n") ? base + "\n" : base) + block); // fork
 }
 
-export async function removeExcludeBlock(project: string, slug: string) {
-  const exclude = await excludeFile(project); // fork
+export async function removeExcludeBlock(project: string, slug: string, recorded?: string) {
+  // fork: a record from before the exclude file was found by lstat names it; its git folder is the write's root.
+  const exclude = (await excludeFile(project)) ?? (recorded ? { root: path.dirname(path.dirname(recorded)), file: recorded } : null);
   if (!exclude) return;
   const current = await fs.readFile(exclude.file, "utf8").catch((error) => { if (error.code === "ENOENT") return null; throw error; });
   if (current === null) return;
@@ -331,7 +334,7 @@ export async function undoAdoptionFiles(entry: AdoptedBot) {
     }
   }
   for (const folder of entry.createdDirs) await removeInside(entry.path, path.join(entry.path, folder), "empty folder"); // fork
-  if (entry.git) await removeExcludeBlock(entry.path, entry.slug); // fork
+  if (entry.git) await removeExcludeBlock(entry.path, entry.slug, entry.git.exclude); // fork
 }
 
 /** Moves the Bot's own folder (profile, memory, library) to `.botapp/adopted-archive/`, never deleting it. */

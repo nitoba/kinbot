@@ -147,6 +147,22 @@ type RoomRef = {
 const httpError = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
+/** T3's answer for a thread id it has never seen: the class name (`name` or `_tag`) somewhere in the wire cause. */
+export function threadNotFound(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const has = (value: unknown): boolean => {
+    if (!value || typeof value !== "object" || seen.has(value)) return false;
+    seen.add(value);
+    const { name, _tag } = value as { name?: unknown; _tag?: unknown };
+    return (
+      name === "ProjectionStoreThreadNotFoundError" ||
+      _tag === "ProjectionStoreThreadNotFoundError" ||
+      Object.values(value).some(has)
+    );
+  };
+  return has(error);
+}
+
 /** An error that carries the id of the chat that was (or may have been) created, so a retry recovers that chat. */
 const chatFailed = (error: unknown, threadId: string) =>
   Object.assign(
@@ -282,8 +298,10 @@ export function createAccessReconciler({
     dispatch(command, { timeoutMs: callTimeoutMs }).catch((error) => {
       throw timedOut(error, command.type);
     });
+  /** The thread under that id, or null when T3 has none (it answers an unknown id with a typed not-found error). */
   const lookupThread = (threadId: string) =>
     thread(threadId, { timeoutMs: callTimeoutMs }).catch((error) => {
+      if (threadNotFound(error)) return null;
       throw timedOut(error, "the thread");
     });
   /** The mode the saved level (else the global default) gives this bot, read now. */

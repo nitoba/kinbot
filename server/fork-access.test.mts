@@ -10,6 +10,7 @@ import {
   createAccessReconciler,
   createReconnector,
   createSharedConnection,
+  threadNotFound,
   withLevel,
   withLevels,
   withoutLevel,
@@ -1444,6 +1445,32 @@ test("a chat whose create answer was lost and whose existence can't be confirmed
     chatsOf(w).map((thread) => [thread.id, thread.tags]),
     [["lost-0002-bbbb", ["kinbot:chat"]]],
   );
+});
+
+// What T3 actually sends for orchestration.getThreadProjection on an id it has never seen.
+const notFound = () =>
+  Object.assign(new Error("thread not found"), { cause: { _tag: "ProjectionStoreThreadNotFoundError" } });
+
+test("a fresh chat id is created even though T3 answers an unknown id with a not-found error, not null", async (t) => {
+  const w = await world(t);
+  const reconciler = createAccessReconciler({
+    store: w.store,
+    bots: async () => w.bots,
+    settings: async () => w.settings,
+    threads: async () => w.threads.filter((thread) => !thread.archivedAt),
+    thread: async (id) => {
+      const found = w.threads.find((candidate) => candidate.id === id);
+      if (!found) throw notFound();
+      return found;
+    },
+    rooms: w.rooms,
+    dispatch: w.t3,
+  });
+  assert.deepEqual(await reconciler.createChat("alpha", { threadId: "fresh-0001-aaaa" }), {
+    threadId: "fresh-0001-aaaa",
+  });
+  assert.equal(w.commands.filter((command) => command.type === "thread.create").length, 1);
+  assert.equal(threadNotFound(new Error("T3 unreachable")), false, "any other lookup failure is not absence");
 });
 
 test("a chat that never reached T3 is created by the retry under the id the failure named", async (t) => {

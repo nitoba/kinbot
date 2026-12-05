@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -1413,4 +1413,29 @@ test("per-bot-access scenario: a level is saved by the gateway, applied to every
     await rpc.connect(); // the fake T3 drops its sockets with the gateway's restart
     await waitFor(async () => { const now = await modes(); return now['thread-alpha'] === MODE[finalLevel] && now['thread-beta'] === 'full-access'; }, 'the gateway to apply every bot\'s level at startup');
   } finally { rpc.close(); await fixture.close(); }
+});
+
+// fork: a bot owns its folder and can plant links there; the gateway's writes into it must never follow one out.
+test('the gateway never writes through a link a Bot planted in its own folder', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const slug = ((await fixture.request('/api/bots')).body.bots as Json[])[0].slug as string;
+    const bot = path.join(fixture.root, 'bots', slug);
+    const outside = path.join(fixture.root, 'outside');
+    await mkdir(outside, { recursive: true });
+    const untouched = 'not the gateway\'s file\n';
+    const targets = [path.join(outside, 'codex.toml'), path.join(outside, 'mcp.json'), path.join(outside, 'bot.json')];
+    for (const target of targets) await writeFile(target, untouched);
+    await mkdir(path.join(bot, '.codex'), { recursive: true });
+    await rm(path.join(bot, '.codex', 'config.toml'), { force: true });
+    await symlink(targets[0], path.join(bot, '.codex', 'config.toml'));
+    await symlink(targets[1], path.join(bot, '.mcp.json.tmp'));
+    await symlink(targets[2], path.join(bot, '.bot', 'bot.json.tmp'));
+    await rm(path.join(bot, '.claude'), { recursive: true, force: true });
+    await symlink(outside, path.join(bot, '.claude'));
+    await fixture.request(`/api/bots/${slug}`, 'PUT', { label: 'Renamed' });
+    await fixture.request('/api/settings', 'PUT', { userName: 'Someone else' });
+    for (const target of targets) assert.equal(await readFile(target, 'utf8'), untouched, target);
+    assert.equal(existsSync(path.join(outside, 'settings.json')), false, 'nothing is written into the linked folder');
+  } finally { await fixture.close(); }
 });

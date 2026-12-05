@@ -78,16 +78,17 @@ after(async () => {
   await rm(testDir, { recursive: true });
 });
 
-let root, host, puts, gateway;
+let root, host, puts;
+let gateway: { status: number; body: unknown };
 const atlas = (extra = {}) => ({ slug: "atlas", name: "Atlas", projectId: "p-atlas", mainThreadId: "main", ...extra });
 const conflict = { status: 409, body: { error: "Full access needs your confirmation.", code: "confirm-full-access" } };
 
 beforeEach(() => {
   puts = [];
   gateway = { status: 200, body: { ok: true, level: null } };
-  globalThis.fetch = async (url, init = {}) => {
+  globalThis.fetch = async (url, init: RequestInit = {}) => {
     if (url === "/api/bots/atlas/access") {
-      puts.push(JSON.parse(init.body));
+      puts.push(JSON.parse(String(init.body)));
       return Response.json(gateway.body, { status: gateway.status });
     }
     return Response.json([]); // the bot list and identities refreshed after a change

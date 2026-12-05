@@ -144,7 +144,7 @@ export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Pro
  * - `ensureThreadAccess` sets one thread's mode and resolves only once T3 acknowledged it. A server send (a brief, a
  *   room message) awaits it before it dispatches, so nothing reaches a thread at a mode the bot's level doesn't allow.
  * - `createChat` creates the thread at the resolved mode, and `reopenChat` sets the mode before it unarchives.
- * - `reconcileAll`/`reconcileBot` bring every thread Kinbot owns to the level: after a level change, a settings save,
+ * - `reconcileAll` brings every thread Kinbot owns to the level: after a level change, a settings save,
  *   and at startup and every reconnect. They never touch what isn't Kinbot's: an adopted bot's project also holds the
  *   user's own T3 conversations.
  */

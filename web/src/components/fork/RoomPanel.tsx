@@ -187,9 +187,7 @@ function DiscussionRowItem({
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-1.5">
-          <span className={clsx("min-w-0 flex-1 truncate text-[13.5px]", selected ? "font-semibold" : "font-medium")}>
-            {discussion.title}
-          </span>
+          <span className={clsx("min-w-0 flex-1 truncate text-[13.5px] font-medium")}>{discussion.title}</span>
           {discussion.follow === "muted" && <BellOff size={11} className="shrink-0 text-faint" aria-label="Muted" />}
           <span className="shrink-0 text-[11px] text-muted">{rowStamp(rowTime(discussion), now)}</span>
         </span>

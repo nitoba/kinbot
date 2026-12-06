@@ -5,7 +5,8 @@ import { botChats, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
 import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
-import { hasOpenOverlay, type KeyLike } from "./needsYou.ts";
+import type { KeyLike } from "./needsYou.ts";
+import { hasOpenOverlay } from "./overlayExit.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 
 export type ChatState = "running" | "approval" | "question" | "failed";
@@ -308,7 +309,7 @@ export type ListKey = "search" | "next" | "previous" | "open" | "preview" | "sel
  */
 export function listKey(
   event: KeyLike & { target?: object | null },
-  root: Pick<ParentNode, "querySelector">,
+  root: Pick<ParentNode, "querySelectorAll">,
 ): ListKey | null {
   if (hasOpenOverlay(root) || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
   const target = event.target as

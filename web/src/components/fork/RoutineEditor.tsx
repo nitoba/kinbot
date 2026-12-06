@@ -272,8 +272,8 @@ export function RoutineEditor({
               onClick={() => setTab(name)}
               onKeyDown={rovingKeys(index, TABS.length, (next) => setTab(TABS[next]))}
               className={clsx(
-                "flex h-9 items-center gap-1.5 border-b-2 px-2 text-[13px]",
-                tab === name ? "border-bot font-medium text-fg" : "border-transparent text-muted hover:text-fg",
+                "flex h-9 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium",
+                tab === name ? "border-bot text-fg" : "border-transparent text-muted hover:text-fg",
               )}
             >
               {name === "setup" ? "Setup" : "History"}

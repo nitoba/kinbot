@@ -34,8 +34,9 @@ export function NeedsYouRow({ large, compact, current }: { large?: boolean; comp
       {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Needs you</span>}
       {count > 0 && (
         <span
+          key={count}
           className={clsx(
-            "tabular min-w-5 rounded-full bg-warn px-1 py-0.5 text-center text-[11px] leading-4 font-semibold text-[var(--on-warn)]",
+            "kin-count tabular min-w-5 rounded-full bg-warn px-1 py-0.5 text-center text-[11px] leading-4 font-semibold text-[var(--on-warn)]",
             compact && "absolute top-0 right-0",
           )}
           aria-hidden="true"

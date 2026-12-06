@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import "../mobile-settings.css";
 import { modalShape } from "../lib/fork/modalShape"; // fork: a phone shows most modals as a bottom sheet
+import { modalPanels } from "../lib/fork/overlayExit"; // fork: a dialog fading out is not the top dialog
+import { usePillLoading } from "../lib/fork/pillLoading"; // fork: Pill's `loading`
 
 export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return (
@@ -12,7 +14,7 @@ export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttr
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40",
+        "grid size-8 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // fork: a disabled piece has no hover
         className,
       )}
     >
@@ -26,25 +28,33 @@ export function RoundButton({ className, children, ...rest }: ButtonHTMLAttribut
     <button
       type="button"
       {...rest}
-      className={clsx("grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors hover:bg-hover hover:text-fg", className)}
+      className={clsx("grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg", className)} // fork: a disabled piece has no hover
     >
       {children}
     </button>
   );
 }
 
-export function Pill({ variant = "primary", className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "soft" | "ghost" | "danger" }) {
+// fork: `loading` (lib/fork/pillLoading.ts) keeps the pill's exact size and swallows clicks while the label is the verb
+// in progress, with no hover. A caller that only sets `disabled` keeps working as before.
+export function Pill({ variant = "primary", className, children, loading, onClick, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; variant?: "primary" | "soft" | "ghost" | "danger"; loading?: boolean }) {
+  const busy = usePillLoading({ loading, onClick, ref });
+  const enabled = !loading && !rest.disabled;
   return (
     <button
       type="button"
       {...rest}
+      {...busy}
       data-pill={variant}
       className={clsx(
         "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40",
-        variant === "primary" && "bg-pill text-pill-fg hover:opacity-90",
-        variant === "soft" && "bg-pill-soft text-fg hover:bg-active",
-        variant === "ghost" && "text-fg hover:bg-hover",
-        variant === "danger" && "bg-danger text-white hover:opacity-90",
+        variant === "primary" && "bg-pill text-pill-fg",
+        variant === "soft" && "bg-pill-soft text-fg",
+        variant === "ghost" && "text-fg",
+        variant === "danger" && "bg-danger text-white",
+        enabled && (variant === "primary" || variant === "danger") && "hover:opacity-90",
+        enabled && variant === "soft" && "hover:bg-active",
+        enabled && variant === "ghost" && "hover:bg-hover",
         className,
       )}
     >
@@ -83,9 +93,9 @@ export function Modal({ onClose, onBack, children, className, title, label = "Di
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
-    if (Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus();
+    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
     const onKey = (e: KeyboardEvent) => {
-      if (Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) !== panel.current) return;
+      if (modalPanels().at(-1) !== panel.current) return; // fork: modalPanels() skips a ghost
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close.current(); }
       if (e.key !== "Tab") return;
       const list = elements();
@@ -126,7 +136,7 @@ export type MenuPoint = { clientX: number; clientY: number; preventDefault: () =
  * A row that opens a menu: long-press on touch, right-click on a mouse. A long press swallows the
  * click, so the row does not navigate while its menu opens.
  */
-export function HoldButton({ onMenu, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onMenu: (point: MenuPoint) => void }) {
+export function HoldButton({ onMenu, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onMenu: (point: MenuPoint) => void; ref?: Ref<HTMLButtonElement> }) { // fork: `ref` (a row's entrance)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const origin = useRef<{ x: number; y: number } | null>(null);
   const held = useRef(false);

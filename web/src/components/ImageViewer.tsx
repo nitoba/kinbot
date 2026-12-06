@@ -6,6 +6,7 @@ import { assetKey, localAssetUrl, promptly } from "../lib/assetCopies";
 import type { LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import "./ImageViewer.css";
+import { modalPanels } from "../lib/fork/overlayExit"; // fork
 
 /** One image the viewer can show: a signed T3 resource (signed afresh on view and on Open/Download) or a remote https URL. */
 export type ViewerImage = { key: string; alt: string; resource?: LibraryResource; download?: LibraryResource; src?: string; name?: string };
@@ -129,7 +130,7 @@ export function ImageViewer({ images, initialIndex, onClose, scopeThreadId = nul
   useEffect(() => {
     const previous = document.activeElement;
     panel.current?.querySelector<HTMLElement>("[data-viewer-close]")?.focus();
-    const top = () => Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) === panel.current;
+    const top = () => modalPanels().at(-1) === panel.current; // fork: a fading dialog is not the top one
     const onKey = (event: KeyboardEvent) => {
       if (!top()) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); requestClose(); }

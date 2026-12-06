@@ -8,6 +8,7 @@ import type { ChatRow } from "../../lib/fork/chats";
 import { timeAgo } from "../../lib/projects";
 import type { Bot } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
+import { enterOnce } from "../../lib/fork/enter";
 
 export type ChatItemsProps = {
   bot: Bot;
@@ -54,6 +55,7 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
           <button
             type="button"
             aria-expanded={showArchived}
+            ref={enterOnce}
             onClick={toggleArchived}
             className="kin-chat-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-muted hover:bg-hover"
           >
@@ -147,11 +149,18 @@ function ChatItem({
   );
   const current = selected ? "page" : undefined;
   return onMenu ? (
-    <HoldButton type="button" onClick={onOpen} onMenu={onMenu} aria-current={current} className={className}>
+    <HoldButton
+      type="button"
+      ref={enterOnce}
+      onClick={onOpen}
+      onMenu={onMenu}
+      aria-current={current}
+      className={className}
+    >
       {body}
     </HoldButton>
   ) : (
-    <button type="button" onClick={onOpen} aria-current={current} className={className}>
+    <button type="button" ref={enterOnce} onClick={onOpen} aria-current={current} className={className}>
       {body}
     </button>
   );

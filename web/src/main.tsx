@@ -5,11 +5,13 @@ import App from "./App";
 import "./threebot.css";
 import "./fork.css"; // fork: Kinbot's foundations, after Threebot's styles
 import { applyCorners } from "./lib/corners";
+import { installOverlayExit } from "./lib/fork/overlayExit"; // fork: overlays fade out
 import { keepFullscreen } from "./lib/fullscreen";
 import { ensurePushSubscription, startPushPresence } from "./lib/push";
 import { useApp, watchedView } from "./store";
 
 applyCorners();
+installOverlayExit(); // fork
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

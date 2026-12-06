@@ -5,7 +5,7 @@ import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import { askBot } from "../../lib/fork/homeActions";
-import { setHomeFiles, setHomeText, useHomeBox } from "../../lib/fork/homeBox";
+import { setHomeFiles, setHomeSending, setHomeText, useHomeBox } from "../../lib/fork/homeBox";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
 import { toast } from "../../store";
@@ -14,11 +14,10 @@ import { Face } from "./HomeParts";
 
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
   // The words and files live outside the box, so leaving Home while a chat is being made loses neither.
-  const { text, files: chips } = useHomeBox();
+  const { text, files: chips, sending: busy } = useHomeBox();
   const [picked, setPicked] = useState<string | null>(null);
   const [menu, setMenu] = useState<"bots" | null>(null);
   const [mention, setMention] = useState(0);
-  const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -58,7 +57,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
 
   const send = async () => {
     if (!canSend || !bot) return;
-    setBusy(true);
+    setHomeSending(true);
     try {
       // Once the chat exists the message is its own, and askBot empties the box.
       await askBot(
@@ -70,7 +69,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
       // No chat was made: the words and files stay in the box for another try, even if the user has left Home.
       toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
     } finally {
-      setBusy(false);
+      setHomeSending(false);
     }
   };
 
@@ -106,6 +105,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           rows={1}
           value={text}
           disabled={asking.length === 0}
+          readOnly={busy}
           onChange={(event) => {
             setHomeText(event.target.value);
             setMention(0);

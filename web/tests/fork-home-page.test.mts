@@ -673,6 +673,29 @@ test("a send that succeeds empties the box, also when the user left Home before 
   assert.ok(!page().querySelector('[aria-label="Attachments"]'), "no file is left on Home");
 });
 
+test("coming back to Home while its chat is being made can't start a second chat or lose an edit", async () => {
+  const creation = slowCreation();
+  await render();
+  await typeInto(box(), "Plan the trip");
+  await send();
+  await update({ page: "work" });
+  await update({ page: "home" });
+  const sendButton = page().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  assert.ok(sendButton.disabled, "Send waits for the chat being made");
+  assert.ok(box().readOnly, "the words can't change while they are on their way");
+  await creation.make();
+  assert.equal(creations.length, 1, "one chat");
+  assert.equal(messages().length, 1, "one message");
+  assert.equal(
+    useApp.getState().selectedThreadId,
+    creations[0].threadId,
+    "still on Home when it was made: the chat opens",
+  );
+  await update({ page: "home" });
+  assert.equal(box().value, "");
+  assert.ok(!box().readOnly);
+});
+
 test("signing out empties the Home box", async () => {
   await render();
   await attach("notes.txt");

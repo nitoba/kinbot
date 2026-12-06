@@ -563,6 +563,21 @@ test("Cancel puts the form back as it was", async () => {
   assert.equal(calledWith("scheduledTasks.upsert").length, 0);
 });
 
+test("a routine changed elsewhere while you edit keeps your change and saves theirs", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  // Another device rewrites the prompt.
+  tasks = tasks.map((one) => (one.id === "brief" ? { ...one, prompt: "Read the calendar only." } : one));
+  await act(async () => useApp.setState({ tasks }));
+  await render();
+  assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Morning brief");
+  assert.equal(editor().querySelector("textarea").value, "Read the calendar only.", "their change shows");
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.deepEqual([upsert.payload.title, upsert.payload.prompt], ["Morning brief", "Read the calendar only."]);
+});
+
 test("Run now asks T3 to run it, and is not offered while it runs or for a webhook", async () => {
   await render();
   await pick("brief");

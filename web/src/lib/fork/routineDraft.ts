@@ -307,5 +307,31 @@ export function isDirty(draft: RoutineDraft, base: RoutineDraft) {
 
 export { sameModel };
 
+/** The fields of the trigger: they move as one, since a time means nothing without its days. */
+const TRIGGER = ["frequency", "time", "days", "onceAt", "every", "unit", "kept"] as const;
+
+/**
+ * The form after the routine changed underneath it (a save from another device): what the person changed since `base`
+ * stays, every field they left alone takes `latest`'s value, so Save never writes back an old value nobody chose.
+ */
+export function rebase(draft: RoutineDraft, base: RoutineDraft, latest: RoutineDraft): RoutineDraft {
+  const side = <K extends keyof RoutineDraft>(...keys: K[]) => {
+    const changed = keys.some((key) =>
+      key === "model" ? !sameModel(draft.model, base.model) : JSON.stringify(draft[key]) !== JSON.stringify(base[key]),
+    );
+    const from = changed ? draft : latest;
+    return Object.fromEntries(keys.map((key) => [key, from[key]])) as Pick<RoutineDraft, K>;
+  };
+  return {
+    ...latest,
+    ...side("title"),
+    ...side("prompt"),
+    ...side("botSlug"),
+    ...side("notifyFinished"),
+    ...side("model"),
+    ...side(...TRIGGER),
+  };
+}
+
 /** The weekday toggles in the order the design draws them: M T W T F S S. */
 export const DAY_TOGGLES = WEEK_ORDER.map((day) => ({ day, letter: WEEKDAYS[day][0], name: WEEKDAYS[day] }));

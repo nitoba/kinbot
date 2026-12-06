@@ -10,6 +10,7 @@ import {
   draftOf,
   emptyDraft,
   isDirty,
+  rebase,
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/fork/routineDraft";
@@ -89,12 +90,12 @@ export function RoutineEditor({
   }, [task, bot, notify, model, zone, creating]);
   const [draft, setDraft] = useState(initial);
   const [base, setBase] = useState(initial);
-  // T3 moved on (a save, another device): the form follows it, unless the person has begun to change it.
+  // T3 moved on (a save, another device): the form follows it, keeping only what the person has changed.
   const stamp = JSON.stringify(initial);
   const [seen, setSeen] = useState(stamp);
   if (seen !== stamp) {
     setSeen(stamp);
-    if (!draft || !base || !isDirty(draft, base)) setDraft(initial);
+    setDraft(draft && base && initial && isDirty(draft, base) ? rebase(draft, base, initial) : initial);
     setBase(initial);
   }
 

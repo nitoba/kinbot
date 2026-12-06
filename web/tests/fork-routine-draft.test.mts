@@ -10,6 +10,7 @@ import {
   nextRuns,
   ROUTINE_IDEAS,
   previewText,
+  rebase,
   scheduleOf,
   toggleDay,
   type RoutineDraft,
@@ -218,6 +219,20 @@ test("a form is changed when any field, or its model, differs from the one it op
   assert.equal(isDirty({ ...opened, model: { ...MODEL, options: [] } }, opened), false, "no options is no options");
   assert.equal(isDirty({ ...opened, model: { instanceId: "claude", model: "sonnet" } }, opened), true);
   assert.equal(isDirty({ ...opened, model: null }, opened), true);
+});
+
+test("a form rebased on a newer routine keeps what the person changed and takes the rest", () => {
+  const opened = draftOf(fixed("07:30", [1, 2, 3, 4, 5]), base);
+  const latest = draftOf(fixed("09:00", [1, 3]), { ...base, notifyFinished: false });
+  const edited = { ...opened, title: "Morning brief" };
+  const merged = rebase(edited, opened, { ...latest, prompt: "Read it all." });
+  assert.deepEqual(
+    [merged.title, merged.prompt, merged.time, merged.days, merged.notifyFinished],
+    ["Morning brief", "Read it all.", "09:00", [1, 3], false],
+  );
+  // A trigger the person touched is kept whole: their time keeps their days.
+  const retimed = rebase({ ...opened, time: "08:00" }, opened, latest);
+  assert.deepEqual([retimed.time, retimed.days, retimed.kept], ["08:00", [1, 2, 3, 4, 5], opened.kept]);
 });
 
 test("each idea is a routine that could be saved as it stands", () => {

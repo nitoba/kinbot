@@ -69,6 +69,15 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+## Rooms with discussions (web)
+
+A discussion is a child room (`Room.parentId`); the gateway nests each channel's `discussions` and undoable `joins` in `GET /api/rooms`, so one list feeds everything the app shows. `web/src/lib/fork/roomDiscussions.ts` is the data shape (grouping, follow levels, card and row text, the activity strip, the @ picker's "Not in #room" section), `roomDiscussionsApi.ts` the calls, `useDiscussion.ts` the hook that loads one discussion room and watches its threads with the channel's own line and card functions. The room is three columns (`components/fork/RoomWorkspace.tsx`: room panel, Threebot's `RoomView`, discussion panel). Rules worth keeping:
+
+- **Needs you is derived**, never stored: a discussion needs you when a participant's thread has a pending request (muted or resolved included). `addRoomRoots` also walks `room.discussions[].members`, so an approval inside a discussion reaches the Needs you page.
+- `?room=<discussion id>` (what a push links to) selects that room, sees `parentId`, and opens the channel with the discussion's panel (`lib/fork/discussionPanel.ts` outlives the remount).
+- An @ of a bot outside the room sends its slug in `mentions`; the gateway adds it and records the join, the channel shows "You added X · Undo" while `canUndo`.
+- Fixture: `node scripts/fixture.mts --scenario room-discussions` seeds #infra (a discussion Alpha opened with its tool, a muted one, one waiting for an approval, a resolved one, a join to undo) and an empty #garden; a message that says "approval" in a discussion leaves the fake run waiting for the user.
+
 ## Chat search (All chats page and ⌘K)
 
 Both read the same search source, `web/src/lib/fork/chatSearch.ts`. It is T3's own search, called from the browser the way ⌘K already did; the gateway has nothing to add (it holds no copy of T3's messages, and a bot's memory, Library and Vault are plain files T3 already searches by path). No gateway endpoint, so there is no second index to keep right.

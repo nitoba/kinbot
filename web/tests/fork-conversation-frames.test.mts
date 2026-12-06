@@ -2,6 +2,7 @@
 // conversation header, the details panel's default, and what moves. Status lines are asserted per state from the same
 // shells the app holds; no assertion compares a DOM element itself (a failing one once used 12 GB).
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
 
@@ -15,6 +16,10 @@ type Mod = {
   status: typeof import("../src/lib/fork/chatStatus.ts");
   composer: typeof import("../src/lib/fork/composerStatus.ts");
   ComposerStatus: unknown;
+  workLog: typeof import("../src/lib/fork/workLog.ts");
+  WorkLogProvider: unknown;
+  BotMessageHead: unknown;
+  LiveWork: unknown;
   ChildApprovals: unknown;
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
@@ -26,6 +31,8 @@ const env = await forkEnv<Mod>(
              export * as status from ${path("lib/fork/chatStatus.ts")};
              export * as composer from ${path("lib/fork/composerStatus.ts")};
              export { ComposerStatus } from ${path("components/fork/ComposerStatus.tsx")};
+             export * as workLog from ${path("lib/fork/workLog.ts")};
+             export { WorkLogProvider, BotMessageHead, LiveWork } from ${path("components/fork/WorkLog.tsx")};
              export { ChildApprovals } from ${path("components/RunControls.tsx")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -485,5 +492,170 @@ test("declining sends the decline decision", async () => {
   assert.deepEqual(
     dispatched.map((command) => command.decision),
     ["decline"],
+  );
+});
+
+// ---- slice 3: the message head and the step timeline ----
+
+const at = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
+const item = (id: string, ordinal: number, type: string, extra: object = {}) => ({
+  id,
+  threadId: "prod",
+  runId: "run1",
+  ordinal,
+  status: "completed",
+  title: null,
+  type,
+  startedAt: at(100 - ordinal * 10),
+  completedAt: at(100 - ordinal * 10 - 4),
+  updatedAt: at(0),
+  parentItemId: null,
+  ...extra,
+});
+const stepItems = [
+  item("u", 0, "user_message", { text: "go" }),
+  item("c1", 1, "command_execution", { title: "Compared yesterday's 3 commits", input: "git log -3" }),
+  item("c2", 2, "command_execution", { title: "Workspace ready", input: "true" }),
+  item("f1", 3, "file_change", { fileName: "/srv/app/var/log/nginx.conf" }),
+  item("w1", 4, "web_search", { query: "hetzner cx32 price" }),
+  item("t1", 5, "dynamic_tool", { toolName: "mcp__probe__p95_probe_run", status: "failed" }),
+  item("s1", 6, "subagent", { title: "Measured p95 per route" }),
+  item("a1", 7, "assistant_message", { text: "Found it." }),
+  item("x", 1, "command_execution", { runId: "run2", input: "ls", status: "running", completedAt: null }),
+];
+
+test("a run's items become steps: kind, label, chip, state and how long, without the setup noise", () => {
+  const steps = mod.workLog.stepsByRun(stepItems as never).get("run1")!;
+  assert.deepEqual(
+    steps.map((step) => [step.kind, step.label, step.chip, step.state, step.ms]),
+    [
+      ["command", "Compared yesterday's 3 commits", "git log -3", "done", 4000],
+      ["edit", "Changed a file", "log/nginx.conf", "done", 4000],
+      ["web", "Searched the web", "hetzner cx32 price", "done", 4000],
+      ["tool", "P95 probe run", null, "failed", 4000],
+      ["agent", "Measured p95 per route", null, "done", 4000],
+    ],
+  );
+  const running = mod.workLog.stepsByRun(stepItems as never).get("run2")!;
+  assert.deepEqual([running[0]!.state, running[0]!.ms, running[0]!.label], ["running", null, "Ran a command"]);
+});
+
+const timedRun = (status: string, started: number, ended: number | null) => ({
+  status,
+  requestedAt: at(started),
+  startedAt: at(started),
+  completedAt: ended === null ? null : at(ended),
+});
+
+test("durations and the run's line are written the way the frames write them", () => {
+  const { elapsed, workedLine, stepsSummary } = mod.workLog;
+  assert.deepEqual([4000, 18_000, 63_000, 120_000, 3_720_000].map(elapsed), [
+    "4 s",
+    "18 s",
+    "1 min 3 s",
+    "2 min",
+    "1 h 2 min",
+  ]);
+  assert.equal(workedLine(timedRun("completed", 120, 57) as never, now), "worked for 1 min 3 s");
+  assert.equal(workedLine(timedRun("running", 38, null) as never, now), "working for 38 s");
+  assert.equal(workedLine(undefined, now), null);
+  const steps = mod.workLog.stepsByRun(stepItems as never).get("run1")!;
+  assert.equal(stepsSummary(steps, 63_000), "5 steps · 1 subagent · 1 min 3 s");
+  assert.equal(stepsSummary([], 5000), null);
+});
+
+// A run's times are read against the clock as it is when the test runs, so a live counter starts where it says.
+const sinceNow = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+const run1 = (status: string, started = 120, ended: number | null = 57) => ({
+  id: "run1",
+  ordinal: 1,
+  status,
+  requestedAt: sinceNow(started),
+  startedAt: sinceNow(started),
+  completedAt: ended === null ? null : sinceNow(ended),
+});
+const identity = { name: "Atlas", shape: "ball", color: "green", avatarImage: null };
+const head = (runStatus: string, started?: number, ended?: number | null) =>
+  h(
+    mod.WorkLogProvider,
+    { items: stepItems, runs: [run1(runStatus, started, ended)] },
+    h(mod.BotMessageHead, { bot, identity, threadId: "prod", runId: "run1", at: at(60) }),
+  );
+
+test("the bot's message wears its name, the time and how long it worked, then the timeline of steps", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(head("completed"));
+  const top = document.querySelector(".kin-msg-head")!;
+  assert.ok(top.textContent!.includes("Atlas"));
+  assert.ok(top.textContent!.includes("worked for 1 min 3 s"));
+  const list = [...top.querySelectorAll("ol[aria-label='Work steps'] > li")];
+  assert.equal(list.length, 5);
+  assert.ok(list[0]!.textContent!.includes("Compared yesterday's 3 commits"));
+  assert.equal(list[0]!.querySelector(".kin-step-chip")?.textContent, "git log -3");
+  assert.ok(list[0]!.textContent!.includes("4 s"));
+  assert.equal(list[3]!.getAttribute("data-state"), "failed");
+  // Each step carries its place in the sequence, so they arrive one after the other.
+  assert.deepEqual(
+    list.map((li) => (li as HTMLElement).style.getPropertyValue("--kin-step-i")),
+    ["0", "1", "2", "3", "4"],
+  );
+});
+
+test("a run in progress counts live, with the face working and the running step in the live shimmer", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+  await env.mount(
+    h(
+      mod.WorkLogProvider,
+      { items: stepItems, runs: [run1("running", 38, null)] },
+      h(mod.LiveWork, { bot, identity, threadId: "prod", runId: "run2", phrase: "Searching the web…" }),
+      h(mod.BotMessageHead, { bot, identity, threadId: "prod", runId: "run1", at: at(60) }),
+    ),
+  );
+  const top = document.querySelector(".kin-msg-head")!;
+  assert.ok(/working for 3[89] s/.test(top.textContent!), top.textContent!);
+  assert.ok(top.querySelector(".shimmer"), "the count is live text");
+  assert.ok(top.querySelector(".kin-face"), "the face is there to act it out");
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+  });
+  assert.ok(/working for (39|40) s/.test(document.querySelector(".kin-msg-head")!.textContent!), "it ticks");
+});
+
+test("before the bot has written, the live block builds the timeline from the run's steps", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+  await env.mount(
+    h(
+      mod.WorkLogProvider,
+      { items: stepItems, runs: [{ ...run1("running", 38, null), id: "run2" }] },
+      h(mod.LiveWork, { bot, identity, threadId: "prod", runId: "run2", phrase: "Working on it" }),
+    ),
+  );
+  const block = document.querySelector(".kin-live-work")!;
+  assert.ok(/working for 3[89] s/.test(block.textContent!), block.textContent!);
+  assert.equal(block.querySelectorAll("li").length, 1);
+  assert.equal(block.querySelector("li")!.getAttribute("data-state"), "running");
+  assert.ok(!block.textContent!.includes("Working on it"), "the running step already says what it does");
+});
+
+test("every motion of the timeline and the header is off under reduced motion", async () => {
+  const css = await readFile(new URL("../src/fork-conversation.css", import.meta.url), "utf8");
+  const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+  for (const cls of [
+    ".kin-swap",
+    ".kin-chip",
+    ".kin-composer-status",
+    ".kin-approval",
+    ".kin-step",
+    ".kin-details-wrap",
+  ]) {
+    assert.ok(reduce.includes(cls), `${cls} stops under reduced motion`);
+  }
+  // Every animation is declared only where motion is allowed.
+  const allowed = [...css.matchAll(/@media \(prefers-reduced-motion: no-preference\) \{/g)].length;
+  assert.ok(allowed >= 2);
+  const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/g, "");
+  assert.ok(
+    !/animation(-name)?:/.test(outside.replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}\n/g, "")),
+    "no animation outside the no-preference block",
   );
 });

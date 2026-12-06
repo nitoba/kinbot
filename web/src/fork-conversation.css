@@ -123,3 +123,63 @@
 .kin-approval-btn:not(:disabled):active {
   scale: 0.97;
 }
+
+/* ---- The step timeline: one rail through the nodes; each step arrives in turn, the running one glows. ---- */
+.kin-steps .kin-step::before {
+  content: "";
+  position: absolute;
+  left: 9.5px;
+  top: -50%;
+  bottom: 50%;
+  width: 1px;
+  background: var(--border);
+}
+.kin-steps .kin-step:first-child::before {
+  display: none;
+}
+.kin-step[data-state="done"] .kin-step-node {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-step[data-state="failed"] .kin-step-node {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-step[data-state="running"] .kin-step-node {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+@keyframes kin-step-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes kin-step-live {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot-ring) 0%, transparent);
+  }
+  0% {
+    box-shadow: 0 0 0 0 var(--bot-ring);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-step {
+    animation: kin-step-in var(--motion-in) ease-out backwards;
+    animation-delay: calc(var(--kin-step-i, 0) * 45ms);
+  }
+  .kin-step[data-state="running"] .kin-step-node {
+    animation: kin-step-live 1600ms ease-out infinite;
+  }
+  .kin-step-node {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-step,
+  .kin-step[data-state="running"] .kin-step-node {
+    animation: none;
+  }
+}

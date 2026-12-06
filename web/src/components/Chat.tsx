@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
+import { BotMessageHead, LiveWork, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
 import { BotExchange } from "./BotExchange";
@@ -178,6 +179,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   }, [working]);
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
   const phrase = activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
+  const runHasMessage = !!activeRun && entries.some((e) => e.kind === "bot" && e.runId === activeRun.id); // fork
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
   // browser says so or a live socket went away; otherwise the rows are simply a saved copy.
@@ -271,20 +273,23 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
           )}
           {(hiddenCount > 0 || (data?.hasMoreHistory && !offline && !data.stale)) && <button className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
+          <WorkLogProvider items={items} runs={runs}>{/* fork: the steps and run times the bot's message heads read */}
           {visibleEntries.map((e, i) => (
             <div key={e.id} className="contents" data-chat-entry={e.id}>
-              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
+              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
             </div>
           ))}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
-          {working && (
+          {working && !embedded && !runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
+          {working && (embedded || runHasMessage) && (
             <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <ActivityAvatar threadId={threadId} status="working" shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={20} />
               <span className="shimmer-text">{phrase}</span>
             </div>
           )}
+          </WorkLogProvider>
           {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
         </div>
         </WorkspaceFileContext>
@@ -326,7 +331,7 @@ function duration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
+function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; identity: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -376,16 +381,22 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
           <div className="mt-0.5 pl-[34px]"><MessageTime at={entry.at} /></div>
         </div>
       );
-    case "bot":
+    case "bot": {
+      // fork: the first message of a run wears the bot's face, name, time and how long it worked, and the step timeline
+      const head = !(prev?.kind === "bot" && prev.runId === entry.runId);
       return (
         <MessageImages>
-          <div className={tight ? "mt-1" : "mt-3"}>
+          <div className={head ? "mt-4" : tight ? "mt-1" : "mt-3"}>
+            {head && <BotMessageHead bot={bot} identity={identity} threadId={threadId} runId={entry.runId} at={entry.at} />}
+            <div className={head ? "pt-1 pl-[38px]" : undefined}>
             {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} align="start" onAsk={onAsk} />}
             {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} />}
-            <MessageTime at={entry.at} className="mt-0.5 block px-1" />
+            {!head && <MessageTime at={entry.at} className="mt-0.5 block px-1" />}
+            </div>
           </div>
         </MessageImages>
       );
+    }
     case "approval":
       return <ApprovalCard entry={entry} threadId={threadId} />;
     case "question":

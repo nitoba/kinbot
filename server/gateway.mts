@@ -46,6 +46,7 @@ import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
+import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs } from "./routine-alerts.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
@@ -280,6 +281,7 @@ const threadPreviews = createThreadPreviews({
     const names = new Map((await listBots()).map((bot) => [bot.mainThreadId, bot.name]));
     return (threadId) => names.get(threadId) ?? null;
   },
+  roomThreads: async () => new Set(roomThreadIds(await rooms.list())), // fork
 });
 
 function readIfExists(p: string): string | null {

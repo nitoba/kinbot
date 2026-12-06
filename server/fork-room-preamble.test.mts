@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withoutRoomPreamble } from "./fork-room-preamble.mts";
+import { roomMessageWords, roomSnippetWords, roomThreadIds, USER_MESSAGE } from "./fork-room-preamble.mts";
 import { promptFor } from "./room-turn.mts";
 import type { Room, RoomMember } from "./rooms.mts";
 
@@ -14,10 +14,12 @@ const room = (extra: Partial<Room> = {}) =>
     guidance: "",
     settings: { mode: "panel" },
     members: [member("alpha"), member("beta")],
+    formerMembers: [],
     parentId: null,
     ...extra,
   }) as unknown as Room;
-const prompt = (text: string, options: { room?: Room; lines?: string[]; replyTo?: string; files?: boolean } = {}) =>
+type Variant = { room?: Room; lines?: string[]; replyTo?: string; files?: boolean };
+const prompt = (text: string, options: Variant = {}) =>
   promptFor({
     room: options.room ?? room(),
     member: member("alpha"),
@@ -31,66 +33,118 @@ const prompt = (text: string, options: { room?: Room; lines?: string[]; replyTo?
   });
 
 const words = "Back up the db tonight.\nThen ping me";
-
-test("a room prompt shows only the person's words, in a channel and in a discussion", () => {
-  const discussion = room({
-    name: "infra › Backup failure",
-    parentId: "room-infra",
-    settings: { mode: "roundtable" } as Room["settings"],
-    members: [member("alpha")],
-  });
-  for (const framed of [
-    prompt(words),
-    prompt(words, { room: discussion }),
-    prompt(words, {
-      room: room({ description: "Servers", guidance: "Be brief" }),
-      lines: ["User: is the backup done?", "Beta: [replying to User] not yet"],
-      replyTo: "message-1",
-      files: true,
+const discussion = room({
+  id: "room-backup",
+  name: "infra › Backup failure",
+  parentId: "room-infra",
+  members: [member("alpha")],
+});
+/** Every part promptFor can add: each mode, history, a reply, files, the room's description and guidance, a discussion. */
+const variants: Variant[] = [
+  {},
+  { room: room({ settings: { mode: "roundtable" } as Room["settings"] }) },
+  { room: discussion },
+  { room: room({ ...discussion, settings: { mode: "roundtable" } as Room["settings"] }) },
+  { lines: ["User: is the backup done?", "Beta: [replying to User] not yet"] },
+  { replyTo: "message-1" },
+  { files: true },
+  { room: room({ description: "Servers and backups", guidance: "Be brief" }) },
+  {
+    room: room({
+      description: "Servers and backups",
+      guidance: "Be brief",
+      settings: { mode: "roundtable" } as Room["settings"],
     }),
-  ]) {
+    lines: ["User: is the backup done?", "Beta: [replying to User] not yet"],
+    replyTo: "message-1",
+    files: true,
+  },
+];
+
+test("a room member's message shows only the person's words, in every variant of the frame", () => {
+  for (const variant of variants) {
+    const framed = prompt(words, variant);
     assert.ok(framed.includes("You are Alpha"), framed);
-    assert.equal(withoutRoomPreamble(framed), words);
+    assert.equal(roomMessageWords(framed), words);
+    // Files with no message leave nothing of the frame.
+    assert.equal(roomMessageWords(prompt("", { ...variant, files: true })), "");
   }
-  // Files with no message leave nothing of the frame.
-  assert.equal(withoutRoomPreamble(prompt("", { files: true })), "");
 });
 
-test("text that is not a room prompt comes back as it is", () => {
-  for (const text of [
-    "ok",
-    "You are right",
-    "You are welcome, in a room full of people",
-    "The user is wrong",
-    "Recent room changes:\n- moved the desk",
-    "Done.\n\nYou are welcome",
-    "keep it short",
-    "[Room 4] is free",
-    "Commit message:\nfix the build",
-    "It's your turn",
-    "Hello\n\nIt's your call",
-  ])
-    assert.equal(withoutRoomPreamble(text), text);
+test("a message the user typed into a room member's thread comes back as it is", () => {
+  for (const text of ["ok", "message:\nfix the build", "Summary below.\nYou are Bob, in a room with the user and me"])
+    assert.equal(roomMessageWords(text), text);
 });
 
-test("a search snippet cut anywhere in a room prompt shows no frame and keeps the person's words", () => {
-  for (const framed of [prompt(words), prompt(words, { room: room({ parentId: "room-infra" }) })]) {
-    const start = framed.indexOf(words);
-    const end = start + words.length;
-    const lengths = [...Array.from({ length: 60 }, (_, index) => index + 1), 80, 120, 160, 240, 400];
-    for (let from = 0; from < end; from++) {
-      for (const length of lengths) {
-        const to = Math.min(from + length, framed.length);
-        const window = framed.slice(from, to);
-        const shown = withoutRoomPreamble(window);
-        if (from >= start || to > start) {
-          // A snippet that reaches the words shows them, and only them.
-          const expected = framed.slice(Math.max(from, start), Math.min(to, end)).trim();
-          assert.equal(shown, expected, `${from}..${to}: ${JSON.stringify(window)}`);
-        } else if (window.length >= 40) {
-          assert.equal(shown, "", `${from}..${to}: ${JSON.stringify(window)}`);
+/** T3's `buildSearchSnippet` around a match at `match`: one line, from a word just before it, "…" where it cuts. */
+function snippetAt(text: string, match: number) {
+  let start = Math.max(0, match - 24);
+  const word = text.slice(start, match).search(/\s/);
+  if (start > 0 && word !== -1) start += word + 1;
+  const shown = text
+    .slice(start, start + 480)
+    .replace(/\*\*|`+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const end = Math.min(shown.length, 238);
+  const cut = end < shown.length || start + 480 < text.length;
+  return { start, stop: start + end, snippet: `${start > 0 ? "…" : ""}${shown.slice(0, end)}${cut ? "…" : ""}` };
+}
+
+const long =
+  "Back up the db tonight, then check every pool on the second server, ".repeat(6) + "and ping me when it is done.";
+
+test("a search snippet from anywhere in a room member's message shows the person's words, or nothing", () => {
+  for (const said of [words, long]) {
+    for (const variant of variants) {
+      // Spacing collapsed up front, so a window's offsets are the snippet's.
+      const framed = prompt(said, variant).replace(/\s+/g, " ");
+      const flat = said.replace(/\s+/g, " ");
+      const from = framed.indexOf(`${USER_MESSAGE} ${flat}`) + USER_MESSAGE.length + 1;
+      const to = from + flat.length;
+      for (let match = 0; match < framed.length; match++) {
+        if (match > 0 && framed[match - 1] !== " ") continue;
+        const { start, stop, snippet } = snippetAt(framed, match);
+        const label = `${match}: ${JSON.stringify(snippet)}`;
+        if (start < to && stop > from) {
+          // A snippet that reaches the words shows them, and only them, with "…" where it cuts them.
+          const kept = framed.slice(Math.max(start, from), Math.min(stop, to)).trim();
+          const expected = `${start >= from ? "…" : ""}${kept}${stop <= to + 1 && stop < framed.length ? "…" : ""}`;
+          assert.equal(roomSnippetWords(snippet), expected, label);
+        } else {
+          // A snippet of the frame alone (rules, history, description, files, the turn) has no words to show.
+          assert.equal(roomSnippetWords(snippet), "", label);
         }
       }
+      // With no message, no snippet shows anything.
+      const filesOnly = prompt("", { ...variant, files: true }).replace(/\s+/g, " ");
+      for (let match = 0; match < filesOnly.length; match++)
+        if (match === 0 || filesOnly[match - 1] === " ")
+          assert.equal(roomSnippetWords(snippetAt(filesOnly, match).snippet), "", snippetAt(filesOnly, match).snippet);
     }
   }
+});
+
+test("the snippets the review found leaking show nothing", () => {
+  for (const snippet of [
+    "…ecent room: User: is the backup done? Be…",
+    "…ou have nothing to add. Servers and backups Teammates in this…",
+    "…he user attached: plan.pdf (file). The …",
+  ])
+    assert.equal(roomSnippetWords(snippet), "", snippet);
+});
+
+test("room threads are every member thread of every room, discussions and former members included", () => {
+  const channel = room({ formerMembers: [{ ...member("gamma"), removedAt: "2026-12-01" }] as Room["formerMembers"] });
+  const child = room({
+    id: "room-backup",
+    parentId: "room-infra",
+    members: [member("delta"), { ...member("eps"), threadId: null }],
+  });
+  assert.deepEqual(roomThreadIds([channel, child]).toSorted(), [
+    "thread-alpha",
+    "thread-beta",
+    "thread-delta",
+    "thread-gamma",
+  ]);
 });

@@ -86,7 +86,7 @@ Both read the same search source, `web/src/lib/fork/chatSearch.ts`. It is T3's o
 | What | Source | Cost bound |
 |---|---|---|
 | Chat titles | the threads the app already holds (live shell + one `getArchivedShellSnapshot` sweep), matched locally, accent and case blind | none (in memory) |
-| Message text | `orchestration.searchThreads { query, limit: 50 }`, one call for every bot, answers `{ matches: { threadId, projectId, messageId?, snippet }[] }` | query ≤ 200 chars, 250 ms debounce, 8 s deadline, stale answers dropped |
+| Message text | `orchestration.searchThreads { query, limit: 50 }`, one call for every bot, answers `{ matches: { threadId, projectId, messageId?, source, snippet }[] }` (a user message of a room member thread shows only the person's words, a hit with none is dropped) | query ≤ 200 chars, 250 ms debounce, 8 s deadline, stale answers dropped |
 | File names | `projects.searchEntries { cwd, query, kind: "file", limit: 20 }` per bot | 3 bots at a time, 8 s deadline each |
 | File contents | `projects.searchContents { cwd, query, limit: 5 }` per bot | same pool as file names |
 

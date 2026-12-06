@@ -7,6 +7,7 @@ import {
   foldHits,
   highlight,
   MESSAGE_LIMIT,
+  roomThreadsOf,
   searchFiles,
   searchMessages,
   searchQuery,
@@ -92,11 +93,38 @@ test("a message snippet that falls inside an @conversation block shows no markup
   assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
 });
 
-test("a message snippet cut out of a room member's prompt shows the person's words, not the room frame", async () => {
-  const snippet =
-    "one message the room sees; keep it short. If the user addresses you directly, answer briefly even if it is a single line; reply exactly \"(pass)\" only when the message is for the room in general and you have nothing to add.\n\nTeammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.\n\nThe user's message:\nCompare the pool sizes\n\nIt's your tu";
-  const found = await searchMessages(async () => ({ matches: [{ threadId: "t", projectId: "p", snippet }] }), "pool");
-  assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
+test("a room member's message shows the person's words in a snippet, and a hit with none of them is dropped", async () => {
+  // T3's snippets: one line, "…" where the message is cut.
+  const words =
+    "…you have nothing to add. Teammates in this room answer independently. The user's message: Compare the pool sizes It's your turn, Alpha.";
+  const frame =
+    "…he user attached: plan.pdf (file). The user sent these files without a message. It's your turn, Alpha.";
+  const bot = "Rolled a 6 on the pool table! It's your turn, Ana. Roll the dice.";
+  const matches = [
+    { threadId: "room", projectId: "p", source: "user", snippet: words },
+    { threadId: "room", projectId: "p", source: "user", snippet: frame },
+    { threadId: "room", projectId: "p", source: "assistant", snippet: bot },
+    { threadId: "chat", projectId: "p", source: "user", snippet: words },
+    {
+      threadId: "chat",
+      projectId: "p",
+      source: "user",
+      snippet: '<chat-reference thread="t" title="x">\n</chat-reference>',
+    },
+  ];
+  const found = await searchMessages(
+    async () => ({ matches }),
+    "pool",
+    roomThreadsOf({ a: { threadIds: ["room"] }, b: {} }),
+  );
+  assert.deepEqual(
+    found.matches.map((hit) => [hit.threadId, hit.snippet]),
+    [
+      ["room", "Compare the pool sizes"],
+      ["room", bot],
+      ["chat", words],
+    ],
+  );
 });
 
 const bot = (slug: string) => ({ slug, name: slug, workspaceRoot: `/bots/${slug}` });

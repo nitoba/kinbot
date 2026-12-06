@@ -5,7 +5,7 @@ import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
 import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openBotMap, openDialog, openProjects, saveSettings, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store";
 import { allChatRows, chatResults, type ChatResult } from "../lib/fork/allChats"; // fork
-import { foldHits, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
+import { foldHits, roomThreadsOf, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
 import { Highlight } from "./fork/Highlight"; // fork
 import { createChat } from "../lib/fork/chatActions"; // fork
 import { t3Search } from "../lib/fork/useChatSearch"; // fork
@@ -66,7 +66,7 @@ export function SearchDialog() {
       const failures: string[] = [];
       const jobs: Promise<void>[] = [];
       // fork: the same search source as the All chats page (lib/fork/chatSearch): one T3 search for message text.
-      if (filter === "All" || filter === "Messages") jobs.push(searchMessages(t3Search, needle).then((r) => { if (current) setMatches(r.matches); failures.push(...r.failures.map((failure) => `Messages: ${failure.message}`)); }));
+      if (filter === "All" || filter === "Messages") jobs.push(searchMessages(t3Search, needle, roomThreadsOf(rooms)).then((r) => { if (current) setMatches(r.matches); failures.push(...r.failures.map((failure) => `Messages: ${failure.message}`)); }));
       // fork: file names and the lines inside files, a few bots at a time, a failing bot named and never fatal.
       if (filter === "All" || filter === "Files") jobs.push(searchFiles(t3Search, Object.values(bots), needle).then((r) => {
         failures.push(...r.failures.map((failure) => `${bots[failure.botSlug ?? ""]?.name ?? "Files"}: ${failure.message}`));

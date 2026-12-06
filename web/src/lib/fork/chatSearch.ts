@@ -4,10 +4,16 @@
 // fails is reported and never hides the others. FORK.md ("Chat search") records why there is no gateway endpoint.
 
 import { withoutChatRefMarkup } from "./chatRefs.ts";
-import { withoutRoomPreamble } from "../../../../server/fork-room-preamble.mts";
+import { roomSnippetWords } from "../../../../server/fork-room-preamble.mts";
 
-/** What T3 answers for a message hit. */
-export type MessageMatch = { threadId: string; projectId: string; snippet: string; messageId?: string };
+/** What T3 answers for a message hit. `source`: whose message it is. */
+export type MessageMatch = {
+  threadId: string;
+  projectId: string;
+  snippet: string;
+  messageId?: string;
+  source?: "user" | "assistant";
+};
 /** All the message hits of one chat, in T3's order. */
 export type ChatHit = { threadId: string; projectId: string; count: number; matches: MessageMatch[] };
 export type FileHit = { botSlug: string; path: string; line: { number: number; text: string } | null };
@@ -146,8 +152,16 @@ export function foldHits(matches: readonly MessageMatch[]): ChatHit[] {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const failure = (error: unknown) => (error instanceof Error && error.message ? error.message : "Search unavailable");
 
-/** Message text, across every bot. Never throws: a failure comes back in `failures`. */
-export async function searchMessages(call: SearchCall, query: string) {
+/** The threads whose user messages are a room's framed prompts, from the room list (`RoomSummary.threadIds`). */
+export function roomThreadsOf(rooms: Readonly<Record<string, { threadIds?: string[] }>>): ReadonlySet<string> {
+  return new Set(Object.values(rooms).flatMap((room) => room.threadIds ?? []));
+}
+
+/**
+ * Message text, across every bot. Never throws: a failure comes back in `failures`. `roomThreads`: the room member
+ * threads, whose user messages show only the person's words.
+ */
+export async function searchMessages(call: SearchCall, query: string, roomThreads: ReadonlySet<string> = new Set()) {
   try {
     const answer = await call(
       "orchestration.searchThreads",
@@ -162,14 +176,13 @@ export async function searchMessages(call: SearchCall, query: string) {
         typeof row.projectId === "string" &&
         typeof row.snippet === "string",
     );
-    // A snippet can land inside a room member's framed prompt or an @conversation block: show the person's words.
-    return {
-      matches: matches.map((match) => ({
-        ...match,
-        snippet: withoutChatRefMarkup(withoutRoomPreamble(match.snippet)),
-      })),
-      failures: [] as SearchFailure[],
-    };
+    // A snippet can land inside a room member's framed prompt or an @conversation block: show the person's words, and
+    // drop a hit that has none left.
+    const shown = matches.map((match) => {
+      const framed = match.source === "user" && roomThreads.has(match.threadId);
+      return { ...match, snippet: withoutChatRefMarkup(framed ? roomSnippetWords(match.snippet) : match.snippet) };
+    });
+    return { matches: shown.filter((match) => match.snippet.trim() !== ""), failures: [] as SearchFailure[] };
   } catch (error) {
     return {
       matches: [] as MessageMatch[],

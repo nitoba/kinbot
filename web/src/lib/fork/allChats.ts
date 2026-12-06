@@ -4,6 +4,7 @@
 import { botChats, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
+import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
 import { hasOpenOverlay, type KeyLike } from "./needsYou.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 
@@ -341,26 +342,29 @@ export function listKey(
 
 export type PreviewMessage = { id: string; role: "user" | "assistant"; text: string };
 
-/** The last `limit` messages of a thread for the preview, oldest first, and how many there are in all. */
+/**
+ * The last `limit` messages of a thread for the preview, oldest first, and how many there are in all. `room`: a room
+ * member's thread, whose user messages are the room's framed prompts: they show the person's words.
+ */
 export function previewMessages(
   items: Readonly<Record<string, { id: string; type: string; ordinal: number; text?: unknown }>>,
   limit = 6,
+  room = false,
 ) {
   const messages = Object.values(items)
-    .filter(
-      (item) =>
-        (item.type === "user_message" || item.type === "assistant_message") &&
-        typeof item.text === "string" &&
-        item.text.trim(),
-    )
+    .flatMap((item): (PreviewMessage & { ordinal: number })[] => {
+      if ((item.type !== "user_message" && item.type !== "assistant_message") || typeof item.text !== "string")
+        return [];
+      const role = item.type === "user_message" ? "user" : "assistant";
+      const said = room && role === "user" ? roomMessageWords(item.text) : item.text;
+      if (!said.trim()) return [];
+      // The @conversation blocks show as chips, never as text.
+      return [{ id: item.id, role, text: parseChatRefs(said).text.trim().slice(0, 600), ordinal: item.ordinal }];
+    })
     .toSorted((a, b) => a.ordinal - b.ordinal);
   return {
     total: messages.length,
-    messages: messages.slice(-limit).map((item): PreviewMessage => ({
-      id: item.id,
-      role: item.type === "user_message" ? "user" : "assistant",
-      text: parseChatRefs(String(item.text)).text.trim().slice(0, 600), // the @conversation blocks show as chips, never as text
-    })),
+    messages: messages.slice(-limit).map(({ id, role, text }): PreviewMessage => ({ id, role, text })),
   };
 }
 

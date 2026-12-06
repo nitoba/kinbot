@@ -282,6 +282,7 @@ beforeEach(() => {
   useApp.setState({
     bots,
     tasks,
+    tasksLoaded: true,
     threads: {},
     threadData: {},
     projects: {},
@@ -779,4 +780,15 @@ test("the page has its own route: saved in history, in the address and restored 
   assert.equal(restoreNavigation(route, {}).page, "routines");
   // The pages beside it keep their own routes.
   assert.equal(navigationUrl({ view: "needs" }, "/"), "/?page=needs");
+});
+
+test("until T3 has answered, an empty list is loading, not an invitation", async () => {
+  useApp.setState({ tasks: [], tasksLoaded: false });
+  await render();
+  assert.ok(host.querySelector('[aria-label="Loading routines"]'));
+  assert.doesNotMatch(host.textContent, /Let your bots work on a schedule/);
+  assert.match(host.querySelector("header").textContent, /No routines yet/);
+  useApp.setState({ tasksLoaded: true });
+  await render();
+  assert.match(host.textContent, /Let your bots work on a schedule/);
 });

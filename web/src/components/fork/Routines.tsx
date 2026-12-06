@@ -19,7 +19,7 @@ type Selection =
   { kind: "routine"; id: string } | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string } | null;
 
 export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
-  const { views, unlinked, now, zone } = useRoutines();
+  const { views, unlinked, now, zone, loaded } = useRoutines();
   const allBots = useApp((s) => s.bots);
   const connection = useApp((s) => s.connection);
   const offline = connection !== "open";
@@ -63,7 +63,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   };
 
   const empty = views.length === 0;
-  const loading = empty && offline;
+  const loading = empty && !loaded;
   const editor = editing && (
     <div
       className={clsx(

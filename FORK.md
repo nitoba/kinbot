@@ -103,6 +103,22 @@ The Work page is a board of what the bots opened: Needs you, Working and Done. `
 - A card is a link: it opens where the work lives today (`selectThread`, or T3 Code for work that only exists on another machine). Answering a request in place stays on the Needs you page.
 - Fixture: `node scripts/fixture.mts --scenario work` seeds Needs you (an approval, a question, a failed conversation, and the routine that failed with "disk full"), Working (a subagent reporting "6 of ~10 routes", a worktree reporting nothing, a routine run, a delegate on mac-studio, one on an asleep mac-mini) and Done (enough to page, plus one from this week and one from this month, a quiet routine). The scenario links its two machines itself. It doesn't seed a room, so no card shows "#infra".
 
+## Routines page (web)
+
+Every scheduled routine of every bot in one place ("06 · Routines" in docs/design): the list on the left, grouped by how often it runs, and the editor of the selected one beside it. `App.tsx` routes `page === "routines"` (`?page=routines`) to `components/fork/Routines.tsx`; the per-bot places that show routines (Details, Memory's tidy, the chat's report line) are untouched and keep working. Three files hold the shape, and the components only draw it:
+
+- `lib/fork/routines.ts`: `RoutineView` (one per routine a bot owns) built by `routineViews()`. `groupOf()` is the group (a fixed time on five or more days, or an interval of a day or less, is Daily; fewer days or longer is Weekly and monthly; a webhook is On events; a single run is One time). `statusOf()` is the state machine, in this order: **blocked** (`blockedByPolicy`), **needs-you**, **running**, **failed**, **paused**, **on-schedule**.
+- `lib/fork/routineDraft.ts`: the editor's typed form (`RoutineDraft`), built from a task (`draftOf`) or from an idea (`ROUTINE_IDEAS`), checked by `draftErrors()` and turned back into T3's schedule by `scheduleOf()`. A trigger nobody changed is returned as T3 stored it, so a save never rewrites what the form can't show (a webhook's signature and filters, a run time's seconds).
+- `lib/fork/routineActions.ts`: one Save, in order: `scheduledTasks.upsert` (a new routine runs from the start and answers in the bot's chat), then the model (`setRoutineModel`, only where the routine has a conversation of its own), then the "when it finishes" alert (`PUT /api/routine-alerts/<id>`).
+
+Rules worth keeping:
+
+- **Status is the same one the rest of the fork reads.** Waiting and failed come from `needsItems()` over the Work rows that belong to the routine, so this page, the Work board's column, the Needs you page and the sidebar counts never disagree. A row belongs to a routine when T3 labelled its run with the task (`RowFacts.taskId`, set by `useWorkOverview` from the routine origin) or when it is the conversation of the run we can prove is the routine's (`runThreadOf`: the gateway's observed run, while it is still that conversation's latest, else the routine's own conversation). A routine that shares the bot's chat has no conversation of its own, so a chat approval is never taken for its. Only the routine's newest run counts for a failure, and a run T3 could not start (`lastRunStatus: "failed"`) is a failure for as long as `FAILED_WINDOW`.
+- **Only what a routine has.** The editor draws the routine's name, prompt, trigger (Once, Daily, Weekly, Every n minutes, hours or days, Webhook), where it answers (read-only: moving it is in the bot's Details), model, and the "when it finishes" alert. Not drawn, because routines have no field for them: Monthly, a time zone of its own (a fixed time runs on the T3 server's clock), a per-routine access level (the bot's level governs, see Access levels), "skip runs with nothing to act on", and a cron field. No server field was added.
+- **A routine no bot owns is counted, not drawn** (a shared project that no link resolves): the page says how many, and linking stays in the bot's Details.
+- Bot surfaces carry `botTokens(bot.color)` and use `text-bot-text` and `bg-bot`; a switch is `BotSwitch`, in the bot's colour.
+- Fixture: `node scripts/fixture.mts --scenario routines` seeds Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state and group, on this machine's clock. Save, Run now, the switch, a new routine and delete change the tasks like T3 does, and `/fixture/interactions` lists the calls.
+
 ## Rules that keep syncs cheap
 
 - New UI goes in new files: `web/src/components/fork/`, `web/src/lib/fork/`, `web/src/fork.css`.

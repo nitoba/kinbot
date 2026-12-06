@@ -125,7 +125,7 @@ export async function previewForThread(thread: ThreadShell): Promise<ThreadPrevi
 let taskSub: StreamHandle | null = null;
 export function subscribeTasks() {
   taskSub?.cancel();
-  taskSub = t3.stream("scheduledTasks.subscribe", {}, (it) => set({ tasks: it.tasks ?? [] }));
+  taskSub = t3.stream("scheduledTasks.subscribe", {}, (it) => set({ tasks: it.tasks ?? [], tasksLoaded: true })); // fork: tasksLoaded
 }
 
 export async function setTaskEnabled(id: string, enabled: boolean) {

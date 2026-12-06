@@ -92,6 +92,8 @@ export type State = {
   providerModelPreferences: ProviderModelPreferences;
   /** Model picker favorites, kept in this browser. */
   tasks: ScheduledTask[];
+  /** fork: T3 has answered about scheduled tasks at least once, so an empty list means none. */
+  tasksLoaded: boolean;
   /** Per-routine ownership and alert choices, shared by every device through the gateway. */
   routineAlerts: Record<string, RoutineRecord>;
   /** The newest observed conversation per task, from the gateway's persisted refs. */
@@ -156,6 +158,7 @@ export const useApp = create<State>(() => ({
   providers: [],
   providerModelPreferences: {},
   tasks: [],
+  tasksLoaded: false, // fork
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},

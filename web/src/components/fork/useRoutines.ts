@@ -10,6 +10,7 @@ import { useNow } from "./useNeedsYou";
 
 export function useRoutines() {
   const tasks = useApp((s) => s.tasks);
+  const loaded = useApp((s) => s.tasksLoaded);
   const bots = useApp((s) => s.bots);
   const records = useApp((s) => s.routineAlerts);
   const runs = useApp((s) => s.routineRuns);
@@ -46,7 +47,7 @@ export function useRoutines() {
   }, [tasks, roster, records, runs, stale, threads]);
 
   return useMemo(
-    () => ({ ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone }), now, zone }),
-    [tasks, roster, records, rows, runThreads, now, zone],
+    () => ({ ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone }), now, zone, loaded }),
+    [tasks, roster, records, rows, runThreads, now, zone, loaded],
   );
 }

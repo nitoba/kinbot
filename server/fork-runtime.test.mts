@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { currentRuntime, requestedRuntime, runtimeArgs, stableRuntime } from "./fork-runtime.mts";
+import { launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 
 const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
 
@@ -99,4 +100,79 @@ test("Bun falls back to its own install folder, and a missing Bun is an error, n
       }),
     /Couldn't find bun on PATH or in ~\/\.bun\/bin\. Install it from https:\/\/bun\.sh, or use --runtime node\./,
   );
+});
+
+// What the service files were at 5b574da, before the runtime was chosen here. With nothing set, they must stay
+// byte for byte this (Node).
+const home = "/home/me/.threebot";
+const cli = `${home}/runtime/current/server/cli.mjs`;
+const log = path.join(home, "logs", "gateway.log");
+const servicePath = ["/usr/bin", "/opt/bin", ...(process.platform === "win32" ? [] : ["/usr/local/bin", "/bin"])].join(
+  path.delimiter,
+);
+const pathEnv = ["/opt/bin", "/usr/bin"].join(path.delimiter);
+
+const nodePlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key><string>tools.threebot.gateway</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/usr/bin/node</string>
+      <string>${cli}</string>
+      <string>serve</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>PATH</key><string>${servicePath}</string>
+      <key>THREEBOT_HOME</key><string>${home}</string>
+      <key>THREEBOT_SERVICE</key><string>1</string>
+    </dict>
+    <key>WorkingDirectory</key><string>${home}</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>5</integer>
+    <key>ProcessType</key><string>Interactive</string>
+    <key>StandardOutPath</key><string>${log}</string>
+    <key>StandardErrorPath</key><string>${log}</string>
+  </dict>
+</plist>
+`;
+
+const nodeUnit = `[Unit]
+Description=Kinbot
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node ${cli} serve
+WorkingDirectory=${home}
+Environment=PATH=${servicePath}
+Environment=THREEBOT_HOME=${home}
+Environment=THREEBOT_SERVICE=1
+Restart=always
+RestartSec=5
+StandardOutput=append:${log}
+StandardError=append:${log}
+
+[Install]
+WantedBy=default.target
+`;
+
+const nodeCmd = [
+  "@echo off",
+  "setlocal",
+  `set "PATH=${servicePath}"`,
+  `set "THREEBOT_HOME=${home}"`,
+  'set "THREEBOT_SERVICE=1"',
+  `"/usr/bin/node" "${cli}" serve >> "${log}" 2>&1`,
+  "endlocal",
+  "",
+].join("\r\n");
+
+test("with nothing set, the launchd plist, systemd unit and Windows .cmd are byte for byte what they were", () => {
+  const spec = serviceSpec({ node: "/usr/bin/node", cli, home, pathEnv });
+  assert.equal(launchdPlist(spec), nodePlist);
+  assert.equal(systemdUnit(spec), nodeUnit);
+  assert.equal(windowsRunnerScript(spec), nodeCmd);
 });

@@ -1,6 +1,6 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "./components/Avatar";
-import { BotMap } from "./components/BotMap";
+import { BotMapPage as BotMap } from "./components/fork/BotMapPage"; // fork: the Bot map as an org chart (components/BotMap.tsx is left untouched and unused)
 import { Chat } from "./components/Chat";
 import { RemoteThread } from "./components/RemoteThread";
 import { ComputerOverlay } from "./components/Computer";

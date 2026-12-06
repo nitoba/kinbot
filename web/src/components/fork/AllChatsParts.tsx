@@ -65,7 +65,7 @@ export function SelectionBar({
       role="toolbar"
       aria-label="Selected chats"
       className={clsx(
-        "scroll-thin fixed z-30 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-line-strong bg-elevated px-2 shadow-[var(--shadow-pop)]",
+        "kin-selbar scroll-thin fixed z-30 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-line-strong bg-elevated px-2 shadow-[var(--shadow-pop)]",
         narrow
           ? "right-2 bottom-2 left-2 py-1.5"
           : "bottom-6 left-1/2 h-[52px] max-w-[calc(100vw-32px)] -translate-x-1/2 pl-4",

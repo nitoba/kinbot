@@ -44,13 +44,16 @@ export type HomeStat = {
   routine?: string;
 };
 
+export type LineTone = "warn" | "live" | "muted";
+
 export type HomeChat = {
   threadId: string;
   bot: Bot;
   title: string;
   /** Under the title: what the chat asks for now, else its last words. */
   line: string;
-  tone: "warn" | "muted";
+  /** warn: it asks for you (amber); live: it is working (the bot's colour); muted: the rest. */
+  tone: LineTone;
   mood: Mood;
   time: string;
 };
@@ -62,7 +65,7 @@ export type HomeBot = {
   bot: Bot;
   mood: Mood;
   line: string;
-  tone: "warn" | "muted";
+  tone: LineTone;
   /** The bot has a T3 project, so a chat can start with it. */
   ready: boolean;
 };
@@ -210,7 +213,7 @@ function chatLine(row: AllChatRow): Pick<HomeChat, "line" | "tone"> {
   if (row.state === "approval") return { line: "Wants your approval", tone: "warn" };
   if (row.state === "question") return { line: row.preview || "Waits on your answer", tone: "warn" };
   if (row.state === "failed") return { line: "Failed", tone: "warn" };
-  if (row.state === "running") return { line: row.preview || "Working…", tone: "muted" };
+  if (row.state === "running") return { line: row.preview || "Working…", tone: "live" };
   return { line: row.preview, tone: "muted" };
 }
 
@@ -258,7 +261,7 @@ export function homeModel(input: HomeInput): HomeModel {
     if (kind) return { ...base, mood: kind === "failed" ? "failed" : "waiting", line: botLine(kind), tone: "warn" };
     if (running.has(bot.slug)) {
       const doing = running.get(bot.slug);
-      return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "muted" };
+      return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "live" };
     }
     if (!bot.mainThreadId) return { ...base, mood: "idle", line: "Getting ready…", tone: "muted" };
     const count = chatCount(bot.slug);

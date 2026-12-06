@@ -1,5 +1,6 @@
 // fork: the Routines page before there is one ("06 · Routines · First time" in docs/design): what a routine is, four
 // ideas to start from, each with the face of a bot it would go to, and the way to a blank one.
+import { Plus } from "lucide-react";
 import { botTokens } from "../../lib/fork/botTokens";
 import { ROUTINE_IDEAS, type RoutineIdea } from "../../lib/fork/routineDraft";
 import type { Bot } from "../../lib/types";
@@ -16,7 +17,7 @@ export function RoutinesFirstTime({
 }) {
   const first = bots[0];
   return (
-    <div className="scroll-thin flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-5 py-10 text-center">
+    <div className="scroll-thin flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-10 text-center">
       {first && (
         <span style={botTokens(first.color)}>
           <Avatar
@@ -45,7 +46,7 @@ export function RoutinesFirstTime({
                   type="button"
                   style={botTokens(bot.color)}
                   onClick={() => onIdea(idea, bot)}
-                  className="flex items-center gap-3 rounded-xl border border-line bg-fill-1 px-3 py-3 hover:bg-fill-2"
+                  className="kin-lift flex items-center gap-3 rounded-xl border border-line bg-fill-1 px-3 py-3 hover:bg-fill-2"
                 >
                   <Avatar
                     shape={bot.shape}
@@ -65,8 +66,9 @@ export function RoutinesFirstTime({
           <button
             type="button"
             onClick={onNew}
-            className="mt-6 h-9 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-on-bot"
+            className="mt-6 flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-on-bot"
           >
+            <Plus size={14} aria-hidden="true" />
             New routine
           </button>
         </>

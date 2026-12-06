@@ -1,6 +1,7 @@
 // fork: the Routines list ("Routine List" in docs/design): groups by how often a routine runs, and one row each with the
 // bot's face, the routine's name, when it runs, its state, when it runs next and a switch in the bot's colour.
 import { clsx } from "clsx";
+import { Clock, Repeat, Webhook, type LucideIcon } from "lucide-react";
 import { botTokens } from "../../lib/fork/botTokens";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/fork/routines";
 import { Avatar } from "../Avatar";
@@ -20,9 +21,10 @@ const CHIP: Record<RoutineStatus, string> = {
 export function StatusChip({ status }: { status: RoutineStatus }) {
   return (
     <span
+      key={status}
       data-status={status}
       className={clsx(
-        "tabular inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
+        "kin-tag tabular inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
         CHIP[status],
       )}
     >
@@ -37,6 +39,13 @@ const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
   "needs-you": "text-warn-text",
   blocked: "text-warn-text",
 };
+
+/** What the schedule text is about: a repeat, a webhook, or a single run. */
+const WHEN_ICON: Record<string, { icon: LucideIcon; label: string }> = {
+  webhook: { icon: Webhook, label: "On an event" },
+  once: { icon: Clock, label: "One time" },
+};
+const REPEAT = { icon: Repeat, label: "Repeats" };
 
 const FACE = { running: "working", "needs-you": "waiting", failed: "failed" } as const;
 
@@ -58,14 +67,17 @@ function Row({
   onToggle: (enabled: boolean) => void;
 }) {
   const { bot, status } = view;
+  const { icon: WhenIcon, label: whenLabel } = WHEN_ICON[view.task.schedule.type] ?? REPEAT;
   return (
     <div
       data-routine={view.id}
       data-status={status}
       style={botTokens(bot.color)}
+      data-selected={selected ? "" : undefined}
       className={clsx(
-        "flex items-center gap-3 rounded-xl border px-3.5 py-3",
-        status === "failed" ? "border-danger" : "border-line",
+        "kin-routine-row flex items-center gap-3 rounded-xl border px-3.5 py-3",
+        // A failure stays red; the routine open in the editor is marked in its bot's colour.
+        status === "failed" ? "border-danger" : selected ? "border-bot" : "border-line",
         selected ? "bg-fill-2" : "bg-fill-1",
       )}
     >
@@ -93,6 +105,7 @@ function Row({
             {view.title}
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
+            <WhenIcon size={12} role="img" aria-label={whenLabel} className="shrink-0 self-center text-text-subtle" />
             <span className="min-w-0 truncate text-muted">{view.when}</span>
             <span aria-hidden="true" className="text-text-placeholder">
               ·

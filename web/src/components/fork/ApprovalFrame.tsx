@@ -3,11 +3,12 @@
 // Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
 import { clsx } from "clsx";
 import { ShieldAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { approvalTitle, optionLabel, optionRole } from "../../lib/fork/approvalCard";
 import { botOfProject } from "../../lib/fork/access";
 import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
 import { useApp } from "../../store";
+import { ApprovalKeys } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
 
 export function ApprovalFrame({
@@ -37,17 +38,36 @@ export function ApprovalFrame({
   statusLabel: string;
   options: ApprovalOption[];
   disabled: boolean;
-  onAct: (decision: ApprovalDecision) => void;
+  onAct: (decision: ApprovalDecision) => Promise<boolean>;
   /** The "Always for <bot>" control. */
   always: ReactNode;
   feedback: ReactNode;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const headline = approvalTitle(bot?.name, requestKind);
+  const keys = useContext(ApprovalKeys);
+  const latest = useRef({ onAct, disabled });
+  useEffect(() => {
+    latest.current = { onAct, disabled };
+  });
   const subtitle = reason || (command ? "" : title);
   const yes = options.filter((option, index) => optionRole(option, index) === "yes");
   const no = options.filter((option, index) => optionRole(option, index) === "no");
   const other = options.filter((option, index) => optionRole(option, index) === "other");
+  const yesDecision = yes[0]?.decision;
+  const noDecision = no[0]?.decision;
+  const noLabel = no[0] ? optionLabel(no[0], options.indexOf(no[0]), requestKind) : null;
+  // A page that owns the keys gets the two answers while the card waits; the card's own state still guards them.
+  useEffect(() => {
+    if (!keys || !pending || !yesDecision) return;
+    const answer = (decision: ApprovalDecision) => async () =>
+      !latest.current.disabled && (await latest.current.onAct(decision));
+    keys({
+      approve: () => void answer(yesDecision)(),
+      decline: noDecision && noLabel ? { label: noLabel, send: answer(noDecision) } : null,
+    });
+    return () => keys(null);
+  }, [keys, pending, yesDecision, noDecision, noLabel]);
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
@@ -57,7 +77,7 @@ export function ApprovalFrame({
           disabled={disabled}
           data-decision={option.decision}
           data-role={role}
-          onClick={() => onAct(option.decision)}
+          onClick={() => void onAct(option.decision)}
           className={clsx(
             "kin-approval-btn inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50",
             role === "yes" && "bg-warn text-on-warn max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
@@ -66,6 +86,11 @@ export function ApprovalFrame({
           )}
         >
           {optionLabel(option, options.indexOf(option), requestKind)}
+          {keys && pending && noDecision && role === "yes" && (
+            <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
+              ↵
+            </kbd>
+          )}
         </button>
         {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
       </div>

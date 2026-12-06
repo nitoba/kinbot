@@ -166,7 +166,7 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
             {counts[tab] === 0 ? <p className="px-1 py-2 text-[13px] text-muted">{empty[tab]}</p> : body[tab]}
           </div>
         ) : (
-          <div className="grid min-h-full grid-cols-3 items-start gap-3.5">
+          <div className="grid min-h-full grid-cols-3 gap-3.5">
             {COLUMNS.map((column) => (
               <Column key={column} column={column} count={counts[column]} empty={empty[column]}>
                 {body[column]}

@@ -1,8 +1,8 @@
 // fork: one chat of the All chats list: the bot's face (a checkbox while selecting), the title, the bot's name and the
 // last words, what the chat is doing, and when. A search shows the lines it found under the title.
 import { clsx } from "clsx";
-import { Check } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Archive, Check, CircleHelp, Hand, TriangleAlert } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import { rowTime, type AllChatRow, type ChatState } from "../../lib/fork/allChats";
 import { botTokens } from "../../lib/fork/botTokens";
 import { excerpt } from "../../lib/fork/chatSearch";
@@ -13,12 +13,16 @@ import { HoldButton, type MenuPoint } from "../ui";
 import { Highlight } from "./Highlight";
 import { enterOnce } from "../../lib/fork/enter";
 
-const PILL: Record<ChatState | "archived", { label: string; className: string }> = {
-  running: { label: "Running", className: "bg-success-bg text-success-text" },
-  approval: { label: "Approval", className: "bg-warn-bg text-warn-text" },
-  question: { label: "Question", className: "bg-warn-bg text-warn-text" },
-  failed: { label: "Failed", className: "bg-danger-bg text-danger-text" },
-  archived: { label: "Archived", className: "bg-fill-1 text-muted" },
+const PILL: Record<ChatState | "archived", { label: string; className: string; icon: ReactNode }> = {
+  running: {
+    label: "Running",
+    className: "bg-success-bg text-success-text",
+    icon: <span className="kin-live-dot size-1.5 rounded-full bg-current" />,
+  },
+  approval: { label: "Approval", className: "bg-warn-bg text-warn-text", icon: <Hand size={12} /> },
+  question: { label: "Question", className: "bg-warn-bg text-warn-text", icon: <CircleHelp size={12} /> },
+  failed: { label: "Failed", className: "bg-danger-bg text-danger-text", icon: <TriangleAlert size={12} /> },
+  archived: { label: "Archived", className: "bg-fill-1 text-muted", icon: <Archive size={12} /> },
 };
 
 const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
@@ -26,11 +30,32 @@ const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"
 export function StatePill({ kind }: { kind: ChatState | "archived" }) {
   const pill = PILL[kind];
   return (
-    <span className={clsx("rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap", pill.className)}>
+    // Keyed on the kind: a chat that goes from Running to Approval pops a new chip in.
+    <span
+      key={kind}
+      data-state={kind}
+      className={clsx(
+        "kin-state-chip kin-tag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
+        pill.className,
+      )}
+    >
+      <span aria-hidden="true" className="grid place-items-center">
+        {pill.icon}
+      </span>
       {pill.label}
     </span>
   );
 }
+
+/** A quick action on a row's hover: rename, pin, archive (reopen and delete on an archived one). */
+export type RowAction = {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  run: () => void;
+};
 
 export type RowProps = {
   row: AllChatRow;
@@ -51,6 +76,8 @@ export type RowProps = {
   onToggle: (event: { shiftKey: boolean }) => void;
   onMenu: (point: MenuPoint) => void;
   onRename: (title: string) => void;
+  /** What the row's hover buttons do; none for the main conversation and on a phone. */
+  actions?: readonly RowAction[];
 };
 
 export function AllChatRowItem(props: RowProps) {
@@ -127,7 +154,10 @@ export function AllChatRowItem(props: RowProps) {
       )}
     >
       {selecting ? (
-        box
+        <>
+          {box}
+          {face}
+        </>
       ) : (
         <span
           className="relative grid shrink-0 place-items-center"
@@ -144,8 +174,8 @@ export function AllChatRowItem(props: RowProps) {
       <HoldButton
         type="button"
         id={`chat-${row.threadId}`}
-        role="option"
-        aria-selected={cursor}
+        data-row=""
+        aria-current={cursor || undefined}
         aria-label={`${row.title}, ${row.botName}`}
         onMenu={props.onMenu}
         onClick={(event) => (selecting ? props.onToggle(event) : narrow ? props.onOpen() : props.onPick(event))}
@@ -184,7 +214,7 @@ export function AllChatRowItem(props: RowProps) {
             ) : null)}
         </span>
         {!narrow && (
-          <span className="flex w-[110px] shrink-0 items-center">
+          <span className="flex shrink-0 items-center justify-end">
             {found && found.count > 0 ? (
               <span className="tabular text-[12px] text-muted">{matches(found.count)}</span>
             ) : pill ? (
@@ -194,7 +224,7 @@ export function AllChatRowItem(props: RowProps) {
             ) : null}
           </span>
         )}
-        <span className="tabular w-[74px] shrink-0 text-right text-[12px] text-muted max-md:w-auto">
+        <span className="kin-row-time tabular w-[84px] shrink-0 text-right text-[12px] text-muted max-md:w-auto">
           {narrow && row.unread && (
             <span
               role="img"
@@ -205,6 +235,26 @@ export function AllChatRowItem(props: RowProps) {
           {time}
         </span>
       </HoldButton>
+      {!narrow && !selecting && !!props.actions?.length && (
+        <span role="group" aria-label={`Actions for ${row.title}`} className="kin-row-actions">
+          {props.actions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              title={action.label}
+              aria-label={`${action.label}: ${row.title}`}
+              disabled={action.disabled}
+              onClick={() => action.run()}
+              className={clsx(
+                "grid size-7 place-items-center rounded-md hover:bg-fill-2 disabled:opacity-40",
+                action.danger ? "text-danger-text" : "text-muted hover:text-fg",
+              )}
+            >
+              {action.icon}
+            </button>
+          ))}
+        </span>
+      )}
     </div>
   );
 }

@@ -1,0 +1,183 @@
+/* fork: the list screens of the visual audit, round 6a: Needs you, All chats, Home, Routines, Work. Imported by fork.css
+ * after fork-sidebar.css, on the same tokens (--motion-*, --ease-kin), so reduced motion (every duration 0 s) stops all
+ * of it. Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, ease-out, `transform` and `opacity`
+ * where it can be (the segmented pill's width is the one exception: it is an absolutely placed, empty element). */
+
+/* ---- Segmented control: one pill under the chosen tab slides to the next one. ---- */
+.kin-seg-pill {
+  transition:
+    transform var(--motion-in) var(--ease-kin),
+    width var(--motion-in) var(--ease-kin);
+}
+
+/* ---- A kind badge on a bot's face: shield (approval), ? (question), ⚠ (failed). ---- */
+.kin-kind-badge {
+  box-shadow: 0 0 0 2px var(--kin-badge-ring, var(--bg-sidebar));
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.kin-kind-badge[data-kind="question"] {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+.kin-kind-badge[data-kind="failed"] {
+  background: var(--danger);
+  color: #fff;
+}
+.kin-needs-row[aria-selected="true"] .kin-kind-badge,
+.kin-needs-row:hover .kin-kind-badge {
+  --kin-badge-ring: color-mix(in srgb, var(--bg-sidebar) 92%, var(--fg));
+}
+
+/* ---- The Needs you amber hand tile and the reply box. ---- */
+.kin-reply-box {
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.kin-reply-box:focus-within {
+  border-color: var(--border-strong, var(--border));
+  background: var(--fill-2);
+}
+.kin-approval-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* ---- All chats: the state chip, the hover buttons, the selection bar, the sort control. ---- */
+@keyframes kin-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes kin-selbar-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+/* The time gives its place to the row's buttons; the state chip stays, so what a chat is doing is always legible. */
+.kin-row-time {
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-row-actions {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  translate: 6px -50%;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    translate var(--motion-fast) var(--ease-kin);
+}
+.kin-all-row:hover .kin-row-actions,
+.kin-all-row:focus-within .kin-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+  translate: 0 -50%;
+}
+/* Only a row that has buttons hides its time (not the main chat, not while selecting, not on a phone). */
+.kin-all-row:has(.kin-row-actions):hover .kin-row-time,
+.kin-all-row:has(.kin-row-actions:focus-within) .kin-row-time {
+  opacity: 0;
+}
+.kin-select-toggle {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-live-dot {
+    animation: kin-live-pulse 1.4s ease-in-out infinite;
+  }
+  .kin-selbar {
+    animation: kin-selbar-in var(--motion-in) var(--ease-kin);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-row-actions {
+    translate: 0 -50%;
+  }
+}
+
+/* ---- Home: cards that lift a little under the pointer and settle when pressed. ---- */
+.kin-lift {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    translate var(--motion-fast) var(--ease-kin);
+}
+.kin-lift:hover {
+  translate: 0 -2px;
+}
+.kin-lift:active {
+  translate: 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-lift:hover {
+    translate: none;
+  }
+}
+
+/* ---- Routines: the open routine's border follows its bot's colour, and day chips press in. ---- */
+.kin-routine-row {
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.kin-day {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.kin-day:active {
+  scale: 0.94;
+}
+
+/* ---- Work: the open mark nudges up and right when the card is under the pointer or focused. ---- */
+.kin-open-mark {
+  transition:
+    translate var(--motion-fast) var(--ease-kin),
+    color var(--motion-fast) ease-out;
+}
+[data-board-card]:hover .kin-open-mark,
+[data-board-card]:focus-visible .kin-open-mark {
+  translate: 2px -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-board-card]:hover .kin-open-mark,
+  [data-board-card]:focus-visible .kin-open-mark {
+    translate: none;
+  }
+}
+
+/* ---- The time zone hint: its note fades and rises in; it leaves at once. ---- */
+@keyframes kin-zone-in {
+  from {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-zone-tip {
+    animation: kin-zone-in var(--motion-in) var(--ease-kin);
+  }
+}
+
+/* ---- A routine's time field: one clock, ours (it opens the browser's picker); the browser's own is hidden. ---- */
+.kin-time-field::-webkit-calendar-picker-indicator {
+  display: none;
+}

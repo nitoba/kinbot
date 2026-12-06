@@ -2,11 +2,13 @@
 // here is a field a routine has: its name, prompt, trigger, model and the "when it finishes" alert. What a routine
 // doesn't have (a month day, a time zone of its own, an access level) is not drawn.
 import { clsx } from "clsx";
+import { Clock } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import {
   DAY_TOGGLES,
   EVERY_UNITS,
   FREQUENCIES,
+  WEEK_ALL,
   everyEditable,
   onceNote,
   previewText,
@@ -165,19 +167,27 @@ export function RoutineSetup({
             </button>
           ))}
         </div>
-        {draft.frequency === "weekly" && (
+        {(draft.frequency === "weekly" || draft.frequency === "daily") && (
           <div role="group" aria-label="Days" className="flex gap-1">
             {DAY_TOGGLES.map(({ day, letter, name }) => {
-              const on = draft.days.includes(day);
+              // Daily is every day: all seven are on, and turning one off makes the routine weekly.
+              const days = draft.frequency === "daily" ? WEEK_ALL : draft.days;
+              const on = days.includes(day);
               return (
                 <button
                   key={day}
                   type="button"
                   aria-pressed={on}
                   aria-label={name}
-                  onClick={() => set({ days: toggleDay(draft.days, day) })}
+                  onClick={() =>
+                    set(
+                      draft.frequency === "daily"
+                        ? { frequency: "weekly", days: toggleDay(WEEK_ALL, day) }
+                        : { days: toggleDay(draft.days, day) },
+                    )
+                  }
                   className={clsx(
-                    "grid h-[34px] flex-1 place-items-center rounded-lg border text-[12.5px] font-medium max-md:h-10",
+                    "kin-day grid h-[34px] flex-1 place-items-center rounded-lg border text-[12.5px] font-medium max-md:h-10",
                     on ? "border-bot-ring bg-bot-bg text-bot-text" : "border-line bg-fill-1 text-muted",
                   )}
                 >
@@ -194,14 +204,34 @@ export function RoutineSetup({
         )}
         {(draft.frequency === "daily" || draft.frequency === "weekly") && (
           <div className="flex flex-col gap-1.5">
-            <input
-              type="time"
-              aria-label="Time"
-              value={draft.time}
-              onChange={(event) => set({ time: event.target.value })}
-              aria-invalid={errors.time ? true : undefined}
-              className={clsx(field, "h-[38px] w-[150px]", caret(errors.time))}
-            />
+            <span className="relative block w-[150px]">
+              {/* One clock: ours opens the browser's picker, whose own icon is hidden (fork-lists.css). */}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Pick a time"
+                onClick={(event) => {
+                  const input = event.currentTarget.nextElementSibling as HTMLInputElement | null;
+                  input?.focus();
+                  try {
+                    input?.showPicker?.();
+                  } catch {
+                    // A browser without a picker (or one that refuses it here) keeps the typed field.
+                  }
+                }}
+                className="absolute top-1/2 left-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-fg"
+              >
+                <Clock size={14} aria-hidden="true" />
+              </button>
+              <input
+                type="time"
+                aria-label="Time"
+                value={draft.time}
+                onChange={(event) => set({ time: event.target.value })}
+                aria-invalid={errors.time ? true : undefined}
+                className={clsx(field, "kin-time-field h-[38px] pl-9 font-mono", caret(errors.time))}
+              />
+            </span>
             {errors.time && (
               <p role="alert" className="text-[12px] text-danger-text">
                 {errors.time}

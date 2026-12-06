@@ -25,6 +25,7 @@ export const FORK_PATHS = [
   "web/tests/fork-*.test.mts",
   "web/tests/fork-harness.mts",
   "server/fork-*.mts",
+  "scripts/fork-*.mts",
 ];
 
 // Globs are expanded here, and missing paths are skipped, so an empty folder never fails a run.

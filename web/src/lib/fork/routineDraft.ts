@@ -4,7 +4,20 @@
 // title, prompt, trigger, model and the "finished" alert. Nothing here reads the store or the clock. Every time in the
 // form is written on one wall clock, the draft's `zone`: the T3 server's, the one a fixed-time routine runs on.
 import type { ModelSelection, ScheduledTask } from "../types.ts";
-import { clockText, dayText, daysOf, everyText, instantIn, stampIn, wall, WEEKDAYS, WEEK_ORDER } from "./routines.ts";
+import {
+  clockText,
+  dayText,
+  daysOf,
+  everyText,
+  instantIn,
+  instantsOf,
+  stampDateText,
+  stampIn,
+  wall,
+  WEEKDAYS,
+  WEEK_ORDER,
+  zoneAbbreviation,
+} from "./routines.ts";
 
 type Schedule = ScheduledTask["schedule"];
 
@@ -199,6 +212,8 @@ export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
   if (draft.frequency === "once") {
     const at = instantIn(draft.onceAt, draft.zone);
     if (Number.isNaN(at)) errors.onceAt = "Choose a date and time";
+    else if (!instantsOf(draft.onceAt, draft.zone).length)
+      errors.onceAt = `${clockText(draft.onceAt.slice(11))} doesn't exist on ${stampDateText(draft.onceAt)} in ${draft.zone} (clocks move forward)`;
     // A run time that hasn't changed stays as it was, even when it has passed: the routine already ran or is overdue.
     else if (at <= now && !keptOnce(draft)) errors.onceAt = "Choose a time in the future";
   }
@@ -207,6 +222,14 @@ export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
       errors.every = "Enter a whole number, 1 or more";
   }
   return errors;
+}
+
+/** The line under a one-time run typed at a time the clocks pass twice (a fall-back night): which of the two it is. */
+export function onceNote(draft: Pick<RoutineDraft, "frequency" | "onceAt" | "zone">): string | null {
+  if (draft.frequency !== "once") return null;
+  const [first, second] = instantsOf(draft.onceAt, draft.zone);
+  if (first === undefined || second === undefined) return null;
+  return `${clockText(draft.onceAt.slice(11))} happens twice that night; this is the first, ${zoneAbbreviation(first, draft.zone)}`;
 }
 
 /** Whether the form still says the one-time run it was opened with. */

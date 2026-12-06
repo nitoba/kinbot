@@ -8,6 +8,7 @@ import {
   emptyDraft,
   isDirty,
   nextRuns,
+  onceNote,
   ROUTINE_IDEAS,
   previewText,
   rebase,
@@ -197,6 +198,27 @@ test("every time in the form is on the server's clock, whatever clock this machi
   assert.equal(new Date(instantIn("2026-03-09T07:30", "America/New_York")).toISOString(), "2026-03-09T11:30:00.000Z");
   assert.equal(new Date(instantIn("2026-03-07T07:30", "America/New_York")).toISOString(), "2026-03-07T12:30:00.000Z");
   assert.ok(Number.isNaN(instantIn("", "America/New_York")));
+});
+
+test("a one-time run on a clock change: a skipped time is refused, a repeated one says which it is", () => {
+  const ny = valid({ frequency: "once", zone: "America/New_York" });
+  const before = Date.parse("2026-03-01T12:00:00.000Z");
+  // Clocks jump from 2:00 to 3:00 AM on Mar 8: 2:30 AM never happens there.
+  const skipped = { ...ny, onceAt: "2026-03-08T02:30" };
+  assert.equal(
+    draftErrors(skipped, before).onceAt,
+    "2:30 AM doesn't exist on Mar 8 in America/New_York (clocks move forward)",
+  );
+  assert.equal(scheduleOf(skipped, before), null, "Save sends nothing");
+  // Clocks fall back from 2:00 to 1:00 AM on Nov 1: 1:30 AM happens twice, and the form takes the first.
+  const twice = { ...ny, onceAt: "2026-11-01T01:30" };
+  assert.deepEqual(draftErrors(twice, before), {});
+  assert.deepEqual(scheduleOf(twice, before), { type: "once", runAt: "2026-11-01T05:30:00.000Z" });
+  assert.equal(onceNote(twice), "1:30 AM happens twice that night; this is the first, EDT");
+  assert.equal(onceNote({ ...ny, onceAt: "2026-11-02T01:30" }), null, "an ordinary night says nothing");
+  // East of Greenwich too: Berlin repeats 2:30 AM on Oct 25, and the first is still the one taken.
+  const berlin = valid({ frequency: "once", zone: "Europe/Berlin", onceAt: "2026-10-25T02:30" });
+  assert.deepEqual(scheduleOf(berlin, before), { type: "once", runAt: "2026-10-25T00:30:00.000Z" });
 });
 
 test("day toggles run Monday first, and toggling keeps the days in order", () => {

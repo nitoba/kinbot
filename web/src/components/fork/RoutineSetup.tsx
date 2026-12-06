@@ -8,6 +8,7 @@ import {
   EVERY_UNITS,
   FREQUENCIES,
   everyEditable,
+  onceNote,
   previewText,
   toggleDay,
   type DraftErrors,
@@ -224,7 +225,10 @@ export function RoutineSetup({
                 {errors.onceAt}
               </p>
             ) : (
-              <p className="text-[12px] text-muted">{clock}</p>
+              <>
+                {onceNote(draft) && <p className="text-[12px] text-warn-text">{onceNote(draft)}</p>}
+                <p className="text-[12px] text-muted">{clock}</p>
+              </>
             )}
           </div>
         )}

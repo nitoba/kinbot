@@ -78,17 +78,54 @@ export function stampIn(ms: number, zone: string) {
   return `${w.year}-${pad(w.month + 1)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}`;
 }
 
-/** The instant a wall-clock stamp ("2026-12-07T08:30") names in a zone; NaN when it isn't one. */
-export function instantIn(stamp: string, zone: string) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(stamp);
-  if (!m) return NaN;
-  const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+const STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/** A stamp read as if the zone kept UTC, and the zone's offset at an instant: the two halves of every conversion. */
+function stampParts(stamp: string, zone: string) {
+  const m = STAMP.exec(stamp);
+  if (!m) return null;
   const offset = (ms: number) => {
     const w = wall(ms, zone);
     return Date.UTC(w.year, w.month, w.day, w.hour, w.minute) - Math.floor(ms / MIN) * MIN;
   };
-  // The second pass lands on the offset of the day itself when a clock change sits between the guess and the answer.
-  return asUtc - offset(asUtc - offset(asUtc));
+  return { asUtc: Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]), offset };
+}
+
+/**
+ * Every instant a wall-clock stamp names in a zone, earliest first: one on most nights, none when the clocks jump past
+ * it (2:30 AM on a spring-forward night), two when they fall back over it. Takes one clock change a day at most.
+ */
+export function instantsOf(stamp: string, zone: string): number[] {
+  const parts = stampParts(stamp, zone);
+  if (!parts) return [];
+  const { asUtc, offset } = parts;
+  const candidates = new Set([asUtc - offset(asUtc - DAY), asUtc - offset(asUtc + DAY)]);
+  return [...candidates].filter((at) => stampIn(at, zone) === stamp).toSorted((a, b) => a - b);
+}
+
+/**
+ * The instant a wall-clock stamp ("2026-12-07T08:30") names in a zone; NaN when it isn't one. A repeated time is its
+ * first; a skipped one reads on the clock before the jump (2:30 AM EST, which the zone calls 3:30 AM EDT).
+ */
+export function instantIn(stamp: string, zone: string) {
+  const parts = stampParts(stamp, zone);
+  if (!parts) return NaN;
+  return instantsOf(stamp, zone)[0] ?? parts.asUtc - parts.offset(parts.asUtc - DAY);
+}
+
+/** "EDT", or "GMT+2" where the zone has no short name in English: which side of a clock change an instant is on. */
+export function zoneAbbreviation(ms: number, zone: string) {
+  return (
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" })
+      .formatToParts(ms)
+      .find((part) => part.type === "timeZoneName")?.value ?? zone
+  );
+}
+
+/** "Mar 8" from a stamp's date, written without asking a zone. */
+export function stampDateText(stamp: string) {
+  const m = STAMP.exec(stamp);
+  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : "";
 }
 
 /** "America/Fortaleza (GMT-3)": a zone as a person can tell it apart. */

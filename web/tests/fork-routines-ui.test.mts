@@ -578,6 +578,40 @@ test("a routine changed elsewhere while you edit keeps your change and saves the
   assert.deepEqual([upsert.payload.title, upsert.payload.prompt], ["Morning brief", "Read the calendar only."]);
 });
 
+test("leaving a routine with unsaved changes asks first, and Keep editing keeps them", async () => {
+  await render();
+  await pick("brief");
+  const name = () => editor().querySelector<HTMLInputElement>("input:not([type])");
+  await type(name(), "Morning brief");
+  await pick("backups");
+  const ask = () => host.querySelector('[role="alertdialog"]');
+  assert.match(ask()?.textContent ?? "", /Discard your changes to Daily brief\?/);
+  assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/, "still open");
+  await click(byText("Keep editing", ask()));
+  assert.ok(!ask());
+  assert.equal(name().value, "Morning brief", "the change is still there");
+  await click(byText("New routine", host.querySelector("header")));
+  await click(byText("Discard", ask()));
+  assert.match(editor().getAttribute("aria-label"), /New routine/);
+  // Nothing changed, nothing asked.
+  await pick("backups");
+  assert.ok(!ask());
+  assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
+});
+
+test("on a phone, Back from a changed routine asks before it drops the changes", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await click(host.querySelector('[aria-label="Back to routines"]'));
+  const ask = host.querySelector('[role="alertdialog"]');
+  assert.ok(ask, "asked");
+  assert.ok(editor());
+  await click(byText("Discard", ask));
+  assert.ok(!editor());
+  assert.ok(listRow("brief"), "back on the list");
+});
+
 test("Run now asks T3 to run it, and is not offered while it runs or for a webhook", async () => {
   await render();
   await pick("brief");

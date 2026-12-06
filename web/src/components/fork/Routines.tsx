@@ -30,6 +30,10 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   );
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  // An open form with unsaved changes isn't closed without asking: `leaving` is what waits on the answer.
+  const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const leave = (go: () => void) => (dirty ? setLeaving(() => go) : go());
   const groups = useMemo(() => groupRoutines(views), [views]);
 
   const creating: (NewRoutine & { serial: number }) | null =
@@ -44,7 +48,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const editing = creating !== null || view !== null;
 
   const start = (idea?: RoutineIdea["draft"], bot?: string) =>
-    setSelection({ kind: "new", serial: Date.now(), idea, bot });
+    leave(() => setSelection({ kind: "new", serial: Date.now(), idea, bot }));
   const toggle = async (target: RoutineView, enabled: boolean) => {
     setPending((current) => new Set(current).add(target.id));
     try {
@@ -75,6 +79,36 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             : "w-[440px] shrink-0 border-l border-line",
       )}
     >
+      {leaving && (
+        <div
+          role="alertdialog"
+          aria-label="Discard changes?"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warn bg-warn-bg px-4 py-2.5"
+        >
+          <p className="min-w-0 flex-1 text-[13px] text-warn-text">
+            Discard your changes to {view?.title ?? "the new routine"}?
+          </p>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setLeaving(null)}
+            className="h-[30px] rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active"
+          >
+            Keep editing
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLeaving(null);
+              setDirty(false);
+              leaving();
+            }}
+            className="h-[30px] rounded-lg border border-line px-3.5 text-[13px] text-danger-text hover:bg-hover"
+          >
+            Discard
+          </button>
+        </div>
+      )}
       <RoutineEditor
         key={creating ? `new:${creating.serial}` : view?.id}
         view={view}
@@ -85,10 +119,11 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         zoneNote={zoneNote}
         narrow={narrow}
         offline={offline}
-        onBack={() => setSelection(null)}
+        onBack={() => leave(() => setSelection(null))}
         onClose={() => setSelection(null)}
         onSaved={(id) => setSelection({ kind: "routine", id })}
         onDeleted={() => setSelection(null)}
+        onDirty={setDirty}
       />
     </div>
   );
@@ -100,7 +135,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           <button
             className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
             aria-label="Back"
-            onClick={editing ? () => setSelection(null) : onBack}
+            onClick={editing ? () => leave(() => setSelection(null)) : onBack}
           >
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
@@ -159,7 +194,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                 narrow={narrow}
                 offline={offline}
                 pending={pending}
-                onSelect={(id) => setSelection({ kind: "routine", id })}
+                onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
                 onToggle={(target, enabled) => void toggle(target, enabled)}
               />
               {unlinked > 0 && (

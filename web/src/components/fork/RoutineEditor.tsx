@@ -3,7 +3,7 @@
 // banner above Setup is the routine's state: what failed, what it waits for, that it is paused or running.
 import { clsx } from "clsx";
 import { ArrowLeft, Play } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import {
   draftErrors,
@@ -58,6 +58,7 @@ export function RoutineEditor({
   onClose,
   onSaved,
   onDeleted,
+  onDirty,
 }: {
   view: RoutineView | null;
   creating: NewRoutine | null;
@@ -74,6 +75,8 @@ export function RoutineEditor({
   onClose: () => void;
   onSaved: (id: string) => void;
   onDeleted: () => void;
+  /** Whether the form holds changes not yet saved, so the page can ask before it closes the form. */
+  onDirty: (dirty: boolean) => void;
 }) {
   const records = useApp((s) => s.routineAlerts);
   const task = view?.task ?? null;
@@ -106,11 +109,14 @@ export function RoutineEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = useRef(false);
 
+  const dirty = !!draft && !!base && isDirty(draft, base);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+
   if (!bot || !draft || !initial || !base) {
     return <p className="p-4 text-[13px] text-muted">Create a bot first, then give it routines.</p>;
   }
 
-  const dirty = isDirty(draft, base);
   const act = async (label: NonNullable<typeof pending>, what: string, work: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;

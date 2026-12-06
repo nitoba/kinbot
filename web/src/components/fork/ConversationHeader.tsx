@@ -16,6 +16,7 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { openDialog, setDetailsOpen, toast, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/fork/botTokens";
 import { createChat } from "../../lib/fork/chatActions";
 import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/fork/chatStatus";
 import { NEW_CHAT_TITLE } from "../../lib/fork/chats";
@@ -112,7 +113,7 @@ export function ConversationHeader({
             key={live ? "live" : statusText}
             className="kin-swap kin-conv-status truncate pl-1 text-[12px] text-muted"
           >
-            {live ? <ShimmerText>Working…</ShimmerText> : statusText}
+            {live ? <ShimmerText className="kin-chat-live">Working…</ShimmerText> : statusText}
           </span>
         )}
       </nav>
@@ -200,7 +201,10 @@ export function PhoneHeader({
     }
   };
   return (
-    <header className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 bg-chat px-2">
+    <header
+      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 bg-chat px-2"
+      style={botTokens(bot.color)}
+    >
       {onBack && (
         <button
           type="button"

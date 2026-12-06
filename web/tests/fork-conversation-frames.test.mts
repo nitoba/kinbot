@@ -21,7 +21,7 @@ type Mod = {
   outbox: { clearOutbox(): void; queueOutboxMessage(entry: object): void };
   workLog: typeof import("../src/lib/fork/workLog.ts");
   WorkLogProvider: unknown;
-  BotMessageHead: unknown;
+  BotTurn: unknown;
   LiveWork: unknown;
   ChildApprovals: unknown;
   t3: { call: unknown; dispatch: unknown; stream: unknown; checkAlive: unknown };
@@ -37,7 +37,7 @@ const env = await forkEnv<Mod>(
              export { Chat } from ${path("components/Chat.tsx")};
              export * as outbox from ${path("lib/outbox.ts")};
              export * as workLog from ${path("lib/fork/workLog.ts")};
-             export { WorkLogProvider, BotMessageHead, LiveWork } from ${path("components/fork/WorkLog.tsx")};
+             export { WorkLogProvider, BotTurn, LiveWork } from ${path("components/fork/WorkLog.tsx")};
              export { ChildApprovals } from ${path("components/RunControls.tsx")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -584,7 +584,7 @@ const head = (runStatus: string, started?: number, ended?: number | null) =>
   h(
     mod.WorkLogProvider,
     { items: stepItems, runs: [run1(runStatus, started, ended)] },
-    h(mod.BotMessageHead, { bot, identity, threadId: "prod", runId: "run1", at: at(60) }),
+    h(mod.BotTurn, { bot, identity, threadId: "prod", entryId: "a1", runId: "run1", at: at(60) }, "Found it."),
   );
 
 test("the bot's message wears its name, the time and how long it worked, then the timeline of steps", async () => {
@@ -593,7 +593,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   const top = document.querySelector(".kin-msg-head")!;
   assert.ok(top.textContent!.includes("Atlas"));
   assert.ok(top.textContent!.includes("worked for 1 min 3 s"));
-  const list = [...top.querySelectorAll("ol[aria-label='Work steps'] > li")];
+  const list = [...document.querySelectorAll("ol[aria-label='Work steps'] > li")];
   assert.equal(list.length, 5);
   assert.ok(list[0]!.textContent!.includes("Compared yesterday's 3 commits"));
   assert.equal(list[0]!.querySelector(".kin-step-chip")?.textContent, "git log -3");
@@ -613,7 +613,7 @@ test("a run in progress counts live, with the face working and the running step 
       mod.WorkLogProvider,
       { items: stepItems, runs: [run1("running", 38, null)] },
       h(mod.LiveWork, { bot, identity, threadId: "prod", runId: "run2", phrase: "Searching the web…" }),
-      h(mod.BotMessageHead, { bot, identity, threadId: "prod", runId: "run1", at: at(60) }),
+      h(mod.BotTurn, { bot, identity, threadId: "prod", entryId: "a1", runId: "run1", at: at(60) }, "Found it."),
     ),
   );
   const top = document.querySelector(".kin-msg-head")!;
@@ -1005,4 +1005,350 @@ test("on a phone the composer stays one row, without the @ and / buttons", async
     assert.ok(!document.querySelector(".kin-composer-wide"));
     assert.ok(!document.querySelector('button[aria-label="Commands"]'));
   });
+});
+
+// ---- the second pass: what the browser and the review found ----
+
+/** T3 as Chat meets it: the conversation's stream stays open (or fails), the runtime work stream sends `work`. */
+function stubWork(work: Record<string, object>, failing?: string) {
+  stubChat();
+  mod.t3.stream = (
+    tag: string,
+    payload: { threadId: string; acceptCompactTurnItems?: boolean },
+    onValue: (value: unknown) => void,
+  ) => {
+    streams.push(tag);
+    const conversation = payload.acceptCompactTurnItems === true;
+    const done =
+      payload.threadId === failing
+        ? Promise.reject(new Error("orchestration.getThread timeout"))
+        : new Promise(() => {});
+    if (!conversation && work[payload.threadId])
+      queueMicrotask(() => onValue({ kind: "snapshot", projection: work[payload.threadId] }));
+    return { cancel() {}, done, live: () => true };
+  };
+}
+const settle = () => env.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
+const projection = (id: string, extra: object = {}) => ({
+  thread: { id, projectId: "p1" },
+  runs: [],
+  messages: [],
+  turnItems: [],
+  ...extra,
+});
+const turn = (id: string, threadId: string, runId: string, ordinal: number, type: string, extra: object = {}) => ({
+  id,
+  threadId,
+  runId,
+  ordinal,
+  status: "completed",
+  title: null,
+  type,
+  startedAt: ago(10 - ordinal * 0.1),
+  completedAt: ago(10 - ordinal * 0.1 - 0.05),
+  updatedAt: ago(1),
+  parentItemId: null,
+  attachments: [],
+  ...extra,
+});
+const ranRun = (id: string, status: string, ordinal = 1) => ({
+  id,
+  ordinal,
+  status,
+  requestedAt: ago(10),
+  startedAt: ago(10),
+  completedAt: status === "completed" ? ago(5) : null,
+  modelSelection: {},
+});
+const namesOf = (selector: string) => [...document.querySelectorAll(selector)].map((el) => el.textContent);
+
+test("a bot's chat speaks as the bot: its message wears the bot's name, not the chat's title", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage } });
+  await env.mount(chat());
+  assert.deepEqual(namesOf(".kin-msg-head .font-display"), ["Atlas"]);
+  assert.ok(!document.querySelector(".kin-msg-head")!.textContent!.includes("Production server"));
+});
+
+test("on a phone too, the bot's message and its header name the bot", async () => {
+  await asPhone(async () => {
+    stubChat();
+    seed(base(), "prod");
+    mod.useApp.setState({ threadData: { prod: withMessage } });
+    await env.mount(h(mod.Chat, { bot, threadId: "prod", onBack() {} }));
+    assert.deepEqual(namesOf(".kin-msg-head .font-display"), ["Atlas"]);
+    assert.ok(document.querySelector(".kin-phone-head")!.textContent!.includes("Atlas"));
+  });
+});
+
+test("a message in line is one bubble after the step timeline, saying when the bot reads it", async () => {
+  const waiting = "Also check if the backup job ran.";
+  stubWork({
+    vps: projection("vps", {
+      runs: [
+        { id: "v1", ordinal: 1, status: "running" },
+        { id: "v2", ordinal: 2, status: "queued", queuePosition: 1, userMessageId: "m2" },
+      ],
+      messages: [{ id: "m2", role: "user", text: waiting, attachments: [], createdBy: "user" }],
+    }),
+  });
+  seed({ ...base(), vps: thread("vps", "Compare VPS providers", working({ activeRunId: "v1" })) }, "vps");
+  mod.useApp.setState({
+    threadData: {
+      vps: {
+        ...empty,
+        items: {
+          u: turn("u", "vps", "v1", 1, "user_message", { text: "Compare the providers", messageId: "m1" }),
+          w: turn("w", "vps", "v1", 2, "web_search", { query: "hetzner", status: "running", completedAt: null }),
+        },
+        runs: { v1: ranRun("v1", "running") },
+      },
+    },
+  });
+  await env.mount(chat("vps"));
+  await settle();
+  const bubbles = document.querySelectorAll('[data-waiting="queued"]');
+  assert.equal(bubbles.length, 1, "one bubble");
+  assert.ok(bubbles[0]!.textContent!.includes(waiting));
+  assert.ok(bubbles[0]!.textContent!.includes("In line · Atlas reads it after this step"));
+  assert.ok(!document.querySelector('[aria-label="Queued work"]'), "not Threebot's queue block as well");
+  assert.equal(document.querySelector(".chat-messages")!.textContent!.split(waiting).length - 1, 1, "drawn once");
+  const timeline = document.querySelector(".kin-live-work");
+  assert.ok(timeline, "the live timeline");
+  assert.ok(timeline.compareDocumentPosition(bubbles[0]!) & 4, "after the current step");
+  assert.equal(text(".kin-composer-status .kin-swap"), "Atlas is working · 1 message waiting in line");
+});
+
+const stops = () => dispatched.filter((command) => command.type === "thread.stop").length;
+
+test("Esc closes an open menu first and never stops the run while it does, nor while composing", async () => {
+  stubChat();
+  seed({ ...base(), prod: thread("prod", "Production server", working()) }, "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage } });
+  await env.mount(chat());
+  const field = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
+  const esc = (init: object = {}) =>
+    env.act(async () => {
+      field.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...init }));
+    });
+  await env.click(document.querySelector('button[aria-label="Commands"]'));
+  assert.ok(document.querySelector('[role="menu"]'), "the / menu is open");
+  field.focus();
+  await esc();
+  assert.equal(stops(), 0, "Esc closed the menu; the run goes on");
+  assert.ok(!document.querySelector('[role="menu"]'), "the menu closed");
+  field.focus();
+  await esc({ isComposing: true });
+  assert.equal(stops(), 0, "Esc ends a composition, not the run");
+  await esc();
+  assert.equal(stops(), 1, "with nothing open, Esc stops the run");
+});
+
+test("background work left by a run that ended keeps the line with Stop", async () => {
+  stubWork({ bg: projection("bg", { providerThreads: [{ id: "pt", pendingBackgroundTasks: [{ id: "task" }] }] }) });
+  seed({ ...base(), bg: thread("bg", "Backups") }, "bg");
+  await env.mount(withComposer(h(mod.ComposerStatus, { bot, threadId: "bg", working: false })));
+  await settle();
+  assert.equal(text(".kin-composer-status .kin-swap"), "Atlas is working");
+  const stop = env.buttonNamed(/Stop/);
+  assert.ok(stop, "Stop is there");
+  await env.click(stop);
+  assert.deepEqual(
+    dispatched.map((command) => command.type),
+    ["thread.stop"],
+  );
+});
+
+const r1 = (id: string, ordinal: number, type: string, extra: object = {}) =>
+  turn(id, "prod", "r1", ordinal, type, extra);
+
+test("a run reads once: one head, its steps in order around its messages and cards", async () => {
+  const items = {
+    u: r1("u", 1, "user_message", { text: "Fix prod", messageId: "m1" }),
+    s0: r1("s0", 2, "command_execution", { title: "Read the logs", input: "tail log" }),
+    a1: r1("a1", 3, "assistant_message", { text: "I'll check the pool." }),
+    s1: r1("s1", 4, "command_execution", { title: "Compared the commits", input: "git log -3" }),
+    ap: r1("ap", 5, "approval_request", {
+      status: "completed",
+      title: "Revert it",
+      prompt: "git revert a3f9c21",
+      requestKind: "command",
+      requestId: "rq",
+    }),
+    s2: r1("s2", 6, "command_execution", { title: "Reverted the commit", input: "git revert a3f9c21" }),
+    a2: r1("a2", 7, "assistant_message", { text: "Done, p95 is back." }),
+  };
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({
+    threadData: {
+      prod: {
+        ...empty,
+        items,
+        runs: { r1: ranRun("r1", "completed") },
+        requests: { rq: { id: "rq", kind: "command", status: "resolved" } },
+      },
+    },
+  });
+  await env.mount(chat());
+  assert.equal(document.querySelectorAll(".kin-msg-head").length, 1, "one head");
+  assert.equal(document.querySelector(".chat-messages")!.textContent!.split("worked for").length - 1, 1);
+  // The order on screen: the step before the first message under the head, then each step after what preceded it.
+  const marks = [
+    "Read the logs",
+    "I'll check the pool.",
+    "Compared the commits",
+    "Reverted the commit",
+    "Done, p95 is back.",
+  ];
+  const all = document.querySelector(".chat-messages")!.textContent!;
+  const places = marks.map((mark) => all.indexOf(mark));
+  assert.ok(
+    places.every((position) => position >= 0),
+    `all there: ${places.join(", ")}`,
+  );
+  assert.deepEqual(
+    places.toSorted((a, b) => a - b),
+    places,
+    "in the order they happened",
+  );
+  assert.equal(document.querySelectorAll(".kin-step").length, 3, "each step once");
+});
+
+test("where a run's steps go: under the head before the first message, after the entry recorded before them", () => {
+  const { stepsByRun, headsByRun, stepPlaces } = mod.workLog;
+  const p = (id: string, ordinal: number, type: string, extra: object = {}) =>
+    turn(id, "prod", "r1", ordinal, type, { title: id, input: id, ...extra });
+  const items = [
+    p("u", 1, "user_message"),
+    p("s0", 2, "command_execution"),
+    p("a1", 3, "assistant_message"),
+    p("s1", 4, "command_execution"),
+    p("card", 5, "approval_request"),
+    p("s2", 6, "command_execution"),
+    p("s3", 7, "command_execution"),
+    turn("x", "prod", "r2", 8, "command_execution", { title: "x", input: "x" }),
+  ] as never[];
+  const places = stepPlaces(
+    ["u", "a1", "card"].map((id) => ({
+      id,
+      ordinal: (items as { id: string; ordinal: number }[]).find((i) => i.id === id)!.ordinal,
+    })),
+    stepsByRun(items),
+    headsByRun(items),
+  );
+  assert.deepEqual(
+    [...places].map(([id, steps]) => [id, steps.map((step) => step.id)]),
+    [
+      ["a1", ["s1"]],
+      ["card", ["s2", "s3"]],
+    ],
+    "s0 is under the head; r2 has not written, so its step is the live block's",
+  );
+});
+
+test("the live block is not a live region: the counter and the phrase are not read out as they change", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+  await env.mount(
+    h(
+      mod.WorkLogProvider,
+      { items: [], runs: [{ ...run1("running", 38, null), id: "run2" }] },
+      h(mod.LiveWork, { bot, identity, threadId: "prod", runId: "run2", phrase: "Reading the logs" }),
+    ),
+  );
+  const block = document.querySelector(".kin-live-work")!;
+  assert.ok(!block.closest("[role=status], [aria-live]"), "the block itself is not announced");
+  const regions = [...block.querySelectorAll("[role=status], [aria-live]")];
+  assert.equal(regions.length, 1, "one status");
+  assert.equal(regions[0]!.textContent, "Atlas is working", "said once, without the count");
+  const counter = [...block.querySelectorAll("[aria-hidden=true]")].find((el) => /working for/.test(el.textContent!));
+  assert.ok(counter, "the counter is hidden from screen readers");
+});
+
+test("while the run waits on the person, the head says so and the counter stops", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(head("waiting", 30, null));
+  const worked = document.querySelector(".kin-msg-head .kin-worked");
+  assert.equal(worked?.textContent, "waiting for you");
+  assert.ok(!worked!.querySelector(".shimmer"), "not the live count");
+});
+
+test("Start fresh from the / menu keeps the draft and marks the next message as a fresh session", async () => {
+  stubChat();
+  seed(base(), "prod");
+  const features = (mod.useApp.getState() as unknown as { runtimeFeatures: object }).runtimeFeatures;
+  mod.useApp.setState({ threadData: { prod: withMessage }, runtimeFeatures: { ...features, freshContext: true } });
+  await env.mount(chat());
+  const field = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
+  await env.typeInto(field, "oi");
+  await env.click(document.querySelector('button[aria-label="Commands"]'));
+  const fresh = [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
+    el.textContent!.includes("Start fresh"),
+  );
+  assert.ok(fresh, "Start fresh is listed");
+  await env.click(fresh);
+  assert.equal(field.value, "oi", "the draft is kept, not turned into /clearoi");
+  assert.ok(document.querySelector(".composer-fresh"), "the next message starts fresh");
+  assert.equal(dispatched.length, 0, "nothing was sent");
+});
+
+test("the open conversation's row has no unread dot", async () => {
+  const unread = {
+    latestRunCompletedAt: ago(1),
+    latestVisibleMessage: { id: "m", role: "assistant", text: "Picked 3 monitors", updatedAt: ago(1) },
+  };
+  seed(
+    {
+      main: thread("main", "Atlas", { tags: [] }),
+      monitor: thread("monitor", "Choose a monitor", unread),
+      gifts: thread("gifts", "Gift ideas", unread),
+    },
+    "monitor",
+  );
+  await env.mount(h(mod.ChatList, { bot }));
+  assert.ok(!row("Choose a monitor").querySelector('[aria-label="Unread"]'), "the open one is being read");
+  assert.ok(row("Gift ideas").querySelector('[aria-label="Unread"]'), "another one keeps its dot");
+});
+
+test("an archived subagent thread keeps its composer: only the bot's own chats get the archived bar", async () => {
+  stubChat();
+  seed(
+    {
+      ...base(),
+      sub: thread("sub", "atlas/p95-probe", {
+        archivedAt: ago(60),
+        tags: [],
+        lineage: { parentThreadId: "prod", relationshipToParent: "subagent", rootThreadId: "prod" },
+      }),
+    },
+    "sub",
+  );
+  mod.useApp.setState({ threadData: { sub: { ...withMessage } } });
+  await env.mount(chat("sub"));
+  assert.ok(!document.querySelector('[aria-label="This chat is archived"]'), "no archived bar");
+  assert.ok(document.querySelector(".chat-composer textarea"), "the composer");
+});
+
+test("a chat that loaded its messages but then failed keeps the Reply hint; Couldn't load alone has no toast", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: { ...withMessage, loadError: "orchestration.getThread timeout" } } });
+  await env.mount(chat());
+  assert.equal(placeholder(), "Reply to Atlas…", "the messages are there to reply to");
+  assert.ok(!document.querySelector('[role="alert"]'), "and no Couldn't load over them");
+  await env.unmount();
+  // A conversation that never opened: the page says it, the store's toast does not, nor the old work line.
+  stubWork({}, "broken");
+  seed({ ...base(), broken: thread("broken", "Broken chat") }, "broken");
+  await env.mount(chat("broken"));
+  await settle();
+  assert.ok(document.querySelector('[role="alert"]')!.textContent!.includes("Couldn't load this chat"));
+  assert.equal(placeholder(), "Reply when the chat loads");
+  assert.equal(
+    (mod.useApp.getState() as unknown as { toast: string | null }).toast,
+    null,
+    "no toast over the composer",
+  );
+  assert.ok(!document.querySelector(".chat-messages")!.textContent!.includes("Task details unavailable"));
 });

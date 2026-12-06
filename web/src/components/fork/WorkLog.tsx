@@ -7,13 +7,18 @@ import { Check, ChevronRight, CircleCheck, FilePen, GitBranch, Globe, Search, Te
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { usePhone } from "../../lib/fork/usePhone";
+import { usePresence } from "../../lib/fork/presence";
 import {
   elapsed,
+  headsByRun,
   runElapsed,
   runIsActive,
+  runIsWorking,
+  stepPlaces,
   stepsByRun,
   stepsSummary,
   workedLine,
+  type RunHead as RunFirst,
   type StepKind,
   type WorkStep,
 } from "../../lib/fork/workLog";
@@ -23,22 +28,44 @@ import { Avatar } from "../Avatar";
 import { MessageTime } from "../Cards";
 import { ShimmerText } from "./Shimmer";
 
-type WorkLog = { steps: Map<string, WorkStep[]>; runs: Record<string, Run> };
+type WorkLog = {
+  steps: Map<string, WorkStep[]>;
+  heads: Map<string, RunFirst>;
+  /** The steps that follow an entry on screen, by the entry's id. */
+  places: Map<string, WorkStep[]>;
+  runs: Record<string, Run>;
+};
 const WorkLogContext = createContext<WorkLog | null>(null);
 
 /** The items and runs of the conversation on screen, grouped once for every message that wants them. */
 export function WorkLogProvider({
   items,
   runs,
+  entryIds = [],
   children,
 }: {
   items: readonly TurnItem[];
   runs: readonly Run[];
+  /** The entries on screen, in order: a step goes after the one recorded before it. */
+  entryIds?: readonly string[];
   children: ReactNode;
 }) {
   const steps = useMemo(() => stepsByRun(items), [items]);
+  const heads = useMemo(() => headsByRun(items), [items]);
+  const ordinals = useMemo(() => new Map(items.map((item) => [item.id, item.ordinal])), [items]);
+  // Keyed by the ids, not the array: Chat builds a new one on every render.
+  const entryKey = entryIds.join("\n");
+  const places = useMemo(
+    () =>
+      stepPlaces(
+        (entryKey ? entryKey.split("\n") : []).map((id) => ({ id, ordinal: ordinals.get(id) })),
+        steps,
+        heads,
+      ),
+    [entryKey, ordinals, steps, heads],
+  );
   const byId = useMemo(() => Object.fromEntries(runs.map((run) => [run.id, run])), [runs]);
-  const value = useMemo(() => ({ steps, runs: byId }), [steps, byId]);
+  const value = useMemo(() => ({ steps, heads, places, runs: byId }), [steps, heads, places, byId]);
   return <WorkLogContext value={value}>{children}</WorkLogContext>;
 }
 
@@ -103,39 +130,100 @@ export function StepTimeline({ steps }: { steps: readonly WorkStep[] }) {
   );
 }
 
+const NO_STEPS: WorkStep[] = [];
+
 /**
- * The head of a bot's message: its face and name, when, and how long it worked. A run that is going shows the live
- * count (its face acts the work out too); one that ended shows what it took. `steps` draws the timeline under it.
+ * A bot's message inside its run. The run's first message wears the head (its face and name, when, and how long it
+ * worked; a run that is going shows the live count and its face acts the work out); each message is preceded by the
+ * steps recorded since the one before it, and the run's last message is followed by the steps recorded after it. So a
+ * run reads once, in order, however many messages, approvals or cards it has. On a phone a finished run folds all its
+ * steps into one row under the head. `children` is the message itself.
  */
-export function BotMessageHead({
+export function BotTurn({
   bot,
   identity,
   threadId,
+  entryId,
   runId,
   at,
-  steps = true,
+  tight,
+  children,
 }: {
   bot: Bot;
   identity: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
   threadId: string;
+  entryId: string;
   runId: string | null;
   at: string;
-  steps?: boolean;
+  /** The entry before it is a message too: the gap shrinks. */
+  tight?: boolean;
+  children: ReactNode;
 }) {
   const log = useContext(WorkLogContext);
   const run = runId ? log?.runs[runId] : undefined;
-  const live = runIsActive(run);
-  const now = useNow(live);
-  const list = runId ? (log?.steps.get(runId) ?? []) : [];
-  // On a phone a finished run folds into one row; the duration moves into it.
+  const all = (runId && log?.steps.get(runId)) || NO_STEPS;
+  const first = runId ? log?.heads.get(runId) : undefined;
+  // The run's first message wears the head (a message the items don't list does too, as it always did).
+  const head = !first || first.id === entryId;
+  const before = head && first ? all.filter((step) => step.ordinal < first.ordinal) : head ? all : NO_STEPS;
   const phone = usePhone();
-  const fold = phone && !live && list.length > 0;
+  const fold = phone && !runIsActive(run) && all.length > 0;
+  return (
+    <div className={head ? "mt-4" : tight ? "mt-1" : "mt-3"}>
+      {head && (
+        <RunHead bot={bot} identity={identity} threadId={threadId} run={run} at={at} steps={fold ? all : null} />
+      )}
+      <div className={clsx("kin-turn", !phone && "pl-[38px]", head && "pt-1")}>
+        {!fold && before.length > 0 && <StepTimeline steps={before} />}
+        {children}
+        {!head && <MessageTime at={at} className="mt-0.5 block px-1" />}
+      </div>
+    </div>
+  );
+}
+
+/** The steps recorded after this entry and before the next, of a run that has written: they sit right under it. */
+export function RunSteps({ entryId }: { entryId: string }) {
+  const log = useContext(WorkLogContext);
+  const phone = usePhone();
+  const placed = log?.places.get(entryId);
+  if (!placed) return null;
+  // On a phone a finished run's steps are in the fold under its head.
+  const shown = phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed;
+  if (shown.length === 0) return null;
+  return (
+    <div className={clsx("kin-turn", !phone && "pl-[38px]")}>
+      <StepTimeline steps={shown} />
+    </div>
+  );
+}
+
+/** The head of a run: the face, the name in the bot's colour, the time and "worked for"; on a phone, the folded steps. */
+function RunHead({
+  bot,
+  identity,
+  threadId,
+  run,
+  at,
+  steps,
+}: {
+  bot: Bot;
+  identity: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
+  threadId: string;
+  run: Run | undefined;
+  at: string;
+  /** The run's steps to fold into one row (a phone, a finished run), or null. */
+  steps: readonly WorkStep[] | null;
+}) {
+  const working = runIsWorking(run);
+  const now = useNow(working);
   const [open, setOpen] = useState(false);
-  const worked = fold ? null : workedLine(run, now);
+  const drawer = usePresence(open);
+  const worked = steps ? null : workedLine(run, now);
   return (
     <div className="kin-msg-head fade-up">
       <div className="flex items-center gap-2.5 px-0.5">
-        {live ? (
+        {working ? (
           <ActivityAvatar
             threadId={threadId}
             status="working"
@@ -155,14 +243,14 @@ export function BotMessageHead({
           {worked && (
             <>
               {" · "}
-              <span key={live ? "live" : "done"} className="kin-swap tabular inline-block">
-                {live ? <ShimmerText>{worked}</ShimmerText> : worked}
+              <span key={working ? "live" : run?.status} className="kin-swap kin-worked tabular inline-block">
+                {working ? <ShimmerText>{worked}</ShimmerText> : worked}
               </span>
             </>
           )}
         </span>
       </div>
-      {steps && list.length > 0 && fold && (
+      {steps && (
         <div className="pt-1.5">
           <button
             type="button"
@@ -171,19 +259,18 @@ export function BotMessageHead({
             className="kin-steps-fold flex min-h-11 w-full items-center gap-2 rounded-xl bg-fill-1 px-3 text-left text-[13px] text-muted hover:bg-hover"
           >
             <CircleCheck size={15} aria-hidden="true" className="shrink-0 text-success-text" />
-            <span className="tabular min-w-0 flex-1 truncate">{stepsSummary(list, runElapsed(run, now))}</span>
+            <span className="tabular min-w-0 flex-1 truncate">{stepsSummary(steps, runElapsed(run, now))}</span>
             <ChevronRight size={15} aria-hidden="true" className="kin-steps-caret shrink-0" />
           </button>
-          <div className="kin-fold" data-open={open ? "" : undefined}>
-            <div className="min-h-0 overflow-hidden px-1">
-              <StepTimeline steps={list} />
+          {drawer.mounted && (
+            <div
+              className="kin-fold px-1"
+              data-open={open ? "" : undefined}
+              data-leaving={drawer.leaving ? "" : undefined}
+            >
+              <StepTimeline steps={steps} />
             </div>
-          </div>
-        </div>
-      )}
-      {steps && list.length > 0 && !fold && (
-        <div className="pt-1 pl-[38px]">
-          <StepTimeline steps={list} />
+          )}
         </div>
       )}
     </div>
@@ -211,7 +298,12 @@ export function LiveWork({
   const list = runId ? (log?.steps.get(runId) ?? []) : [];
   const busy = list.some((step) => step.state === "running");
   return (
-    <div className="kin-live-work fade-up mt-3" role="status" aria-label={`${bot.name} is working`}>
+    // Not a live region: the counter ticks every second and the phrase turns every few, which a screen reader would
+    // read out each time. One status line says the bot is working, once; the steps are there to read when wanted.
+    <div className="kin-live-work fade-up mt-3">
+      <span role="status" className="sr-only">
+        {(identity.name || bot.name) + " is working"}
+      </span>
       <div className="flex items-center gap-2.5 px-0.5">
         <ActivityAvatar
           threadId={threadId}
@@ -224,14 +316,14 @@ export function LiveWork({
         <span className="font-display text-[14px] font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
-        <span className="tabular text-[12px] text-muted">
+        <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
           <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
         </span>
       </div>
       <div className="pt-1 pl-[38px]">
         <StepTimeline steps={list} />
         {!busy && phrase && (
-          <p key={phrase} className="kin-swap py-1 text-[13px]">
+          <p key={phrase} aria-hidden="true" className="kin-swap py-1 text-[13px]">
             <ShimmerText>{phrase}</ShimmerText>
           </p>
         )}

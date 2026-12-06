@@ -16,6 +16,9 @@ export type WorkStep = {
   state: StepState;
   /** How long the step took, once it finished. */
   ms: number | null;
+  /** Where T3 recorded it in the conversation: the steps and the bot's messages of a run interleave by it. */
+  ordinal: number;
+  runId: string;
 };
 
 const CHIP_MAX = 44;
@@ -62,7 +65,7 @@ function stateOf(item: TurnItem): StepState {
   return item.status === "completed" ? "done" : "running";
 }
 
-function stepOf(item: TurnItem): Omit<WorkStep, "id" | "state" | "ms"> | null {
+function stepOf(item: TurnItem): Omit<WorkStep, "id" | "state" | "ms" | "ordinal" | "runId"> | null {
   switch (item.type) {
     case "command_execution": {
       const title = text(item.title);
@@ -94,25 +97,96 @@ function stepOf(item: TurnItem): Omit<WorkStep, "id" | "state" | "ms"> | null {
   }
 }
 
-/** Every run's steps, in the order T3 recorded them. */
-export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> {
-  const sorted = items.toSorted((a, b) => a.ordinal - b.ordinal);
-  const out = new Map<string, WorkStep[]>();
-  for (const item of sorted) {
-    if (!item.runId || item.parentItemId) continue;
-    const step = stepOf(item);
-    if (!step) continue;
+// An item object is replaced when it changes, so its step is worked out once per version of it.
+const stepCache = new WeakMap<TurnItem, WorkStep | null>();
+function cachedStep(item: TurnItem): WorkStep | null {
+  if (stepCache.has(item)) return stepCache.get(item)!;
+  const base = item.runId && !item.parentItemId ? stepOf(item) : null;
+  let step: WorkStep | null = null;
+  if (base) {
     const start = time(item.startedAt);
     const end = time(item.completedAt);
-    const done = stateOf(item) !== "running";
-    const list = out.get(item.runId) ?? [];
-    list.push({
-      ...step,
+    const state = stateOf(item);
+    step = {
+      ...base,
       id: item.id,
-      state: stateOf(item),
-      ms: done && start !== null && end !== null ? Math.max(0, end - start) : null,
-    });
-    out.set(item.runId, list);
+      state,
+      ms: state !== "running" && start !== null && end !== null ? Math.max(0, end - start) : null,
+      ordinal: item.ordinal,
+      runId: item.runId!,
+    };
+  }
+  stepCache.set(item, step);
+  return step;
+}
+
+/** Every run's steps, in the order T3 recorded them. Only the step items are sorted, not the whole conversation. */
+export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> {
+  const found: WorkStep[] = [];
+  for (const item of items) {
+    const step = cachedStep(item);
+    if (step) found.push(step);
+  }
+  found.sort((a, b) => a.ordinal - b.ordinal);
+  const out = new Map<string, WorkStep[]>();
+  for (const step of found) {
+    const list = out.get(step.runId);
+    if (list) list.push(step);
+    else out.set(step.runId, [step]);
+  }
+  return out;
+}
+
+/** A run's first bot message: it wears the run's head, and the steps recorded before it go under that head. */
+export type RunHead = { id: string; ordinal: number };
+
+/** The first bot message of every run. */
+export function headsByRun(items: readonly TurnItem[]): Map<string, RunHead> {
+  const out = new Map<string, RunHead>();
+  for (const item of items) {
+    if (item.type !== "assistant_message" || !item.runId || item.parentItemId) continue;
+    const held = out.get(item.runId);
+    if (!held || item.ordinal < held.ordinal) out.set(item.runId, { id: item.id, ordinal: item.ordinal });
+  }
+  return out;
+}
+
+/**
+ * Where each step of a run that has written goes, so the conversation reads once, top to bottom, in the order things
+ * happened: a step recorded before the run's first message sits under that message's head; any later one sits right
+ * after the entry on screen recorded before it (a message, an approval, a subagent's card). `entries` is what the
+ * conversation shows, in order, with the ordinal of the item behind each (none for a date or a line of its own).
+ * The steps of a run that has not written yet are not placed: the live block draws them.
+ */
+export function stepPlaces(
+  entries: readonly { id: string; ordinal: number | undefined }[],
+  steps: ReadonlyMap<string, readonly WorkStep[]>,
+  heads: ReadonlyMap<string, RunHead>,
+): Map<string, WorkStep[]> {
+  const known = entries.filter((entry): entry is { id: string; ordinal: number } => entry.ordinal !== undefined);
+  const out = new Map<string, WorkStep[]>();
+  for (const [runId, list] of steps) {
+    const head = heads.get(runId);
+    if (!head) continue;
+    for (const step of list) {
+      if (step.ordinal < head.ordinal) continue;
+      // The last entry recorded before the step (the entries are in the conversation's order).
+      let low = 0;
+      let high = known.length - 1;
+      let at = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (known[mid]!.ordinal < step.ordinal) {
+          at = mid;
+          low = mid + 1;
+        } else high = mid - 1;
+      }
+      if (at < 0) continue;
+      const id = known[at]!.id;
+      const placed = out.get(id);
+      if (placed) placed.push(step);
+      else out.set(id, [step]);
+    }
   }
   return out;
 }
@@ -142,9 +216,13 @@ export function runElapsed(
 }
 
 export const runIsActive = (run: Pick<Run, "status"> | undefined) => !!run && ACTIVE.has(run.status);
+/** The run goes on by itself: its counter ticks and the face acts the work out. A run that waits on the person does not. */
+export const runIsWorking = (run: Pick<Run, "status"> | undefined) => runIsActive(run) && run!.status !== "waiting";
 
 /** The line beside the bot's name: "worked for 1 min 3 s", or "working for 38 s" while it goes. */
 export function workedLine(run: Parameters<typeof runElapsed>[0], now: number): string | null {
+  // A run held on the person (an approval, a question) is not working: its clock stops reading until it goes on.
+  if (run?.status === "waiting") return "waiting for you";
   const ms = runElapsed(run, now);
   if (ms === null) return null;
   if (runIsActive(run)) return `working for ${elapsed(ms)}`;

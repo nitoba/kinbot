@@ -1,28 +1,32 @@
 // fork: the "@" and "/" buttons under the composer's input on a wide screen (frame 01 · Conversation). "@" types the @ that
-// opens the bot and conversation menu; "/" lists the slash commands the composer already understands (/side, /clear,
-// /goal) and puts the one you pick at the start of the draft. Nothing here is sent: it edits the text.
+// opens the bot and conversation menu; "/" lists the slash commands the composer already understands. /side and /goal
+// go at the start of the draft; Start fresh (/clear) marks the next message as a fresh session, the way the + menu does,
+// and keeps the draft. Nothing here is sent.
 import { AtSign, Slash } from "lucide-react";
 import { useRef, useState } from "react";
 import { Menu, type MenuItem } from "../ui";
 
-export type SlashCommand = { label: string; detail: string; text: string };
-
 export function ComposerTools({
   onAt,
-  commands,
-  onCommand,
+  sideChat,
+  onFresh,
+  onPrefix,
 }: {
   onAt: () => void;
-  commands: SlashCommand[];
-  onCommand: (command: SlashCommand) => void;
+  /** Side chats are on for this conversation. */
+  sideChat: boolean;
+  /** Start fresh, when the conversation can and the next message does not already. */
+  onFresh: (() => void) | null;
+  /** Put a command at the start of the draft. */
+  onPrefix: (prefix: string) => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const items: MenuItem[] = commands.map((command) => ({
-    label: command.label,
-    detail: command.detail,
-    onSelect: () => onCommand(command),
-  }));
+  const items: MenuItem[] = [
+    ...(sideChat ? [{ label: "Side chat", detail: "/side", onSelect: () => onPrefix("/side ") }] : []),
+    ...(onFresh ? [{ label: "Start fresh", detail: "/clear", onSelect: onFresh }] : []),
+    { label: "Set a goal", detail: "/goal", onSelect: () => onPrefix("/goal ") },
+  ];
   return (
     <>
       <button
@@ -34,7 +38,7 @@ export function ComposerTools({
       >
         <AtSign size={16} aria-hidden="true" />
       </button>
-      {commands.length > 0 && (
+      {items.length > 0 && (
         <button
           ref={trigger}
           type="button"
@@ -44,7 +48,7 @@ export function ComposerTools({
           aria-expanded={!!menu}
           onClick={() => {
             const box = trigger.current?.getBoundingClientRect();
-            if (box) setMenu(menu ? null : { x: box.left, y: Math.max(8, box.top - 8 - commands.length * 52) });
+            if (box) setMenu(menu ? null : { x: box.left, y: Math.max(8, box.top - 8 - items.length * 52) });
           }}
           className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >

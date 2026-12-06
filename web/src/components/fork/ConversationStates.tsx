@@ -5,6 +5,7 @@
 import {
   Archive,
   CalendarDays,
+  Clock,
   ExternalLink,
   GitBranch,
   Repeat,
@@ -20,7 +21,8 @@ import { chatDraft } from "../../lib/chatDrafts";
 import { t3AppLink } from "../../lib/botThreads";
 import { useOfflineSince, useOutbox } from "../../lib/fork/offline";
 import { clockTime } from "../../lib/messageTime";
-import { bubbleColors } from "../../lib/character";
+import { queuedSender, queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
+import { useBotsByThread } from "../Cards";
 import { retryThread, toast, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
@@ -146,28 +148,10 @@ export function OfflineBanner({ onRetry }: { onRetry: () => void }) {
 }
 
 /** What your own message looks like while it waits: the bubble, and a line saying why it has not gone yet. */
-export function WaitingBubble({
-  bot,
-  text,
-  label,
-  accent,
-}: {
-  bot: Bot;
-  text: string;
-  label: ReactNode;
-  accent: string;
-}) {
+export function WaitingBubble({ text, label, kind }: { text: string; label: ReactNode; kind: "outbox" | "queued" }) {
   return (
-    <div className="kin-waiting fade-up mt-3 flex flex-col items-end" data-waiting>
-      <div
-        className="bubble max-w-[85%] rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap"
-        style={
-          (accent === "bot" && bubbleColors(bot.color)) || {
-            background: "var(--bubble-user)",
-            color: "var(--bubble-user-fg)",
-          }
-        }
-      >
+    <div className="kin-waiting fade-up mt-3 flex flex-col items-end" data-waiting={kind}>
+      <div className="kin-user-bubble bubble max-w-[85%] rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
         {text}
       </div>
       <p className="mt-1 flex items-center gap-1.5 px-1 text-[11.5px] text-muted">{label}</p>
@@ -176,19 +160,54 @@ export function WaitingBubble({
 }
 
 /** Messages queued on this device because T3 was away: shown under the conversation until they go out. */
-export function OutboxBubbles({ bot, threadId, accent }: { bot: Bot; threadId: string; accent: string }) {
+export function OutboxBubbles({ threadId }: { threadId: string }) {
   const entries = useOutbox(threadId);
   return (
     <>
       {entries.map((entry) => (
-        <WaitingBubble
-          key={entry.id}
-          bot={bot}
-          text={entry.text}
-          accent={accent}
-          label={<>Queued · sends when T3 is back</>}
-        />
+        <WaitingBubble key={entry.id} kind="outbox" text={entry.text} label={<>Queued · sends when T3 is back</>} />
       ))}
+    </>
+  );
+}
+
+/**
+ * Frame "Working": a message sent while the bot works waits in line after the current step, as your own bubble with
+ * "In line · Atlas reads it after this step" under it. T3 keeps it as a queued run and its message, not a turn item,
+ * so it is drawn from the runtime queue (Threebot's "1 queued message" block is left out of a bot's chat for it).
+ */
+export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string }) {
+  const queue = queuedWork(useRuntimeWork(threadId));
+  const tasks = useApp((s) => s.tasks);
+  const botsByThread = useBotsByThread();
+  if (!queue.length) return null;
+  const names = {
+    routine: (id: string) => tasks.find((task) => task.id === id)?.title,
+    thread: (id: string) => botsByThread.get(id)?.name,
+  };
+  return (
+    <>
+      {queue.map(({ run, message }) => {
+        const sender = queuedSender(message, names);
+        const text =
+          sender?.text ||
+          message?.text ||
+          (message?.attachments.length ? message.attachments.map((a) => a.name).join(", ") : "Message unavailable");
+        const from = sender ? `${sender.kind === "routine" ? "Routine" : "From"} · ${sender.label} · ` : "";
+        return (
+          <WaitingBubble
+            key={run.id}
+            kind="queued"
+            text={text}
+            label={
+              <>
+                <Clock size={12} aria-hidden="true" />
+                {from}In line · {bot.name} reads it after this step
+              </>
+            }
+          />
+        );
+      })}
     </>
   );
 }

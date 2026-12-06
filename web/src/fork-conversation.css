@@ -38,21 +38,43 @@
   }
 }
 
-/* ---- A request that waits on you: its card arrives with one soft amber ring that fades out. ---- */
-@keyframes kin-ask-ring {
+@keyframes kin-fade {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 45%, transparent);
+    opacity: 0;
   }
+}
+@keyframes kin-fade-out {
   to {
-    box-shadow: 0 0 0 8px color-mix(in srgb, var(--warn) 0%, transparent);
+    opacity: 0;
   }
 }
 
+/* ---- A request that waits on you: its card arrives with one soft amber ring that fades out. The ring is a
+ * pseudo-element inside the card's edge, so only its opacity moves. ---- */
+@keyframes kin-ask-ring {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.kin-approval {
+  position: relative;
+}
 @media (prefers-reduced-motion: no-preference) {
   .kin-approval[data-state="pending"] {
-    animation:
-      fade-up var(--motion-in) ease-out,
-      kin-ask-ring 900ms ease-out 120ms;
+    animation: fade-up var(--motion-in) ease-out;
+  }
+  .kin-approval[data-state="pending"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--warn) 55%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: kin-ask-ring 320ms ease-out 120ms;
   }
   .kin-composer-status {
     animation: kin-swap-in var(--motion-in) var(--ease-kin);
@@ -71,6 +93,13 @@
   }
   .kin-details-wrap > .bot-details {
     animation: kin-details-in var(--motion-panel-in) var(--ease-kin);
+  }
+  /* On a phone the panel sits on a dimmed overlay: the dim fades in and out with it. */
+  .kin-details-wrap.fixed {
+    animation: kin-fade var(--motion-panel-in) ease-out;
+  }
+  .kin-details-wrap.fixed[data-leaving] {
+    animation: kin-fade-out var(--motion-panel-out) ease-in forwards;
   }
   .kin-details-wrap[data-leaving] {
     pointer-events: none;
@@ -92,6 +121,8 @@
   .kin-chip,
   .kin-composer-status,
   .kin-approval,
+  .kin-approval::after,
+  .kin-details-wrap,
   .kin-details-wrap > .bot-details {
     animation: none;
   }
@@ -106,7 +137,8 @@
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;
 }
-.kin-chat-live {
+/* Live work in green. Doubled so it outranks .kin-shimmer-text, which fork.css declares after this file's import. */
+.kin-shimmer-text.kin-chat-live {
   color: var(--success-text);
 }
 
@@ -155,20 +187,33 @@
     translate: 0 4px;
   }
 }
+/* The running step's node breathes: a ring behind it grows and fades, on scale and opacity only. */
 @keyframes kin-step-live {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot-ring) 0%, transparent);
+  from {
+    opacity: 0.9;
+    scale: 1;
   }
-  0% {
-    box-shadow: 0 0 0 0 var(--bot-ring);
+  to {
+    opacity: 0;
+    scale: 1.45;
   }
+}
+.kin-step[data-state="running"] .kin-step-node::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--bot-ring);
+  opacity: 0;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .kin-step {
     animation: kin-step-in var(--motion-in) ease-out backwards;
     animation-delay: calc(var(--kin-step-i, 0) * 45ms);
   }
-  .kin-step[data-state="running"] .kin-step-node {
+  .kin-step[data-state="running"] .kin-step-node::after {
     animation: kin-step-live 1600ms ease-out infinite;
   }
   .kin-step-node {
@@ -179,38 +224,31 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .kin-step,
-  .kin-step[data-state="running"] .kin-step-node {
+  .kin-step[data-state="running"] .kin-step-node::after {
     animation: none;
   }
 }
 
-/* ---- The phone's folded work log: one row; it opens like a drawer (the grid row grows), faster closing than opening. ---- */
-.kin-fold {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--motion-panel-out) ease-in,
-    opacity var(--motion-out) ease-in;
+/* ---- The phone's folded work log: one row; its steps drop in under it (opacity and a small rise) and leave faster. ---- */
+@keyframes kin-fold-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
 }
-.kin-fold[data-open] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--motion-panel-in) var(--ease-kin),
-    opacity var(--motion-in) ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  .kin-fold {
+    animation: kin-fold-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-fold[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
 }
 .kin-steps-caret {
   transition: rotate var(--motion-fast) ease-out;
 }
 .kin-steps-fold[aria-expanded="true"] .kin-steps-caret {
   rotate: 90deg;
-}
-.kin-fold:not([data-open]) {
-  pointer-events: none;
-  visibility: hidden;
-  transition-property: grid-template-rows, opacity, visibility;
-  transition-delay: 0s, 0s, var(--motion-panel-out);
 }
 
 /* ---- States of the conversation: a state arrives with a short rise; a starter card in turn; the face of a new chat breathes. ---- */
@@ -273,4 +311,19 @@
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
+}
+
+/* ---- The messages of a bot's chat (frames 01 and 02): the person writes on a neutral surface, the bot answers in plain
+ * text under its head, in line with the step timeline. Threebot paints the person's bubble inline in the bot's colour
+ * when Appearance › Accent is "Bot color"; the frames don't, so on this screen the neutral surface wins (hence the
+ * !important over the inline style). Side chats keep Threebot's bubbles. ---- */
+.kin-conv .bubble[data-message-body="plain"],
+.kin-user-bubble {
+  background: var(--fill-2) !important;
+  color: var(--fg) !important;
+}
+.kin-conv .kin-turn [data-message-body="markdown"] > .bubble {
+  background: transparent;
+  border-radius: 0;
+  padding-inline: 0;
 }

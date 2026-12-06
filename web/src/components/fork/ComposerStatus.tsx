@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { composerStatus } from "../../lib/fork/composerStatus";
 import { usePresence } from "../../lib/fork/presence";
 import { requestKindOf } from "../../lib/fork/needsYou";
-import { queuedWork, useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
+import { activeWork, queuedWork, useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
+import { hasOpenOverlay } from "../../lib/fork/overlayExit";
 import { useOutbox } from "../../lib/fork/offline";
 import { useApp } from "../../store";
 import type { Bot } from "../../lib/types";
@@ -25,7 +26,15 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
   const status = composerStatus({
     botName: bot.name,
     asking: request ? requestKindOf(request.kind) : null,
-    working: working || !!shell?.activeRunId || RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
+    // The same "running" the composer's controls read: a run, a request, work it delegated, or background tasks left
+    // by a run that ended. Whatever keeps Stop out of the controls keeps it here.
+    working:
+      working ||
+      !!shell?.activeRunId ||
+      !!request ||
+      !!activeWork(state) ||
+      state.background ||
+      RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
     queued,
     offlineQueued: offline ? outbox : null,
   });
@@ -50,10 +59,13 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
   useEffect(() => {
     if (!shown) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || stopRef.current.disabled) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || stopRef.current.disabled) return;
       // Only while the composer has the focus: Esc elsewhere closes what is open there.
       const composer = root.current?.closest(".chat-composer");
       if (!composer || !document.activeElement || !composer.contains(document.activeElement)) return;
+      // Esc closes what is open first (the / or + menu, the mention list, a dialog); only the next one stops the run.
+      // This listener runs before the menus' own (they listen on window), so it has to look.
+      if (hasOpenOverlay() || composer.querySelector('[aria-expanded="true"], [role="listbox"]')) return;
       event.preventDefault();
       stopRef.current.send();
     };

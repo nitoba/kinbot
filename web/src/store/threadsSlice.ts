@@ -14,6 +14,7 @@ import {
 import { forgetRecords, readView, ROOM_VIEW_BYTES, writeView } from "../lib/threadCache";
 import { agentStatus, isProjectEnrichment } from "../lib/threadFamily";
 import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/fork/sendAccess"; // fork
+import { pageShowsLoadError } from "../lib/fork/loadError"; // fork
 import type { Bot, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
@@ -479,8 +480,10 @@ export function watchThread(threadId: string, bounded = true) {
 function subscribedThread(threadId: string, bounded: boolean) {
   const handle = openThreadStream(threadId, bounded);
   void handle.done.catch((error: unknown) => {
-    patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: error instanceof Error ? error.message : "Couldn't read this conversation" })); // fork: the page shows "Couldn't load this chat" with Retry
-    toast(error instanceof Error ? error.message : "Couldn't read this conversation");
+    const message = error instanceof Error ? error.message : "Couldn't read this conversation";
+    const shown = pageShowsLoadError(threadId, useApp.getState().threadData[threadId]); // fork: the page says it, with Try again
+    patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: message })); // fork
+    if (!shown) toast(message);
   });
   return handle;
 }

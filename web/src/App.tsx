@@ -200,6 +200,7 @@ function Shell() {
             {remoteLinked
               ? <RemoteThread bot={bot} threadId={selectedThreadId!} onBack={narrow ? () => history.back() : undefined} />
               : <Chat bot={bot} threadId={selectedThreadId ?? bot.mainThreadId} onBack={narrow ? () => history.back() : undefined} />}
+            {/* fork: the panel stays mounted for its leave (it slides out; on a phone its dim fades out) */}
             {detailsPresence.mounted && <div data-leaving={detailsPresence.leaving ? "" : undefined} className={clsx("kin-details-wrap", narrow ? "fixed inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents")} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
               {!narrow && <ColumnDivider key="divider" column="details" />}
               <Details key="details" bot={bot} threadId={remoteLinked ? bot.mainThreadId : selectedThreadId ?? bot.mainThreadId} />

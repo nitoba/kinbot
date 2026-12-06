@@ -8,8 +8,8 @@ import { toast } from "../../store";
 import { archiveChat, deleteChat, pinChat, renameChat } from "../../lib/fork/chatActions";
 import type { ChatRow } from "../../lib/fork/chats";
 import type { Bot } from "../../lib/types";
-import { Menu, Modal, Pill, type MenuItem, type MenuPoint } from "../ui";
-import { Spinner } from "./Shimmer";
+import { Menu, type MenuItem, type MenuPoint } from "../ui";
+import { DeleteChatsDialog } from "./DeleteChats";
 
 /** Runs a chat action and tells the user, without a crash, when T3 refuses it. */
 function run(action: () => Promise<unknown>, failure: string) {
@@ -79,8 +79,9 @@ export function useChatMenu(bot: Bot): {
       <>
         {menu && items.length > 0 && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
         {deleting && (
-          <DeleteChat
-            chat={deleting}
+          <DeleteChatsDialog
+            titles={[deleting.title]}
+            botName={bot.name}
             onClose={() => setDeleting(null)}
             onDelete={() => deleteChat(bot, deleting.threadId)}
           />
@@ -88,50 +89,4 @@ export function useChatMenu(bot: Bot): {
       </>
     ),
   };
-}
-
-function DeleteChat({
-  chat,
-  onClose,
-  onDelete,
-}: {
-  chat: ChatRow;
-  onClose: () => void;
-  onDelete: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const confirm = async () => {
-    setBusy(true);
-    try {
-      await onDelete();
-      onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't delete the chat.");
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal title={`Delete “${chat.title}” forever?`} onClose={onClose} className="w-[min(440px,94vw)]">
-      <div className="px-5 pb-5">
-        <p className="text-[13.5px] leading-6 text-muted">
-          The chat and its messages are deleted from T3 Code. What the bot saved to memory and to its Library stays.
-          This can't be undone.
-        </p>
-        {error && (
-          <p role="alert" className="mt-3 text-[13px] text-danger">
-            {error}
-          </p>
-        )}
-        <div className="mt-5 flex justify-end gap-2">
-          <Pill variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Pill>
-          <Pill variant="danger" onClick={() => void confirm()} disabled={busy}>
-            {busy && <Spinner />} Delete forever
-          </Pill>
-        </div>
-      </div>
-    </Modal>
-  );
 }

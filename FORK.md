@@ -69,6 +69,19 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+## Chat search (All chats page and ⌘K)
+
+Both read the same search source, `web/src/lib/fork/chatSearch.ts`. It is T3's own search, called from the browser the way ⌘K already did; the gateway has nothing to add (it holds no copy of T3's messages, and a bot's memory, Library and Vault are plain files T3 already searches by path). No gateway endpoint, so there is no second index to keep right.
+
+| What | Source | Cost bound |
+|---|---|---|
+| Chat titles | the threads the app already holds (live shell + one `getArchivedShellSnapshot` sweep), matched locally, accent and case blind | none (in memory) |
+| Message text | `orchestration.searchThreads { query, limit: 50 }`, one call for every bot, answers `{ matches: { threadId, projectId, messageId?, snippet }[] }` | query ≤ 200 chars, 250 ms debounce, 8 s deadline, stale answers dropped |
+| File names | `projects.searchEntries { cwd, query, kind: "file", limit: 20 }` per bot | 3 bots at a time, 8 s deadline each |
+| File contents | `projects.searchContents { cwd, query, limit: 5 }` per bot | same pool as file names |
+
+A source that fails or times out is reported (`failures: { source, bot?, message }[]`) and never hides the others: the page shows "Couldn't load Dev's files · Retry", ⌘K a one-line alert. Message hits are folded per chat (`ChatHit { threadId, matches, snippets, count }`) and kept only when the chat is one the page lists (main or tagged chat, never a routine, side chat, drawing or subagent). The result is a list of chats, each with its title match, its match count and up to two highlighted excerpts (`excerpt()` + `highlight()`, accent and case blind, a phrase first and then each word). Limit: T3 caps message hits at 50, so a count at the cap is shown as "50+".
+
 ## Rules that keep syncs cheap
 
 - New UI goes in new files: `web/src/components/fork/`, `web/src/lib/fork/`, `web/src/fork.css`.

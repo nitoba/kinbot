@@ -1302,6 +1302,48 @@ test('needs-you scenario: four things wait on you and answering one resolves it'
   } finally { rpc.close(); await fake.close(); }
 });
 
+// fork: the All chats page and ⌘K search these threads. Chats of three bots in every state, threads that are not chats,
+// the words to look for, and the two things the page does to archived chats: reopen through the gateway, delete in T3.
+test('all-chats scenario: chats in every state, a search that finds them, and reopen and delete work on archived ones', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'all-chats' });
+  const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+  const live = async () => {
+    let snapshot: Json;
+    const stream = rpc.stream('orchestration.subscribeShell', {}, (event: Json) => { if (event.kind === 'snapshot') snapshot = event.snapshot; });
+    for (let i = 0; i < 40 && !snapshot; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return snapshot.threads as Json[];
+  };
+  const archived = async () => ((await bounded(rpc.call('orchestration.getArchivedShellSnapshot', {}))) as Json).threads.map((t: Json) => t.id).toSorted();
+  const found = async (query: string) => ((await bounded(rpc.call('orchestration.searchThreads', { query, limit: 50 }))) as Json).matches as Json[];
+  try {
+    await bounded(rpc.connect());
+    const threads = await live();
+    const chats = threads.filter((t) => t.tags?.includes('kinbot:chat')).map((t) => t.id).toSorted();
+    assert.deepEqual(chats, ['thread-ac-empty', 'thread-ac-health', 'thread-ac-kitchen', 'thread-ac-login', 'thread-ac-monitor', 'thread-ac-prod', 'thread-ac-vps'], 'live chats; the archived ones are apart');
+    const by = (id: string) => threads.find((t) => t.id === id)!;
+    assert.deepEqual([by('thread-ac-vps').status, by('thread-ac-health').status, by('thread-ac-login').pendingRuntimeRequest?.kind, by('thread-ac-empty').latestVisibleMessage], ['running', 'failed', 'user_input', null], 'running, failed, asking, empty');
+    assert.equal(by('thread-ac-routine').tags.length + by('thread-ac-side').tags.length, 0, 'a routine and a side chat are not chats');
+    assert.deepEqual(await archived(), ['thread-ac-sales', 'thread-ac-selfhost', 'thread-ac-trip']);
+
+    const pool = await found('pool');
+    const where = (id: string) => pool.filter((m) => m.threadId === id).length;
+    assert.ok(where('thread-ac-prod') >= 2 && where('thread-ac-sales') === 2 && where('thread-ac-selfhost') === 1, 'several matches in a chat, archived chats included');
+    assert.deepEqual([where('thread-ac-routine'), where('thread-ac-side')], [1, 1], 'a routine and a side chat say it too, so the page must leave them out');
+    assert.deepEqual(await found('kubernetes'), []);
+    const files = (await bounded(rpc.call('projects.searchContents', { cwd: '/x', query: 'pool', limit: 5 }))) as Json;
+    assert.deepEqual(files.matches.map((m: Json) => [m.path, m.lineNumber, m.lineContent.trim()]), [['config/database.yml', 14, 'pool: 5']]);
+
+    // Reopen goes through the gateway, which sets the bot's level first; delete is T3's, for archived chats.
+    assert.equal((await fixture.request('/api/bots/beta/chats/thread-ac-sales/reopen', 'POST')).status, 200);
+    assert.deepEqual(await archived(), ['thread-ac-selfhost', 'thread-ac-trip']);
+    assert.ok((await live()).some((t) => t.id === 'thread-ac-sales' && !t.archivedAt), 'the reopened chat is live again');
+    await bounded(rpc.call('orchestration.dispatchCommand', { commandId: crypto.randomUUID(), type: 'thread.delete', threadId: 'thread-ac-trip' }));
+    assert.deepEqual(await archived(), ['thread-ac-selfhost']);
+    assert.equal((await found('Floripa')).length, 0, 'a deleted chat is no longer searchable');
+  } finally { rpc.close(); await fixture.close(); }
+});
+
 // fork: each bot's access level is the gateway's own state. The app changes it through one route, the gateway applies it
 // to the fake T3's threads, and nothing the bot writes in its own bot.json counts.
 test("per-bot-access scenario: a level is saved by the gateway, applied to every thread, and a bot can't raise its own", { timeout: 60000 }, async () => {

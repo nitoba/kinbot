@@ -134,6 +134,7 @@ export {
   openBotMap,
   openWork,
   openNeeds, // fork
+  openAllChats, // fork
   openDialog,
   toast,
 } from "./store/uiSlice";

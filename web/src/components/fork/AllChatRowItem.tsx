@@ -1,0 +1,213 @@
+// fork: one chat of the All chats list: the bot's face (a checkbox while selecting), the title, the bot's name and the
+// last words, what the chat is doing, and when. A search shows the lines it found under the title.
+import { clsx } from "clsx";
+import { Check } from "lucide-react";
+import type { CSSProperties } from "react";
+import { rowTime, type AllChatRow, type ChatState } from "../../lib/fork/allChats";
+import { botTokens } from "../../lib/fork/botTokens";
+import { excerpt } from "../../lib/fork/chatSearch";
+import type { Bot } from "../../lib/types";
+import { Avatar } from "../Avatar";
+import { HoldButton, type MenuPoint } from "../ui";
+import { Highlight } from "./Highlight";
+
+const PILL: Record<ChatState | "archived", { label: string; className: string }> = {
+  running: { label: "Running", className: "bg-success-bg text-success-text" },
+  approval: { label: "Approval", className: "bg-warn-bg text-warn-text" },
+  question: { label: "Question", className: "bg-warn-bg text-warn-text" },
+  failed: { label: "Failed", className: "bg-danger-bg text-danger-text" },
+  archived: { label: "Archived", className: "bg-fill-1 text-muted" },
+};
+
+const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
+
+export function StatePill({ kind }: { kind: ChatState | "archived" }) {
+  const pill = PILL[kind];
+  return (
+    <span className={clsx("rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap", pill.className)}>
+      {pill.label}
+    </span>
+  );
+}
+
+export type RowProps = {
+  row: AllChatRow;
+  bot: Bot;
+  now: number;
+  narrow: boolean;
+  /** The row the keys are on (its preview is open on a wide screen). */
+  cursor: boolean;
+  selecting: boolean;
+  checked: boolean;
+  /** A row that just came back or moved: lit for a moment in the bot's colour. */
+  flash: boolean;
+  /** What a search found in this chat. */
+  found?: { query: string; count: number; snippets: readonly string[] };
+  renaming: boolean;
+  onPick: (event: { shiftKey: boolean }) => void;
+  onOpen: () => void;
+  onToggle: (event: { shiftKey: boolean }) => void;
+  onMenu: (point: MenuPoint) => void;
+  onRename: (title: string) => void;
+};
+
+export function AllChatRowItem(props: RowProps) {
+  const { row, bot, now, narrow, cursor, selecting, checked, flash, found, renaming } = props;
+  const style: CSSProperties = botTokens(bot.color);
+  const pill = row.archived ? "archived" : row.state;
+  const time = rowTime(row.at, now);
+  const preview = row.empty ? "No messages yet" : row.preview;
+  const face = <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} />;
+  const box = (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={`Select ${row.title}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onToggle(event);
+      }}
+      className={clsx("grid shrink-0 place-items-center", narrow ? "size-11" : "size-7")}
+    >
+      <span
+        className={clsx(
+          "grid size-4 place-items-center rounded-[4px] border-[1.5px]",
+          checked ? "border-[var(--focus)] bg-[var(--focus)] text-white" : "border-line-strong",
+        )}
+      >
+        {checked && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+      </span>
+    </button>
+  );
+  if (renaming)
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onRename(String(new FormData(event.currentTarget).get("title") ?? "").trim());
+        }}
+        className="flex items-center gap-3 rounded-lg bg-active px-2.5 py-2"
+      >
+        {face}
+        <input
+          name="title"
+          aria-label="Chat name"
+          defaultValue={row.title}
+          autoFocus
+          maxLength={120}
+          onBlur={(event) => props.onRename(event.currentTarget.value.trim())}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") props.onRename("");
+          }}
+          className="min-w-0 flex-1 rounded-md border border-[var(--focus)] bg-chat px-2 py-1 text-[13.5px] text-fg outline-none"
+        />
+      </form>
+    );
+  return (
+    <div
+      style={style}
+      data-chat-row={row.threadId}
+      className={clsx(
+        "kin-all-row group relative flex items-center gap-1 rounded-lg px-1.5",
+        cursor ? "bg-active" : "hover:bg-hover",
+        checked && "bg-[var(--bot-bg)]",
+        flash && "kin-flash",
+      )}
+    >
+      {selecting ? (
+        box
+      ) : (
+        <span
+          className="relative grid shrink-0 place-items-center"
+          style={{ width: narrow ? 44 : 32, height: narrow ? 44 : 32 }}
+        >
+          <span className={clsx(!narrow && "group-hover:opacity-0 group-focus-within:opacity-0")}>{face}</span>
+          {!narrow && (
+            <span className="absolute inset-0 hidden place-items-center group-hover:grid group-focus-within:grid">
+              {box}
+            </span>
+          )}
+        </span>
+      )}
+      <HoldButton
+        type="button"
+        id={`chat-${row.threadId}`}
+        role="option"
+        aria-selected={cursor}
+        aria-label={`${row.title}, ${row.botName}`}
+        onMenu={props.onMenu}
+        onClick={(event) => (selecting ? props.onToggle(event) : narrow ? props.onOpen() : props.onPick(event))}
+        onDoubleClick={() => !selecting && props.onOpen()}
+        className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 pr-1 text-left max-md:min-h-14"
+      >
+        <span className="min-w-0 flex-1">
+          <span
+            className={clsx(
+              "block truncate text-[13.5px]",
+              row.unread ? "font-semibold" : "font-medium",
+              row.archived ? "text-muted" : "text-fg",
+            )}
+          >
+            {found ? <Highlight text={row.title} query={found.query} /> : row.title}
+          </span>
+          <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
+            <span className="shrink-0 font-display font-semibold text-[var(--bot-text)]">{row.botName}</span>
+            {found && row.archived && <StatePill kind="archived" />}
+            <span
+              className={clsx(
+                "min-w-0 truncate",
+                row.state === "approval" || row.state === "question" ? "text-warn-text" : "text-muted",
+              )}
+            >
+              · {preview}
+            </span>
+          </span>
+          {narrow &&
+            (found && found.count > 0 ? (
+              <span className="mt-0.5 block text-[11.5px] text-muted">{matches(found.count)}</span>
+            ) : pill ? (
+              <span className="mt-0.5 block">
+                <StatePill kind={pill} />
+              </span>
+            ) : null)}
+        </span>
+        {!narrow && (
+          <span className="flex w-[110px] shrink-0 items-center">
+            {found && found.count > 0 ? (
+              <span className="tabular text-[12px] text-muted">{matches(found.count)}</span>
+            ) : pill ? (
+              <StatePill kind={pill} />
+            ) : row.unread ? (
+              <span role="img" aria-label="Unread" className="size-2 rounded-full bg-[var(--bot)]" />
+            ) : null}
+          </span>
+        )}
+        <span className="tabular w-[74px] shrink-0 text-right text-[12px] text-muted max-md:w-auto">
+          {narrow && row.unread && (
+            <span
+              role="img"
+              aria-label="Unread"
+              className="mr-1.5 inline-block size-2 rounded-full bg-[var(--bot)] align-middle"
+            />
+          )}
+          {time}
+        </span>
+      </HoldButton>
+    </div>
+  );
+}
+
+/** A search hit: the row, then the lines T3 found with the match lit, and how many matches the chat has. */
+export function FoundLines({ query, snippets }: { query: string; snippets: readonly string[] }) {
+  if (!snippets.length) return null;
+  return (
+    <ul className="mb-1 flex flex-col gap-1 pl-[46px] pr-3 text-[12.5px] leading-5 text-muted max-md:pl-[54px]">
+      {snippets.slice(0, 2).map((snippet, index) => (
+        <li key={index} className="line-clamp-2">
+          <Highlight text={excerpt(snippet, query)} query={query} />
+        </li>
+      ))}
+    </ul>
+  );
+}

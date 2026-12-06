@@ -109,3 +109,22 @@
     translate: 0 -50%;
   }
 }
+
+/* ---- Home: cards that lift a little under the pointer and settle when pressed. ---- */
+.kin-lift {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    translate var(--motion-fast) var(--ease-kin);
+}
+.kin-lift:hover {
+  translate: 0 -2px;
+}
+.kin-lift:active {
+  translate: 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-lift:hover {
+    translate: none;
+  }
+}

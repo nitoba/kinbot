@@ -426,7 +426,12 @@ test("Today's routines names the T3 server's zone when it differs from the perso
     tasksTimeZone: "Asia/Tokyo",
   });
   await render();
-  assert.match(todays().textContent, /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./);
+  // fork: round 6a keeps the note out of the card's body: it is a hint beside See all.
+  assert.match(
+    todays().querySelector("[data-zone]")!.getAttribute("title")!,
+    /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./,
+  );
+  assert.doesNotMatch(todays().textContent, /Times are in/, "the card's text is only the routines");
   await update({ tasksTimeZone: "America/Fortaleza" });
   assert.ok(!todays().querySelector("[data-zone]"), "one clock is not named");
   assert.doesNotMatch(todays().textContent, /Times are in/);
@@ -779,6 +784,10 @@ test("first time: no bot yet, and the way to make one", async () => {
   useApp.setState({ bots: {}, threads: {} });
   await render();
   assert.match(page().textContent, /Meet your first bot/);
+  // fork: the frame (kIEHC) centres the welcome, in the middle of the page.
+  const welcome = page().querySelector("h1")!.parentElement!;
+  assert.ok(welcome.className.includes("items-center") && welcome.className.includes("text-center"), "centred");
+  assert.ok(welcome.parentElement!.className.includes("justify-center"), "in the middle of the page");
   assert.equal(page().querySelector("textarea"), null);
   await click(buttons(page()).find((el) => el.textContent!.includes("Create Assistant")));
   assert.equal(useApp.getState().dialog, "new-bot");
@@ -800,4 +809,34 @@ test("on a phone the sidebar list stays the entry, and Home opens from its navig
   assert.ok(home());
   assert.ok(page().querySelector('button[aria-label="Back"]'));
   assert.match(page().textContent, /Good (morning|afternoon|evening), Nitoba/);
+});
+
+test("a bot card's line is amber when it waits on you, in the bot's colour while it works, quiet otherwise", async () => {
+  useApp.setState({ threads: busy() });
+  await render();
+  const line = (slug: string) => page().querySelector<HTMLElement>(`[data-bot="${slug}"] [data-tone]`)!;
+  assert.equal(line("atlas").getAttribute("data-tone"), "warn", "Atlas asks for an approval");
+  assert.ok(line("atlas").className.includes("text-warn-text"));
+  assert.equal(line("dev").getAttribute("data-tone"), "warn");
+  // Without the approval Atlas is working on its VPS chat: green, never the quiet grey.
+  useApp.setState({ threads: { ...mains(), vps: busy().vps } });
+  await render();
+  assert.equal(line("atlas").getAttribute("data-tone"), "live");
+  assert.ok(line("atlas").className.includes("kin-bot-live"), "the bot's own colour, as the sidebar draws it");
+  assert.ok(page().querySelector<HTMLElement>('[data-bot="atlas"]')!.getAttribute("style")?.includes("--bot-fill"));
+  assert.equal(line("dev").getAttribute("data-tone"), "muted", "a bot at rest stays quiet");
+  assert.ok(line("dev").className.includes("text-muted"));
+});
+
+test("the time zone is a hint beside See all, not two lines inside the card", async () => {
+  await update({
+    settings: { userName: "Nitoba", sections: [], theme: "system", timezone: "America/Fortaleza" },
+    tasksTimeZone: "Asia/Tokyo",
+  });
+  await render();
+  const hint = todays().querySelector<HTMLElement>("[data-zone]");
+  assert.ok(hint, "the hint is there");
+  assert.match(hint!.getAttribute("aria-label")!, /^Times are in Asia\/Tokyo/);
+  assert.equal(hint!.getAttribute("title"), hint!.getAttribute("aria-label"), "the tooltip says it too");
+  assert.ok(!todays().querySelector("p[data-zone]"), "no paragraph of its own");
 });

@@ -248,7 +248,7 @@ test("Continue where you left off lists the newest chats of every bot, with what
     model.recent.map((r) => [r.title, r.bot.slug, r.line, r.tone, r.time]),
     [
       ["Production server", "atlas", "Wants your approval", "warn", "now"],
-      ["Compare VPS providers", "atlas", "last words of Compare VPS providers", "muted", "now"],
+      ["Compare VPS providers", "atlas", "last words of Compare VPS providers", "live", "now"],
       ["Login refactor", "dev", "last words of Login refactor", "warn", clockOf(13, 2)],
       ["Tax return 2027", "financas", "last words of Tax return 2027", "muted", "Yesterday"],
     ],

@@ -74,10 +74,10 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 Bots run as the user, so they can read the vault and the tokens. Two layers (`docs/design/ISOLATION.md` has the threat model, the exact bwrap contract and what isn't covered):
 
-- **Claude's own sandbox, on for every bot and every OS.** `hardenClaudeSettings` (`server/fork-isolation.mts`) merges `sandbox` and `permissions` into each bot's `.claude/settings.local.json` (new bots in `writeMcpConfig`, adopted ones through `mergeJsonFile`, which keeps the user's own values in `originals`).
+- **Claude's own sandbox, only while the switch below is on.** `syncClaudeHardening` (`server/fork-isolation.mts`) puts `sandbox` and `permissions` entries into each bot's `.claude/settings.local.json` (`hardenClaude` in `writeMcpConfig` and `writeAdoptedMcpConfig`), and takes out exactly those when the switch goes off, from a per-bot record in `$THREEBOT_HOME/bin/claude-hardening/`. Off and never on, the file is what Threebot writes. The switch re-runs every bot's config writer (`onChange`), and releasing an adopted bot takes it out first.
 - **A bubblewrap wrapper around the `claude` T3 launches (Linux), off by default**: Settings → Permissions → "Isolate bots from Kinbot's secrets", `GET`/`PUT /api/isolation` (`server/fork-isolation-control.mts`). Turning it on writes `$THREEBOT_HOME/bin/kinbot-claude` and points T3's `claudeAgent` instance `config.binaryPath` at it with T3's `server.updateSettings` RPC; turning it off puts the previous path back. Never edit `~/.t3/userdata/settings.json` by hand for this.
 
-`isolationPlan` is the only list of paths hidden or locked; the wrapper and Claude's settings both read it. Threebot files with fork edits: `server/gateway.mts` (the plan's paths, the two writers, the route) and `scripts/fixture.test.mts` (asserts the settings).
+`isolationPlan` is the only list of paths hidden or locked; the wrapper and Claude's settings both read it. Threebot files with fork edits: `server/gateway.mts` (the plan's paths, `hardenClaude` in the two writers and in release, the route) and `scripts/fixture.test.mts` (asserts that with the switch off the settings are Threebot's).
 
 ## Rooms with discussions (web)
 

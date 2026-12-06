@@ -106,8 +106,8 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
-import { hardenClaudeSettings, isolationPlan, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { createIsolation, createIsolationRoutes } from "./fork-isolation-control.mts"; // fork
+import { hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { createIsolation, createIsolationRoutes, isolationEnabled } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -840,6 +840,15 @@ function syncAntigravityBridge() {
   return antigravityBridge;
 }
 
+/**
+ * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
+ * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
+ */
+async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot)) {
+  const result = await syncClaudeHardening({ enabled, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], recordFile: hardeningRecordFile(dataRoot, dir) });
+  if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
+}
+
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval']) {
   await syncAntigravityBridge();
   const botToken = workspaceToken(slug);
@@ -870,8 +879,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const cs = (await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
-  const claudeLocal = path.join(dir, CONFIG_FILES.claude); // fork: Claude's own sandbox, on for every bot
-  await writeInside(dir, claudeLocal, JSON.stringify(hardenClaudeSettings(await readJson(claudeLocal, {}), { plan: isolationPlan(isolationPaths), botDir: dir, allowWrite: [cfg.botsRoot] }), null, 2) + "\n", 0o600);
+  await hardenClaude(dir); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
@@ -907,9 +915,8 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   };
   const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
   await write(CONFIG_FILES.mcp, named("mcpServers", servers));
-  // fork: and Claude's own sandbox (the whole `sandbox` and `permissions` objects, so release puts the user's back)
-  const { sandbox, permissions } = hardenClaudeSettings(await readJson(path.join(dir, CONFIG_FILES.claude), {}), { plan: isolationPlan(isolationPaths), botDir: dir, allowWrite: [cfg.botsRoot] });
-  await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true, sandbox, permissions });
+  await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
+  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
   await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
   }]))));
@@ -1225,6 +1232,7 @@ async function releaseAdopted(slug: string) {
     releasing.add(slug);
     try {
       await withFileLock(adoptedLock(slug), async () => {
+        await hardenClaude(entry.path, false); // fork: Kinbot's sandbox settings come out before the merge is undone
         await undoAdoptionFiles(entry);
         if (entry.codexTrust) await untrustInCodex(entry.path);
         archive = await archiveAdoptedData(cfg.botsRoot, entry);
@@ -1426,7 +1434,7 @@ const accessRoutes = createAccessRoutes({
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
-const isolation = createIsolation({ paths: isolationPaths, rpc: t3rpc });
+const isolation = createIsolation({ paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd });
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
 const isolationRoutes = createIsolationRoutes({ isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({

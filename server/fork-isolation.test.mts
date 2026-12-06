@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -20,7 +21,10 @@ import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
 import {
   bwrapStatus,
-  hardenClaudeSettings,
+  applyClaudeHardening,
+  hardeningRecordFile,
+  removeClaudeHardening,
+  syncClaudeHardening,
   installWrapper,
   isolationPlan,
   renderWrapper,
@@ -338,63 +342,6 @@ test("the wrapper quotes a path with a quote or a space in it", () => {
   assert.equal(syntax.status, 0, syntax.stderr);
 });
 
-test("hardening turns Claude's sandbox on, keeps the user's own keys and rules, and is idempotent", () => {
-  const plan = isolationPlan({
-    home: "/h",
-    threebotHome: "/h/.kb",
-    botsRoot: "/h/.kb/bots",
-    vaultFile: "/h/.kb/vault.enc",
-    vaultKeyFile: "/h/.kb/.vault-key",
-  });
-  const botDir = "/h/.kb/bots/alpha";
-  const user = {
-    enableAllProjectMcpServers: true,
-    model: "haiku",
-    sandbox: {
-      enabled: false,
-      allowUnsandboxedCommands: true,
-      network: { allowedDomains: ["example.com"] },
-      filesystem: { denyRead: ["/secret"], allowWrite: ["/w"] },
-    },
-    permissions: { allow: ["Bash(git status)"], deny: ["Read(//etc/shadow)"] },
-  };
-  const merged = hardenClaudeSettings(user, { plan, botDir }) as any;
-  assert.equal(merged.model, "haiku");
-  assert.equal(merged.enableAllProjectMcpServers, true);
-  assert.deepEqual(user.sandbox.filesystem.denyRead, ["/secret"], "the input is not changed");
-  assert.equal(merged.sandbox.enabled, true);
-  assert.equal(merged.sandbox.allowUnsandboxedCommands, false);
-  assert.equal(merged.sandbox.autoAllowBashIfSandboxed, true);
-  assert.deepEqual(merged.sandbox.network, { allowedDomains: ["example.com"] }, "network is left as it was");
-  assert.deepEqual(merged.sandbox.filesystem.allowWrite, ["/w"]);
-  assert.ok(merged.sandbox.filesystem.denyRead.includes("/secret"));
-  assert.ok(merged.sandbox.filesystem.denyRead.includes("/h/.kb/.vault-key"));
-  assert.ok(merged.sandbox.filesystem.denyRead.includes("/h/.kb/bot-secrets"));
-  assert.ok(!merged.sandbox.filesystem.denyRead.includes("/h/.kb"), "the data folder holds the bot's own folder");
-  assert.deepEqual(merged.permissions.allow, ["Bash(git status)"]);
-  assert.ok(merged.permissions.deny.includes("Read(//etc/shadow)"));
-  assert.ok(merged.permissions.deny.includes("Edit(/.claude/**)"));
-  assert.ok(merged.permissions.deny.includes("Edit(//h/.kb/bots/alpha/.claude/**)"));
-  assert.ok(merged.permissions.deny.includes("Read(//h/.kb/.vault-key)"));
-  assert.ok(merged.permissions.deny.includes("Read(//h/.kb/bot-secrets/**)"));
-  assert.deepEqual(hardenClaudeSettings(merged, { plan, botDir }), merged);
-});
-
-test("hardening makes the file from nothing, and from a file that isn't an object", () => {
-  const plan = isolationPlan({
-    home: "/h",
-    threebotHome: "/h/.kb",
-    botsRoot: "/h/.kb/bots",
-    vaultFile: "/h/.kb/vault.enc",
-    vaultKeyFile: "/h/.kb/.vault-key",
-  });
-  for (const current of [undefined, null, "text", [1], { sandbox: "no", permissions: 3 }]) {
-    const merged = hardenClaudeSettings(current, { plan, botDir: "/h/.kb/bots/a" }) as any;
-    assert.equal(merged.sandbox.enabled, true);
-    assert.ok(merged.permissions.deny.includes("Edit(/.claude/**)"));
-  }
-});
-
 test("a permission rule spells an absolute path with two slashes", () => {
   assert.equal(ruleAbsolute("/home/u/.kb/x"), "//home/u/.kb/x");
   assert.equal(ruleAbsolute("C:\\Users\\u\\x"), "//C:/Users/u/x");
@@ -419,55 +366,168 @@ test("resolveClaude keeps the link on PATH, not the versioned folder behind it",
   assert.equal(WRAPPER_NAME, "kinbot-claude");
 });
 
-test("hardening lets sandboxed commands write the bots' folder, next to what the user allowed", () => {
-  const plan = isolationPlan({
-    home: "/h",
-    threebotHome: "/h/.kb",
-    botsRoot: "/h/.kb/bots",
-    vaultFile: "/h/.kb/vault.enc",
-    vaultKeyFile: "/h/.kb/.vault-key",
-  });
-  const merged = hardenClaudeSettings(
-    { sandbox: { filesystem: { allowWrite: ["/w"] } } },
-    { plan, botDir: "/h/.kb/bots/a", allowWrite: ["/h/.kb/bots"] },
-  ) as any;
-  assert.deepEqual(merged.sandbox.filesystem.allowWrite, ["/w", "/h/.kb/bots"]);
-  assert.equal(
-    (hardenClaudeSettings({}, { plan, botDir: "/h/.kb/bots/a" }) as any).sandbox.filesystem.allowWrite,
-    undefined,
-  );
+const PLAN = isolationPlan({
+  home: "/h",
+  threebotHome: "/h/.kb",
+  botsRoot: "/h/.kb/bots",
+  vaultFile: "/h/.kb/vault.enc",
+  vaultKeyFile: "/h/.kb/.vault-key",
+});
+const OPTIONS = { plan: PLAN, botDir: "/h/.kb/bots/alpha", allowWrite: ["/h/.kb/bots"] };
+const text = (value: unknown) => JSON.stringify(value, null, 2);
+
+test("hardening turns Claude's sandbox on and keeps the user's own keys and rules", () => {
+  const user = {
+    enableAllProjectMcpServers: true,
+    model: "haiku",
+    sandbox: {
+      enabled: false,
+      allowUnsandboxedCommands: true,
+      network: { allowedDomains: ["example.com"] },
+      filesystem: { denyRead: ["/secret"], allowWrite: ["/w"] },
+    },
+    permissions: { allow: ["Bash(git status)"], deny: ["Read(//etc/shadow)", 7] },
+  };
+  const before = text(user);
+  const { settings } = applyClaudeHardening(user, OPTIONS) as { settings: any };
+  assert.equal(text(user), before, "the input is not changed");
+  assert.equal(settings.model, "haiku");
+  assert.equal(settings.sandbox.enabled, true);
+  assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
+  assert.equal(settings.sandbox.autoAllowBashIfSandboxed, true);
+  assert.deepEqual(settings.sandbox.network, { allowedDomains: ["example.com"] }, "network is left as it was");
+  assert.deepEqual(settings.sandbox.filesystem.allowWrite, ["/w", "/h/.kb/bots"]);
+  assert.ok(settings.sandbox.filesystem.denyRead.includes("/secret"));
+  assert.ok(settings.sandbox.filesystem.denyRead.includes("/h/.kb/.vault-key"));
+  assert.ok(settings.sandbox.filesystem.denyRead.includes("/h/.kb/bot-secrets"));
+  assert.ok(!settings.sandbox.filesystem.denyRead.includes("/h/.kb"), "the data folder holds the bot's own folder");
+  assert.deepEqual(settings.permissions.allow, ["Bash(git status)"]);
+  assert.deepEqual(settings.permissions.deny.slice(0, 2), ["Read(//etc/shadow)", 7], "the user's entries stay, first");
+  for (const rule of [
+    "Edit(/.claude/**)",
+    "Edit(//h/.kb/bots/alpha/.claude/**)",
+    "Read(//h/.kb/.vault-key)",
+    "Read(//h/.kb/bot-secrets/**)",
+  ])
+    assert.ok(settings.permissions.deny.includes(rule), rule);
 });
 
-test("an adopted bot's merge keeps the user's own permissions in `originals`, so release can put them back", async (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-adopt-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const file = path.join(root, ".claude", "settings.local.json");
-  mkdirSync(path.dirname(file), { recursive: true });
-  const user = { permissions: { allow: ["Bash(ls)"] }, model: "haiku" };
-  writeFileSync(file, JSON.stringify(user));
-  const plan = isolationPlan({
-    home: root,
-    threebotHome: path.join(root, ".kb"),
-    botsRoot: path.join(root, ".kb", "bots"),
-    vaultFile: path.join(root, ".kb", "vault.enc"),
-    vaultKeyFile: path.join(root, ".kb", ".vault-key"),
-  });
-  const entry = { path: ".claude/settings.local.json", mode: "merged" as const };
-  for (let round = 0; round < 2; round++) {
-    const { sandbox, permissions } = hardenClaudeSettings(JSON.parse(readFileSync(file, "utf8")), {
-      plan,
-      botDir: root,
-    });
-    await mergeJsonFile(file, { enableAllProjectMcpServers: true, sandbox, permissions }, entry, root);
+test("taking the hardening out gives back the user's file to the byte, whatever shape it had", () => {
+  const users: Record<string, unknown>[] = [
+    {},
+    { enableAllProjectMcpServers: true },
+    {
+      model: "haiku",
+      sandbox: { enabled: true, filesystem: { denyRead: ["/h/.kb/.vault-key"], allowWrite: [] } },
+      permissions: { deny: ["Edit(/.claude/**)"], allow: ["Bash(ls)"] },
+      after: 1,
+    },
+    { sandbox: "no", permissions: 3 },
+    { sandbox: { filesystem: "x" }, permissions: { deny: "Read(x)" } },
+  ];
+  for (const user of users) {
+    const { settings, record } = applyClaudeHardening(user, OPTIONS);
+    assert.equal((settings as any).sandbox.enabled, true);
+    assert.equal(text(removeClaudeHardening(settings, record)), text(user));
+    // Applying again on what came out converges to the same file and the same record.
+    const again = applyClaudeHardening(removeClaudeHardening(settings, record), OPTIONS);
+    assert.equal(text(again.settings), text(settings));
+    assert.deepEqual(again.record, record);
   }
-  const written = JSON.parse(readFileSync(file, "utf8"));
-  assert.equal(written.model, "haiku");
-  assert.deepEqual(written.permissions.allow, ["Bash(ls)"]);
-  assert.equal(written.sandbox.enabled, true);
-  assert.deepEqual(
-    (entry as any).originals,
-    { permissions: user.permissions },
-    "only the user's own value is remembered, once",
+});
+
+test("taking the hardening out keeps what the user changed while it was in", () => {
+  const { settings, record } = applyClaudeHardening({ model: "haiku" }, OPTIONS) as { settings: any; record: any };
+  settings.sandbox.enabled = false;
+  settings.sandbox.network = { allowedDomains: ["example.com"] };
+  settings.permissions.deny.push("Bash(rm:*)");
+  settings.theme = "dark";
+  const out = removeClaudeHardening(settings, record) as any;
+  assert.deepEqual(out, {
+    model: "haiku",
+    sandbox: { enabled: false, network: { allowedDomains: ["example.com"] } },
+    permissions: { deny: ["Bash(rm:*)"] },
+    theme: "dark",
+  });
+});
+
+/** A bot folder and a THREEBOT_HOME in a temp dir, with main's writers for the files around settings.local.json. */
+function botFolder(t: TestContext) {
+  const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-sync-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const threebotHome = path.join(root, ".kb");
+  const botDir = path.join(threebotHome, "bots", "alpha");
+  mkdirSync(path.join(botDir, ".claude"), { recursive: true });
+  const file = path.join(botDir, ".claude", "settings.local.json");
+  const recordFile = hardeningRecordFile(threebotHome, botDir);
+  const sync = (enabled: boolean) =>
+    syncClaudeHardening({ enabled, botDir, recordFile, plan: PLAN, allowWrite: [path.join(threebotHome, "bots")] });
+  const bytes = () => (existsSync(file) ? readFileSync(file, "utf8") : null);
+  return { root, threebotHome, botDir, file, recordFile, sync, bytes };
+}
+
+test("with the switch off, a bot's Claude settings are what main writes: nothing for a new bot, untouched for an adopted one", async (t) => {
+  const bot = botFolder(t);
+  assert.equal(await bot.sync(false), "done");
+  assert.equal(bot.bytes(), null, "main never writes settings.local.json for a new bot");
+  // main's adopted writer: `write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true })` over the user's file.
+  writeFileSync(bot.file, '{"model":"haiku"}');
+  await mergeJsonFile(
+    bot.file,
+    { enableAllProjectMcpServers: true },
+    { path: ".claude/settings.local.json", mode: "merged" },
+    bot.botDir,
   );
-  assert.deepEqual([...(entry as any).keys].toSorted(), ["enableAllProjectMcpServers", "sandbox"]);
+  const main = bot.bytes();
+  assert.equal(main, '{\n  "model": "haiku",\n  "enableAllProjectMcpServers": true\n}\n');
+  const mtime = statSync(bot.file).mtimeMs;
+  await bot.sync(false);
+  assert.equal(bot.bytes(), main);
+  assert.equal(statSync(bot.file).mtimeMs, mtime, "not even rewritten");
+  assert.equal(existsSync(bot.recordFile), false);
+});
+
+test("turning the switch on and off puts in and takes out exactly Kinbot's part, any number of times", async (t) => {
+  const bot = botFolder(t);
+  // A new bot: Kinbot makes the file, and takes it away again.
+  await bot.sync(true);
+  const on = bot.bytes()!;
+  assert.equal(JSON.parse(on).sandbox.enabled, true);
+  assert.ok(bot.recordFile.startsWith(path.join(bot.threebotHome, "bin")), "the record is out of the bot's reach");
+  assert.ok(!bot.recordFile.startsWith(bot.botDir));
+  assert.equal((statSync(bot.file).mode & 0o777).toString(8), "600");
+  await bot.sync(true);
+  assert.equal(bot.bytes(), on, "on twice is on once");
+  await bot.sync(false);
+  assert.equal(bot.bytes(), null);
+  assert.equal(existsSync(bot.recordFile), false);
+  await bot.sync(false);
+  assert.equal(bot.bytes(), null);
+  // A file the user had: back to its bytes.
+  const user =
+    text({ model: "haiku", permissions: { deny: ["Edit(/.claude/**)"] }, sandbox: { enabled: false } }) + "\n";
+  writeFileSync(bot.file, user);
+  await bot.sync(true);
+  assert.equal(JSON.parse(bot.bytes()!).sandbox.enabled, true);
+  await bot.sync(false);
+  assert.equal(bot.bytes(), user);
+});
+
+test("turning the switch off keeps the keys the user added while it was on", async (t) => {
+  const bot = botFolder(t);
+  await bot.sync(true);
+  const edited = JSON.parse(bot.bytes()!);
+  edited.model = "opus";
+  edited.permissions.allow = ["Bash(ls)"];
+  writeFileSync(bot.file, text(edited));
+  await bot.sync(false);
+  assert.deepEqual(JSON.parse(bot.bytes()!), { permissions: { allow: ["Bash(ls)"] }, model: "opus" });
+});
+
+test("a settings file that isn't a JSON object is left alone", async (t) => {
+  const bot = botFolder(t);
+  writeFileSync(bot.file, "not json");
+  assert.equal(await bot.sync(true), "not an object");
+  assert.equal(bot.bytes(), "not json");
+  assert.equal(existsSync(bot.recordFile), false);
 });

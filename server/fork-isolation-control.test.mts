@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createIsolation } from "./fork-isolation-control.mts";
+import { createIsolation, isolationEnabled } from "./fork-isolation-control.mts";
 
 type Call = { tag: string; payload: any };
 
@@ -47,10 +47,11 @@ function setup(t: TestContext) {
     vaultKeyFile: path.join(threebotHome, ".vault-key"),
   };
   const wrapper = path.join(threebotHome, "bin", "kinbot-claude");
-  const make = (t3: ReturnType<typeof fakeT3>, options: { ok?: boolean } = {}) =>
+  const make = (t3: ReturnType<typeof fakeT3>, options: { ok?: boolean; onChange?: () => Promise<void> } = {}) =>
     createIsolation({
       paths,
       rpc: t3.rpc,
+      onChange: options.onChange,
       platform: "linux",
       claudeSearchPath: path.join(home, ".local", "bin"),
       checkBwrap: () =>
@@ -208,4 +209,27 @@ test("refresh rewrites the wrapper for the Claude that is there now, only while 
   writeFileSync(wrapper, "tampered");
   isolation.refresh();
   assert.match(readFileSync(wrapper, "utf8"), /^#!\/bin\/sh/);
+});
+
+test("the bots' Claude settings follow the switch: the gateway's hook runs after each change, with the new state saved", async (t) => {
+  const { make, paths } = setup(t);
+  const seen: boolean[] = [];
+  let fail = false;
+  const onChange = async () => {
+    seen.push(isolationEnabled(paths.threebotHome));
+    if (fail) throw new Error("disk full");
+  };
+  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { onChange });
+  assert.equal(isolationEnabled(paths.threebotHome), false, "off before the first change");
+  await isolation.enable();
+  await isolation.disable();
+  await isolation.disable();
+  assert.deepEqual(seen, [true, false, false], "turning off when off still brings stray settings in line");
+  fail = true;
+  const status = await isolation.enable();
+  assert.equal(status.enabled, true);
+  assert.equal(status.error, "The bots' Claude settings didn't follow: disk full");
+  const failed = await make(fakeT3({}), { ok: false, onChange }).enable();
+  assert.equal(failed.error, "bwrap cannot start (test)");
+  assert.equal(seen.length, 4, "a change that didn't happen doesn't run it");
 });

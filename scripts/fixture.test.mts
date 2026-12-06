@@ -174,13 +174,31 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     const mcpFile = path.join(fixture.root, 'bots', 'alpha', '.mcp.json');
     for (let tries = 0; tries < 50 && !existsSync(mcpFile); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers.bot.url, `${url}/mcp/bot`);
-    const hardened = JSON.parse(await readFile(path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json'), 'utf8')); // fork: Claude's own sandbox is on for every bot
-    assert.equal(hardened.sandbox.enabled, true);
-    assert.equal(hardened.sandbox.allowUnsandboxedCommands, false);
-    assert.ok(hardened.permissions.deny.includes('Edit(/.claude/**)'));
+    assert.equal(existsSync(path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json')), false); // fork: isolation is off, so Claude's settings are left as Threebot leaves them
     await fixture.restart();
     assert.equal(fixture.url, url);
     assert.equal((await fixture.request('/api/health')).status, 200);
+  } finally { await fixture.close(); }
+});
+
+// fork: "Isolate bots from Kinbot's secrets" (docs/design/ISOLATION.md): Claude's sandbox settings come with the switch and go with it.
+test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s settings, and with it off takes exactly that out again', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const local = path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json');
+    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    const until = async (done: () => boolean) => { for (let tries = 0; tries < 50 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); };
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, JSON.stringify({ enabled: true }));
+    await fixture.restart();
+    await until(() => existsSync(local));
+    const hardened = JSON.parse(await readFile(local, 'utf8'));
+    assert.equal(hardened.sandbox.enabled, true);
+    assert.ok(hardened.permissions.deny.includes('Edit(/.claude/**)'));
+    await writeFile(state, JSON.stringify({ enabled: false }));
+    await fixture.restart();
+    await until(() => !existsSync(local));
+    assert.equal(existsSync(local), false, 'the file Kinbot made is gone with what it held');
   } finally { await fixture.close(); }
 });
 
@@ -966,7 +984,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.match(await read('.bot/memory/MEMORY.md'), /App Keeper memory/);
     assert.ok(JSON.parse(await read('.mcp.json')).mcpServers.bot.url.endsWith('/mcp/bot'));
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
-    assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox.enabled, true); // fork: and Claude's own sandbox
+    assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox, undefined); // fork: isolation is off, so no sandbox settings
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
     assert.match(await read('.git/info/exclude'), /# threebot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
     assert.equal(await read('CLAUDE.md'), before.claude);

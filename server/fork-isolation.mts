@@ -2,11 +2,15 @@
 // Two layers, both written by the gateway:
 //   1. An OS wrapper (Linux, bubblewrap) around the `claude` binary T3 launches: the whole filesystem as it is, but
 //      Kinbot's secrets are hidden and the files that would let a bot undo the wrapper are read-only.
-//   2. Claude Code's own sandbox, switched on in each bot's `.claude/settings.local.json` (every OS).
+//   2. Claude Code's own sandbox, switched on in each bot's `.claude/settings.local.json` while the switch is on, and
+//      taken out again, exactly, when it goes off.
 // `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
+import { removeInside, writeInside } from "./fork-safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
 
@@ -251,11 +255,10 @@ export function installWrapper({ binDir, script }: { binDir: string; script: str
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-const union = (existing: unknown, added: string[]) => [
-  ...new Set([...(Array.isArray(existing) ? existing.filter((item) => typeof item === "string") : []), ...added]),
-];
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
+const isEmpty = (value: unknown) =>
+  Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0;
 
 /** A path in Claude's permission rules: `//` and then the path from the filesystem root, as the rules spell an absolute one. */
 export const ruleAbsolute = (file: string) => {
@@ -263,38 +266,198 @@ export const ruleAbsolute = (file: string) => {
   return slashed.startsWith("/") ? `/${slashed}` : `//${slashed}`;
 };
 
+export type HardeningOptions = {
+  plan: IsolationPlan;
+  botDir: string;
+  /** Folders a sandboxed command may write besides the bot's own (the bots' folder). */
+  allowWrite?: string[];
+};
+
+/** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
+type Slot = { had: boolean; before?: unknown };
+
 /**
- * What goes in a bot's `.claude/settings.local.json`: Claude's sandbox on, no way out of it, and the secrets and its
- * own settings denied to its tools. Merged into `current`, never replacing it: the user's keys stay, lists are
- * unions, and running it twice changes nothing. Network is left as Claude has it (open through its proxy), and
- * `allowWrite` (the bots' folder) is added to what a sandboxed command may write. The
- * folder the bot works in sits inside THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path
- * rather than the whole data folder, which would take the bot's own files with it.
+ * Exactly what Kinbot put in one bot's `.claude/settings.local.json`, so turning isolation off takes that out and
+ * nothing else. Keys are dotted paths (`sandbox.filesystem.denyRead`). The gateway keeps it outside the bot's folder.
  */
-export function hardenClaudeSettings(
-  current: unknown,
-  { plan, botDir, allowWrite = [] }: { plan: IsolationPlan; botDir: string; allowWrite?: string[] },
-): Record<string, unknown> {
-  const settings: Record<string, unknown> = isRecord(current) ? { ...current } : {};
-  const sandbox: Record<string, unknown> = isRecord(settings.sandbox) ? { ...settings.sandbox } : {};
-  const filesystem: Record<string, unknown> = isRecord(sandbox.filesystem) ? { ...sandbox.filesystem } : {};
-  const permissions: Record<string, unknown> = isRecord(settings.permissions) ? { ...settings.permissions } : {};
+export type HardeningRecord = {
+  /** Kinbot made the file, so it goes once nothing else is left in it. */
+  createdFile: boolean;
+  /** The settings Kinbot set, with what the user had there. */
+  values: Record<string, Slot & { value: unknown }>;
+  /** The entries Kinbot added to each list; an entry the user already had is not here. */
+  added: Record<string, string[]>;
+  /** The objects and lists Kinbot made where there was none (or something else), with what was there. */
+  made: Record<string, Slot>;
+};
+
+/**
+ * The hardening as data: Claude's sandbox on with no way out of it, and the secrets and the bot's own settings denied
+ * to its tools. Network is left as Claude has it (open through its proxy). The folder the bot works in sits inside
+ * THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
+ * would take the bot's own files with it.
+ */
+function hardening({ plan, botDir, allowWrite = [] }: HardeningOptions) {
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
-  filesystem.denyRead = union(filesystem.denyRead, secrets);
-  // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
-  if (allowWrite.length) filesystem.allowWrite = union(filesystem.allowWrite, allowWrite);
-  settings.sandbox = {
-    ...sandbox,
-    enabled: true,
-    allowUnsandboxedCommands: false,
-    autoAllowBashIfSandboxed: true,
-    filesystem,
+  return {
+    values: {
+      "sandbox.enabled": true,
+      "sandbox.allowUnsandboxedCommands": false,
+      "sandbox.autoAllowBashIfSandboxed": true,
+    },
+    lists: {
+      "sandbox.filesystem.denyRead": secrets,
+      // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
+      "sandbox.filesystem.allowWrite": allowWrite,
+      "permissions.deny": [
+        "Edit(/.claude/**)",
+        `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
+        ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
+      ],
+    } as Record<string, string[]>,
   };
-  permissions.deny = union(permissions.deny, [
-    "Edit(/.claude/**)",
-    `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
-    ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
-  ]);
-  settings.permissions = permissions;
+}
+
+const slotOf = (node: Json, name: string): Slot => (name in node ? { had: true, before: node[name] } : { had: false });
+
+/** The object that holds `key`'s last part, or null where a part on the way is missing or isn't an object. */
+function find(settings: Json, key: string): [Json, string] | null {
+  const parts = key.split(".");
+  let node = settings;
+  for (const name of parts.slice(0, -1)) {
+    if (!isRecord(node[name])) return null;
+    node = node[name];
+  }
+  return [node, parts.at(-1)!];
+}
+
+/** The same, making each missing part on the way (and recording it in `made`). */
+function make(settings: Json, key: string, made: Record<string, Slot>): [Json, string] {
+  const parts = key.split(".");
+  let node = settings;
+  parts.slice(0, -1).forEach((name, index) => {
+    if (!isRecord(node[name])) {
+      made[parts.slice(0, index + 1).join(".")] ??= slotOf(node, name);
+      node[name] = {};
+    }
+    node = node[name] as Json;
+  });
+  return [node, parts.at(-1)!];
+}
+
+/** `current` with the hardening in, and the record of what went in. The user's keys stay; their lists keep their entries. */
+export function applyClaudeHardening(
+  current: Json,
+  options: HardeningOptions,
+): { settings: Json; record: HardeningRecord } {
+  const settings = structuredClone(current);
+  const record: HardeningRecord = { createdFile: false, values: {}, added: {}, made: {} };
+  const { values, lists } = hardening(options);
+  for (const [key, value] of Object.entries(values)) {
+    const [node, name] = make(settings, key, record.made);
+    record.values[key] = { ...slotOf(node, name), value };
+    node[name] = value;
+  }
+  for (const [key, entries] of Object.entries(lists)) {
+    if (!entries.length) continue;
+    const [node, name] = make(settings, key, record.made);
+    if (!Array.isArray(node[name])) {
+      record.made[key] = slotOf(node, name);
+      node[name] = [];
+    }
+    const list = node[name] as unknown[];
+    const added = [...new Set(entries)].filter((entry) => !list.includes(entry));
+    list.push(...added);
+    if (added.length) record.added[key] = added;
+  }
+  return { settings, record };
+}
+
+/**
+ * `current` without what `record` says Kinbot put in. What the user changed since stays theirs: a setting no longer
+ * holding Kinbot's value is kept, and an object or list Kinbot made is removed only when nothing else is in it.
+ */
+export function removeClaudeHardening(current: Json, record: HardeningRecord): Json {
+  const settings = structuredClone(current);
+  for (const [key, added] of Object.entries(record.added)) {
+    const found = find(settings, key);
+    if (!found || !Array.isArray(found[0][found[1]])) continue;
+    const [node, name] = found;
+    node[name] = (node[name] as unknown[]).filter((entry) => !added.includes(entry as string));
+  }
+  const putBack = (node: Json, name: string, slot: Slot) => {
+    if (slot.had) node[name] = slot.before;
+    else delete node[name];
+  };
+  for (const [key, slot] of Object.entries(record.values)) {
+    const found = find(settings, key);
+    if (found && JSON.stringify(found[0][found[1]]) === JSON.stringify(slot.value)) putBack(...found, slot);
+  }
+  // Deepest first, so an object Kinbot made inside another it made is gone before the outer one is checked.
+  const made = Object.entries(record.made).toSorted(([a], [b]) => b.split(".").length - a.split(".").length);
+  for (const [key, slot] of made) {
+    const found = find(settings, key);
+    if (found && isEmpty(found[0][found[1]])) putBack(...found, slot);
+  }
   return settings;
+}
+
+/** Where the gateway keeps a bot's record: outside every bot's folder, in the folder the wrapper makes read-only. */
+export const hardeningRecordFile = (threebotHome: string, botDir: string) =>
+  path.join(
+    threebotHome,
+    "bin",
+    "claude-hardening",
+    `${createHash("sha256").update(path.resolve(botDir)).digest("hex").slice(0, 32)}.json`,
+  );
+
+const absent = (error: NodeJS.ErrnoException) => {
+  if (error.code === "ENOENT") return null;
+  throw error;
+};
+
+/**
+ * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or takes out exactly what Kinbot put there
+ * and forgets the record. Converges: run again, nothing changes; run after the plan or the user's file changed, the
+ * old hardening comes out and the new goes in. With isolation off and no record, the file is not even read. A file
+ * that isn't a JSON object is left alone (the wrapper still holds), and the answer says so.
+ */
+export async function syncClaudeHardening({
+  enabled,
+  recordFile,
+  ...options
+}: HardeningOptions & { enabled: boolean; recordFile: string }): Promise<"done" | "not an object"> {
+  const prior: HardeningRecord | null = await fs
+    .readFile(recordFile, "utf8")
+    .then((text) => JSON.parse(text) as HardeningRecord, absent);
+  if (!enabled && !prior) return "done";
+  const file = path.join(options.botDir, ".claude", "settings.local.json");
+  const text = await fs.readFile(file, "utf8").catch(absent);
+  let current: unknown = {};
+  try {
+    if (text !== null) current = JSON.parse(text);
+  } catch {
+    current = null;
+  }
+  if (!isRecord(current)) return "not an object";
+  const base = prior ? removeClaudeHardening(current, prior) : current;
+  const write = async (settings: Json) => {
+    const next = JSON.stringify(settings, null, 2) + "\n";
+    if (next !== text) await writeInside(options.botDir, file, next, 0o600);
+  };
+  if (enabled) {
+    const { settings, record } = applyClaudeHardening(base, options);
+    record.createdFile = text === null || (prior?.createdFile ?? false);
+    // The record goes first, so a crash between the two still knows what to take out.
+    await fs.mkdir(path.dirname(recordFile), { recursive: true });
+    const temporary = `${recordFile}.${process.pid}.tmp`;
+    await fs.writeFile(temporary, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+    await fs.rename(temporary, recordFile);
+    await write(settings);
+    return "done";
+  }
+  if (prior!.createdFile && isEmpty(base)) await removeInside(options.botDir, file);
+  else if (text !== null) await write(base);
+  await fs.rm(recordFile, { force: true });
+  return "done";
 }

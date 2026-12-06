@@ -44,6 +44,17 @@ const CLAUDE_DRIVER = "claudeAgent";
 const DEFAULT_INSTANCE = "claudeAgent";
 const CALL_TIMEOUT_MS = 15_000;
 
+const stateFileOf = (threebotHome: string) => path.join(threebotHome, "bin", "isolation-state.json");
+
+/** Whether the switch is on, read straight from the saved state: the gateway asks it each time it writes a bot's settings. */
+export function isolationEnabled(threebotHome: string): boolean {
+  try {
+    return JSON.parse(readFileSync(stateFileOf(threebotHome), "utf8")).enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 const failure = (message: string) => Object.assign(new Error(message), { status: 502 });
 
 function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
@@ -87,15 +98,18 @@ export function createIsolation({
   platform = process.platform,
   checkBwrap = bwrapStatus,
   claudeSearchPath,
+  onChange,
 }: {
   paths: IsolationPaths;
   rpc: () => Promise<Rpc>;
+  /** Runs after the switch went on or off: the gateway brings every bot's Claude settings in line with it. */
+  onChange?: () => Promise<void>;
   platform?: NodeJS.Platform;
   checkBwrap?: (platform: NodeJS.Platform) => BwrapStatus;
   claudeSearchPath?: string;
 }) {
   const binDir = path.join(paths.threebotHome, "bin");
-  const stateFile = path.join(binDir, "isolation-state.json");
+  const stateFile = stateFileOf(paths.threebotHome);
   const blank: State = { enabled: false, previous: {}, wrapper: null, claude: null, error: null };
 
   const readState = (): State => {
@@ -175,12 +189,12 @@ export function createIsolation({
       }
       return fail(state, error instanceof Error ? error.message : String(error));
     }
-    return status();
+    return settled();
   }
 
   async function disable(): Promise<IsolationStatus> {
     const state = readState();
-    if (!state.enabled) return status();
+    if (!state.enabled) return settled();
     try {
       const client = await rpc();
       const instances = await claudeInstances(client);
@@ -193,7 +207,7 @@ export function createIsolation({
     } catch (error) {
       return fail(state, error instanceof Error ? error.message : String(error));
     }
-    return status();
+    return settled();
   }
 
   /** At startup: keeps the wrapper in step with the plan and the Claude on this machine, without touching T3. */
@@ -205,6 +219,19 @@ export function createIsolation({
     const claude = resolveClaude({ configured: state.claude, searchPath: claudeSearchPath, home: paths.home });
     if (claude)
       installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+  }
+
+  /** After the switch moved: every bot's Claude settings follow it, and a failure there is the change's error. */
+  async function settled(): Promise<IsolationStatus> {
+    try {
+      await onChange?.();
+    } catch (error) {
+      return fail(
+        readState(),
+        `The bots' Claude settings didn't follow: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+    return status();
   }
 
   async function fail(state: State, message: string): Promise<IsolationStatus> {

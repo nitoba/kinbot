@@ -16,6 +16,7 @@ import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravity
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
+import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN } from "./fork-migrate.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -45,8 +46,9 @@ Usage: ${CLI_NAME} <command> [options]
                        --preview        Include preview releases
                        --yes            Don't ask before restarting
   rollback           Go back to the version before the last update.
-  service <install|uninstall|restart|status>
+  service <install|uninstall|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
+                       migrate moves a service on node to bun, and back to node if bun never answers.
   tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
   tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs a password.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
@@ -115,9 +117,9 @@ const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntim
 /** The runtime asked for by --runtime, then KINBOT_RUNTIME; undefined when neither is. Refuses an unknown or empty one. */ // fork
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
 /** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork
+const installedServiceFile = () => process.platform === "win32" ? windowsRunnerPath(spec()) : serviceFile(spec()); // fork: the unit, plist or .cmd
 function installedServiceRuntime() { // fork
-  const current = spec();
-  const file = process.platform === "win32" ? windowsRunnerPath(current) : serviceFile(current);
+  const file = installedServiceFile();
   try { return file ? runtimeInServiceFile(readFileSync(file, "utf8")) : undefined; } catch { return undefined; }
 }
 /** The spec to write: the runtime asked for, else the installed service's, else the default (Bun). */ // fork
@@ -129,7 +131,7 @@ function rememberRuntime() { // fork
 }
 
 /** The fields of the gateway's /api/health answer this file reads. */
-type Health = { ok?: boolean; version?: string };
+type Health = { ok?: boolean; version?: string; runtime?: string };
 async function health(port = portOf(), timeoutMs = 2000): Promise<Health | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
@@ -244,6 +246,7 @@ PORT=${port}
 async function serve() {
   process.env.THREEBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
+  try { considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }); } catch (error) { console.error("Could not look at moving the service to Bun:", error); } // fork: a service still on Node moves to Bun once (docs/design/BUN.md, slice 7)
   await import("./gateway.mts");
 }
 
@@ -426,8 +429,28 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "install") { const file = await installService(installSpec()); rememberRuntime(); return say(`Installed ${file}`); } // fork: --runtime / KINBOT_RUNTIME, and the choice is remembered
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
+  if (action === "migrate") return migrateCommand(); // fork
   if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
   fail(`Unknown service action: ${action}`);
+}
+
+/** Moves the installed service from Node to Bun, and back to Node when Bun never answers. The gateway starts this on its own, once; this runs it by hand. */ // fork
+async function migrateCommand() { // fork
+  if (!serviceSupported() || !serviceInstalled(spec())) fail(`No background service is installed. Run \`${CLI_NAME} up\`.`);
+  if (installedServiceRuntime() === "bun") return say("The service already runs on Bun.");
+  const bunSpec = () => {
+    const bun = findBun();
+    if (!bun) throw new Error("Bun wasn't found. Install it from https://bun.sh.");
+    if (!bunIsNewEnough(bun.version)) throw new Error(`Bun ${bun.version} is older than ${MIN_BUN.join(".")}. Run \`bun upgrade\`.`);
+    return serviceSpec({ cli: serviceCli(), home, runtime: "bun", bin: bun.path });
+  };
+  const result = await migrateService({
+    home, version: currentVersion(), bunSpec, nodeSpec: () => serviceSpec({ cli: serviceCli(), home, runtime: "node" }),
+    serviceFile: installedServiceFile(), apply: (next) => applyService(next), answers: (runtime, timeoutMs) => gatewayAnswers(portOf(), runtime, timeoutMs),
+    log: updateLogger(home), gatewayLog: path.join(home, "logs", "gateway.log"),
+  });
+  if (result === "done" && readRuntimeChoice(home)) writeRuntimeChoice(home, "bun");
+  if (result !== "done") process.exitCode = 1;
 }
 
 async function restartIfManaged() {

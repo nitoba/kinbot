@@ -168,7 +168,9 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     assert.ok(Number(new URL(url).port) > 0);
     // The URL is the port the gateway bound and printed, not one chosen beforehand and freed.
     assert.match(fixture.logs, new RegExp(`bot gateway on ${url.replaceAll('.', '\\.')} `));
-    assert.equal((await fixture.request('/api/health')).status, 200);
+    const health = await fixture.request('/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.body.runtime, process.versions.bun ? 'bun' : 'node'); // the move to Bun waits for the runtime to answer here
     const mcpFile = path.join(fixture.root, 'bots', 'alpha', '.mcp.json');
     for (let tries = 0; tries < 50 && !existsSync(mcpFile); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers.bot.url, `${url}/mcp/bot`);
@@ -1116,6 +1118,8 @@ test('release-notes scenario: the real gateway passes on the offered and the run
     assert.equal(body.current.version, body.version);
     assert.match(body.current.notes, /^## What's Changed\n\* Landing: show the GitHub star count by @RokaSwK/);
     assert.deepEqual([body.notice.kind, body.notice.version], ['updated', body.version]);
+    assert.equal(body.runtime, process.versions.bun ? 'bun' : 'node');
+    assert.equal(body.runtimeNote, null);
   } finally { await fixture.close(); }
 });
 

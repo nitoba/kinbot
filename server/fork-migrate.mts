@@ -1,0 +1,375 @@
+// Moving an installed service from Node to Bun, once (docs/design/BUN.md, slice 7).
+//
+// `kinbot update` runs the OLD code: it swaps `current` and restarts the service with the old unit, plist or
+// .cmd, which name Node. So the first start of a version with the flip is on Node, and it is that start which moves
+// the service. Two halves:
+//
+//  - `considerMigration` runs at `serve`, before the gateway starts. It only looks (service file, choice, state,
+//    Bun) and either records why it stays or records `trying` and starts the helper.
+//  - `migrateService` is the helper (`kinbot service migrate`). It runs outside the service (systemd-run on Linux,
+//    a detached process elsewhere), so it survives the restart it causes: writes the service for Bun, waits for the
+//    gateway to answer on Bun, and if it never does, writes Node back. Bun itself can't do that: a gateway that
+//    crashes at start can't put anything right.
+//
+// It tries once: `trying` is written before anything else, and nothing starts it again for the same version.
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
+import { detachedCommand } from "./fork-updater.mts";
+import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import { run } from "./release.mts";
+import { installService, restartService, type ServiceSpec, serviceSupported } from "./service.mts";
+
+/** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
+export const MIN_BUN = [1, 4, 4] as const;
+
+export type MigrationStatus = "trying" | "done" | "fell-back" | "no-bun" | "refused" | "chose-node" | "bundle";
+export type MigrationState = { status: MigrationStatus; at: string; version: string; note: string };
+
+/** THREEBOT_HOME/runtime-migration.json: what was last decided, so a start never decides it again. */
+export const migrationStateFile = (home: string) => path.join(home, "runtime-migration.json");
+
+export function readMigrationState(home: string): MigrationState | null {
+  try {
+    const state = JSON.parse(readFileSync(migrationStateFile(home), "utf8")) as Partial<MigrationState>;
+    return typeof state.status === "string" && typeof state.version === "string" ? (state as MigrationState) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeMigrationState(home: string, state: MigrationState): void {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(migrationStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** The statuses whose note someone may want to act on: Settings → Updates shows these. */
+const SHOWN: MigrationStatus[] = ["no-bun", "refused", "fell-back"];
+
+/** The sentence Settings → Updates shows about the runtime, or null when there is nothing to act on. */
+export function runtimeNote(home: string): string | null {
+  const state = readMigrationState(home);
+  return state && SHOWN.includes(state.status) ? state.note : null;
+}
+
+/** True when `version` (what `bun --version` prints) is at least MIN_BUN. A prerelease of the minimum is older than it. */
+export function bunIsNewEnough(version: string): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(version.trim());
+  if (!m) return false;
+  const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) if (parts[i] !== MIN_BUN[i]) return parts[i] > MIN_BUN[i];
+  return !m[4].startsWith("-");
+}
+
+const NOTES = {
+  trying: `Moving ${PRODUCT_NAME}'s background service from Node.js to Bun. It restarts once; if Bun doesn't answer, it goes back to Node.js.`,
+  done: `${PRODUCT_NAME} now runs on Bun.`,
+  chose: `${PRODUCT_NAME} stays on Node.js because you chose it. \`${CLI_NAME} service install --runtime bun\` moves it to Bun.`,
+  bundle: `This copy brings its own runtime with the app, so it moves to Bun with the next ${PRODUCT_NAME} for Windows you install.`,
+  noBun: `${PRODUCT_NAME} stays on Node.js: Bun wasn't found. Install it from https://bun.sh and restart ${PRODUCT_NAME} to move to Bun.`,
+  oldBun: (version: string) =>
+    `${PRODUCT_NAME} stays on Node.js: Bun ${version} is older than ${MIN_BUN.join(".")}. Run \`bun upgrade\` and restart ${PRODUCT_NAME} to move to Bun.`,
+};
+
+export type BunFound = { path: string; version: string };
+
+export type MigrationFacts = {
+  /** THREEBOT_SERVICE=1: the gateway was started by the service. */
+  underService: boolean;
+  /** The runtime this process runs on. */
+  runtime: RuntimeName;
+  platform: NodeJS.Platform;
+  /** KINBOT_RUNTIME (the environment, or THREEBOT_HOME/.env and runtime-choice through it), when it names a runtime. */
+  explicit?: RuntimeName;
+  /** Windows: this gateway runs from a bundle's `runtime\` folder, beside Threebot.exe. */
+  bundled: boolean;
+  /** What the installed unit, plist or .cmd says; null when there is none. */
+  serviceText: string | null;
+  state: MigrationState | null;
+  /** This version of Kinbot. */
+  version: string;
+  /** The `bun` found on PATH or in ~/.bun, or null. */
+  bun: BunFound | null;
+};
+
+export type Decision = { action: "migrate"; bun: string } | { action: "stay"; status?: MigrationStatus; note?: string };
+
+const stay = (status?: MigrationStatus, note?: string): Decision => ({ action: "stay", status, note });
+
+/** Tried already: it worked, or it started for this version. A version that fell back is tried again on the next one. */
+const tried = (state: MigrationState | null, version: string) =>
+  state?.status === "done" ||
+  ((state?.status === "trying" || state?.status === "fell-back") && state.version === version);
+
+/**
+ * What a start of the gateway on Node does about moving to Bun. The rows, in order:
+ *
+ *   not under the service, or already on Bun, or no service on this OS      stay, say nothing
+ *   KINBOT_RUNTIME=node (env, .env or runtime-choice)                       stay: chose Node
+ *   Windows, running from a bundle                                          stay: the bundle carries its runtime
+ *   no service file, or one that doesn't run Node                           stay, say nothing
+ *   tried already (done, or trying/fell back on this version)               stay, say nothing new
+ *   no Bun, or one older than MIN_BUN                                       stay on Node, say why; look again next start
+ *   otherwise                                                               move
+ */
+export function decideMigration(f: MigrationFacts): Decision {
+  if (!f.underService || f.runtime !== "node" || !serviceSupported(f.platform)) return stay();
+  if (f.explicit === "node") return stay("chose-node", NOTES.chose);
+  if (f.bundled) return stay("bundle", NOTES.bundle);
+  if (f.serviceText === null || runtimeInServiceFile(f.serviceText) !== "node") return stay();
+  if (tried(f.state, f.version)) return stay();
+  if (!f.bun) return stay("no-bun", NOTES.noBun);
+  if (!bunIsNewEnough(f.bun.version)) return stay("no-bun", NOTES.oldBun(f.bun.version));
+  return { action: "migrate", bun: f.bun.path };
+}
+
+/** A gateway run from `<app>\runtime\node.exe` with `<app>\Threebot.exe` beside the folder is the Windows bundle's. */
+export function isBundledRuntime(
+  execPath: string,
+  platform: NodeJS.Platform,
+  exists: (file: string) => boolean = existsSync,
+): boolean {
+  if (platform !== "win32") return false;
+  const dir = path.win32.dirname(execPath);
+  return (
+    path.win32.basename(dir).toLowerCase() === "runtime" &&
+    exists(path.win32.join(path.win32.dirname(dir), "Threebot.exe"))
+  );
+}
+
+/** The command that starts the helper: this CLI's `service migrate`, on the runtime running now, outside the service on Linux. */
+export function migrationCommand(
+  cli: string,
+  {
+    env = process.env,
+    platform = process.platform,
+    execPath = process.execPath,
+  }: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; execPath?: string } = {},
+): string[] {
+  const keys = ["PATH", "HOME", "THREEBOT_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL"];
+  return detachedCommand([execPath, cli, "service", "migrate"], { env, platform, keys });
+}
+
+export type ConsiderDeps = {
+  home: string;
+  version: string;
+  /** The unit, plist or .cmd, or null where there is no service. */
+  serviceFile: string | null;
+  /** The CLI the helper runs. */
+  cli: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  runtime?: RuntimeName;
+  execPath?: string;
+  readText?: (file: string) => string | null;
+  exists?: (file: string) => boolean;
+  findBun?: () => BunFound | null;
+  now?: () => Date;
+  /** One line for gateway.log and logs/update.log. */
+  log?: (line: string) => void;
+  /** Starts the helper. */
+  start?: (command: string[]) => void;
+};
+
+/** The `bun` Kinbot would use, with the version it prints; null when there is none or it can't run. */
+export function findBun(): BunFound | null {
+  try {
+    const bin = stableRuntime("bun");
+    const version = execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return { path: bin, version };
+  } catch {
+    return null;
+  }
+}
+
+const readTextOrNull = (file: string) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+const explicitRuntime = (env: NodeJS.ProcessEnv): RuntimeName | undefined => {
+  const value = env[RUNTIME_ENV]?.trim().toLowerCase();
+  return value === "node" || value === "bun" ? value : undefined;
+};
+
+function detach(command: string[]): void {
+  const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", windowsHide: true });
+  child.on("error", () => {}); // a helper that can't start leaves `trying` behind; the gateway keeps running on Node
+  child.unref();
+}
+
+/**
+ * Called when the gateway starts. Never throws into the start: whatever goes wrong here leaves Kinbot on Node.
+ * Writes down what it decided (once per status) and starts the helper only after `trying` is on disk.
+ */
+export function considerMigration(deps: ConsiderDeps): Decision {
+  const env = deps.env ?? process.env;
+  const platform = deps.platform ?? process.platform;
+  const execPath = deps.execPath ?? process.execPath;
+  const now = deps.now ?? (() => new Date());
+  const log = deps.log ?? (() => {});
+  const state = readMigrationState(deps.home);
+  const decision = decideMigration({
+    underService: env.THREEBOT_SERVICE === "1",
+    runtime: deps.runtime ?? currentRuntime(),
+    platform,
+    explicit: explicitRuntime(env),
+    bundled: isBundledRuntime(execPath, platform, deps.exists),
+    serviceText: deps.serviceFile ? (deps.readText ?? readTextOrNull)(deps.serviceFile) : null,
+    state,
+    version: deps.version,
+    bun: (deps.findBun ?? findBun)(),
+  });
+  const record = (status: MigrationStatus, note: string) => {
+    writeMigrationState(deps.home, { status, at: now().toISOString(), version: deps.version, note });
+    log(note);
+  };
+  if (decision.action === "stay") {
+    if (decision.status && decision.note && state?.status !== decision.status) record(decision.status, decision.note);
+    return decision;
+  }
+  try {
+    record("trying", NOTES.trying); // before the helper starts, so a start that fails can never start it twice
+  } catch {
+    return stay(); // can't write down that it tried, so it doesn't try
+  }
+  (deps.start ?? detach)(migrationCommand(deps.cli, { env, platform, execPath }));
+  return decision;
+}
+
+export type MigrateDeps = {
+  home: string;
+  version: string;
+  /** The service as it would be written for each runtime. Throws when the runtime can't be found. */
+  bunSpec: () => ServiceSpec;
+  nodeSpec: () => ServiceSpec;
+  /** The installed unit, plist or .cmd, which a copy is kept of. */
+  serviceFile: string | null;
+  /** Writes the service file and restarts the service on it. */
+  apply: (spec: ServiceSpec) => Promise<unknown>;
+  /** True once the gateway answers /api/health on that runtime, within the time. */
+  answers: (runtime: RuntimeName, timeoutMs: number) => Promise<boolean>;
+  log: (line: string) => void;
+  gatewayLog: string;
+  now?: () => Date;
+  timeoutMs?: { bun: number; node: number };
+};
+
+export type MigrateResult = "done" | "fell-back" | "refused";
+
+/** The helper. Leaves Bun running, or Node written back; either way it records which. */
+export async function migrateService(d: MigrateDeps): Promise<MigrateResult> {
+  const now = d.now ?? (() => new Date());
+  const timeouts = d.timeoutMs ?? { bun: 90_000, node: 60_000 };
+  const record = (status: MigrationStatus, note: string) => {
+    writeMigrationState(d.home, { status, at: now().toISOString(), version: d.version, note });
+    d.log(note);
+  };
+  let bun: ServiceSpec, node: ServiceSpec;
+  try {
+    bun = d.bunSpec();
+  } catch (error) {
+    record("no-bun", `${PRODUCT_NAME} stays on Node.js: ${error instanceof Error ? error.message : String(error)}`);
+    return "refused";
+  }
+  try {
+    node = d.nodeSpec(); // the way back has to exist before anything is written
+  } catch (error) {
+    record(
+      "refused",
+      `${PRODUCT_NAME} stays on Node.js: it can't move to Bun without a Node.js to go back to (${error instanceof Error ? error.message : String(error)}).`,
+    );
+    return "refused";
+  }
+  record("trying", NOTES.trying);
+  let backup = "";
+  if (d.serviceFile && existsSync(d.serviceFile)) {
+    backup = `${d.serviceFile}.node-backup`;
+    try {
+      copyFileSync(d.serviceFile, backup);
+    } catch {
+      backup = "";
+    }
+  }
+  let failure = "";
+  try {
+    await d.apply(bun);
+  } catch (error) {
+    failure = `couldn't write the service for Bun (${error instanceof Error ? error.message : String(error)})`;
+  }
+  if (!failure && !(await d.answers("bun", timeouts.bun))) failure = "Bun didn't answer";
+  if (!failure) {
+    record("done", NOTES.done);
+    return "done";
+  }
+  d.log(`${failure}; going back to Node.js`);
+  let restored = true;
+  try {
+    await d.apply(node);
+    restored = await d.answers("node", timeouts.node);
+  } catch (error) {
+    d.log(`Couldn't put Node.js back: ${error instanceof Error ? error.message : String(error)}`);
+    restored = false;
+  }
+  record(
+    "fell-back",
+    restored
+      ? `${failure}, so ${PRODUCT_NAME} went back to Node.js. Logs: ${d.gatewayLog}. It tries Bun again with the next version; \`${CLI_NAME} service install --runtime bun\` tries now.${backup ? ` Your earlier service file is at ${backup}.` : ""}`
+      : `${failure}, and ${PRODUCT_NAME} isn't answering on Node.js either. Logs: ${d.gatewayLog}. \`${CLI_NAME} service install --runtime node\` writes the service for Node.js again.${backup ? ` Your earlier service file is at ${backup}.` : ""}`,
+  );
+  return "fell-back";
+}
+
+/**
+ * Writes the service for `spec` and has the service running on it. Linux needs the restart: `enable --now` leaves a
+ * unit that is already running alone. macOS boots the old job out and the new one in; Windows stops and starts.
+ */
+export async function applyService(
+  spec: ServiceSpec,
+  options: { platform?: NodeJS.Platform; exec?: typeof run } = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  await installService(spec, { ...options, platform });
+  if (platform === "linux") await restartService(spec, { ...options, platform });
+}
+
+/** Polls /api/health until it says the gateway is on `runtime`, or the time is up. */
+export async function gatewayAnswers(
+  port: number,
+  runtime: RuntimeName,
+  timeoutMs: number,
+  {
+    fetchHealth = defaultFetch,
+    sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    now = Date.now,
+  }: {
+    fetchHealth?: (port: number) => Promise<{ ok?: boolean; runtime?: string } | null>;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+  } = {},
+): Promise<boolean> {
+  const end = now() + timeoutMs;
+  for (;;) {
+    const health = await fetchHealth(port);
+    if (health?.ok && health.runtime === runtime) return true;
+    if (now() >= end) return false;
+    await sleep(1000);
+  }
+}
+
+async function defaultFetch(port: number): Promise<{ ok?: boolean; runtime?: string } | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}

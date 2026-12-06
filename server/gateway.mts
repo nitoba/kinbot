@@ -104,6 +104,7 @@ import { createAccessLevelStore, createAccessReconciler, createReconnector, crea
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
+import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -1666,7 +1667,7 @@ const server = http.createServer(async (req, res) => {
     if (landingAsset && !existsSync(path.join(cfg.staticDir, p))) return send(res, 404, "not found");
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
     // The updater and `threebot up` wait on this; it only says the gateway is up and its version.
-    if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, ...(secondaryProfile ? { profile: profileId } : {}) });
+    if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
     if (publicPortClosed(req)) {
       if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
@@ -1812,7 +1813,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", ...updates, ...(await autoUpdate.status()) });
+      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7)
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);

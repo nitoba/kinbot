@@ -432,7 +432,12 @@ test("a service installed with nothing chosen runs the default, Bun, and records
   const m = machine();
   const result = await kinbot(["service", "install"], m.env);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(readFileSync(m.unit, "utf8"), new RegExp(`^ExecStart=${path.join(m.bin, "bun")} --no-env-file `, "m"));
+  const wanted = stableRuntime("bun", { pathEnv: m.env.PATH }); // the fake bun under Node; this very bun when the CLI runs on it
+  assert.ok(
+    readFileSync(m.unit, "utf8")
+      .split("\n")
+      .some((line) => line.startsWith(`ExecStart=${wanted} --no-env-file `)),
+  );
   assert.equal(existsSync(path.join(m.home, "runtime-choice")), false);
 });
 

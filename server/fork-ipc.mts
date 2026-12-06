@@ -133,7 +133,9 @@ export function openChannelToParent(
   delete env[CHANNEL_ENV];
   try {
     const stat = fstatSync(fd);
-    if (!stat.isSocket() && !stat.isFIFO()) return undefined;
+    // Windows doesn't report an inherited pipe as a socket or FIFO the way POSIX does; there the marker is the proof,
+    // and an open descriptor is enough.
+    if (process.platform !== "win32" && !stat.isSocket() && !stat.isFIFO()) return undefined;
   } catch {
     return undefined;
   }

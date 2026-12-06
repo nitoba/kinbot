@@ -72,6 +72,7 @@ const bundle = await buildOnce({
              export { Shell } from ${JSON.stringify(`${src}App.tsx`)};
              export { useApp, forgetDeviceCopy } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+             export { useHomeBox } from ${JSON.stringify(`${src}lib/fork/homeBox.ts`)};
              export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`
           : undefined,
       transform: (code, id) =>
@@ -93,6 +94,7 @@ const {
   useApp,
   forgetDeviceCopy,
   t3,
+  useHomeBox,
   botColor,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
@@ -171,6 +173,7 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   creations = [];
   dispatched = [];
+  useHomeBox.setState({ text: "", files: [] });
   t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
   t3.call = async (tag: string) => {
     if (tag === "orchestration.getThreadProjection") return { thread: null };
@@ -595,6 +598,88 @@ test("leaving Home before the chat is made leaves the user there and offers the 
   assert.equal(link?.label, "Open");
   await act(async () => link.open());
   assert.deepEqual([useApp.getState().selected, useApp.getState().selectedThreadId], ["atlas", creations[0].threadId]);
+});
+
+// Each chat creation waits for the test: `fail()` or `make()` ends the latest one.
+const slowCreation = () => {
+  const create = globalThis.fetch;
+  const pending: { fail?: () => void; make?: () => void } = {};
+  globalThis.fetch = async (url: string, init: RequestInit = {}) => {
+    if (!url.endsWith("/chats")) return create(url, init);
+    const outcome = await new Promise<boolean>((resolve) => {
+      pending.fail = () => resolve(false);
+      pending.make = () => resolve(true);
+    });
+    return outcome ? create(url, init) : Response.json({ error: "T3 did not answer thread.create" }, { status: 502 });
+  };
+  const end = (how: "fail" | "make") =>
+    act(async () => {
+      pending[how]!();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  return { fail: () => end("fail"), make: () => end("make") };
+};
+const attachments = () => page().querySelector('[aria-label="Attachments"]')?.textContent ?? "";
+
+test("a chat that can't be made after the user left Home keeps the words and files for their return", async () => {
+  const creation = slowCreation();
+  await render();
+  await attach("notes.txt");
+  await typeInto(box(), "Plan the trip");
+  await send();
+  await update({ page: "work" });
+  await creation.fail();
+  assert.match(useApp.getState().toast, /T3 did not answer thread\.create/);
+  assert.equal(useApp.getState().page, "work", "the user stays where they went");
+
+  await update({ page: "home" });
+  assert.equal(box().value, "Plan the trip");
+  assert.match(attachments(), /notes\.txt/);
+  assert.equal(creations.length, 0, "no chat exists");
+});
+
+test("words edited after a failed creation are still there after leaving Home and coming back", async () => {
+  const creation = slowCreation();
+  await render();
+  await typeInto(box(), "Plan the trip");
+  await send();
+  await update({ page: "work" });
+  await creation.fail();
+  await update({ page: "home" });
+  await typeInto(box(), "Plan the trip to Lisbon");
+  await update({ page: "work" });
+  await update({ page: "home" });
+  assert.equal(box().value, "Plan the trip to Lisbon");
+});
+
+test("a send that succeeds empties the box, also when the user left Home before it finished", async () => {
+  uploads();
+  const creation = slowCreation();
+  await render();
+  await attach("notes.txt");
+  await typeInto(box(), "Plan the trip");
+  await send();
+  await update({ page: "work" });
+  await creation.fail();
+  await update({ page: "home" });
+
+  await send();
+  await update({ page: "work" });
+  await creation.make();
+  assert.equal(creations.length, 1);
+  assert.equal(messages().length, 1, "the message went out");
+  await update({ page: "home" });
+  assert.equal(box().value, "");
+  assert.ok(!page().querySelector('[aria-label="Attachments"]'), "no file is left on Home");
+});
+
+test("signing out empties the Home box", async () => {
+  await render();
+  await attach("notes.txt");
+  await typeInto(box(), "Plan the trip");
+  await act(async () => forgetDeviceCopy());
+  assert.equal(box().value, "");
+  assert.ok(!page().querySelector('[aria-label="Attachments"]'), "no file is left on Home");
 });
 
 test("all calm: nothing waits and nothing runs", async () => {

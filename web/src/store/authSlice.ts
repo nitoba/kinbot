@@ -1,6 +1,7 @@
 import { api } from "../lib/api";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
+import { clearHomeBox } from "../lib/fork/homeBox"; // fork
 import { allT3Clients, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
 import type { Bot, Machine, Provider } from "../lib/types";
@@ -259,6 +260,7 @@ function stopSaving() {
   stopCacheWrites();
   clearOutbox();
   resetAssetCopies();
+  clearHomeBox(); // fork: the Home box's words and files
 }
 
 export async function loadVault() {

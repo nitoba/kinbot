@@ -5,21 +5,19 @@ import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import { askBot } from "../../lib/fork/homeActions";
+import { setHomeFiles, setHomeText, useHomeBox } from "../../lib/fork/homeBox";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
 import { toast } from "../../store";
 import { Spinner } from "../ui";
 import { Face } from "./HomeParts";
 
-type Chip = { key: string; file: File };
-
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
-  const [text, setText] = useState("");
+  // The words and files live outside the box, so leaving Home while a chat is being made loses neither.
+  const { text, files: chips } = useHomeBox();
   const [picked, setPicked] = useState<string | null>(null);
   const [menu, setMenu] = useState<"bots" | null>(null);
   const [mention, setMention] = useState(0);
-  // The files stay here as files: the new chat's draft uploads them, so Home holds nothing to release.
-  const [chips, setChips] = useState<Chip[]>([]);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -47,36 +45,29 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
     setPicked(next.slug);
     setMenu(null);
     // A mention being typed becomes the whole name; one already finished is swapped for the new bot's.
-    setText((was) =>
-      mentionMatches(was, bots)
-        ? `@${next.name} `
-        : parseAsk(was, bots).bot
-          ? `@${next.name} ${parseAsk(was, bots).message}`
-          : was,
-    );
+    setHomeText(mentionMatches(text, bots) ? `@${next.name} ` : parsed.bot ? `@${next.name} ${parsed.message}` : text);
     input.current?.focus();
   };
 
   const attach = (list: FileList | null) => {
     const picks = [...(list ?? [])];
     if (files.current) files.current.value = "";
-    setChips((was) => [...was, ...picks.map((file) => ({ key: `${file.name}:${file.size}:${Math.random()}`, file }))]);
+    // The files stay files: the new chat's draft uploads them, so Home holds nothing to release.
+    setHomeFiles([...chips, ...picks.map((file) => ({ key: `${file.name}:${file.size}:${Math.random()}`, file }))]);
   };
 
   const send = async () => {
     if (!canSend || !bot) return;
     setBusy(true);
     try {
+      // Once the chat exists the message is its own, and askBot empties the box.
       await askBot(
         bot,
         parsed.message,
         chips.map((chip) => chip.file),
       );
-      // The message is the new chat's now.
-      setText("");
-      setChips([]);
     } catch (error) {
-      // No chat was made: the words and files stay here for another try.
+      // No chat was made: the words and files stay in the box for another try, even if the user has left Home.
       toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
     } finally {
       setBusy(false);
@@ -116,7 +107,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           value={text}
           disabled={asking.length === 0}
           onChange={(event) => {
-            setText(event.target.value);
+            setHomeText(event.target.value);
             setMention(0);
           }}
           onKeyDown={onKey}
@@ -135,7 +126,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
                 <button
                   type="button"
                   aria-label={`Remove ${chip.file.name}`}
-                  onClick={() => setChips((was) => was.filter((other) => other.key !== chip.key))}
+                  onClick={() => setHomeFiles(chips.filter((other) => other.key !== chip.key))}
                   className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
                 >
                   <X size={12} aria-hidden="true" />
@@ -164,7 +155,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             title="Mention a bot"
             disabled={asking.length === 0}
             onClick={() => {
-              setText((was) => (was.trimStart().startsWith("@") ? was : `@${was}`));
+              setHomeText(text.trimStart().startsWith("@") ? text : `@${text}`);
               input.current?.focus();
             }}
             className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"

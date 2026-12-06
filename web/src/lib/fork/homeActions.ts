@@ -6,10 +6,11 @@ import { chatDraft } from "../chatDrafts";
 import type { Bot } from "../types";
 import { makeChat, renameChat } from "./chatActions";
 import { titleFromMessage } from "./chats";
+import { clearHomeBox } from "./homeBox";
 
 /**
  * Starts a chat with the bot whose first message is `text` with `files`. Resolves once the chat exists, with its id;
- * rejects, having made nothing, when it can't be created. The chat opens if the user is still on Home; anywhere else a
+ * rejects, having made nothing, when it can't be created, leaving the Home box as it was. The chat opens if the user is still on Home; anywhere else a
  * toast offers it.
  */
 export async function askBot(bot: Bot, text: string, files: File[] = []) {
@@ -17,6 +18,7 @@ export async function askBot(bot: Bot, text: string, files: File[] = []) {
   const draft = chatDraft(bot, threadId);
   draft.setText(text);
   const uploads = draft.addFiles(files);
+  clearHomeBox();
   if (useApp.getState().page === "home") selectThread(bot, threadId);
   else toast(`Started a chat with ${bot.name}.`, { href: "#", label: "Open", open: () => selectThread(bot, threadId) });
   void (async () => {

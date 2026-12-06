@@ -152,9 +152,19 @@ export function foldHits(matches: readonly MessageMatch[]): ChatHit[] {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const failure = (error: unknown) => (error instanceof Error && error.message ? error.message : "Search unavailable");
 
-/** The threads whose user messages are a room's framed prompts, from the room list (`RoomSummary.threadIds`). */
-export function roomThreadsOf(rooms: Readonly<Record<string, { threadIds?: string[] }>>): ReadonlySet<string> {
-  return new Set(Object.values(rooms).flatMap((room) => room.threadIds ?? []));
+/**
+ * The threads whose user messages are a room's framed prompts, from the room list: `RoomSummary.threadIds`, plus the
+ * current members' threads, which a summary patch can update before `threadIds` is fetched again.
+ */
+export function roomThreadsOf(
+  rooms: Readonly<Record<string, { threadIds?: string[]; members?: readonly { threadId: string | null }[] }>>,
+): ReadonlySet<string> {
+  return new Set(
+    Object.values(rooms).flatMap((room) => [
+      ...(room.threadIds ?? []),
+      ...(room.members ?? []).flatMap((member) => (member.threadId ? [member.threadId] : [])),
+    ]),
+  );
 }
 
 /**

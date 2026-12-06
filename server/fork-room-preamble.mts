@@ -55,10 +55,11 @@ const PIECES = [
   FILES_ONLY,
 ].flatMap((line) => line.split(SLOT));
 const WORDING = PIECES.join(SLOT);
-/** This much of the frame's wording in a row is never the person's words. */
-const EVIDENCE = 16;
-/** A piece of the frame's wording a window starts with, cut short by the window: at least this long. */
-const EDGE = 5;
+/**
+ * This much of the frame's wording in a row is never the person's words. A window that falls in the frame holds far
+ * more than this (it is up to 238 characters of it); a person who writes "in a room with the user" (23) stays found.
+ */
+const EVIDENCE = 32;
 /** "The user's message:", and what is left of it when a window starts on one of its words. */
 const MARKERS = USER_MESSAGE.split(" ").map((_, index, words) => words.slice(index).join(" "));
 
@@ -86,23 +87,46 @@ function turnStart(text: string, cutEnd: boolean) {
   if (!cutEnd) return -1;
   for (let length = TURN.length - 1; length > 0; length--) {
     const piece = TURN.slice(0, length);
-    if (text === piece || text.endsWith(` ${piece}`)) return text.length - length;
+    // A cut "It's your turn" follows the person's words: never the whole text right after "The user's message:".
+    if (text.endsWith(` ${piece}`)) return text.length - length;
   }
   return -1;
 }
 
-/** Text of the frame before the person's words: its wording, its history, or a piece the window cut. */
-function framed(text: string, cutStart: boolean) {
+/**
+ * The window holds the frame, not the person's words: a long run of the frame's wording, the room's history, a cut
+ * label, or a window cut at both ends between two frame lines (whatever sits between them is a room description).
+ * A window that merely starts on words that end a frame line ("…to add. Next week…") is the person's: dropping it
+ * would lose a real hit.
+ */
+function framed(text: string, cutStart: boolean, cutEnd: boolean) {
   for (let at = 0; at + EVIDENCE <= text.length; at++) if (WORDING.includes(text.slice(at, at + EVIDENCE))) return true;
-  return text.includes(RECENT_ROOM) || (cutStart && PIECES.some((piece) => endsAt(text, piece)));
+  if (text.includes(RECENT_ROOM)) return true;
+  if (cutStart && LABELS.some((label) => startsWithEndOf(text, label))) return true;
+  return (
+    cutStart &&
+    cutEnd &&
+    LINES.some((line) => startsWithEndOf(text, line)) &&
+    LINES.some((line) => endsWithStartOf(text, line))
+  );
 }
 
-/** `text` starts with the end of `piece`, cut at a word, and that end is at least EDGE long. */
-function endsAt(text: string, piece: string) {
-  for (let from = 1; piece.length - from >= EDGE; from++) {
-    const rest = piece.slice(from);
+const LINES = PIECES.map((piece) => piece.trim()).filter((piece) => piece.length >= 5);
+/** The frame's labels ("Recent room:", "The user attached:"): a window cut inside one is the frame, not prose. */
+const LABELS = LINES.filter((piece) => piece.endsWith(":") && piece.length > 6);
+
+/** `text` starts with the end of `line` (at least 5 characters of it), followed by a space or nothing. */
+function startsWithEndOf(text: string, line: string) {
+  for (let from = 1; line.length - from >= 5; from++) {
+    const rest = line.slice(from);
     if (text === rest || text.startsWith(`${rest} `)) return true;
   }
+  return false;
+}
+
+/** `text` ends with the start of `line` (at least 5 characters of it), after a space. */
+function endsWithStartOf(text: string, line: string) {
+  for (let length = line.length - 1; length >= 5; length--) if (text.endsWith(` ${line.slice(0, length)}`)) return true;
   return false;
 }
 
@@ -126,6 +150,8 @@ export function roomSnippetWords(snippet: string): string {
   if (cut) return until(text.slice(cut.length).trim());
   // Otherwise the window started after it, in the words, or holds the frame alone: its wording, history, files.
   const body = until(text);
-  if (!body || framed(body, cutStart) || (cutStart && FILES_ONLY.endsWith(body))) return "";
+  const open = body.endsWith("…");
+  if (!body || framed(open ? body.slice(0, -1) : body, cutStart, open) || (cutStart && FILES_ONLY.endsWith(body)))
+    return "";
   return `${cutStart ? "…" : ""}${body}`;
 }

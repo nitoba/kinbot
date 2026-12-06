@@ -149,6 +149,14 @@ const mergedCall: SearchCall = async (tag, payload) => {
   };
 };
 
+test("a room's threads include its current members even before its thread list is fetched again", () => {
+  const rooms = {
+    a: { threadIds: ["old"], members: [{ threadId: "new" }, { threadId: null }] },
+    b: { members: [{ threadId: "joined" }] },
+  };
+  assert.deepEqual([...roomThreadsOf(rooms)].sort(), ["joined", "new", "old"]);
+});
+
 test("files come from names and contents, merged by path, and one failing bot doesn't hide the others", async () => {
   const { files, failures } = await searchFiles(mergedCall, [bot("atlas"), bot("dev"), bot("saude")], "pool");
   assert.deepEqual(files.map((f) => [f.botSlug, f.path, f.line?.number ?? null, f.line?.text ?? null]).toSorted(), [

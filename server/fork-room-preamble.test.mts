@@ -95,7 +95,14 @@ const long =
   "Back up the db tonight, then check every pool on the second server, ".repeat(6) + "and ping me when it is done.";
 
 test("a search snippet from anywhere in a room member's message shows the person's words, or nothing", () => {
-  for (const said of [words, long]) {
+  // Words that end like a line of the frame ("to add.", "here.", "message.") or quote it stay found (review, 2026-12-06).
+  const echoes = [
+    "We shipped it. Nothing else to add. Next week we migrate billing.",
+    "I'll be over there. Otherwise answer here. Ping me when the deploy is done.",
+    "Read my last message. Then restart the worker please.",
+    "Please keep it short and in a room with the user only.",
+  ];
+  for (const said of [words, long, ...echoes]) {
     for (const variant of variants) {
       // Spacing collapsed up front, so a window's offsets are the snippet's.
       const framed = prompt(said, variant).replace(/\s+/g, " ");

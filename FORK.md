@@ -33,7 +33,7 @@ Lockfiles are `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's
 
 ## Runtime
 
-The gateway runs on Node. Threebot's fixture tests run it under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/fork-sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Node by default), in `server/fork-runtime.mts`.
+The gateway runs on Node. Threebot's fixture tests run it under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/fork-sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Node by default), in `server/fork-runtime.mts`. The installers take the same choice (`install.sh --runtime bun`, or `KINBOT_RUNTIME` in both) and write the `kinbot` wrapper for it; the updater relaunches on the runtime that runs the gateway (`server/fork-updater.mts`).
 
 ## Versions
 

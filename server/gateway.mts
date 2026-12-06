@@ -104,6 +104,7 @@ import { createAccessLevelStore, createAccessReconciler, createReconnector, crea
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
+import { listenOnHeld } from "./fork-listen.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -2279,7 +2280,7 @@ const onListening = () => {
     try { writeFileSync(pidFile, String(process.pid)); } catch { /* best effort */ }
   }
 };
-if (anyPort) server.listen(anyPort, onListening);
+if (anyPort) listenOnHeld(server, anyPort, onListening); // fork: Bun can't hand a net listener to an HTTP server
 else server.listen(cfg.port, cfg.host, onListening);
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));

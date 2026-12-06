@@ -45,3 +45,20 @@ test("every interactive element eases between states, at zero specificity, and r
     assert.match(reduced[1], new RegExp(`${token}: 0s`), token);
   }
 });
+
+test("pressed: primary 80 % of the fill (hover 90 %), tinted pieces darker, a subtle scale that never moves layout", () => {
+  assert.match(rule(motion, /\):hover$/), /opacity: 0\.9/);
+  const pressed = rule(motion, /\[data-pill="primary"\][^{]*\):active$/);
+  assert.match(pressed, /opacity: 0\.8/);
+  const tint = rule(motion, /hover:bg-hover.*:active/);
+  assert.match(tint, /background-color: var\(--bg-press\)/);
+  const press = rule(motion, /^:where\(button, \[role="button"\].*:active/);
+  assert.match(press, /scale: 0\.98/);
+  assert.doesNotMatch(press, /\b(width|height|margin|padding|top|left)\b/);
+  assert.match(
+    motion.replace(/\s+/g, " "),
+    /:not\(:disabled, \[aria-disabled="true"\], \[aria-busy="true"\]/,
+    "never on disabled or loading",
+  );
+});
+

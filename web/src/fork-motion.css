@@ -56,3 +56,42 @@
   transition-timing-function: ease-out;
 }
 
+/* ---- 2. Pressed (Guide · Interaction rules). ---- */
+/* What counts as "not interactive right now": disabled, loading. They never react to the pointer. */
+/* Primary: hover 90 % of the fill (the components already ask for it), pressed 80 %. The fill is the colour of a
+ * Pill, a bot-coloured button or a danger button; opacity is how Threebot's Pill already does hover. */
+:where(
+    [data-pill="primary"],
+    [data-pill="danger"],
+    button[class~="bg-bot"],
+    a[class~="bg-bot"],
+    button[class~="bg-accent"]
+  ):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
+  opacity: 0.9;
+}
+:where(
+    [data-pill="primary"],
+    [data-pill="danger"],
+    button[class~="bg-bot"],
+    a[class~="bg-bot"],
+    button[class~="bg-accent"]
+  ):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
+  opacity: 0.8;
+}
+
+/* Bordered and borderless pieces (rows, rail items, icon buttons, ghost and soft pills): pressed is a darker tint.
+ * They are the ones that already tint on hover, so that is the hook. */
+:where([class*="hover:bg-hover"], [class*="hover:bg-active"]):where(
+  :active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])
+) {
+  background-color: var(--bg-press);
+}
+
+/* A subtle press on controls and faces, so they feel pushed. `scale` leaves every box where it is. Full-width rows
+ * keep the tint alone: two percent of a 264 px row would be a visible shrink. */
+:where(button, [role="button"], [role="tab"], [role="switch"], [role="option"]):where(
+  :active:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [class~="w-full"])
+) {
+  scale: 0.98;
+}
+

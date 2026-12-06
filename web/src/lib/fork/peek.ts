@@ -8,7 +8,7 @@ import {
   parseAccessLevel,
 } from "../../../../shared/access-level.mts";
 import type { Bot, ModelSelection, Provider, ThreadShell, TurnItem } from "../types.ts";
-import { requestQuestions } from "../runtimeRequests.ts";
+import { requestQuestions, type Question } from "../runtimeRequests.ts";
 import { botChats, type ChatThread } from "./chats.ts";
 import { modelChip } from "./chatStatus.ts";
 import { requestInfo, requestKindOf, sameRequest } from "./needsYou.ts";
@@ -45,8 +45,16 @@ export type PeekAsk = {
   kind: "question" | "approval";
   /** The question, or what the bot wants to do, once its thread is loaded. */
   title: string | null;
-  /** The answers the card can send itself: one single-choice question with a few short options. */
-  quick: { questionId: string; options: { label: string; value: string }[] } | null;
+  /**
+   * The answers the card can send itself: one single-choice question with a few short options. `itemId` and
+   * `questions` name the question's draft (lib/questionDrafts.ts), the one the chat's own card sends through.
+   */
+  quick: {
+    itemId: string;
+    questions: Question[];
+    questionId: string;
+    options: { label: string; value: string }[];
+  } | null;
   /** How many requests are waiting across the bot's chats. */
   count: number;
 };
@@ -76,6 +84,7 @@ export function peekAsk(
     const questions = item ? requestQuestions(item.questions) : [];
     const [only] = questions;
     if (
+      item &&
       questions.length === 1 &&
       !only.multiSelect &&
       only.options.length > 0 &&
@@ -83,6 +92,8 @@ export function peekAsk(
       only.options.every((option) => option.label.length <= MAX_QUICK_LABEL)
     )
       quick = {
+        itemId: item.id,
+        questions,
         questionId: only.id,
         options: only.options.map((option) => ({ label: option.label, value: option.value ?? option.label })),
       };

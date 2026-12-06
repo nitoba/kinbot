@@ -24,6 +24,8 @@ const env = await forkEnv<{
     elapsed: (ms: number) => string;
   };
   WorkRows: { Provider: unknown };
+  t3: { call: unknown; dispatch: unknown; stream: unknown };
+  questionDraft: (identity: object, questions: unknown[]) => { getSnapshot: () => { response: string } };
   roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
   useApp: Store;
 }>(
@@ -40,6 +42,8 @@ const env = await forkEnv<{
              import * as peek from ${path("lib/fork/peek.ts")};
              export { peek };
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
+             export { t3 } from ${path("lib/t3.ts")};
+             export { questionDraft } from ${path("lib/questionDrafts.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
@@ -261,7 +265,8 @@ test("the header's + also starts a new bot", async () => {
 
 // ---- navigation, rooms, brand and footer ----
 
-const workRow = (id: string, group: string) => ({
+/** A Work row with real facts: `kind` is what the board reads to put it on a column ("chat" is on none while working). */
+const workRow = (id: string, group: string, kind = "subagent") => ({
   id,
   title: id,
   bot: bot("atlas", "Atlas"),
@@ -269,6 +274,7 @@ const workRow = (id: string, group: string) => ({
   group,
   status: group,
   at: null,
+  facts: { kind, model: null, branch: null, progress: null, machine: null, room: null, startedAt: null, error: null },
 });
 const nav = (rows: unknown[] = [], props: Record<string, unknown> = {}) =>
   h(mod.WorkRows.Provider, { value: rows }, h(mod.SidebarNav, props));
@@ -300,8 +306,9 @@ test("the counts are what the pages hold: waiting, open chats, routines, work ru
     },
   );
   const rows = [
-    workRow("w1", "working"),
-    workRow("w2", "working"),
+    workRow("w1", "working", "subagent"),
+    workRow("w2", "working", "worktree"),
+    workRow("chat", "working", "chat"),
     workRow("w3", "done"),
     { ...workRow("n1", "needs"), request: { kind: "inline", id: "r" }, requestKind: "question" },
   ];
@@ -312,7 +319,11 @@ test("the counts are what the pages hold: waiting, open chats, routines, work ru
     "main chats and open chats, not the archived one nor a hidden bot's",
   );
   assert.equal(countOf("Routines")?.textContent, "2", "only routines a bot owns");
-  assert.equal(countOf("Work")?.textContent, "2", "work running now");
+  assert.equal(
+    countOf("Work")?.textContent,
+    "2",
+    "work running now, the board's Working column: a bot chat is not work",
+  );
   assert.equal(countOf("Needs you")?.textContent, "1");
   assert.equal(countOf("Needs you")?.getAttribute("data-tone"), "waiting", "what waits on you is amber");
   assert.equal(countOf("Work")?.getAttribute("data-tone"), "unread", "the other counts are neutral");
@@ -436,12 +447,12 @@ test("the footer says whether T3 is connected, and the gear opens Settings", asy
   assert.equal(mod.useApp.getState().page, "settings", "Settings is a page");
 });
 
-test("the rail's footer is just your initial, with the connection's dot", async () => {
+test("your name opens Threebot's account menu (the rail keeps Threebot's own footer)", async () => {
   await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
-  await env.mount(h(mod.SidebarFooter, { compact: true }));
-  assert.ok(!document.body.textContent!.includes("T3 connected"), "no words on the rail");
-  assert.ok(document.querySelector('button[aria-label="Open account menu"]')!.textContent!.includes("N"));
-  assert.ok(!document.querySelector('button[aria-label="Settings"]'), "the gear is the expanded footer's");
+  await env.mount(h(mod.SidebarFooter, {}));
+  await env.click(document.querySelector('button[aria-label="Open account menu"]'));
+  for (const item of ["Usage", "Settings", "Log out"])
+    assert.ok(document.body.textContent!.includes(item), `${item} is in the account menu`);
 });
 
 test("the brand row names the product and holds what is put in it", async () => {
@@ -693,4 +704,157 @@ test("elapsed reads like a clock", () => {
   assert.equal(mod.peek.elapsed(12_000), "12s");
   assert.equal(mod.peek.elapsed(192_000), "3m 12s");
   assert.equal(mod.peek.elapsed(3_900_000), "1h 05m");
+});
+
+// ---- one status per bot: the line, the face's badge and what a screen reader hears agree ----
+
+const badgeOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>(".kin-face-badge")?.getAttribute("data-kind");
+const spoken = (name: string) => rowOf(name)?.querySelector(".bot-row")?.getAttribute("aria-label") ?? "";
+
+test("a bot working in a side chat wears the working badge, as its line says, though its main chat is quiet", async () => {
+  await seed({ "atlas-main": main("atlas"), "atlas-a": side("atlas", "atlas-a", "VPS", RUNNING) });
+  await env.mount(sections([bot("atlas", "Atlas")]));
+  assert.equal(lineOf("Atlas")?.textContent, "Working on VPS");
+  assert.equal(badgeOf("Atlas"), "working", "the face follows every chat, not only the main one");
+  assert.ok(spoken("Atlas").endsWith(", working"), spoken("Atlas"));
+});
+
+test("what waits on you outranks work in the line, the badge and the label alike", async () => {
+  await seed({
+    "dev-main": main("dev", RUNNING),
+    "dev-a": side("dev", "dev-a", "Login", { pendingRuntimeRequest: { id: "r", kind: "user_input", blocking: true } }),
+  });
+  await env.mount(sections([bot("dev", "Dev")]));
+  assert.equal(lineOf("Dev")?.textContent, "Waits on your answer");
+  assert.equal(badgeOf("Dev"), "waiting");
+  assert.ok(spoken("Dev").endsWith(", waiting for you"), spoken("Dev"));
+});
+
+test("live work is drawn in the bot's own colour", async () => {
+  await seed({ "atlas-main": main("atlas", RUNNING) });
+  await env.mount(sections([bot("atlas", "Atlas", { color: "purple" })]));
+  const line = lineOf("Atlas")!;
+  assert.ok(line.getAttribute("style")?.includes("--bot-fill"), "the line carries the bot's tokens");
+  assert.ok(
+    line.querySelector(".kin-shimmer-text.kin-bot-live"),
+    "the shimmer takes the bot's ink, not the muted grey",
+  );
+});
+
+test("unread ignores only the open chat: the selected bot's other chats still count, on the face and the bubble", async () => {
+  const unread = { latestRunCompletedAt: ago(2), lastVisitedAt: ago(30) };
+  await seed(
+    { "pesq-main": main("pesq"), "pesq-a": side("pesq", "pesq-a", "Papers", unread) },
+    { selected: "pesq", selectedThreadId: "pesq-main" },
+  );
+  await env.mount(sections([bot("pesq", "Pesquisa")], "pesq"));
+  assert.equal(bubbleOf("Pesquisa")?.textContent, "1", "the unread side chat counts though the bot is selected");
+  assert.ok(spoken("Pesquisa").endsWith(", unread"), spoken("Pesquisa"));
+  await seed(
+    { "pesq-main": main("pesq"), "pesq-a": side("pesq", "pesq-a", "Papers", unread) },
+    { selected: "pesq", selectedThreadId: "pesq-a" },
+  );
+  assert.ok(!bubbleOf("Pesquisa"), "the chat on screen is read");
+  assert.ok(!spoken("Pesquisa").includes("unread"), spoken("Pesquisa"));
+});
+
+// ---- the hover card: one answer, and the keyboard ----
+
+const QUESTION_DATA = {
+  "dev-main": {
+    loaded: true,
+    runs: {},
+    requests: {},
+    items: {
+      q: {
+        id: "q",
+        type: "user_input_request",
+        requestId: "req-1",
+        status: "pending",
+        questions: [
+          { id: "lib", question: "Which session library?", options: [{ label: "iron-session" }, { label: "lucia" }] },
+        ],
+      },
+    },
+  },
+};
+
+const chip = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(".kin-peek-ask button")].find((b) => b.textContent === label);
+
+test("a quick answer is sent once, however many clicks, and the chat's own card sees it sent", async () => {
+  const sent: { type: string }[] = [];
+  let release: (() => void) | undefined;
+  mod.t3.call = async () => ({ sequence: 1 });
+  mod.t3.stream = () => ({ cancel() {}, done: new Promise(() => {}) });
+  mod.t3.dispatch = async (command: { type: string }) => {
+    sent.push(command);
+    await new Promise<void>((resolve) => (release = resolve));
+    return { sequence: 1 };
+  };
+  await seed(
+    { "dev-main": main("dev", { pendingRuntimeRequest: { id: "req-1", kind: "user_input", blocking: true } }) },
+    { threadData: QUESTION_DATA },
+  );
+  await hover(bot("dev", "Dev"));
+  await env.click(chip("lucia"));
+  await env.click(chip("lucia"));
+  assert.equal(sent.filter((command) => command.type === "runtime-request.respond").length, 1, "one answer");
+  assert.ok(chip("lucia")?.disabled, "the chips wait while it sends");
+  await env.act(async () => release?.());
+  await wait(10);
+  assert.ok(document.querySelector(".kin-peek-sent"), "it says Sent");
+  const draft = mod.questionDraft({ threadId: "dev-main", requestId: "req-1", itemId: "q" }, []);
+  assert.equal(draft.getSnapshot().response, "submitted", "the chat's question card reads the same draft");
+});
+
+const key = (target: Element | null, name: string, shiftKey = false) =>
+  env.act(async () => {
+    target?.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true }));
+  });
+
+test("→ on a face opens its card and goes in; Tab stays inside; Esc and ← go back to the face", async () => {
+  globalThis.fetch = async () => Response.json([]);
+  await seed({ "atlas-main": main("atlas") });
+  await env.mount(h(mod.BotPeek, { bot: bot("atlas", "Atlas") }, h("button", { "aria-label": "face" }, "face")));
+  const face = document.querySelector<HTMLButtonElement>('button[aria-label="face"]')!;
+  await env.act(async () => face.focus());
+  await key(face, "ArrowRight");
+  const card = document.querySelector<HTMLElement>(".kin-peek");
+  assert.ok(card, "→ opened the card at once");
+  assert.ok(card.contains(document.activeElement), "focus moved into the card");
+  const buttons = [...card.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  await env.act(async () => buttons[buttons.length - 1].focus());
+  await key(document.activeElement, "Tab");
+  assert.ok(document.activeElement === buttons[0], "Tab from the last button goes round to the first");
+  await wait(200);
+  assert.ok(document.querySelector(".kin-peek"), "moving focus inside the card keeps it open");
+  await key(document.activeElement, "Escape");
+  assert.ok(!document.querySelector(".kin-peek"), "Esc closed it");
+  assert.ok(document.activeElement === face, "and focus is back on the face");
+  await key(face, "ArrowRight");
+  await key(document.activeElement, "ArrowLeft");
+  assert.ok(!document.querySelector(".kin-peek"), "← closes it too");
+  assert.ok(document.activeElement === face);
+});
+
+test("one card at a time: opening the next face's card closes the first", async () => {
+  globalThis.fetch = async () => Response.json([]);
+  await seed({ "atlas-main": main("atlas"), "dev-main": main("dev") });
+  await env.mount(
+    h(
+      "div",
+      null,
+      h(mod.BotPeek, { bot: bot("atlas", "Atlas") }, h("button", { "aria-label": "atlas" }, "a")),
+      h(mod.BotPeek, { bot: bot("dev", "Dev") }, h("button", { "aria-label": "dev" }, "d")),
+    ),
+  );
+  const atlas = document.querySelector<HTMLButtonElement>('button[aria-label="atlas"]')!;
+  const dev = document.querySelector<HTMLButtonElement>('button[aria-label="dev"]')!;
+  await env.act(async () => atlas.focus());
+  await key(atlas, "ArrowRight");
+  await env.act(async () => dev.focus());
+  await key(dev, "ArrowRight");
+  const cards = [...document.querySelectorAll(".kin-peek")].map((card) => card.getAttribute("aria-label"));
+  assert.deepEqual(cards, ["Dev at a glance"]);
 });

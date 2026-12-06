@@ -2,8 +2,9 @@
 // the ask (with the answers the card can send itself), the activity list with its live work, and the counts. Each part
 // draws only what lib/fork/peek.ts found; nothing here is a placeholder.
 import { Brain, Check, Clock, Hand, MessageSquare, X } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { answerQuestion, toast, useApp } from "../../store";
+import { questionDraft } from "../../lib/questionDrafts";
 import { elapsed, peekCounts, type PeekActivity, type PeekAsk } from "../../lib/fork/peek";
 import { routineOwner } from "../../lib/routineAlerts";
 import { timeAgo } from "../../lib/projects";
@@ -13,15 +14,55 @@ import { ShimmerText } from "./Shimmer";
 import { useNow } from "./useNeedsYou";
 import { useMemoryCount } from "../../lib/fork/useMemoryCount";
 
+type Quick = NonNullable<PeekAsk["quick"]>;
+
+/**
+ * The quick answers. They go through the question's draft, the same one the chat's question card sends through, so a
+ * second click (here or in the chat) sends nothing, and the chat's card shows the choice as sending, then sent.
+ */
+function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
+  const draft = useMemo(
+    () => questionDraft({ threadId: ask.threadId, requestId: ask.requestId, itemId: quick.itemId }, quick.questions),
+    [ask.threadId, ask.requestId, quick],
+  );
+  const { answers, response } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
+  const busy = response === "submitting" || response === "submitted";
+  const send = (value: string) => {
+    if (!draft.editable) return;
+    const next = { [quick.questionId]: value };
+    draft.selectAnswers(next);
+    void draft
+      .send(() => answerQuestion(ask.threadId, ask.requestId, next))
+      .then((sent) => {
+        if (!sent) toast("Couldn't send the answer.");
+      });
+  };
+  if (response === "submitted")
+    return (
+      <span
+        className="kin-peek-sent inline-flex h-7 items-center gap-1 text-[12.5px] font-medium text-fg"
+        role="status"
+      >
+        <Check size={13} aria-hidden="true" /> Sent
+      </span>
+    );
+  return quick.options.map((option) => (
+    <button
+      key={option.value}
+      type="button"
+      disabled={busy}
+      aria-pressed={answers[quick.questionId] === option.value}
+      onClick={() => send(option.value)}
+      className="kin-peek-chip h-7 rounded-lg border border-line bg-elevated px-2.5 text-[12.5px] text-fg hover:bg-hover disabled:opacity-60"
+    >
+      {option.label}
+    </button>
+  ));
+}
+
 /** What waits on the user: amber, the question or what the bot wants to do, and the way to answer. */
 export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId: string) => void }) {
   const question = ask.kind === "question";
-  const send = (value: string) => {
-    if (!ask.quick) return;
-    void answerQuestion(ask.threadId, ask.requestId, { [ask.quick.questionId]: value }).catch((error: unknown) =>
-      toast(error instanceof Error ? error.message : "Couldn't send the answer."),
-    );
-  };
   return (
     <div className="kin-peek-ask rounded-xl border border-warn bg-warn-bg px-3 py-2.5" data-kind={ask.kind}>
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-warn-text">
@@ -31,16 +72,7 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
       </div>
       <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-fg">{ask.title ?? ask.chatTitle}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {ask.quick?.options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => send(option.value)}
-            className="kin-peek-chip h-7 rounded-lg border border-line bg-elevated px-2.5 text-[12.5px] text-fg hover:bg-hover"
-          >
-            {option.label}
-          </button>
-        ))}
+        {ask.quick && <QuickAnswers ask={ask} quick={ask.quick} />}
         <button
           type="button"
           onClick={() => onOpen(ask.threadId)}

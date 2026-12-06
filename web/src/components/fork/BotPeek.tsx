@@ -1,51 +1,114 @@
 // fork: what the collapsed sidebar shows on hover (delivery 3, Guide · Sidebar in docs/design).
-// A card beside the bot's face: its live status, what it's waiting on, its chats and quick actions.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// A card beside the bot's face: its live status, what it's waiting on, its chats and quick actions. The pointer opens it
+// after 300 ms; the keyboard opens it with → on the face and moves into it (Tab stays inside, Esc or ← goes back to the
+// face). One card at a time: moving to the next face swaps it at once.
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, MessageSquare, SquarePen } from "lucide-react";
-import { botStatus, selectThread, toast, useApp } from "../../store";
+import { selectThread, toast, useApp } from "../../store";
 import { botChats, groupChats } from "../../lib/fork/chats";
 import { createChat } from "../../lib/fork/chatActions";
 import { botTokens } from "../../lib/fork/botTokens";
 import { peekActivity, peekAsk, peekMeta } from "../../lib/fork/peek";
 import { timeAgo } from "../../lib/projects";
 import type { Bot } from "../../lib/types";
-import { ActivityAvatar } from "../ActivityAvatar";
 import { PeekActivityList, PeekAskBlock, PeekCounts } from "./PeekParts";
+import { RosterFace } from "./RosterFace";
+import { useRosters } from "./useRosters";
 
 const OPEN_DELAY_MS = 300;
 const CLOSE_DELAY_MS = 150;
 
-/** Wraps a face in the collapsed sidebar. Pointer or keyboard focus opens the card after a short delay. */
+/** The open card: opening another card closes it first, so there is only ever one. */
+let openCard: { owner: string; close: () => void } | null = null;
+
+const FOCUSABLE = "button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])";
+
+/** Wraps a face in the collapsed sidebar. */
 export function BotPeek({ bot, children }: { bot: Bot; children: ReactNode }) {
-  // The face's box, read when the pointer or focus arrives, so the card never reads layout while rendering.
+  // The face's box, read when the pointer or the keyboard opens the card, so the card never reads layout while rendering.
   const [box, setBox] = useState<DOMRect | null>(null);
+  const [enter, setEnter] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const show = (element: HTMLElement) => {
+  const owner = useId();
+  const close = useCallback(() => {
+    clearTimeout(timer.current);
+    setBox(null);
+    if (openCard?.owner === owner) openCard = null;
+  }, [owner]);
+  const open = (element: HTMLElement, { now = false, focus = false } = {}) => {
     clearTimeout(timer.current);
     // The card opens just past the sidebar's edge, beside the face.
     const face = element.getBoundingClientRect();
     const edge = element.closest("aside")?.getBoundingClientRect().right ?? face.right;
-    timer.current = setTimeout(() => setBox(new DOMRect(edge, face.top, 0, face.height)), OPEN_DELAY_MS);
+    const next = new DOMRect(edge, face.top, 0, face.height);
+    const show = () => {
+      if (openCard && openCard.owner !== owner) openCard.close();
+      openCard = { owner, close };
+      setEnter(focus);
+      setBox(next);
+    };
+    if (now || (openCard && openCard.owner !== owner)) show();
+    else timer.current = setTimeout(show, OPEN_DELAY_MS);
   };
   const hide = () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setBox(null), CLOSE_DELAY_MS);
+    timer.current = setTimeout(close, CLOSE_DELAY_MS);
   };
   const keep = () => clearTimeout(timer.current);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  /** Back to the face, the way the keyboard came in. */
+  const back = () => {
+    close();
+    wrap.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  };
+  useEffect(() => close, [close]);
   return (
     <span
+      ref={wrap}
       className="relative block"
-      onPointerEnter={(event) => show(event.currentTarget)}
+      onPointerEnter={(event) => open(event.currentTarget)}
       onPointerLeave={hide}
-      onFocus={(event) => show(event.currentTarget)}
-      onBlur={hide}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowRight" || box || !wrap.current?.contains(event.target as Node)) return;
+        event.preventDefault();
+        open(wrap.current, { now: true, focus: true });
+      }}
+      onBlur={() => {
+        if (!box) return;
+        // Focus moving from the face into the card (or round it) keeps it; anywhere else closes it.
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          const here = document.activeElement;
+          if (here && (wrap.current?.contains(here) || card.current?.contains(here))) return;
+          close();
+        }, CLOSE_DELAY_MS);
+      }}
     >
       {children}
       {box &&
         createPortal(
-          <PeekCard bot={bot} box={box} onClose={() => setBox(null)} onPointerEnter={keep} onPointerLeave={hide} />,
+          <PeekCard
+            bot={bot}
+            box={box}
+            cardRef={card}
+            focusOnOpen={enter}
+            onClose={close}
+            onBack={back}
+            onPointerEnter={keep}
+            onPointerLeave={hide}
+          />,
           document.body,
         )}
     </span>
@@ -55,21 +118,27 @@ export function BotPeek({ bot, children }: { bot: Bot; children: ReactNode }) {
 function PeekCard({
   bot,
   box,
+  cardRef: card,
+  focusOnOpen,
   onClose,
+  onBack,
   onPointerEnter,
   onPointerLeave,
 }: {
   bot: Bot;
   box: DOMRect;
+  cardRef: RefObject<HTMLDivElement | null>;
+  focusOnOpen: boolean;
   onClose: () => void;
+  onBack: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }) {
-  const card = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
-  const status = useApp(() => botStatus(bot));
+  const selected = useApp((s) => s.selected);
+  const only = useMemo(() => [bot], [bot]);
+  const roster = useRosters(only, selected)[bot.slug];
   const threads = useApp((s) => s.threads);
-  const threadData = useApp((s) => s.threadData);
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
   const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
@@ -77,14 +146,20 @@ function PeekCard({
   const recent = groupChats(mainRow, open)
     .flatMap((group) => group.chats)
     .slice(0, 3);
-  const ask = peekAsk(bot, threads, threadData);
+  // Only the waiting chat's items are read (its question), so a token streaming elsewhere does not re-render the card.
+  const waiting = peekAsk(bot, threads, {});
+  const askData = useApp((s) => (waiting ? s.threadData[waiting.threadId] : undefined));
+  const ask = waiting && askData ? peekAsk(bot, threads, { [waiting.threadId]: askData }) : waiting;
   const activity = peekActivity(bot, threads);
   const meta = peekMeta(bot, threads, providers, settings);
   const chatCount = (mainRow ? 1 : 0) + open.length;
   useLayoutEffect(() => {
     const height = card.current?.offsetHeight ?? 0;
     setTop(Math.max(8, Math.min(box.top + box.height / 2 - 40, window.innerHeight - height - 8)));
-  }, [box]);
+  }, [box, card]);
+  useEffect(() => {
+    if (focusOnOpen) card.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  }, [focusOnOpen, card]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -102,23 +177,31 @@ function PeekCard({
       ref={card}
       role="dialog"
       aria-label={`${bot.name} at a glance`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" || event.key === "ArrowLeft") {
+          event.preventDefault();
+          event.stopPropagation();
+          onBack();
+          return;
+        }
+        if (event.key !== "Tab") return;
+        // Tab goes round the card's own buttons; Esc or ← is the way out.
+        const items = [...(card.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!first || !last) return;
+        if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       className="kin-peek fixed z-50 w-[300px] overflow-hidden rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]"
       style={{ ...botTokens(bot.color), left: box.right + 6, top }}
     >
       <div className="flex items-center gap-3 bg-bot-bg px-3.5 py-3">
-        <ActivityAvatar
-          threadId={bot.mainThreadId}
-          status={status}
-          shape={bot.shape}
-          color={bot.color}
-          material={bot.material}
-          picture={bot.avatarImage}
-          size={40}
-          badge
-          badgeSurface="elevated"
-        />
+        <RosterFace bot={bot} roster={roster} size={40} surface="elevated" />
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[16px] font-semibold text-fg">{bot.name}</div>
           <div className="truncate text-[12.5px] text-text-subtle">{meta || "Bot"}</div>

@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withFileLock } from "./file-lock.mts";
 import { T3Client } from "./t3rpc.mts";
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -322,7 +323,7 @@ export async function addProfile({ home, primaryPort, primaryT3Url, primaryT3Sec
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || reserved.has(port)) throw new Error("Choose an unused profile port between 1024 and 65535");
   const [personalEnvironment, targetEnvironment] = await Promise.all([environmentId(normalizeT3Url(primaryT3Url)), environmentId(t3Url)]);
   if (targetEnvironment === personalEnvironment || existing.some(p => p.environmentId === targetEnvironment || p.t3Url === t3Url)) throw new Error("Choose a different T3 Code environment for this profile");
-  const client = new T3Client({ baseUrl: t3Url, token, clientLabel: "threebot profile setup", beforeRequest: createProfileT3Guard(t3Url, targetEnvironment) });
+  const client = new T3Client({ baseUrl: t3Url, token, clientLabel: `${CLI_NAME} profile setup`, beforeRequest: createProfileT3Guard(t3Url, targetEnvironment) }); // fork
   try { await client.connect(); }
   catch { throw new Error("Could not sign in to the T3 Code environment. Check its URL and token"); }
   finally { client.close(); }
@@ -463,7 +464,7 @@ export async function editProfile(
     const client = new T3Client({
       baseUrl: nextT3Url,
       token: nextToken!,
-      clientLabel: "threebot profile edit",
+      clientLabel: `${CLI_NAME} profile edit`, // fork
       beforeRequest: createProfileT3Guard(nextT3Url, nextEnvironmentId),
     });
     try { await client.connect(); }
@@ -476,7 +477,7 @@ export async function editProfile(
     const client = new T3Client({
       baseUrl: existing.t3Url,
       token: nextToken,
-      clientLabel: "threebot profile edit",
+      clientLabel: `${CLI_NAME} profile edit`, // fork
       beforeRequest: createProfileT3Guard(existing.t3Url, existing.environmentId),
     });
     try { await client.connect(); }
@@ -569,7 +570,7 @@ export async function removeProfile(home: string, primaryPort: number, id: strin
     if (!target) throw new Error("Profile not found");
     if (!target.archived) throw new Error("Archive this profile before deleting it");
     // A gateway that never heard of the archive (Windows has no SIGHUP) still has the folder open.
-    if (await profileGatewayAvailable(target)) throw new Error("This profile's gateway is still running. Restart Threebot, then delete it");
+    if (await profileGatewayAvailable(target)) throw new Error(`This profile's gateway is still running. Restart ${PRODUCT_NAME}, then delete it`); // fork
     // Move the folder aside while the lock is held, so a profile added again under this ID right
     // after can't lose its new folder to the delete below.
     const dir = profileHome(home, id);
@@ -797,7 +798,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       };
       child.once("exit", (code, signal) => onExit(code, signal));
       child.once("error", error => {
-        console.error(`Threebot profile ${profile.id}:`, error.message);
+        console.error(`${PRODUCT_NAME} profile ${profile.id}:`, error.message); // fork
         if (!child.pid) {
           onExit(1, null);
           entry.lastError = error.message;
@@ -807,7 +808,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       if (!wanted(entry)) return;
       entry.failures += 1;
       entry.lastError = error instanceof Error ? error.message : String(error);
-      console.error(`Threebot profile ${profile.id}:`, entry.lastError);
+      console.error(`${PRODUCT_NAME} profile ${profile.id}:`, entry.lastError); // fork
       schedule(entry);
     }
   }

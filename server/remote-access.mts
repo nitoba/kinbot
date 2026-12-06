@@ -11,6 +11,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 // scrypt's overloads leave promisify without a result type; this is the three-argument form used here.
 const scrypt = promisify(scryptCb) as (password: BinaryLike, salt: BinaryLike, keylen: number) => Promise<Buffer>;
@@ -348,7 +349,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     const port = tailnetPort();
     const localUrl = `http://127.0.0.1:${port}`;
     const pick = pickServePort(await tailscale.serveConfig(), localUrl);
-    if (!pick) throw Object.assign(new Error("Every HTTPS port Threebot tries is taken by other Tailscale Serve routes."), { status: 409 });
+    if (!pick) throw Object.assign(new Error(`Every HTTPS port ${PRODUCT_NAME} tries is taken by other Tailscale Serve routes.`), { status: 409 }); // fork
     const users = [ts.login.toLowerCase()];
     await openTailnet(port, users);
     if (!pick.ours) await tailscale.serve(pick.port, localUrl);

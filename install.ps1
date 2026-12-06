@@ -8,7 +8,7 @@ $BinDir = if ($env:THREEBOT_INSTALL_BIN_DIR) { $env:THREEBOT_INSTALL_BIN_DIR } e
 $BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
 
 function Say($msg) { Write-Host $msg }
-function Die($msg) { Write-Error "threebot install: $msg"; exit 1 }
+function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
 
 # Node check
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 or newer is required: https://nodejs.org" }
@@ -28,7 +28,7 @@ try {
   if (-not $Version) { Die "couldn't read the latest release" }
   $Version = $Version.TrimStart("v")
   $archive = "threebot-$Version.tar.gz"
-  Say "Downloading Threebot $Version"
+  Say "Downloading Kinbot $Version" # fork
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS") -UseBasicParsing
 
@@ -86,8 +86,8 @@ set THREEBOT_HOME=$HomeDir
   }
   if (($env:Path -split ';') -notcontains $BinDir) { $env:Path = "$BinDir;$env:Path" }
   Say ""
-  Say "Threebot $Version is installed."
-  Say "Next: run `threebot up` to connect it to T3 Code and start it in the background."
+  Say "Kinbot $Version is installed." # fork
+  Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background." # fork
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

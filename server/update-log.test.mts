@@ -61,7 +61,7 @@ test("the updater the automatic update starts writes its steps and its failure t
 
   assert.equal(await runUpdater(installed, home, port), 1);
   const got = lines(home).map((line) => line.replace(/^\S+Z /, ""));
-  assert.deepEqual(got.slice(0, 2), ["Updating Threebot 0.1.0 → 0.2.0", "Downloading Threebot 0.2.0"]);
+  assert.deepEqual(got.slice(0, 2), ["Updating Kinbot 0.1.0 → 0.2.0", "Downloading Kinbot 0.2.0"]);
   assert.match(got[2], /^Update failed: Checksum mismatch for threebot-0\.2\.0\.tar\.gz/);
   assert.equal(got.length, 3);
 

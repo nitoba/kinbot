@@ -3,7 +3,7 @@
 import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
-import type { Socket } from "node:net";
+import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promises as fs, existsSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
@@ -16,6 +16,7 @@ import { memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, type Me
 import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
 import { ADOPTED_INSTRUCTIONS, instructionTextError, readAdoptedInstructions, readInstructions, readTextIfExists, sanitizeInstructions, saveInstructions, type InstructionsTarget } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
+import { syncT3AntigravityBridge } from "./harness-bridge.mts";
 import { tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
 import { createCompressionCache, encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
@@ -84,6 +85,8 @@ import { createEventStream } from "./routes/events.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
 import { createMachineRoutes } from "./routes/machines.mts";
+import { createMcpRoutes } from "./routes/mcp.mts";
+import { createMcpServers } from "./mcp-servers.mts";
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase } from "./db.mts";
@@ -122,6 +125,14 @@ const cfg: {
   // Where T3's request_secret (delivery "file") leaves values; vault_save_login moves them into the Vault.
   t3SecretsDir: process.env.T3_SECRETS_DIR ?? path.join(homedir(), ".t3", "userdata", "secrets", "files"),
 };
+// PORT=0 takes any free port, as the test fixture does: bind it before anything reads cfg.port or opens a
+// socket that could take it, and the HTTP server takes this listener over below. Nothing knows the port
+// until the startup line prints it, so no request arrives before then.
+const anyPort = cfg.port === 0 ? createNetServer() : undefined;
+if (anyPort) {
+  await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
+  cfg.port = (anyPort.address() as AddressInfo).port;
+}
 const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
@@ -770,7 +781,21 @@ function workspaceToken(slug: string) {
   return tokenForBot(botMcpToken, generation === null ? slug : `${slug}:${generation}`);
 }
 
+// Antigravity reads MCP servers only from its profile's mcp_config.json, so every T3 Antigravity
+// profile gets one token-free stdio bridge that serves the `.mcp.json` of the Bot it runs in.
+let antigravityBridge = Promise.resolve();
+function syncAntigravityBridge() {
+  antigravityBridge = antigravityBridge.then(async () => {
+    const { changed, failed } = await syncT3AntigravityBridge({ t3StateDir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+      bridgePath: path.join(here, "threebot-mcp-bridge.mts"), command: process.execPath });
+    for (const file of changed) console.log(`[antigravity] Bot tools bridge set in ${file}`);
+    for (const file of failed) console.warn(`[antigravity] Couldn't set the Bot tools bridge in ${file}`);
+  }).catch((error) => console.warn("[antigravity] Bridge sync failed:", error instanceof Error ? error.message : error));
+  return antigravityBridge;
+}
+
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval']) {
+  await syncAntigravityBridge();
   const botToken = workspaceToken(slug);
   const servers: Record<string, McpServer> = { bot: { type: 'http', url: cfg.botMcpUrl, headers: { Authorization: `Bearer ${botToken}` } } };
   try {
@@ -1556,6 +1581,17 @@ const machineRoutes = () => (cachedMachineRoutes ??= createMachineRoutes({
   readBody,
   requireJson,
 }));
+let cachedMcpRoutes: ReturnType<typeof createMcpRoutes> | null = null;
+const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
+  mcp: createMcpServers({
+    rpc: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call(tag, payload), 15_000, "T3 timed out"),
+    mcpTool: (tool, args) => t3Mcp.call(tool, args),
+  }),
+  events,
+  send,
+  readBody,
+  requireJson,
+}));
 let cachedWebhookRoutes: ReturnType<typeof createWebhookRoutes> | null = null;
 const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
   webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
@@ -1608,6 +1644,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
+    if (await mcpRoutes().handle(req, res, url)) return;
     const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart))?)?$/.exec(p);
     // Settings → Beta → User profiles: while it's off, the default profile has no profiles at all.
     if ((profileRoute || p === "/api/profile-connections") && !(await profilesOn())) {
@@ -2182,7 +2219,7 @@ if (!secondaryProfile) {
   if (selfUpdating) startUpdateChecks(() => checkUpdates().then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error)));
   telemetry.start();
 }
-server.listen(cfg.port, cfg.host, () => {
+const onListening = () => {
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error("Could not start Threebot profiles:", error));
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
@@ -2190,6 +2227,8 @@ server.listen(cfg.port, cfg.host, () => {
   if (!secondaryProfile) {
     try { writeFileSync(pidFile, String(process.pid)); } catch { /* best effort */ }
   }
-});
+};
+if (anyPort) server.listen(anyPort, onListening);
+else server.listen(cfg.port, cfg.host, onListening);
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));

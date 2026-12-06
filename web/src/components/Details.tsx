@@ -4,6 +4,7 @@ import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser,
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./fork/AccessLevel"; // fork
 import { CodingWorkRows } from "./MachinesPane";
+import { BotMcpSection } from "./McpServers";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
 import { botRole } from "../lib/botRoles";
@@ -188,6 +189,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             {!showRoutines && !archived && <ModelSection bot={bot} threadId={threadId} />}
             {!showRoutines && !archived && <AccessSection bot={bot} />}{/* fork */}
             {!showRoutines && !archived && <ConnectedAppsSection bot={bot} />}
+            {!showRoutines && !archived && threadId === bot.mainThreadId && <BotMcpSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <CodingWorkSection bot={bot} />}
             {!showRoutines && !archived && <BotUsageLine bot={bot} />}
             {!showRoutines && threadId && <ThreadFamily bot={bot} threadId={threadId} />}

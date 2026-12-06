@@ -44,7 +44,7 @@ export async function saveDraft({
   bot: Bot;
   base: Pick<RoutineDraft, "model" | "notifyFinished">;
   now: number;
-}): Promise<RoutineTask> {
+}): Promise<RoutineTask & { alertUnsaved?: true }> {
   const problem = Object.values(draftErrors(draft, now))[0];
   if (problem) throw new Error(problem);
   const schedule = scheduleOf(draft, now);
@@ -67,7 +67,13 @@ export async function saveDraft({
   }
   // A new routine has no alert record yet: it gets the form's choice, which may be a deleted routine's held "off".
   if (!task || draft.notifyFinished !== base.notifyFinished) {
-    await updateRoutineAlerts(saved.id, { alerts: { finished: draft.notifyFinished } });
+    try {
+      await updateRoutineAlerts(saved.id, { alerts: { finished: draft.notifyFinished } });
+    } catch (error) {
+      // A routine just created exists: failing here would offer a retry that creates it twice.
+      if (task) throw error;
+      return { ...saved, alertUnsaved: true };
+    }
   }
   return saved;
 }

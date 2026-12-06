@@ -762,6 +762,23 @@ test("a deleted routine saved as new keeps its alerts off", async () => {
   assert.deepEqual(JSON.parse(put!.body), { alerts: { finished: false } });
 });
 
+test("a new routine whose alert can't be saved is still created once, and says so", async () => {
+  await render();
+  const failing = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    String(url).startsWith("/api/routine-alerts/") && init?.method === "PUT"
+      ? Response.json({ error: "gateway busy" }, { status: 503 })
+      : failing(url, init);
+  await click(byText("New routine"));
+  await type(editor().querySelector("input:not([type])"), "Water the plants");
+  await type(editor().querySelector("textarea"), "Remind me to water the plants.");
+  await click(byText("Create routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert").length, 1);
+  assert.match(useApp.getState().toast ?? "", /Water the plants created/);
+  assert.match(useApp.getState().toast ?? "", /alert/i, "the alert that didn't save is mentioned");
+  assert.ok(!byText("Try again", editor()), "nothing left to retry, so nothing is created twice");
+});
+
 test("a routine that runs more often than once a minute can still be renamed", async () => {
   tasks = tasks.map((one) => (one.id === "bills" ? { ...one, schedule: { type: "interval", everyMs: 30_000 } } : one));
   useApp.setState({ tasks });

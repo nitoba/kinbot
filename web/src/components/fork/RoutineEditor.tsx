@@ -161,7 +161,8 @@ export function RoutineEditor({
       setBase(draft);
       setShown({});
       const next = saved.nextRunAt && saved.enabled ? ` · next run ${nextText(saved.nextRunAt, now, zone)}` : "";
-      toast(`${saved.title} ${over ? "saved" : "created"}${next}`);
+      const alert = saved.alertUnsaved ? " · its alert setting didn't save, set it again" : "";
+      toast(`${saved.title} ${over ? "saved" : "created"}${next}${alert}`);
       onSaved(saved.id);
     });
   };

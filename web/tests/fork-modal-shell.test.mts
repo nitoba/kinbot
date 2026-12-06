@@ -181,3 +181,26 @@ test("the dialog shell follows the frames: 20px corners, a hairline, no rule und
   assert.match(css, /\.kin-modal > \.bot-modal-header \{[^}]*padding: 14px 14px 12px 20px;[^}]*border: 0/);
   assert.match(css, /\.kin-modal \.dialog-footer \{[^}]*border-top: 0/);
 });
+
+test("an ordinary modal is a bottom sheet on a phone", async () => {
+  await mount();
+  const dialog = panel();
+  assert.ok(dialog?.classList.contains("kin-modal-sheet"));
+  assert.ok(!dialog?.classList.contains("kin-modal-page"));
+});
+
+test("the stylesheet makes the phone sheet: grabber, 28px top corners, the status bar and home indicator", () => {
+  const phone = css.slice(css.indexOf("/* ---- Modal on a phone"));
+  assert.match(phone, /@media \(max-width: 760px\), \(pointer: coarse\) and \(max-width: 1024px\)/);
+  assert.match(phone, /\.kin-modal\.kin-modal-sheet \{[^}]*border-radius: 28px 28px 0 0/);
+  assert.match(phone, /\.kin-modal-sheet::before \{[^}]*width: 38px;[^}]*height: 5px/, "the grabber");
+  assert.match(
+    phone,
+    /max-height: calc\(100dvh - max\(44px, env\(safe-area-inset-top\)\)\) !important/,
+    "the status bar",
+  );
+  assert.match(phone, /padding-bottom: env\(safe-area-inset-bottom\)/, "the home indicator");
+  assert.match(phone, /height: auto !important/, "as tall as its content, not the whole screen");
+  assert.match(phone, /align-items: end/, "at the bottom");
+  assert.ok(!/\.kin-modal-page\s*[,{:]/.test(phone), "pages are left to Threebot's phone layout");
+});

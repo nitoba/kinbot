@@ -130,6 +130,8 @@ export type KeyLike = {
   defaultPrevented?: boolean;
   /** An IME is composing: a key then belongs to it. */
   isComposing?: boolean;
+  /** The key is held down: only the first press counts for ↵ and Esc. */
+  repeat?: boolean;
   /** A DOM event's target, or a stand-in with the same few fields. */
   target?: object | null;
 };
@@ -142,7 +144,8 @@ const ACTIVATES = new Set(["BUTTON", "A", "SUMMARY"]);
  * J and K move, R goes to the reply box, Enter opens and Escape goes back; while an approval waits on this page
  * (`approving`) Enter approves it and Escape declines it. Keys do nothing while someone is typing or composing, with a
  * modifier held, after something else handled them, while a dialog, popover or menu is open (`overlayOpen`), or (Enter)
- * on a button or link, which Enter already activates.
+ * on a button or link, which Enter already activates. A held ↵ or Esc (`repeat`) does nothing: the press that opened
+ * the page, or answered the last request, must not answer the next one too.
  */
 export function needsKey(
   event: KeyLike,
@@ -165,23 +168,30 @@ export function needsKey(
     case "R":
       return "reply";
     case "Enter":
+      if (event.repeat) return null;
       // A list row is a button, but Enter on it opens (or approves), like on the page's blank space.
       if ((tag && ACTIVATES.has(tag) && role !== "option") || role === "button" || role === "menuitem") return null;
       return approving ? "approve" : "open";
     case "Escape":
+      if (event.repeat) return null;
       return approving ? "decline" : "back";
     default:
       return null;
   }
 }
 
-/** The keys the footer claims for the selected item: only ones that do something now. */
-export function keyHints(approving: boolean): { key: string; label: string }[] {
+/** How long an approval card is on screen before ↵ and Esc answer it: a quick second press can't answer what it didn't see. */
+export const APPROVAL_ARM_MS = 400;
+
+/**
+ * The keys the footer claims for the selected item: only ones that do something now. `decline` is the card's own word
+ * for no ("Deny"), so the footer and the button agree; null when no approval takes the keys.
+ */
+export function keyHints(decline: string | null): { keys: string[]; label: string }[] {
   return [
-    { key: "J", label: "next" },
-    { key: "K", label: "previous" },
-    approving ? { key: "↵", label: "approve" } : { key: "↵", label: "open" },
-    approving ? { key: "Esc", label: "decline" } : { key: "Esc", label: "back" },
+    { keys: ["J", "K"], label: "move" },
+    decline ? { keys: ["↵"], label: "approve" } : { keys: ["↵"], label: "open" },
+    decline ? { keys: ["Esc"], label: decline.toLowerCase() } : { keys: ["Esc"], label: "back" },
   ];
 }
 

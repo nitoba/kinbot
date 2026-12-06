@@ -38,7 +38,7 @@ export function ApprovalFrame({
   statusLabel: string;
   options: ApprovalOption[];
   disabled: boolean;
-  onAct: (decision: ApprovalDecision) => void;
+  onAct: (decision: ApprovalDecision) => Promise<boolean>;
   /** The "Always for <bot>" control. */
   always: ReactNode;
   feedback: ReactNode;
@@ -56,15 +56,18 @@ export function ApprovalFrame({
   const other = options.filter((option, index) => optionRole(option, index) === "other");
   const yesDecision = yes[0]?.decision;
   const noDecision = no[0]?.decision;
+  const noLabel = no[0] ? optionLabel(no[0], options.indexOf(no[0]), requestKind) : null;
   // A page that owns the keys gets the two answers while the card waits; the card's own state still guards them.
   useEffect(() => {
     if (!keys || !pending || !yesDecision) return;
-    const answer = (decision: ApprovalDecision) => () => {
-      if (!latest.current.disabled) latest.current.onAct(decision);
-    };
-    keys({ approve: answer(yesDecision), decline: noDecision ? answer(noDecision) : null });
+    const answer = (decision: ApprovalDecision) => async () =>
+      !latest.current.disabled && (await latest.current.onAct(decision));
+    keys({
+      approve: () => void answer(yesDecision)(),
+      decline: noDecision && noLabel ? { label: noLabel, send: answer(noDecision) } : null,
+    });
     return () => keys(null);
-  }, [keys, pending, yesDecision, noDecision]);
+  }, [keys, pending, yesDecision, noDecision, noLabel]);
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
@@ -74,7 +77,7 @@ export function ApprovalFrame({
           disabled={disabled}
           data-decision={option.decision}
           data-role={role}
-          onClick={() => onAct(option.decision)}
+          onClick={() => void onAct(option.decision)}
           className={clsx(
             "kin-approval-btn inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50",
             role === "yes" && "bg-warn text-on-warn max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
@@ -83,7 +86,7 @@ export function ApprovalFrame({
           )}
         >
           {optionLabel(option, options.indexOf(option), requestKind)}
-          {keys && pending && role === "yes" && (
+          {keys && pending && noDecision && role === "yes" && (
             <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
               ↵
             </kbd>

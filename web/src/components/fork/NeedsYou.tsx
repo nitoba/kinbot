@@ -1,12 +1,13 @@
 // fork: the Needs you page (delivery 4; "04 · Needs you" frames in docs/design). Everything waiting on you across
 // every bot, newest first. A list on the left; the selected item on the right, where an approval or a question is
 // answered in place. J and K move, R replies; ↵ approves and Esc declines the approval on screen (else ↵ opens the
-// thread and Esc goes back). The pieces that only draw are in NeedsParts.tsx.
+// thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { CircleAlert } from "lucide-react";
 import { selectThread, useApp } from "../../store";
 import {
+  APPROVAL_ARM_MS,
   filterNeeds,
   groupNeeds,
   keepSelection,
@@ -56,7 +57,17 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // The approval card on screen hands over its two answers while it waits (↵ and Esc); the reply box is R's.
   const [approval, setApproval] = useState<ApprovalHandle | null>(null);
   const reply = useRef<HTMLTextAreaElement>(null);
-  const approving = !narrow && !!approval?.decline;
+  const decline = narrow ? null : (approval?.decline ?? null);
+  const approving = !!decline;
+  // ↵ and Esc answer a card only after it has been on screen a moment: the press that opened the page (or answered
+  // the last request) must not answer one the person hasn't seen.
+  const [armedFor, setArmedFor] = useState<ApprovalHandle | null>(null);
+  const armed = !!approval && armedFor === approval;
+  useEffect(() => {
+    if (!approval) return;
+    const timer = window.setTimeout(() => setArmedFor(approval), APPROVAL_ARM_MS);
+    return () => window.clearTimeout(timer);
+  }, [approval]);
 
   // The page opens with the list focused: Enter would otherwise press the sidebar button that opened it again.
   useEffect(() => {
@@ -93,8 +104,9 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       if (!action) return;
       if (action === "approve" || action === "decline") {
         event.preventDefault();
+        if (!armed) return;
         if (action === "approve") approval?.approve();
-        else approval?.decline?.();
+        else void decline?.send();
       } else if (action === "reply") {
         if (reply.current) {
           event.preventDefault();
@@ -121,7 +133,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, selectedId, selected, narrow, showItem, onBack, approving, approval]);
+  }, [order, selectedId, selected, narrow, showItem, onBack, approving, approval, decline, armed]);
 
   const position = selected ? order.indexOf(selected) + 1 : 0;
   const listPane = (
@@ -170,7 +182,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           ))}
         </div>
       </div>
-      {!narrow && <KeyHints approving={approving} />}
+      {!narrow && <KeyHints decline={decline?.label ?? null} />}
     </section>
   );
 
@@ -185,6 +197,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             position={position}
             total={order.length}
             replyRef={reply}
+            decline={decline}
             onBack={() => setShowItem(false)}
             onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
           />
@@ -255,6 +268,7 @@ function ItemDetail({
   position,
   total,
   replyRef,
+  decline,
   onBack,
   onStep,
 }: {
@@ -264,6 +278,7 @@ function ItemDetail({
   position: number;
   total: number;
   replyRef: RefObject<HTMLTextAreaElement | null>;
+  decline: ApprovalHandle["decline"];
   onBack: () => void;
   onStep: (key: "next" | "previous") => void;
 }) {
@@ -294,7 +309,7 @@ function ItemDetail({
           <ItemBody item={item} />
         </div>
       </div>
-      {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} />}
+      {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} decline={decline} />}
     </div>
   );
 }

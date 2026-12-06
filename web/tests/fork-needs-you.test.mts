@@ -25,7 +25,7 @@ import {
   workFacts,
   type KeyLike,
 } from "../src/lib/fork/needsYou.ts";
-import { lastBotMessage, replyDeclines } from "../src/lib/fork/needsDetail.ts";
+import { lastBotMessage, replyDeclines, replyInstead, requestWaiting } from "../src/lib/fork/needsDetail.ts";
 import { CHAT_TAG } from "../src/lib/fork/chats.ts";
 import { hasOpenOverlay } from "../src/lib/fork/overlayExit.ts";
 import type { Bot, TurnItem } from "../src/lib/types.ts";
@@ -626,15 +626,23 @@ test("while an approval waits here, Enter approves and Escape declines; R means 
   assert.equal(needsKey(key("Enter", { target: row }), { approving: true }), "approve", "on the list row it approves");
 });
 
-test("the footer claims ↵ approve and Esc decline only while an approval can take them", () => {
+test("a held ↵ or Esc answers nothing and opens nothing: only a fresh press counts", () => {
+  for (const approving of [true, false]) {
+    assert.equal(needsKey(key("Enter", { repeat: true }), { approving }), null, `↵ held, approving=${approving}`);
+    assert.equal(needsKey(key("Escape", { repeat: true }), { approving }), null, `Esc held, approving=${approving}`);
+  }
+  assert.equal(needsKey(key("j", { repeat: true })), "next", "holding J still runs down the list");
+});
+
+const hintLine = (decline: string | null) => keyHints(decline).map((hint) => `${hint.keys.join("/")} ${hint.label}`);
+test("the footer claims ↵ approve and Esc in the card's own word only while an approval can take them", () => {
   assert.deepEqual(
-    keyHints(true).map((hint) => `${hint.key} ${hint.label}`),
-    ["J next", "K previous", "↵ approve", "Esc decline"],
+    hintLine("Deny"),
+    ["J/K move", "↵ approve", "Esc deny"],
+    "the chat card says Deny, so does the footer",
   );
-  assert.deepEqual(
-    keyHints(false).map((hint) => `${hint.key} ${hint.label}`),
-    ["J next", "K previous", "↵ open", "Esc back"],
-  );
+  assert.deepEqual(hintLine("Decline"), ["J/K move", "↵ approve", "Esc decline"]);
+  assert.deepEqual(hintLine(null), ["J/K move", "↵ open", "Esc back"]);
 });
 
 const msg = (id: string, ordinal: number, type: string, text: string) => ({ id, ordinal, type, text });
@@ -652,8 +660,57 @@ test("the bot's last message, and whether earlier ones are hidden", () => {
   assert.equal(lastBotMessage(undefined), null, "the thread hasn't loaded");
 });
 
-test("a reply declines an approval first; for a failed run it is only a message", () => {
+test("a reply declines an approval too; for a failed run it is only a message", () => {
   assert.equal(replyDeclines("approval", "r1"), true);
   assert.equal(replyDeclines("approval", null), false);
   assert.equal(replyDeclines("failed", null), false);
+});
+
+test("a reply instead: the words go first, the request is declined only once they arrived", async () => {
+  const steps: string[] = [];
+  const run = (send: () => Promise<"delivered" | "queued">, declined: boolean, waiting = true) =>
+    replyInstead({
+      send: async () => {
+        steps.push("send");
+        return send();
+      },
+      decline: async () => {
+        steps.push("decline");
+        return declined;
+      },
+      waiting: () => waiting,
+    });
+  assert.equal(await run(async () => "delivered", true), "sent");
+  assert.deepEqual(steps.splice(0), ["send", "decline"], "send first, then decline");
+  assert.equal(
+    await run(async () => Promise.reject(new Error("down")), true),
+    "failed",
+    "a failed send keeps the words",
+  );
+  assert.deepEqual(steps.splice(0), ["send"], "and declines nothing");
+  assert.equal(await run(async () => "queued", true), "queued", "offline: the words wait in the outbox");
+  assert.deepEqual(steps.splice(0), ["send"], "and the request waits too");
+  assert.equal(
+    await run(async () => "delivered", false),
+    "still-waiting",
+    "the decline failed: the request still waits",
+  );
+  assert.equal(await run(async () => "delivered", false, false), "sent", "answered elsewhere meanwhile counts as done");
+  assert.equal(
+    await replyInstead({ send: async () => "delivered", decline: null, waiting: () => true }),
+    "sent",
+    "a failed run's reply is only a message",
+  );
+});
+
+test("whether a request still waits, from the thread's loaded copy", () => {
+  const turn = { id: "i", type: "approval_request", requestId: "r1", status: "waiting" } as unknown as TurnItem;
+  const live = { status: "pending", responseCapability: { type: "live" } };
+  const data = (status: string) => ({
+    items: { i: turn },
+    requests: { r1: { ...live, id: "r1", status } } as never,
+  });
+  assert.equal(requestWaiting(data("pending"), "r1"), true);
+  assert.equal(requestWaiting(data("resolved"), "r1"), false, "answered elsewhere");
+  assert.equal(requestWaiting(undefined, "r1"), false, "not loaded: nothing to say");
 });

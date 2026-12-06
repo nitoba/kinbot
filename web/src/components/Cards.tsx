@@ -129,18 +129,20 @@ function useRequestResponse(pending: boolean) {
   const locked = useRef(false);
   const canRespond = useRef(pending);
   canRespond.current = pending;
-  const send = async (action: () => Promise<void>, onSubmitted?: () => void) => {
-    if (!canRespond.current || locked.current) return;
+  const send = async (action: () => Promise<void>, onSubmitted?: () => void) => { // fork: resolves whether the answer went out (Needs you's reply waits on it)
+    if (!canRespond.current || locked.current) return false;
     locked.current = true;
     setState("submitting");
     try {
       await action();
       onSubmitted?.();
       setState("submitted");
+      return true;
     } catch {
       // Never render raw transport errors: secret providers may echo input.
       locked.current = false;
       setState("error");
+      return false;
     }
   };
   return { state, send, disabled: !pending || state === "submitting" || state === "submitted" };

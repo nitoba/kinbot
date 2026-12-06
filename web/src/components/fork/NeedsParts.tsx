@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
-import { replyDeclines } from "../../lib/fork/needsDetail";
+import { replyDeclines, replyInstead, requestWaiting } from "../../lib/fork/needsDetail";
 import { keyHints, type NeedsItem, type NeedsKind, type requestInfo } from "../../lib/fork/needsYou";
-import { chatDraft } from "../../lib/chatDrafts";
 import { timeAgo } from "../../lib/projects";
-import { respondRequest, toast } from "../../store";
+import { uuid } from "../../lib/t3";
+import { respondRequest, sendMessage, toast, useApp } from "../../store";
+import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
 
 export const KIND_LABEL = { approval: "Approval", question: "Question", failed: "Failed" } as const;
@@ -152,19 +153,25 @@ export function NeedsRow({
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd className="rounded-md border border-line bg-fill-1 px-1.5 py-0.5 font-mono text-[11px] text-fg">
+    <kbd className="min-w-[18px] rounded border border-line bg-fill-1 px-1 text-center font-mono text-[10.5px] leading-4 text-fg">
       {children}
     </kbd>
   );
 }
 
-/** Only keys that do something now: ↵ and Esc approve and decline while an approval waits here, else open and back. */
-export function KeyHints({ approving }: { approving: boolean }) {
+/**
+ * Only keys that do something now, on one line: ↵ and Esc approve and decline (in the card's own word for no) while an
+ * approval waits here, else open and back.
+ */
+export function KeyHints({ decline }: { decline: string | null }) {
   return (
-    <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 text-[12px] text-muted">
-      {keyHints(approving).map(({ key, label }) => (
-        <span key={`${key}:${label}`} className="kin-swap flex items-center gap-1.5">
-          <Key>{key}</Key> {label}
+    <footer className="flex shrink-0 items-center gap-x-3 overflow-hidden border-t border-line px-4 py-2.5 text-[12px] whitespace-nowrap text-muted">
+      {keyHints(decline).map(({ keys, label }) => (
+        <span key={`${keys.join()}:${label}`} className="kin-swap flex items-center gap-1">
+          {keys.map((key) => (
+            <Key key={key}>{key}</Key>
+          ))}{" "}
+          {label}
         </span>
       ))}
     </footer>
@@ -297,27 +304,82 @@ export function LastMessage({ item, text }: { item: NeedsItem; text: string }) {
   );
 }
 
-/** "Reply to Atlas instead … (R)". Sending an answer to an approval declines the approval first. */
-export function ReplyBox({ item, inputRef }: { item: NeedsItem; inputRef: RefObject<HTMLTextAreaElement | null> }) {
-  const [text, setText] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "error">("idle");
+/** Unsent words per request, so moving to another item (or the list refreshing) never loses them. */
+const unsent = new Map<string, { text: string; messageId: string }>();
+const replyKey = (item: NeedsItem) => `${item.id}:${item.requestId ?? ""}`;
+
+type ReplyState = "idle" | "sending" | "failed" | "still-waiting" | "queued";
+
+/**
+ * "Reply to Atlas instead … (R)". The words go to the chat as their own message (the chat's composer draft is left
+ * alone), and only once they're delivered is an approval declined, through its card so the card waits meanwhile.
+ */
+export function ReplyBox({
+  item,
+  inputRef,
+  decline,
+}: {
+  item: NeedsItem;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** The card's no while it waits on screen; null when it isn't there. */
+  decline: ApprovalHandle["decline"];
+}) {
+  const key = replyKey(item);
+  const [text, setText] = useState(() => unsent.get(key)?.text ?? "");
+  const [state, setState] = useState<ReplyState>("idle");
   const declines = replyDeclines(item.kind, item.requestId);
+  const no = decline?.label ?? "Decline";
+  const edit = (value: string) => {
+    setText(value);
+    const saved = unsent.get(key);
+    if (value) unsent.set(key, { text: value, messageId: saved?.messageId ?? uuid() });
+    else unsent.delete(key);
+    if (state !== "sending") setState("idle");
+  };
   const send = async () => {
     const words = text.trim();
     if (!words || state === "sending") return;
+    // One id per message: a retry after a reply that did arrive is the same message, not a second one.
+    const messageId = unsent.get(key)?.messageId ?? uuid();
+    unsent.set(key, { text, messageId });
+    const requestId = item.requestId;
     setState("sending");
-    try {
-      if (declines && item.requestId) await respondRequest(item.id, item.requestId, "decline");
-      const draft = chatDraft(item.bot, item.id);
-      draft.setText(words);
-      draft.submit();
+    const outcome = await replyInstead({
+      send: async () => {
+        const offline = useApp.getState().offline || (typeof navigator !== "undefined" && navigator.onLine === false);
+        await sendMessage(item.bot.slug, words, [], item.id, messageId);
+        return offline ? "queued" : "delivered";
+      },
+      decline:
+        !declines || !requestId
+          ? null
+          : (decline?.send ??
+            (() =>
+              respondRequest(item.id, requestId, "decline").then(
+                () => true,
+                () => false,
+              ))),
+      waiting: () => !!requestId && requestWaiting(useApp.getState().threadData[item.id], requestId),
+    });
+    if (outcome !== "failed") {
+      unsent.delete(key);
       setText("");
-      setState("idle");
-      toast(`Sent to ${item.bot.name}.`);
-    } catch {
-      setState("error");
     }
+    if (outcome === "sent" || outcome === "still-waiting") toast(`Sent to ${item.bot.name}.`);
+    setState(outcome === "sent" ? "idle" : outcome);
   };
+  const note =
+    state === "failed"
+      ? `Couldn't send your reply${declines ? ", and the request is untouched" : ""}. Try again.`
+      : state === "still-waiting"
+        ? "Sent, but the request still waits. Answer it above."
+        : state === "queued"
+          ? "You're offline. Your reply goes out when you're back; the request still waits."
+          : !text.trim()
+            ? null
+            : declines
+              ? `↵ sends it, then answers ${no} to this request.`
+              : `↵ sends it to ${item.bot.name}.`;
   return (
     <div className="kin-reply shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
       <div className="mx-auto max-w-[640px]">
@@ -327,14 +389,12 @@ export function ReplyBox({ item, inputRef }: { item: NeedsItem; inputRef: RefObj
             ref={inputRef}
             rows={1}
             value={text}
-            disabled={state === "sending"}
+            readOnly={state === "sending"}
+            aria-busy={state === "sending" || undefined}
             aria-label={`Reply to ${item.bot.name} instead`}
-            aria-describedby={declines ? `reply-note-${item.id}` : undefined}
+            aria-describedby={note ? `reply-note-${item.id}` : undefined}
             placeholder={`Reply to ${item.bot.name} instead…`}
-            onChange={(event) => {
-              setText(event.target.value);
-              if (state === "error") setState("idle");
-            }}
+            onChange={(event) => edit(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
@@ -347,19 +407,28 @@ export function ReplyBox({ item, inputRef }: { item: NeedsItem; inputRef: RefObj
             }}
             className="min-h-11 flex-1 resize-none bg-transparent py-3 text-[13.5px] outline-none placeholder:text-text-placeholder"
           />
-          <kbd className="hidden rounded-md border border-line px-1.5 font-mono text-[11px] text-muted sm:block">R</kbd>
+          {state === "failed" ? (
+            <button
+              type="button"
+              onClick={() => void send()}
+              className="kin-swap h-8 shrink-0 rounded-lg border border-line-strong px-2.5 text-[12.5px] font-medium hover:bg-hover"
+            >
+              Retry
+            </button>
+          ) : (
+            <kbd className="hidden rounded-md border border-line px-1.5 font-mono text-[11px] text-muted sm:block">
+              R
+            </kbd>
+          )}
         </div>
-        {(text.trim() || state === "error") && (
+        {note && (
           <p
+            key={state}
             id={`reply-note-${item.id}`}
-            role={state === "error" ? "alert" : undefined}
-            className={clsx("kin-swap mt-1.5 px-1 text-[12px]", state === "error" ? "text-danger-text" : "text-muted")}
+            role={state === "failed" ? "alert" : state === "idle" ? undefined : "status"}
+            className={clsx("kin-swap mt-1.5 px-1 text-[12px]", state === "failed" ? "text-danger-text" : "text-muted")}
           >
-            {state === "error"
-              ? "Couldn't send your reply. Try again."
-              : declines
-                ? `↵ sends it and declines this request.`
-                : `↵ sends it to ${item.bot.name}.`}
+            {note}
           </p>
         )}
       </div>

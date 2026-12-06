@@ -7,6 +7,11 @@ import { forkEnv } from "./fork-harness.mts";
 
 type Mod = {
   NeedsYouPage: unknown;
+  APPROVAL_ARM_MS: number;
+  chatDraft: (
+    bot: { slug: string; mainThreadId: string },
+    threadId: string,
+  ) => { setText: (text: string) => void; getSnapshot: () => { text: string } };
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { page: string } };
   t3: { call: unknown; dispatch: unknown; stream: unknown };
@@ -14,6 +19,8 @@ type Mod = {
 const env = await forkEnv<Mod>(
   "needs-you-page",
   (path) => `export { NeedsYouPage } from ${path("components/fork/NeedsYou.tsx")};
+             export { APPROVAL_ARM_MS } from ${path("lib/fork/needsYou.ts")};
+             export { chatDraft } from ${path("lib/chatDrafts.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
@@ -160,10 +167,15 @@ afterEach(async () => {
 
 const mountPage = (narrow = false, list: unknown[] = rows) =>
   env.mount(h(mod.WorkRows.Provider, { value: list }, h(mod.NeedsYouPage, { narrow, onBack: () => {} })));
-const press = (key: string, target: EventTarget = document.body) =>
+const press = (key: string, target: EventTarget = document.body, repeat = false) =>
   env.mod.act(async () => {
-    target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true }));
     await env.flush();
+  });
+/** Waits until the card on screen takes ↵ and Esc. */
+const armed = () =>
+  env.mod.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, mod.APPROVAL_ARM_MS + 60));
   });
 const tabs = () => [...document.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
 const optionIds = () =>
@@ -222,7 +234,7 @@ test("the detail has the context, the bot's last message, the amber approval car
   assert.ok(card && card.getAttribute("data-state") === "pending");
   const approve = env.buttonNamed(/^Approve and run/, card!);
   assert.ok(approve!.className.includes("bg-warn"), "amber");
-  assert.equal(approve!.querySelector(".kin-approval-key")?.textContent, "↵", "the key is on the button");
+  assert.ok(approve!.querySelector(".kin-approval-key")?.textContent === "↵", "the key is on the button");
   assert.ok(pane.querySelector('textarea[aria-label="Reply to Atlas instead"]'), "the reply box");
   assert.equal(pane.querySelector("button[aria-label='Next']")?.hasAttribute("disabled"), false);
   assert.equal(pane.querySelector("button[aria-label='Previous']")?.hasAttribute("disabled"), true, "at the top");
@@ -230,18 +242,47 @@ test("the detail has the context, the bot's last message, the amber approval car
   assert.ok(env.buttonNamed("Open chat", pane), "Open chat");
 });
 
-test("the footer claims only keys that work: ↵ approve and Esc decline for an approval, else open and back", async () => {
+test("the footer claims only keys that work, on one line: ↵ approve and Esc in the card's word, else open and back", async () => {
   await mountPage();
-  assert.match(hints(), /J\s*next\s*K\s*previous\s*↵\s*approve\s*Esc\s*decline/);
+  assert.match(hints(), /J\s*K\s*move\s*↵\s*approve\s*Esc\s*deny/, "the card's no is Deny, so the footer says deny");
+  assert.ok(document.querySelector("footer")!.className.includes("whitespace-nowrap"), "one line");
+  assert.ok(!document.querySelector("footer")!.className.includes("flex-wrap"), "it never wraps");
   await press("j");
   assert.match(document.querySelector('section[aria-label="Selected request"]')!.textContent!, /2 of 3/);
   assert.match(hints(), /↵\s*open\s*Esc\s*back/, "a question is answered in its card: ↵ opens, Esc goes back");
   await press("k");
-  assert.match(hints(), /↵\s*approve\s*Esc\s*decline/);
+  assert.match(hints(), /↵\s*approve\s*Esc\s*deny/);
+});
+
+test("a request without a no has no ↵ on its button, since ↵ doesn't approve it here", async () => {
+  const only = { ...prodData.items["prod-item"], options: [{ decision: "accept", label: "Allow once" }] };
+  mod.useApp.setState({ threadData: { prod: { ...prodData, items: { ...prodData.items, "prod-item": only } } } });
+  await mountPage();
+  const card = document.querySelector(".kin-approval")!;
+  assert.ok(card.getAttribute("data-state") === "pending");
+  assert.ok(!card.querySelector(".kin-approval-key"), "no ↵ badge");
+  assert.match(hints(), /↵\s*open\s*Esc\s*back/, "and the footer says what ↵ does instead");
+});
+
+test("↵ does not approve a card that just appeared, nor a held ↵; it does once the card has been seen", async () => {
+  await mountPage();
+  await press("Enter", document.getElementById("needs-prod")!);
+  assert.equal(dispatched.length, 0, "the press that opened the page answers nothing");
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "nor does Esc");
+  await armed();
+  await press("Enter", document.body, true);
+  assert.equal(dispatched.length, 0, "a held ↵ answers nothing");
+  await press("Enter", document.getElementById("needs-prod")!);
+  assert.deepEqual(
+    dispatched.map((command) => [command.type, command.decision]),
+    [["runtime-request.respond", "accept"]],
+  );
 });
 
 test("↵ approves and Esc declines the approval on screen, through the card's own decisions", async () => {
   await mountPage();
+  await armed();
   await press("Enter", document.getElementById("needs-prod")!);
   assert.deepEqual(
     dispatched.map((command) => [command.type, command.decision, command.threadId]),
@@ -251,6 +292,7 @@ test("↵ approves and Esc declines the approval on screen, through the card's o
 
 test("Esc declines", async () => {
   await mountPage();
+  await armed();
   await press("Escape");
   assert.deepEqual(
     dispatched.map((command) => [command.type, command.decision]),
@@ -260,6 +302,7 @@ test("Esc declines", async () => {
 
 test("Esc does not decline while typing in the reply box, or with a menu or dialog open", async () => {
   await mountPage();
+  await armed();
   const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to Atlas instead"]')!;
   box.focus();
   await press("Escape", box);
@@ -279,17 +322,122 @@ test("Esc does not decline while typing in the reply box, or with a menu or dial
   assert.equal(dispatched.length, 0, "an open menu or dialog keeps the keys");
 });
 
-test("R goes to the reply box, and sending a reply declines the approval first, then sends the words", async () => {
+const replyBox = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to Atlas instead"]')!;
+const card = () => document.querySelector(".kin-approval")!;
+
+test("R goes to the reply box; a reply goes out as its own message first, then the card declines the request", async () => {
+  const draft = mod.chatDraft(atlas, "prod");
+  draft.setText("my half-written composer draft");
   await mountPage();
   await press("r");
-  const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to Atlas instead"]')!;
-  assert.ok(document.activeElement === box, "R focuses the reply box");
-  await env.typeInto(box, "first show me the diff");
-  assert.ok(document.body.textContent!.includes("↵ sends it and declines this request."), "it says what sending does");
-  await press("Enter", box);
-  assert.equal(dispatched[0]?.type, "runtime-request.respond");
-  assert.equal(dispatched[0]?.decision, "decline", "the request is declined first");
-  assert.ok(dispatched.length > 1, "then the message goes to the chat");
+  assert.ok(document.activeElement === replyBox(), "R focuses the reply box");
+  await env.typeInto(replyBox(), "first show me the diff");
+  assert.ok(
+    document.body.textContent!.includes("↵ sends it, then answers Deny to this request."),
+    "it says what sending does",
+  );
+  await press("Enter", replyBox());
+  assert.deepEqual(
+    dispatched.map((command) => [command.type, command.text ?? command.decision]),
+    [
+      ["message.dispatch", "first show me the diff"],
+      ["runtime-request.respond", "decline"],
+    ],
+    "the words first, then the decline",
+  );
+  assert.ok(replyBox().value === "", "the box empties once sent");
+  assert.ok(draft.getSnapshot().text === "my half-written composer draft", "the chat's own draft is untouched");
+  assert.match(String((mod.useApp.getState() as { toast?: unknown }).toast ?? ""), /Sent to Atlas/);
+  draft.setText("");
+});
+
+test("a reply that fails to send keeps the words, declines nothing, and Retry sends the same message", async () => {
+  await mountPage();
+  const t3 = mod.t3 as { dispatch: (command: { type: string }) => Promise<unknown> };
+  const real = t3.dispatch;
+  const tried: unknown[] = [];
+  t3.dispatch = async (command) => {
+    if (command.type === "message.dispatch") {
+      tried.push((command as { messageId?: unknown }).messageId);
+      throw new Error("down");
+    }
+    return real(command);
+  };
+  await env.typeInto(replyBox(), "first show me the diff");
+  await press("Enter", replyBox());
+  assert.equal(dispatched.length, 0, "nothing was declined");
+  assert.ok(replyBox().value === "first show me the diff", "the words stay in the box");
+  assert.match(
+    document.querySelector('[role="alert"]')?.textContent ?? "",
+    /Couldn't send your reply, and the request is untouched/,
+  );
+  assert.ok(!String((mod.useApp.getState() as { toast?: unknown }).toast ?? "").includes("Sent"), "no Sent");
+  assert.ok(card().getAttribute("data-state") === "pending", "the request still waits");
+  t3.dispatch = real;
+  const retry = env.buttonNamed("Retry");
+  assert.ok(retry, "a Retry button");
+  await env.click(retry!);
+  assert.deepEqual(
+    dispatched.map((command) => command.type),
+    ["message.dispatch", "runtime-request.respond"],
+  );
+  assert.ok(tried[0] && dispatched[0].messageId === tried[0], "the retry is the same message, not a second one");
+});
+
+test("while the reply declines through the card, the card's buttons wait; a request answered elsewhere is done", async () => {
+  await mountPage();
+  const t3 = mod.t3 as { dispatch: (command: { type: string }) => Promise<unknown> };
+  const real = t3.dispatch;
+  let release: ((value: unknown) => void) | undefined;
+  t3.dispatch = async (command) => {
+    if (command.type === "runtime-request.respond") {
+      dispatched.push(command);
+      return new Promise((resolve) => (release = resolve));
+    }
+    return real(command);
+  };
+  await env.typeInto(replyBox(), "no, show me first");
+  await press("Enter", replyBox());
+  const approve = env.buttonNamed(/^Approve and run/, card());
+  assert.ok(approve?.hasAttribute("disabled"), "Approve can't send a second, contrary answer meanwhile");
+  await env.mod.act(async () => {
+    release?.({ sequence: 1 });
+    await env.flush();
+  });
+  t3.dispatch = real;
+
+  // Answered elsewhere: the decline fails, and the thread's copy says the request is no longer waiting.
+  mod.useApp.setState({ threadData: { prod: prodData } });
+  await env.unmount();
+  await mountPage();
+  t3.dispatch = async (command) => {
+    if (command.type !== "runtime-request.respond") return real(command);
+    mod.useApp.setState({
+      threadData: {
+        prod: {
+          ...prodData,
+          requests: { "prod-request": { ...prodData.requests["prod-request"], status: "resolved" } },
+        },
+      },
+    });
+    throw new Error("already resolved");
+  };
+  await env.typeInto(replyBox(), "never mind");
+  await press("Enter", replyBox());
+  t3.dispatch = real;
+  assert.ok(!document.querySelector('[role="alert"]'), "not an error");
+  assert.ok(!document.body.textContent!.includes("still waits"), "and nothing says it still waits");
+  assert.match(String((mod.useApp.getState() as { toast?: unknown }).toast ?? ""), /Sent to Atlas/);
+});
+
+test("unsent words stay with their request when the person moves to another item and back", async () => {
+  await mountPage();
+  await env.typeInto(replyBox(), "half a thought");
+  await press("j");
+  assert.ok(!document.querySelector('textarea[aria-label^="Reply to"]'), "a question has no reply box");
+  await press("k");
+  assert.ok(replyBox().value === "half a thought", "the words came back with the request");
+  await env.typeInto(replyBox(), "");
 });
 
 test("a question has no reply box, and J and K cross-fade the detail (it is a new node each time)", async () => {

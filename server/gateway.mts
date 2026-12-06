@@ -879,14 +879,13 @@ function syncAntigravityBridge() {
   return antigravityBridge;
 }
 
-/** fork: bots the gateway just made, whose `.claude/settings.local.json` starts over at their first hardening. */
+/** fork: bots the gateway just made, whose `.claude/settings.json` and `settings.local.json` start over at their first write. */
 const freshBotDirs = new Set<string>();
 /**
  * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
  * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
  */
-async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot)) {
-  const fresh = freshBotDirs.delete(path.resolve(dir));
+async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false) {
   const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir) });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
@@ -903,7 +902,9 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   catch { console.error('Executor credential unavailable; managed Executor MCP is disabled.'); }
   if (adoption) return writeAdoptedMcpConfig(adoption, servers);
   const mcpPath = path.join(dir, ".mcp.json");
-  const mcp = (await readJson(mcpPath, {})) ?? {};
+  // fork: a new bot's settings start over: what a running session planted between the folder and these writes stays out.
+  const fresh = freshBotDirs.delete(path.resolve(dir));
+  const mcp = (fresh ? {} : await readJson(mcpPath, {})) ?? {};
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
@@ -918,10 +919,10 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   await writeInside(dir, codexConfig, toml, 0o600); // fork
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
-  const cs = (await readJson(claudeSettings, {})) ?? {};
+  const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
-  await hardenClaude(dir); // fork
+  await hardenClaude(dir, undefined, fresh); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");

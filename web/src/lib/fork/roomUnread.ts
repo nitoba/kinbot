@@ -1,7 +1,8 @@
 // fork: "New since 8:40 PM" in a room's timeline. The store keeps one "last seen" time per room and rewrites it on every
 // open and every reply that arrives while the room is open, so the time that matters, the one from before this visit, has
-// to be kept apart. `markRoomSeen` hands it in (`noteSeen`, called with what was there before it wrote); the room reads it
-// when it opens (`sinceOf`) and holds the visit open (`beginVisit` / `endVisit`), so reads made during it leave it alone.
+// to be kept apart. The store hands it in when a room is opened (`noteSeen`, with what was there before it writes); a
+// refresh of a room already open never does. The room reads it (`sinceOf`) and holds the visit open (`beginVisit` /
+// `endVisit`), so opening the room again while it is on screen leaves it alone.
 const open = new Set<string>();
 const before = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -12,7 +13,7 @@ export function subscribeSeen(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** What `markRoomSeen` found before it wrote now. A read during a visit is that visit's own, never a new "since". */
+/** The last-seen time a room had when it was opened. An open during a visit is that visit's own, never a new "since". */
 export function noteSeen(id: string, previous: string | undefined) {
   if (open.has(id) || before.get(id) === previous) return;
   if (previous) before.set(id, previous);
@@ -23,7 +24,7 @@ export function noteSeen(id: string, previous: string | undefined) {
 /** The room's last-seen time before the visit now starting (null on a first visit). A read: it changes nothing. */
 export const sinceOf = (id: string): string | null => before.get(id) ?? null;
 
-/** The room is on screen: from here on, what `markRoomSeen` finds is the visit's own and `before` stays as it was. */
+/** The room is on screen: from here on, `before` stays as it was. */
 export function beginVisit(id: string) {
   open.add(id);
 }

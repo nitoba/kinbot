@@ -62,7 +62,7 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { RoomWorkspace } from ${JSON.stringify(`${src}components/fork/RoomWorkspace.tsx`)};
-             export { useApp, selectRoom } from ${JSON.stringify(`${src}store.ts`)};
+             export { useApp, selectRoom, showRoom } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
              export { closeDiscussionPanel } from ${JSON.stringify(`${src}lib/fork/discussionPanel.ts`)};`
           : undefined,
@@ -82,6 +82,7 @@ const {
   RoomWorkspace,
   useApp,
   selectRoom,
+  showRoom,
   t3,
   closeDiscussionPanel,
 } = await import(pathToFileURL(file).href);
@@ -889,11 +890,36 @@ test("in a room everyone sits on the left: You has an avatar and a name and time
   );
 });
 
+/** The channel opened the way the app opens it (sidebar, Needs you, `?room=`, ⌘K), not by setting the store. */
+const openRoom = async (open: (id: string) => void, threadData = {}) => {
+  useApp.setState({
+    bots,
+    settings: { userName: "Nito", timezone: "UTC" },
+    offline: false,
+    auth: "ready",
+    rooms: { "room-1": list()[0] },
+    threads: {},
+    threadData,
+  });
+  await act(async () => open("room-1"));
+  const Harness = () => {
+    const id = useApp((state) => state.selectedRoom);
+    return id ? h(RoomWorkspace, { roomId: id }) : null;
+  };
+  await act(async () => root.render(h(Harness)));
+  await settle();
+  await act(async () => useApp.setState({ threadData }));
+  await settle();
+};
+const leaveRoom = async () => {
+  await act(async () => selectRoom(null));
+  await settle();
+};
+const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } };
+
 test("'New since' goes where the first unseen message from someone else starts, and stays for the visit", async () => {
   useApp.setState({ roomSeen: { "room-1": at(40) } });
-  await mount();
-  await withReply();
-  await settle();
+  await openRoom(selectRoom, atlasThread);
   const divider = find("[data-new-since]");
   assert.ok(divider, "the bot's reply came after the room was last seen");
   assert.match(divider.textContent, /^New since \d{1,2}:\d{2}/);
@@ -907,22 +933,52 @@ test("'New since' goes where the first unseen message from someone else starts, 
     "your message, then the divider, then what is new",
   );
   assert.ok(Date.parse(useApp.getState().roomSeen["room-1"]) > Date.now() - 5000, "opening the room marked it seen");
-  assert.ok(find("[data-new-since]"), "the divider stays while the room is open");
+  await act(async () => selectRoom("room-1"));
+  await settle();
+  assert.ok(find("[data-new-since]"), "the divider stays while the room is open, even when it is picked again");
+  await leaveRoom();
 });
 
-test("no 'New since' on a first visit, or when nothing came after the last visit, or for your own message alone", async () => {
+test("leaving a room and coming back through ⌘K puts 'New since' above what someone else wrote meanwhile", async () => {
   useApp.setState({ roomSeen: {} });
-  await mount();
-  await withReply();
-  await settle();
+  await openRoom(selectRoom, atlasThread);
   assert.ok(!find("[data-new-since]"), "a first visit has nothing to be new since");
-  await act(async () => root.unmount());
-  root = createRoot(host);
+  await leaveRoom();
+  const later = new Date(Date.now() + 60_000).toISOString();
+  gateway.rooms["room-1"] = channelRoom({
+    turns: [
+      ...channelRoom().turns,
+      {
+        id: "t2",
+        at: later,
+        text: "@Dev check the backups",
+        mentions: ["dev"],
+        replyTo: null,
+        status: "done",
+        runs: [{ slug: "dev", runId: "run-2", status: "replied", at: later }],
+      },
+    ],
+  });
+  const devReply = { ...botReply, id: "m2", threadId: "ch-dev", runId: "run-2", text: "Backups are fine.", updatedAt: later, startedAt: later, completedAt: later };
+  await openRoom(showRoom, { ...atlasThread, "ch-dev": { items: { m2: devReply }, runs: {}, requests: {}, subagents: {} } });
+  const divider = find("[data-new-since]");
+  assert.ok(divider, "Dev answered after the last visit");
+  const order = [...find(".chat-messages").querySelectorAll("[data-new-since], [data-message-body=markdown]")];
+  const replies = order.filter((element) => element !== divider);
+  assert.match(replies[0].textContent, /On it/);
+  assert.match(replies.at(-1).textContent, /Backups are fine/);
+  assert.ok(
+    order.indexOf(replies[0]) < order.indexOf(divider) && order.indexOf(divider) < order.indexOf(replies.at(-1)),
+    "Atlas's reply was seen; the divider sits above Dev's",
+  );
+  await leaveRoom();
+});
+
+test("no 'New since' when nothing came after the last visit", async () => {
   useApp.setState({ roomSeen: { "room-1": at(10) } });
-  await mount();
-  await withReply();
-  await settle();
+  await openRoom(selectRoom, atlasThread);
   assert.ok(!find("[data-new-since]"), "the reply was seen at the last visit");
+  await leaveRoom();
 });
 
 test("a discussion's card ends in a chevron, and an approval waiting is a pill with a hand and a chevron", async () => {

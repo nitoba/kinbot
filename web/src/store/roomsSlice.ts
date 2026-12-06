@@ -89,8 +89,10 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
   };
 }
 
+// fork: what was seen before this visit, for the channel's "New since" divider. Only the paths that open the room call it.
+const openSeen = (id: string) => noteSeen(id, get().roomSeen[id]);
+
 export function markRoomSeen(id: string) {
-  noteSeen(id, get().roomSeen[id]); // fork: what was seen before this visit, for the channel's "New since" divider
   const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
   try { localStorage.setItem("threebot.rooms.seen", JSON.stringify(roomSeen)); } catch { /* private mode */ }
   set({ roomSeen });
@@ -188,6 +190,7 @@ export function selectRoom(id: string | null) {
     return;
   }
   set({ selectedRoom: id, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: "room", projectItemId: null, exchangeBotSlug: null });
+  openSeen(id); // fork
   markRoomSeen(id);
   void hydrateRoom(id);
   void loadRoom(id);
@@ -198,6 +201,7 @@ export function ensureRoom(id: string) {
   if (get().selectedRoom !== id) {
     if (get().roomView?.id === id) {
       set({ selectedRoom: id, page: "room", projectItemId: null, exchangeBotSlug: null });
+      openSeen(id); // fork
       markRoomSeen(id);
       return;
     }
@@ -219,6 +223,7 @@ export async function createRoom(input: CreateRoomInput) {
 export function showRoom(id: string) {
   stopRoomPoll();
   set({ dialog: null, selectedRoom: id, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: "room", projectItemId: null, exchangeBotSlug: null });
+  openSeen(id); // fork
   markRoomSeen(id);
   void hydrateRoom(id);
   void loadRoom(id);

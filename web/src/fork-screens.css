@@ -114,3 +114,51 @@
     animation: kin-disc-panel-out var(--motion-panel-out) ease-in forwards;
   }
 }
+
+/* ---- Search ⌘K (frame 07 · Search): a strong backdrop, one line per result, the keys on the lit row. ---- */
+/* The page behind blurs and dims, so the palette is the one thing to read. It fades in with the backdrop's own
+ * entrance (fork-motion.css §7); a phone's search is the whole screen, so it has no backdrop to blur. */
+.bot-modal-backdrop.kin-search-backdrop {
+  background: color-mix(in srgb, #000 58%, transparent);
+  backdrop-filter: blur(10px) saturate(0.9);
+}
+/* "Production server · Atlas · “…pool…”": the title, then what the result is, on one line. */
+.kin-search-row > span:nth-child(2) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.kin-search-row > span:nth-child(2) > span:first-child {
+  flex: 0 1 auto;
+  max-width: 55%;
+}
+.kin-search-row > span:nth-child(2) > span:last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.kin-search-row > span:nth-child(2) > span:last-child:has(> span:not(:empty))::before {
+  content: "·";
+  flex: none;
+}
+.kin-search-row .kin-enter-hint {
+  margin-left: 2px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .bot-modal-backdrop.kin-search-backdrop {
+    backdrop-filter: none;
+  }
+  /* A phone keeps its two lines: a title over what it is. There is no keyboard to hint at. */
+  .kin-search-row > span:nth-child(2) {
+    display: block;
+  }
+  .kin-search-row > span:nth-child(2) > span:first-child {
+    max-width: none;
+  }
+  .kin-search-row > span:nth-child(2) > span:last-child::before {
+    content: none;
+  }
+  .kin-esc-chip,
+  .kin-enter-hint {
+    display: none;
+  }
+}

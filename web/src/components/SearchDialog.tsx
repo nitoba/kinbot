@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react";
+import { CornerDownLeft, FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
-import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openBotMap, openDialog, openProjects, saveSettings, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store";
+import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openDialog, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store"; // fork: the actions moved to lib/fork/searchActions
 import { allChatRows, chatResults, type ChatResult } from "../lib/fork/allChats"; // fork
 import { foldHits, roomThreadsOf, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
 import { Highlight } from "./fork/Highlight"; // fork
-import { createChat } from "../lib/fork/chatActions"; // fork
+import { searchActions, shortcutLabel } from "../lib/fork/searchActions"; // fork
 import { t3Search } from "../lib/fork/useChatSearch"; // fork
 import { ChatDetail, ChatMeta, FileDetail, GroupHeading, SearchFooter } from "./fork/SearchResultParts"; // fork
 import { executorApi, type ExecutorApp } from "../lib/executor";
@@ -27,7 +27,7 @@ type Result =
   | { kind: "file"; key: string; bot: Bot; title: string; detail: string; path: string; line?: { number: number; text: string } | null }
   | { kind: "app"; key: string; title: string; detail: string }
   | { kind: "routine"; key: string; bot: Bot; title: string; detail: string }
-  | { kind: "action"; key: string; title: string; detail: string; run: () => void };
+  | { kind: "action"; key: string; title: string; detail: string; keys?: string; run: () => void }; // fork: keys
 
 // fork: the heading a result sits under.
 const GROUPS = { bot: "Bots", room: "Rooms", message: "Chats", routine: "Routines", file: "Files", app: "Apps", action: "Actions" } as const;
@@ -115,18 +115,10 @@ export function SearchDialog() {
     }
     if (filter === "All" || filter === "Files") found.push(...files);
     if (filter === "All" || filter === "Apps") for (const app of apps) if (matching(app.name)) found.push({ kind: "app", key: `app:${app.id}`, title: app.name, detail: app.status === "connected" || app.status === "ready" ? "Installed app" : "Connection needed" });
-    if (filter === "All" && needle) {
-      const chatBot = bots[useApp.getState().selected ?? ""] ?? Object.values(bots).find((bot) => bot.primary); // fork: where "New chat" starts
-      const actions: Array<{ id: string; title: string; detail: string; run: () => void }> = [
-        { id: "new-bot", title: "Create New Bot", detail: "Action · New Bot dialog", run: () => openDialog("new-bot") },
-        ...(chatBot?.projectId ? [{ id: "new-chat", title: `New chat with ${chatBot.name}`, detail: "Action · New chat", run: () => { openDialog(null); void createChat(chatBot).catch((error: Error) => toast(error.message)); } }] : []), // fork
-        { id: "projects", title: "Open Projects Board", detail: "Action · Projects page", run: () => { openDialog(null); openProjects(); } },
-        { id: "map", title: "Open Bot Map", detail: "Action · Bot Map", run: () => { openDialog(null); openBotMap(); } },
-        { id: "settings", title: "Open Settings", detail: "Action · Settings", run: () => openDialog("settings") },
-        { id: "auto-review", title: "Toggle Auto-review", detail: "Action · Permissions", run: () => { const cur = useApp.getState().settings?.autoReview !== false; openDialog(null); void saveSettings({ autoReview: !cur }); toast(cur ? "Auto-review off" : "Auto-review on"); } },
-      ];
-      for (const action of actions) {
-        if (matching(action.title) || matching(action.detail)) found.push({ kind: "action", key: `action:${action.id}`, title: action.title, detail: action.detail, run: action.run });
+    if (filter === "All") { // fork: the Actions group (lib/fork/searchActions): all of it for an empty query, else what matches
+      const chatBot = bots[useApp.getState().selected ?? ""] ?? Object.values(bots).find((bot) => bot.primary); // where "New chat" starts
+      for (const action of searchActions(chatBot)) {
+        if (matching(action.title) || matching(action.detail)) found.push({ kind: "action", key: `action:${action.id}`, title: action.title, detail: action.detail, keys: action.keys, run: action.run });
       }
     }
     return found;
@@ -156,7 +148,7 @@ export function SearchDialog() {
     else if (result.bot.mainThreadId) { selectThread(result.bot, result.bot.mainThreadId, true); if (result.kind === "routine") useApp.setState({ detailsOpen: true, detailsTab: "details" }); }
   };
   return (
-    <Modal onClose={() => openDialog(null)} className="search-dialog mt-[-20vh] w-[560px]">
+    <Modal onClose={() => openDialog(null)} className="search-dialog mt-[-20vh] w-[560px]" backdropClassName="kin-search-backdrop">{/* fork: blur and dim, so the palette is the focus */}
       <div className="search-field flex items-center gap-2.5 border-b border-line px-4">
         <span className="search-input flex min-w-0 flex-1 items-center gap-2.5">
           <Search size={16} className="shrink-0 text-muted" />
@@ -169,6 +161,8 @@ export function SearchDialog() {
               if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) { e.preventDefault(); setI((x) => Math.max(0, Math.min(x + 1, results.length - 1))); }
               if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
               if (e.key === "Enter" && results[i]) go(results[i]);
+              // fork: Tab and Shift+Tab step the filter (the chips below stay for the mouse and a phone, which has no Tab)
+              if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); setFilter(FILTERS[(FILTERS.indexOf(filter) + (e.shiftKey ? FILTERS.length - 1 : 1)) % FILTERS.length]!); }
             }}
             placeholder="Search"
             aria-label="Search Bots and messages"
@@ -179,10 +173,12 @@ export function SearchDialog() {
             className="h-12 min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-faint"
           />
         </span>
+        <kbd aria-hidden="true" className="kin-esc-chip shrink-0 rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-text-subtle">Esc</kbd>{/* fork */}
+        <span role="status" className="sr-only">{filter === "All" ? "" : `Showing ${filter}`}</span>{/* fork: Tab changes the filter without moving focus */}
         <button type="button" className="search-close hidden" aria-label="Close search" onClick={() => openDialog(null)}><X size={20} aria-hidden="true" /></button>
       </div>
       <div style={{ order: 1 }} className="search-filters flex gap-1.5 overflow-x-auto px-3 py-2" role="group" aria-label="Filter results">
-        {FILTERS.map((name) => <button key={name} type="button" aria-pressed={filter === name} onClick={() => { setFilter(name); input.current?.focus({ preventScroll: true }); }} className={clsx("shrink-0 rounded-full px-3 py-1 text-[13px]", filter === name ? "bg-pill text-pill-fg" : "bg-hover text-muted")}>{name}</button>)}
+        {FILTERS.map((name) => <button key={name} type="button" aria-pressed={filter === name} onClick={() => { setFilter(name); input.current?.focus({ preventScroll: true }); }} className={clsx("shrink-0 rounded-full px-3 py-1 text-[13px]", filter === name ? "bg-fill-2 font-medium text-fg" : "text-muted hover:bg-hover")}>{name}</button>)}
       </div>
       <div ref={resultsRef} onScroll={(event) => useApp.setState({ searchSession: { ...useApp.getState().searchSession, scrollTop: event.currentTarget.scrollTop } })} style={{ order: 2 }} role="listbox" aria-label="Search results" className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5">
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">Searching…</p>}
@@ -192,13 +188,14 @@ export function SearchDialog() {
         {results.map((r, idx) => (
           <Fragment key={r.key}>
           {(idx === 0 || groupOf(results[idx - 1]!) !== groupOf(r)) && <GroupHeading label={groupOf(r)} />}
-          <button role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>
+          <button role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("kin-search-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>
             {r.kind === "room" ? <GroupAvatar members={r.room.members} size={30} /> : r.kind === "action" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Sparkles size={16} /></span> : r.kind === "app" || r.kind === "file" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">{r.kind === "file" ? <FileText size={16}/> : <Grid2x2Plus size={16}/>}</span> : r.kind === "routine" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Clock size={16} /></span> : <Avatar shape={r.bot.shape} color={r.bot.color} picture={r.bot.avatarImage} size={30} />}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px]">{r.kind === "room" ? r.room.name : r.kind === "message" ? <Highlight text={r.chat.title} query={needle} /> : "title" in r ? r.title : r.bot.name}</span>
               <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">{r.kind === "message" ? <ChatDetail chat={r.chat} bot={r.bot.name} query={needle} /> : r.kind === "file" ? <FileDetail file={{ path: r.path, line: r.line }} bot={r.bot.name} query={needle} /> : <span className="min-w-0 truncate">{r.detail}</span>}</span>
             </span>
-            {r.kind === "message" ? <ChatMeta chat={r.chat} /> : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : r.kind === "action" ? "Action" : "Routine"}</span>}
+            {r.kind === "message" ? <ChatMeta chat={r.chat} /> : r.kind === "action" ? (r.keys ? <kbd className="font-mono text-[11px] text-faint">{shortcutLabel(r.keys)}</kbd> : null) : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : "Routine"}</span>}
+            {idx === i && <kbd aria-hidden="true" className="kin-enter-hint kin-swap grid h-5 w-6 shrink-0 place-items-center rounded border border-line text-text-subtle"><CornerDownLeft size={11} /></kbd>}{/* fork: the key that opens the lit row */}
           </button>
           </Fragment>
         ))}

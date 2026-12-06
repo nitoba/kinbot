@@ -462,3 +462,136 @@ test("⌘K groups its results, shows a chat once with its match count and lights
   );
   useApp.setState({ dialog: null });
 });
+
+// ---- Round 6b: ⌘K to its frame (07 · Search) ----
+
+const openSearch = async (query = "") => {
+  useApp.setState({ searchSession: { query: "", filter: "All", index: 0, scrollTop: 0 }, dialog: "search" });
+  await act(async () => root.render(h(SearchDialog)));
+  if (query) await typeInto(document.querySelector<HTMLInputElement>(".search-dialog input"), query);
+  return document.querySelector<HTMLElement>(".search-dialog")!;
+};
+const options = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('[role="option"]')];
+const key = async (input: Element, name: string, init: Record<string, unknown> = {}) => {
+  const event = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+  await act(async () => {
+    input.dispatchEvent(event);
+  });
+  return event;
+};
+const pressedFilter = (dialog: HTMLElement) => dialog.querySelector(".search-filters [aria-pressed=true]")!.textContent;
+
+test("⌘K shows one line per result, with the ↵ key on the lit row only", async () => {
+  searchAnswer = {
+    matches: [
+      { threadId: "prod", projectId: "p-atlas", messageId: "m1", snippet: "Postgres pool from 20 to 5" },
+      { threadId: "old", projectId: "p-dev", messageId: "m3", snippet: "Raised the Postgres pool to 20." },
+    ],
+  };
+  const dialog = await openSearch("pool");
+  const [first, second] = options(dialog);
+  const line = first.querySelector<HTMLElement>("span:nth-of-type(1)")!;
+  assert.ok(first.classList.contains("kin-search-row"), "a result is one row");
+  assert.match(
+    first.textContent!,
+    /Production server.*Atlas.*“.*pool.*”.*1 match/s,
+    "title, bot, excerpt and count together",
+  );
+  assert.ok(first.querySelector(".kin-enter-hint"), "the lit row carries the key that opens it");
+  assert.ok(!second.querySelector(".kin-enter-hint"), "no other row does");
+  assert.ok(line, "the row's text sits in one line block");
+  await act(async () => second.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })));
+  await act(async () => second.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: false })));
+  assert.ok(options(dialog)[1].querySelector(".kin-enter-hint"), "the hint follows the lit row");
+  assert.ok(!options(dialog)[0].querySelector(".kin-enter-hint"));
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K lists its Actions with the shortcuts the app really binds, and a key the app lacks is not shown", async () => {
+  useApp.setState({ selected: "atlas" });
+  const dialog = await openSearch();
+  assert.ok(dialog.textContent!.includes("Actions"), "an Actions group, even before a query");
+  const action = (title: string) => options(dialog).find((el) => el.textContent!.includes(title))!;
+  assert.ok(action("New chat with Atlas"), "New chat starts in the bot that is open");
+  assert.ok(
+    !action("New chat with Atlas").querySelector("kbd:not(.kin-enter-hint)"),
+    "no key is bound to it, so no chip",
+  );
+  assert.match(action("Create New Bot").querySelector("kbd")!.textContent!, /^(⌘N|Ctrl N)$/);
+  assert.match(action("Open Settings").querySelector("kbd")!.textContent!, /^(⌘,|Ctrl ,)$/);
+  const permissions = action("Permissions");
+  assert.match(permissions.textContent!, /Permissions\s*Settings/);
+  assert.ok(!/\bG P\b/.test(dialog.textContent!), "no invented G P shortcut");
+  await click(permissions);
+  assert.equal(useApp.getState().page, "settings");
+  assert.equal(useApp.getState().settingsSection, "permissions");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K's Actions narrow with the query", async () => {
+  useApp.setState({ selected: "atlas" });
+  const dialog = await openSearch("settings");
+  const titles = options(dialog).map((el) => el.textContent!);
+  assert.ok(titles.some((text) => text.includes("Open Settings")));
+  assert.ok(titles.some((text) => text.includes("Permissions")));
+  assert.ok(!titles.some((text) => text.includes("Create New Bot")), "only what matches");
+  useApp.setState({ dialog: null });
+});
+
+test("Tab steps through the filters from the input, Shift+Tab goes back, and focus stays where it was", async () => {
+  const dialog = await openSearch("pool");
+  const input = dialog.querySelector<HTMLInputElement>("input")!;
+  await act(async () => input.focus());
+  assert.equal(pressedFilter(dialog), "All");
+  const forward = await key(input, "Tab");
+  assert.ok(forward.defaultPrevented, "Tab doesn't leave the input");
+  assert.equal(pressedFilter(dialog), "Messages");
+  await key(input, "Tab");
+  assert.equal(pressedFilter(dialog), "Bots");
+  await key(input, "Tab", { shiftKey: true });
+  assert.equal(pressedFilter(dialog), "Messages");
+  await key(input, "Tab", { shiftKey: true });
+  await key(input, "Tab", { shiftKey: true });
+  assert.equal(pressedFilter(dialog), "Apps", "backwards from All wraps to the last");
+  assert.ok(document.activeElement === input, "the typing stays in the input");
+  await click(buttons(dialog).find((el) => el.textContent === "Files"));
+  assert.equal(pressedFilter(dialog), "Files", "the chips still work for the mouse");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K's footer names the keys it has: move, open, Tab filter, Esc; and an Esc chip sits at the input", async () => {
+  const dialog = await openSearch();
+  const foot = dialog.querySelector(".search-foot")!.textContent!.replace(/\s+/g, " ");
+  assert.match(foot, /↑↓ move/);
+  assert.match(foot, /↵ open/);
+  assert.match(foot, /Tab filter/);
+  assert.match(foot, /Esc close/);
+  assert.ok(!/new tab/i.test(foot), "there is no open-in-new-tab action, so no hint for it");
+  assert.equal(dialog.querySelector(".search-field .kin-esc-chip")!.textContent, "Esc");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K sits on a blurred, dimmed backdrop and arrives with the dialog entrance", async () => {
+  await openSearch();
+  const backdrop = document.querySelector(".bot-modal-backdrop")!;
+  assert.ok(backdrop.classList.contains("kin-search-backdrop"), "the stylesheet blurs and dims this one");
+  assert.ok(backdrop.querySelector(".search-dialog.pop-in"), "and the panel carries the pop-in entrance");
+  useApp.setState({ dialog: null });
+});
+
+test("a room member's framed message shows only the person's words in ⌘K, never the room frame", async () => {
+  const frame =
+    "[Room \"#infra\" · with Beta] You are Alpha, in a room with the user and Beta. This is a shared conversation. The user's message: Compare the pool sizes It's your turn, Alpha.";
+  searchAnswer = {
+    matches: [{ threadId: "prod", projectId: "p-atlas", messageId: "m1", source: "user", snippet: frame }],
+  };
+  useApp.setState({
+    rooms: { room: { id: "room", name: "infra", description: "", members: [], threadIds: ["prod"] } },
+  });
+  const dialog = await openSearch("pool");
+  const row = options(dialog).find((el) => el.textContent!.includes("Production server"))!;
+  assert.ok(row, "the chat is found");
+  assert.ok(!/\[Room|You are Alpha|shared conversation/.test(row.textContent!), "no frame in the snippet");
+  assert.match(row.textContent!, /Compare the pool sizes/);
+  useApp.setState({ dialog: null, rooms: {} });
+});

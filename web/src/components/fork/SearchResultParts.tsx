@@ -67,6 +67,7 @@ export function FileDetail({
 const KEYS: [string, string][] = [
   ["↑↓", "move"],
   ["↵", "open"],
+  ["Tab", "filter"],
   ["Esc", "close"],
 ];
 

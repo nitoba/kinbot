@@ -54,6 +54,19 @@ export function parseChatRefs(text: string): { refs: ChatRef[]; text: string } {
   return { refs, text: rest };
 }
 
+/**
+ * Text without any reference markup, for places that show a message's words (previews, search snippets): whole
+ * leading blocks go, and so do the pieces of one a snippet cut in the middle.
+ */
+export function withoutChatRefMarkup(text: string) {
+  return parseChatRefs(text)
+    .text.replace(/^[^\n<]*\b(?:thread|title)="[^"\n]*"[^\n>]*>/, " ")
+    .replace(/<\/?chat-r[\w-]*[^>\n]*(?:>|$)/g, " ")
+    .replace(/[^\n]*(?:t3_thread_read|t3-thread:\/\/|points you at another conversation)[^\n]*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** What a reference points at right now: a live chat, an archived one, or one T3 no longer has. */
 export function chatRefStatus(
   threadId: string,

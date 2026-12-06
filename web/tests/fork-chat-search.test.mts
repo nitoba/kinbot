@@ -85,6 +85,13 @@ test("the message search asks T3 once, bounded, and reports a failure instead of
   assert.deepEqual(broken, { matches: [], failures: [{ source: "messages", message: "T3 timed out" }] });
 });
 
+test("a message snippet that falls inside an @conversation block shows no markup", async () => {
+  const snippet =
+    'erence thread="thread-chat-monitor" title="Choose a monitor">\nThe person points you at another conversation of yours, "Choose a monitor": t3-thread://v1/thread-chat-monitor\nOpen it with t3_thread_read (threadId thread-chat-monitor) and use what it says as context for this message.\n</chat-reference>\n\nCompare the pool sizes';
+  const found = await searchMessages(async () => ({ matches: [{ threadId: "t", projectId: "p", snippet }] }), "pool");
+  assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
+});
+
 const bot = (slug: string) => ({ slug, name: slug, workspaceRoot: `/bots/${slug}` });
 
 const mergedCall: SearchCall = async (tag, payload) => {

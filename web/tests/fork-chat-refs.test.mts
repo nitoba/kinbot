@@ -9,6 +9,7 @@ import {
   MAX_CHAT_REFS,
   parseChatRefs,
   withChatRefs,
+  withoutChatRefMarkup,
 } from "../src/lib/fork/chatRefs.ts";
 import { CHAT_TAG, chatRefOptions, botChats, type ChatThread } from "../src/lib/fork/chats.ts";
 import { parseReply, withReply } from "../src/lib/reply.ts";
@@ -122,4 +123,13 @@ test("picking a chip takes the typed @query out without leaving a stray space", 
   assert.equal(afterPick("see @mon now", 8), "see now");
   assert.equal(afterPick("see @mon", 8), "see");
   assert.equal(afterPick("@mon", 4), "");
+});
+
+test("previews and search snippets never show a reference block's markup", () => {
+  const sent = withChatRefs("Compare with this one", [{ threadId: "thread-chat-monitor", title: "Choose a monitor" }]);
+  assert.equal(withoutChatRefMarkup(sent), "Compare with this one");
+  // A search snippet can start or stop in the middle of a block.
+  const cut = sent.slice(10, 180);
+  assert.ok(!/chat-reference|t3_thread_read|t3-thread:\/\//.test(withoutChatRefMarkup(cut)), withoutChatRefMarkup(cut));
+  assert.equal(withoutChatRefMarkup("No references here"), "No references here");
 });

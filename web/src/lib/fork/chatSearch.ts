@@ -3,6 +3,8 @@
 // and files by `projects.searchEntries` / `projects.searchContents` (one call per bot, a few at a time). A source that
 // fails is reported and never hides the others. FORK.md ("Chat search") records why there is no gateway endpoint.
 
+import { withoutChatRefMarkup } from "./chatRefs.ts";
+
 /** What T3 answers for a message hit. */
 export type MessageMatch = { threadId: string; projectId: string; snippet: string; messageId?: string };
 /** All the message hits of one chat, in T3's order. */
@@ -159,7 +161,11 @@ export async function searchMessages(call: SearchCall, query: string) {
         typeof row.projectId === "string" &&
         typeof row.snippet === "string",
     );
-    return { matches, failures: [] as SearchFailure[] };
+    // A snippet can land inside an @conversation block: show the person's words, never its markup.
+    return {
+      matches: matches.map((match) => ({ ...match, snippet: withoutChatRefMarkup(match.snippet) })),
+      failures: [] as SearchFailure[],
+    };
   } catch (error) {
     return {
       matches: [] as MessageMatch[],

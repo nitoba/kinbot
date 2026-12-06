@@ -1,7 +1,7 @@
 // fork: Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Threebot's modal. A side navigation
 // of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
 // Every control saves where it stands, so the page has no Save button. `lib/fork/settingsModel.ts` is the data shape.
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { globalRuntimeMode, effectiveAccessLevel } from "../../../../shared/access-level.mts";
 import { fullscreenSupported } from "../../lib/fullscreen";
@@ -117,8 +117,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const banner = offline && (
     <div
       role="status"
-      className="mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
+      className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
     >
+      <WifiOff size={14} aria-hidden="true" className="shrink-0" />
       Offline · settings are read-only
     </div>
   );
@@ -164,10 +165,14 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <div data-page="settings" className="kin-settings flex min-w-0 flex-1 bg-chat">
       <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
       <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[760px] px-10 py-8">
+        {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
+        <div className="mx-auto w-full max-w-[800px] px-10 py-8">
           {banner}
-          {shown && <Head title={shown.label} subtitle={shown.subtitle} />}
-          {body}
+          {/* A section arrives with the page's usual fade-up each time another is picked. */}
+          <div key={shown?.id ?? "none"} className="fade-up">
+            {shown && <Head title={shown.label} subtitle={shown.subtitle} />}
+            {body}
+          </div>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildBotMapModel, modelBots, reportLines } from "../src/lib/fork/botMap.ts";
 import type { Bot } from "../src/lib/types.ts";
-import { CHIP_LIMIT, PEER_LIMIT, lineId, linePath, linePoint, mapLines } from "../src/lib/fork/botMapLayout.ts";
+import { CHIP_LIMIT, PEER_LIMIT, chipPoints, lineId, linePath, mapLines } from "../src/lib/fork/botMapLayout.ts";
 import {
   A_LOT_MIN,
   discussionExchanges,
@@ -442,21 +442,53 @@ test("with 3 bots every talk line shows its count", () => {
   assert.ok(lines.filter((l) => l.kind !== "reports").every((l) => l.chip));
 });
 
-test("a curve runs from under the upper bot down to the lower face, or arcs over a row", () => {
+const chip = (a, b, others = [a, b]) => chipPoints([{ id: "a|b", from: a, to: b }], others).get("a|b")!;
+const chipBox = (point: { x: number; y: number }) => ({
+  left: point.x - 26,
+  right: point.x + 26,
+  top: point.y - 11,
+  bottom: point.y + 11,
+});
+const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/** The polyline through a path's points (corner controls included) runs through the rect. */
+const crosses = (path: string, rect) => {
+  const points = [...path.matchAll(/([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  return points.slice(1).some(([x2, y2], index) => {
+    const [x1, y1] = points[index]!;
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t;
+      if (x > rect.left && x < rect.right && y > rect.top && y < rect.bottom) return true;
+    }
+    return false;
+  });
+};
+
+test("a connector is an elbow: down from the upper bot to a bus, across, down to the lower face", () => {
   const upper = { x: 100, top: 20, bottom: 80, foot: 80 };
   const lower = { x: 300, top: 220, bottom: 280, foot: 300 };
-  assert.equal(linePath(upper, lower), "M 100 80 C 100 150 300 150 300 220");
+  assert.equal(linePath(upper, lower), "M 100 80 L 100 98 Q 100 108 110 108 L 290 108 Q 300 108 300 118 L 300 220");
   assert.equal(linePath(lower, upper), linePath(upper, lower), "whichever way it is read");
-  assert.deepEqual(linePoint(upper, lower), { x: 200, y: 150 });
+  assert.ok(!/ C /.test(linePath(upper, lower)), "no free curve: only straight runs and corners");
+  assert.deepEqual(chip(upper, lower), { x: 200, y: 108 }, "the count sits mid-way along the line's own run across");
+  const under = { x: 100, top: 200, bottom: 260, foot: 290 };
+  assert.equal(linePath(upper, under), "M 100 80 L 100 200", "a bot right under another is one straight drop");
+});
+
+test("two bots in a row are joined by a straight line between their faces, or by a bridge over a bot in between", () => {
   const left = { x: 100, top: 200, bottom: 260, foot: 290 };
   const right = { x: 260, top: 200, bottom: 260, foot: 290 };
-  assert.equal(linePath(left, right), "M 100 230 Q 180 150 260 230");
-  assert.deepEqual(linePoint(left, right), { x: 180, y: 190 });
-  assert.match(
-    linePath({ x: 0, top: 0, bottom: 50, foot: 70 }, { x: 0, top: 10, bottom: 60, foot: 80 }),
-    /^M 0 25 Q/,
-    "faces on nearly one row arc instead of folding",
+  assert.equal(linePath(left, right), "M 130 230 L 230 230", "from the edge of one face to the edge of the other");
+  assert.deepEqual(chip(left, right, [left, right]), { x: 180, y: 230 }, "its count is mid-way");
+  const between = { x: 180, top: 200, bottom: 260, foot: 290 };
+  assert.equal(
+    linePath(left, right, [left, between, right]),
+    "M 100 200 L 100 184 Q 100 174 110 174 L 250 174 Q 260 174 260 184 L 260 200",
   );
+  assert.equal(chip(left, right, [left, between, right]).y, 174, "its count rides the bridge");
+  const aside = { x: 180, top: 40, bottom: 100, foot: 130 };
+  assert.equal(linePath(left, right, [aside]), linePath(left, right), "a bot in another row is not in the way");
 });
 
 test("a lead's line to its team starts under the lead's caption, not under its face", () => {
@@ -467,5 +499,77 @@ test("a lead's line to its team starts under the lead's caption, not under its f
   assert.ok(start, "the path starts with a move");
   assert.equal(Number(start[1]), lead.x);
   assert.ok(Number(start[2]) >= lead.foot, `starts at y ${start[2]}, below the caption's bottom ${lead.foot}`);
-  assert.deepEqual(linePoint(lead, member), { x: 160, y: 192 }, "its count sits halfway along what is drawn");
+  assert.deepEqual(chip(lead, member), { x: 160, y: 152 }, "its count sits on the run across, under the caption");
+});
+
+test("two lines ending on one bot keep their counts apart, each on a stretch of its own line", () => {
+  // The lead and a section bot both talked to a bot with no section, which sits under the lead's column.
+  const lead = { x: 300, top: 10, bottom: 80, foot: 124 };
+  const section = {
+    x: 120,
+    top: 210,
+    bottom: 270,
+    foot: 300,
+    box: 180,
+    label: { left: 100, right: 180, top: 168, bottom: 188 },
+  };
+  const loose = { x: 300, top: 400, bottom: 422, foot: 422, box: 390 };
+  const others = [lead, section, loose];
+  const lines = [
+    { id: "lead|loose", from: lead, to: loose },
+    { id: "loose|section", from: section, to: loose },
+  ];
+  const chips = chipPoints(lines, others);
+  const [first, second] = lines.map((line) => chips.get(line.id)!);
+  assert.ok(!overlap(chipBox(first), chipBox(second)), `apart: ${JSON.stringify(first)} and ${JSON.stringify(second)}`);
+  assert.notEqual(first.y, second.y, "not stacked on the lower bot's drop");
+
+  // Two section bots in one row both talked to the same bot below: the counts sit on their own runs across.
+  const a = { x: 100, top: 210, bottom: 270, foot: 300 };
+  const b = { x: 400, top: 210, bottom: 270, foot: 300 };
+  const below = { x: 250, top: 400, bottom: 422, foot: 422 };
+  const both = chipPoints(
+    [
+      { id: "a|below", from: a, to: below },
+      { id: "b|below", from: b, to: below },
+    ],
+    [a, b, below],
+  );
+  assert.ok(both.get("a|below")!.x < 250 && both.get("b|below")!.x > 250, "each on its own side of the shared drop");
+  assert.ok(!overlap(chipBox(both.get("a|below")!), chipBox(both.get("b|below")!)));
+});
+
+test("a line into a section comes in beside its name, and its count stays in the gap above the border", () => {
+  const lead = { x: 140, top: 10, bottom: 80, foot: 124 };
+  // "Home & life" sits on the section's top border at 180, right over the member's column.
+  const label = { left: 96, right: 186, top: 168, bottom: 188 };
+  const member = { x: 140, top: 208, bottom: 268, foot: 300, box: 180, label };
+  const path = linePath(lead, member);
+  assert.ok(!crosses(path, label), `the line keeps clear of the name: ${path}`);
+  assert.ok(crosses(path, { left: 0, right: 400, top: 179, bottom: 181 }), "and comes in through the border");
+  assert.ok(path.endsWith("L 140 208"), "and still ends on the member's face");
+  const point = chip(lead, member);
+  assert.ok(point.y + 11 <= label.top, `the count ${JSON.stringify(point)} sits above the name and the border`);
+  assert.ok(point.y - 11 >= lead.foot, "and under the lead's caption");
+
+  // A bot in a section that its name does not stand over takes the plain elbow, its count above the border too.
+  const aside = { x: 320, top: 208, bottom: 268, foot: 300, box: 180, label };
+  assert.equal(
+    linePath(lead, aside).split(" L ").length,
+    linePath({ ...lead }, { ...aside, label: undefined }).split(" L ").length,
+  );
+  const asideChip = chip(lead, aside, [lead, aside]);
+  assert.ok(asideChip.y + 11 <= 168, "clear of the border band");
+});
+
+test("a bridge inside a section runs in the lane under its name, not through it", () => {
+  const label = { left: 76, right: 160, top: 168, bottom: 188 };
+  const box = 180;
+  const left = { x: 100, top: 208, bottom: 268, foot: 300, box, label };
+  const middle = { x: 220, top: 208, bottom: 268, foot: 300, box, label };
+  const right = { x: 340, top: 208, bottom: 268, foot: 300, box, label };
+  const path = linePath(left, right, [left, middle, right]);
+  const ys = [...path.matchAll(/(?:L|Q) [\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.ok(Math.min(...ys) > label.bottom, `the bridge stays under the name (${path})`);
+  assert.ok(Math.min(...ys) < left.top, "and over the faces");
 });

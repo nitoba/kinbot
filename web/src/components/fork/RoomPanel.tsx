@@ -2,10 +2,11 @@
 // grouped Needs you / Active / Resolved, and "New discussion". The channel's own list is the sidebar; this is the room.
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { BellOff, Hash, MessageSquare, Plus } from "lucide-react";
+import { BellOff, Ellipsis, Hash, MessageSquare, Plus } from "lucide-react";
 import { StatusFace } from "./StatusFace";
 import { openDialog, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/fork/botTokens";
 import { openDiscussionPanel, useOpenDiscussion } from "../../lib/fork/discussionPanel";
 import {
   GROUP_LABEL,
@@ -20,6 +21,7 @@ import {
 } from "../../lib/fork/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
 import { Faces, YouMark } from "./DiscussionParts";
+import { useRoomMenu } from "../Rooms";
 import { NewDiscussion } from "./NewDiscussion";
 import { useNow } from "./useNeedsYou";
 
@@ -29,6 +31,8 @@ export function RoomPanel({ room }: { room: RoomView }) {
   const open = useOpenDiscussion(room.id);
   const now = useNow();
   const [creating, setCreating] = useState(false);
+  // The ⋯ menu is the room row's own (Open, Edit room, Pin, Move to, Copy link, Delete): no new action.
+  const { openRoomMenu, nodes: roomMenu } = useRoomMenu();
   const discussions = useMemo(() => summary?.discussions ?? [], [summary?.discussions]);
   const groups = useMemo(() => groupDiscussions(discussions, threads), [discussions, threads]);
   const rows = useMemo(
@@ -45,7 +49,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
           >
             <Hash size={20} />
           </span>
-          <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h2 className="truncate font-display text-[20px] leading-6 font-semibold">{room.name}</h2>
             {room.description.trim() ? (
               <p className="truncate text-[12.5px] text-muted">{room.description}</p>
@@ -59,12 +63,26 @@ export function RoomPanel({ room }: { room: RoomView }) {
               </button>
             )}
           </div>
+          {summary && (
+            <button
+              type="button"
+              aria-label={`More about ${room.name}`}
+              aria-haspopup="menu"
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                openRoomMenu({ clientX: box.left, clientY: box.bottom + 4, preventDefault: () => {} }, summary);
+              }}
+              className="grid size-8 shrink-0 place-items-center self-start rounded-lg text-muted hover:bg-hover hover:text-fg"
+            >
+              <Ellipsis size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Members">
           {room.members.map((member) => {
             const status = memberStatus(member, rows, room.name);
             return (
-              <li key={member.slug} className="flex min-w-0 items-center gap-2.5">
+              <li key={member.slug} className="flex min-w-0 items-center gap-2.5" style={botTokens(member.color)}>
                 <StatusFace
                   bot={member}
                   status={memberFaceStatus(member.slug, rows)}
@@ -75,7 +93,12 @@ export function RoomPanel({ room }: { room: RoomView }) {
                 <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(member.color) }}>
                   {member.name}
                 </span>
-                <span className={clsx("min-w-0 truncate text-[12px]", status.live ? "kin-shimmer-text" : "text-muted")}>
+                <span
+                  className={clsx(
+                    "min-w-0 truncate text-[12px]",
+                    status.live ? "kin-shimmer-text kin-bot-live" : "text-muted",
+                  )}
+                >
                   {status.text}
                 </span>
               </li>
@@ -150,6 +173,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
         </button>
       </div>
       {creating && <NewDiscussion room={room} onClose={() => setCreating(false)} />}
+      {roomMenu}
     </aside>
   );
 }

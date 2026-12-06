@@ -1016,3 +1016,63 @@ test("every control the modal had is on the page, under the same name", async ()
   const lost = [...old].filter((name) => !now.has(name) && !(name in CHANGED));
   assert.deepEqual(lost, [], "controls of the modal that the page doesn't have");
 });
+
+// ---------- round 6b: the nav's open section, the content column, "✓ Saved" fading, the offline banner ----------
+
+test("the open section is the one filled pill in the nav, and it moves with the pick", async () => {
+  await open("appearance");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  const items = $$("button[data-section]", nav);
+  assert.ok(
+    items.every((item) => item.classList.contains("kin-nav-item")),
+    "every item wears the nav's look",
+  );
+  assert.deepEqual(
+    items.filter((item) => item.getAttribute("aria-current") === "page").map((item) => item.dataset.section),
+    ["appearance"],
+    "exactly one is open",
+  );
+  const quiet = $("[data-section=general]", nav)!;
+  assert.ok(quiet.className.includes("hover:bg-hover"), "the others tint on hover");
+  assert.ok(!$("[data-section=appearance]", nav)!.className.includes("hover:bg-hover"), "the open one keeps its fill");
+  await click($("[data-section=models]", nav));
+  assert.equal($("[aria-current=page]", nav)!.getAttribute("data-section"), "models");
+  assert.ok(!$("[data-section=appearance]", nav)!.hasAttribute("aria-current"), "and the old one lets go");
+});
+
+test("on a wide screen the content is one 720 px block centred beside the nav, and a section arrives with a fade", async () => {
+  await open("general");
+  const block = $("h1")!.closest(".fade-up")!.parentElement!;
+  assert.ok(block.className.includes("max-w-[800px]") && block.className.includes("px-10"), "800 less 2 x 40 is 720");
+  assert.ok(block.className.includes("mx-auto"), "centred, not pushed to a side");
+  const before = $("h1")!.closest(".fade-up");
+  await click($("[data-section=appearance]"));
+  assert.ok(before !== $("h1")!.closest(".fade-up"), "the new section is a new element: it runs the fade-up");
+});
+
+test("Saved arrives, stays a moment, then fades out before it goes", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("Your name")!;
+  input.focus();
+  await type(input, "Ana");
+  await blur(input);
+  await settle();
+  const saved = row("general.name").querySelector("[role=status]")!;
+  assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "\u2713 Saved");
+  assert.ok(saved.classList.contains("kin-swap"), "it arrives with the small rise");
+  assert.ok(saved.querySelector(".kin-count"), "and the check pops");
+  assert.ok(!saved.hasAttribute("data-leaving"));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 2_560)));
+  const leaving = row("general.name").querySelector("[role=status]");
+  assert.ok(leaving?.hasAttribute("data-leaving"), "when its time is up it fades instead of vanishing");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  assert.ok(!row("general.name").querySelector("[role=status]"), "and then it is gone");
+});
+
+test("the offline banner carries its icon", async () => {
+  useApp.setState({ settings, connection: "closed" });
+  await render();
+  const banner = $("[role=status]:not([data-search-summary])")!;
+  assert.match(banner.textContent!, /Offline \u00b7 settings are read-only/);
+  assert.ok(banner.querySelector("svg.lucide-wifi-off"), "a struck-through wifi mark");
+});

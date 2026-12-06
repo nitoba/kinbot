@@ -32,9 +32,12 @@ const titleOf = (name: string) => name.split(" › ").slice(1).join(" › ") || 
 export function DiscussionPanel({
   channel,
   discussionId,
+  leaving = false,
 }: {
   channel: Pick<RoomView, "id" | "name">;
   discussionId: string;
+  /** The panel is on its way out (the room closed it): it slides away and ignores the pointer. */
+  leaving?: boolean;
 }) {
   const summary = useApp((s) => s.rooms[channel.id]?.discussions?.find((entry) => entry.id === discussionId));
   const offline = useApp((s) => s.offline);
@@ -98,7 +101,12 @@ export function DiscussionPanel({
   }, [rowCount]);
 
   return (
-    <aside data-discussion-panel={discussionId} aria-label={`Discussion ${title}`} className="kin-disc-panel">
+    <aside
+      data-discussion-panel={discussionId}
+      data-leaving={leaving ? "" : undefined}
+      aria-label={`Discussion ${title}`}
+      className="kin-disc-panel"
+    >
       <header className="flex h-[55.5px] shrink-0 items-center gap-2 pr-3.5 pl-4">
         <div className="flex min-w-0 flex-1 flex-col gap-px">
           <h2 className="truncate text-[14px] leading-5 font-semibold">{title}</h2>

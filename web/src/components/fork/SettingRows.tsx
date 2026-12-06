@@ -9,7 +9,7 @@ import type { FieldState } from "../../lib/fork/fieldSave";
 import { Switch } from "../ui";
 import { Select } from "../SettingsParts";
 import { Highlight } from "./Highlight";
-import { useFieldSave, type FieldSave } from "./useFieldSave";
+import { useFieldSave, useFieldStatus, type FieldSave } from "./useFieldSave";
 
 /** What the page is searching for, and the rows of the open section that match it. */
 export const SettingsView = createContext<{ query: string; hits: ReadonlySet<string> | undefined }>({
@@ -27,24 +27,46 @@ export function entryOf(id: string): SettingRow {
   return entry;
 }
 
-/** Saving…, ✓ Saved, or the reason it didn't save and Try again. Nothing while the field is at rest. */
+/**
+ * Saving…, ✓ Saved, or the reason it didn't save and Try again. Nothing while the field is at rest. Each state arrives
+ * with a small rise and the ✓ pops; "✓ Saved" fades out when its time is up (`useFieldStatus`).
+ */
 export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry"> }) {
-  const { state, retry } = field;
+  const { retry } = field;
+  const { state, leaving } = useFieldStatus(field.state);
   if (state.kind === "idle") return null;
   if (state.kind === "saving")
     return (
-      <span role="status" className="text-[11.5px] whitespace-nowrap text-text-subtle">
+      <span
+        key="saving"
+        role="status"
+        data-leaving={leaving || undefined}
+        className="kin-swap kin-field-status text-[11.5px] whitespace-nowrap text-text-subtle"
+      >
         Saving…
       </span>
     );
   if (state.kind === "saved")
     return (
-      <span role="status" className="inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap text-success-text">
-        <span aria-hidden="true">✓</span> Saved
+      <span
+        key="saved"
+        role="status"
+        data-leaving={leaving || undefined}
+        className="kin-swap kin-field-status inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap text-success-text"
+      >
+        <span aria-hidden="true" className="kin-count">
+          ✓
+        </span>{" "}
+        Saved
       </span>
     );
   return (
-    <span role="alert" className="inline-flex flex-wrap items-center gap-x-2 text-[12px] text-danger-text">
+    <span
+      key="error"
+      role="alert"
+      data-leaving={leaving || undefined}
+      className="kin-swap kin-field-status inline-flex flex-wrap items-center gap-x-2 text-[12px] text-danger-text"
+    >
       Couldn't save · {state.message}{" "}
       <button type="button" onClick={() => void retry()} className="font-medium underline underline-offset-2">
         Try again

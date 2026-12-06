@@ -9,6 +9,7 @@
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
+@import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
@@ -335,9 +336,6 @@
     width: 100%;
     max-width: none;
   }
-  .kin-room-panel-toggle {
-    right: 52px;
-  }
 }
 
 /* A discussion's card under the reply it hangs from (the channel). */
@@ -350,9 +348,9 @@
   max-width: 100%;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
+  padding: 7px 10px 7px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   text-align: left;
 }
 @media (prefers-reduced-motion: no-preference) {

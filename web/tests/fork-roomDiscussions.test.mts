@@ -1,6 +1,7 @@
 // fork: rooms with discussions. The data shape the room panel, the channel's cards and Needs you read: how a
 // discussion is grouped, how it is described, where its card goes in the channel, and who is at work.
 import assert from "node:assert/strict";
+import { beginVisit, endVisit, newSinceIndex, noteSeen, sinceOf } from "../src/lib/fork/roomUnread.ts";
 import { test } from "node:test";
 import {
   FOLLOW_COPY,
@@ -366,4 +367,33 @@ test("the room panel and the strip say what each bot is doing, and a bot waiting
   assert.equal(presenceLine(names, [], "garden"), "Atlas and Dev are here and ready");
   assert.equal(presenceLine(names, [working], "infra"), "Atlas is working in “Server update” · Dev is idle");
   assert.equal(presenceLine([], [working], "infra"), "");
+});
+
+test("'New since' keeps the last-seen time of the visit before, whatever the open room writes after it", () => {
+  noteSeen("room-a", "2026-12-06T20:40:00.000Z");
+  assert.equal(sinceOf("room-a"), "2026-12-06T20:40:00.000Z", "what the room reads when it opens");
+  beginVisit("room-a");
+  noteSeen("room-a", "2026-12-06T21:00:00.000Z"); // the open room marks itself seen again and again
+  assert.equal(sinceOf("room-a"), "2026-12-06T20:40:00.000Z", "a read during the visit is not the visit's start");
+  endVisit("room-a");
+  noteSeen("room-a", "2026-12-06T21:05:00.000Z");
+  assert.equal(sinceOf("room-a"), "2026-12-06T21:05:00.000Z", "the next visit starts from where this one ended");
+  noteSeen("room-a", undefined);
+  assert.equal(sinceOf("room-a"), null, "a room never seen has nothing to be new since");
+});
+
+test("the divider goes before the first message someone else wrote after the last visit", () => {
+  const rows = [
+    { kind: "user", at: "2026-12-06T20:00:00.000Z" },
+    { kind: "reply", at: "2026-12-06T20:10:00.000Z" },
+    { kind: "user", at: "2026-12-06T20:50:00.000Z" },
+    { kind: "reply", at: "2026-12-06T20:55:00.000Z" },
+    { kind: "reply", at: "2026-12-06T21:00:00.000Z" },
+  ];
+  assert.equal(newSinceIndex(rows, "2026-12-06T20:40:00.000Z"), 3, "your own message at 20:50 is not new to you");
+  assert.equal(newSinceIndex(rows, "2026-12-06T21:30:00.000Z"), -1, "nothing after the last visit");
+  assert.equal(newSinceIndex(rows, null), -1, "a first visit");
+  assert.equal(newSinceIndex(rows, "2026-12-06T19:00:00.000Z"), 1, "the first reply, never above the first row");
+  assert.equal(newSinceIndex([{ kind: "reply", at: "2026-12-06T20:10:00.000Z" }], "2026-12-06T19:00:00.000Z"), -1);
+  assert.equal(newSinceIndex(rows, "not a time"), -1);
 });

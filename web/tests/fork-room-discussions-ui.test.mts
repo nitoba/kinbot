@@ -2,7 +2,7 @@
 // panel mounted for real in happy-dom, the store filled the way the gateway's lists fill it, and only the gateway's
 // HTTP routes and T3's streams answered by the test.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -62,7 +62,7 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { RoomWorkspace } from ${JSON.stringify(`${src}components/fork/RoomWorkspace.tsx`)};
-             export { useApp, selectRoom } from ${JSON.stringify(`${src}store.ts`)};
+             export { useApp, selectRoom, showRoom } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
              export { closeDiscussionPanel } from ${JSON.stringify(`${src}lib/fork/discussionPanel.ts`)};`
           : undefined,
@@ -82,6 +82,7 @@ const {
   RoomWorkspace,
   useApp,
   selectRoom,
+  showRoom,
   t3,
   closeDiscussionPanel,
 } = await import(pathToFileURL(file).href);
@@ -246,6 +247,8 @@ const click = async (element) => {
 const settle = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
 };
+/** A panel on its way out stays for its leave (190 ms), then goes. */
+const leave = () => act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
 const type = async (element, value) => {
   const setter = Object.getOwnPropertyDescriptor(
     element instanceof window.HTMLTextAreaElement
@@ -420,7 +423,7 @@ test("a discussion's card sits under the reply it hangs from, and opens its pane
   assert.match(card.textContent, /12 replies · last 4 min ago/);
   const bubble = all("[data-message-body=markdown]").find((element) => /opened a discussion/.test(element.textContent));
   assert.ok(bubble.closest(".items-start").nextElementSibling?.contains(card), "right under the bot's own reply");
-  assert.equal(find("[data-discussion-panel]"), null, "nothing is open yet");
+  assert.ok(!find("[data-discussion-panel]"), "nothing is open yet");
   await click(card);
   const panel = find('[data-discussion-panel="d1"]');
   assert.ok(panel, "the card opens the panel");
@@ -433,7 +436,9 @@ test("a discussion's card sits under the reply it hangs from, and opens its pane
     "its room was loaded like any room",
   );
   await click(button("Close the discussion"));
-  assert.equal(find("[data-discussion-panel]"), null);
+  assert.ok(find("[data-discussion-panel][data-leaving]"), "it slides away first");
+  await leave();
+  assert.ok(!find("[data-discussion-panel]"), "and then it is gone");
 });
 
 test("every discussion card starts where the bot replies do, under a shown reply or alone in the channel", async () => {
@@ -515,7 +520,7 @@ test("the follow menu changes how the user follows it; approvals always break th
   await click(items[2]);
   const patch = calls.find((call) => call.method === "PATCH");
   assert.deepEqual(patch.body, { follow: "muted" });
-  assert.equal(find('[role="menu"]'), null, "the menu closes");
+  assert.ok(!find('[role="menu"]'), "the menu closes");
   assert.ok(button("Muted"), "the button shows the level it is now");
   assert.ok(find('[data-discussion-row="d1"] [aria-label="Muted"]'), "and so does the panel's row");
 });
@@ -538,14 +543,14 @@ test("the user resolves a discussion, and a resolved one says by whom and offers
   await click(button("Mark as resolved"));
   assert.deepEqual(states, [{ state: "resolved" }]);
   assert.match(find("[data-resolved-bar]").textContent, /Resolved by you/);
-  assert.equal(find("[data-discussion-panel] textarea"), null, "the composer is gone");
+  assert.ok(!find("[data-discussion-panel] textarea"), "the composer is gone");
   assert.equal(
     find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
     "resolved",
   );
   await click(find("[data-resolved-bar] button"));
   assert.deepEqual(states, [{ state: "resolved" }, { state: "active" }]);
-  assert.equal(find("[data-resolved-bar]"), null);
+  assert.ok(!find("[data-resolved-bar]"));
   assert.ok(find("[data-discussion-panel] textarea"), "reopened, it can be answered again");
   assert.equal(
     find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
@@ -597,7 +602,7 @@ test("New discussion opens one in the channel and its panel", async () => {
   await click(submit);
   const post = calls.find((call) => call.method === "POST" && call.path === "/api/rooms/room-1/discussions");
   assert.deepEqual(post.body, { title: "Plan the trip", members: ["atlas"], text: "@Dev book it" });
-  assert.equal(document.querySelector('[role="dialog"]'), null, "the form closes");
+  assert.ok(!document.querySelector('[role="dialog"]'), "the form closes");
   assert.ok(find('[data-discussion-panel="d9"]'), "and the new discussion opens");
   assert.ok(find('[data-discussion-row="d9"]'), "and is listed");
 });
@@ -694,7 +699,7 @@ test("an @ lists the bots in the room and the ones outside it, sending adds the 
     calls.some((call) => call.method === "POST" && call.path === "/api/rooms/room-1/joins/j1/undo"),
     "Undo calls the route",
   );
-  assert.equal(find("[data-join-line]"), null, "a join taken back leaves no line");
+  assert.ok(!find("[data-join-line]"), "a join taken back leaves no line");
 });
 
 test("only a pick from the outside section adds a bot; a typed @Name or a pick whose text was deleted does not", async () => {
@@ -765,7 +770,7 @@ test("the strip above the composer says who is at work and on what, one row each
   );
   await act(async () => useApp.setState({ threads: { "d1-atlas": running() } }));
   await settle();
-  assert.equal(find("[data-room-activity] li"), null, "one at work is a sentence");
+  assert.ok(!find("[data-room-activity] li"), "one at work is a sentence");
   assert.equal(find("[data-room-activity]").textContent.trim(), "Atlas is working in “Server update” · Dev is idle");
   await act(async () => useApp.setState({ threads: {} }));
   await settle();
@@ -822,6 +827,244 @@ test("a discussion that cannot be loaded says so and tries again; one that was d
   assert.match(find("[data-discussion-panel]").textContent, /@Atlas upgrade Debian on the server tonight…/);
   delete gateway.rooms["d1"];
   await click(button("Close the discussion"));
+  await leave();
   await click(find('[data-discussion-row="d1"]'));
   assert.match(find("[data-discussion-panel]").textContent, /This discussion no longer exists/);
+});
+
+// ---- Round 6b: the channel's header and layout (frames 03 · Room) ----
+
+const botReply = {
+  id: "m1",
+  threadId: "ch-atlas",
+  runId: "run-1",
+  type: "assistant_message",
+  status: "completed",
+  text: "On it. This takes a few steps, so I opened a discussion for it.",
+  ordinal: 2,
+  updatedAt: at(29),
+  startedAt: at(29),
+  completedAt: at(29),
+};
+const withReply = () =>
+  act(async () =>
+    useApp.setState({ threadData: { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } } }),
+  );
+
+test("the header reads '# infra · channel' on the left, with the members' faces and count and a search button", async () => {
+  await mount();
+  const header = find("[data-room-header]");
+  assert.ok(header, "the channel has its header");
+  assert.match(header.textContent.replace(/\s+/g, " "), /infra\s*· channel/);
+  assert.ok(!/Panel|Roundtable/.test(header.textContent), "the mode is not part of the title any more");
+  assert.ok(!header.className.includes("justify-center"), "left-aligned, not a centred pill");
+  assert.ok(header.querySelector("h1"), "the title is the page's heading");
+  const faces = button("2 bots, room details and member threads");
+  assert.ok(faces, "the faces say how many bots are in the room");
+  assert.match(faces.textContent, /2 bots/);
+  assert.match(faces.getAttribute("title"), /Roundtable/, "the mode is in the tooltip");
+  await click(faces);
+  assert.match(text(), /Room details|Left the room|Ready/, "the faces open the member list");
+  const search = header.querySelector('button[aria-label="Search"]');
+  assert.ok(search, "a search button");
+  await click(search);
+  assert.equal(useApp.getState().dialog, "search", "it opens ⌘K");
+});
+
+test("in a room everyone sits on the left: You has an avatar and a name and time header, nobody is right-aligned", async () => {
+  await mount();
+  await withReply();
+  await settle();
+  const mine = find('[data-room-author="you"]');
+  assert.ok(mine, "your message is a channel message");
+  assert.match(mine.textContent, /You/);
+  assert.match(mine.textContent, /Atlas upgrade Debian tonight/);
+  assert.ok(mine.querySelector("time"), "with the time in its header");
+  assert.equal(mine.textContent.includes("N"), true, "your initial is the avatar");
+  const timeline = find(".chat-messages");
+  assert.ok(!timeline.querySelector(".items-end"), "no right-aligned bubble anywhere in the channel");
+  assert.ok(find("[data-message-body=markdown]"), "the bot's reply is there too");
+  assert.ok(
+    mine.parentElement === find("[data-message-body=markdown]").closest(".items-start").parentElement,
+    "you and the bot are rows of the same column",
+  );
+});
+
+/** The channel opened the way the app opens it (sidebar, Needs you, `?room=`, ⌘K), not by setting the store. */
+const openRoom = async (open: (id: string) => void, threadData = {}) => {
+  useApp.setState({
+    bots,
+    settings: { userName: "Nito", timezone: "UTC" },
+    offline: false,
+    auth: "ready",
+    rooms: { "room-1": list()[0] },
+    threads: {},
+    threadData,
+  });
+  await act(async () => open("room-1"));
+  const Harness = () => {
+    const id = useApp((state) => state.selectedRoom);
+    return id ? h(RoomWorkspace, { roomId: id }) : null;
+  };
+  await act(async () => root.render(h(Harness)));
+  await settle();
+  await act(async () => useApp.setState({ threadData }));
+  await settle();
+};
+const leaveRoom = async () => {
+  await act(async () => selectRoom(null));
+  await settle();
+};
+const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } };
+
+/** happy-dom keeps each sheet's own spelling of a value. */
+const sameValue = (value: string) => value.replace(/\s+/g, " ").replace(/\b0\./g, ".");
+test("in a room your bubble is the bots' raised card, with its tail toward your avatar on the left", async () => {
+  const css = document.createElement("style");
+  css.textContent = [
+    await readFile(new URL("../src/threebot.css", import.meta.url), "utf8"),
+    await readFile(new URL("../src/fork-screens.css", import.meta.url), "utf8"),
+  ].join("\n");
+  document.head.append(css);
+  try {
+    await mount();
+    await withReply();
+    await settle();
+    const mine = window.getComputedStyle(find('[data-room-author="you"] [data-message-body=plain]'));
+    const theirs = window.getComputedStyle(find("[data-message-body=markdown]"));
+    assert.equal(mine.borderBottomLeftRadius, "8px", "the tail is on the left, toward the avatar");
+    assert.notEqual(mine.borderBottomRightRadius, "8px", "no right-side tail");
+    assert.equal(sameValue(mine.boxShadow), sameValue(theirs.boxShadow), "the same shadow as a bot's bubble");
+    assert.ok(mine.boxShadow.includes("1px"), "a raised card");
+  } finally {
+    css.remove();
+  }
+});
+
+test("'New since' goes where the first unseen message from someone else starts, and stays for the visit", async () => {
+  useApp.setState({ roomSeen: { "room-1": at(40) } });
+  await openRoom(selectRoom, atlasThread);
+  const divider = find("[data-new-since]");
+  assert.ok(divider, "the bot's reply came after the room was last seen");
+  assert.match(divider.textContent, /^New since \d{1,2}:\d{2}/);
+  assert.equal(divider.getAttribute("role"), "separator");
+  const order = [
+    ...find(".chat-messages").querySelectorAll("[data-room-author], [data-new-since], [data-message-body=markdown]"),
+  ];
+  assert.ok(
+    order.indexOf(find('[data-room-author="you"]')) < order.indexOf(divider) &&
+      order.indexOf(divider) < order.indexOf(find("[data-message-body=markdown]")),
+    "your message, then the divider, then what is new",
+  );
+  assert.ok(Date.parse(useApp.getState().roomSeen["room-1"]) > Date.now() - 5000, "opening the room marked it seen");
+  await act(async () => selectRoom("room-1"));
+  await settle();
+  assert.ok(find("[data-new-since]"), "the divider stays while the room is open, even when it is picked again");
+  await leaveRoom();
+});
+
+test("leaving a room and coming back through ⌘K puts 'New since' above what someone else wrote meanwhile", async () => {
+  useApp.setState({ roomSeen: {} });
+  await openRoom(selectRoom, atlasThread);
+  assert.ok(!find("[data-new-since]"), "a first visit has nothing to be new since");
+  await leaveRoom();
+  const later = new Date(Date.now() + 60_000).toISOString();
+  gateway.rooms["room-1"] = channelRoom({
+    turns: [
+      ...channelRoom().turns,
+      {
+        id: "t2",
+        at: later,
+        text: "@Dev check the backups",
+        mentions: ["dev"],
+        replyTo: null,
+        status: "done",
+        runs: [{ slug: "dev", runId: "run-2", status: "replied", at: later }],
+      },
+    ],
+  });
+  const devReply = {
+    ...botReply,
+    id: "m2",
+    threadId: "ch-dev",
+    runId: "run-2",
+    text: "Backups are fine.",
+    updatedAt: later,
+    startedAt: later,
+    completedAt: later,
+  };
+  await openRoom(showRoom, {
+    ...atlasThread,
+    "ch-dev": { items: { m2: devReply }, runs: {}, requests: {}, subagents: {} },
+  });
+  const divider = find("[data-new-since]");
+  assert.ok(divider, "Dev answered after the last visit");
+  const order = [...find(".chat-messages").querySelectorAll("[data-new-since], [data-message-body=markdown]")];
+  const replies = order.filter((element) => element !== divider);
+  assert.match(replies[0].textContent, /On it/);
+  assert.match(replies.at(-1).textContent, /Backups are fine/);
+  assert.ok(
+    order.indexOf(replies[0]) < order.indexOf(divider) && order.indexOf(divider) < order.indexOf(replies.at(-1)),
+    "Atlas's reply was seen; the divider sits above Dev's",
+  );
+  await leaveRoom();
+});
+
+test("no 'New since' when nothing came after the last visit", async () => {
+  useApp.setState({ roomSeen: { "room-1": at(10) } });
+  await openRoom(selectRoom, atlasThread);
+  assert.ok(!find("[data-new-since]"), "the reply was seen at the last visit");
+  await leaveRoom();
+});
+
+test("a discussion's card ends in a chevron, and an approval waiting is a pill with a hand and a chevron", async () => {
+  const disc = discussion("d1", "Server update", { replies: 12 });
+  const needs = discussion("d2", "Free up backup disk");
+  gateway.rooms["d1"] = childRoom("d1");
+  gateway.rooms["d2"] = childRoom("d2");
+  await mount({
+    summary: { ...list()[0], discussions: [disc, needs] },
+    threads: { "d2-atlas": shell("d2-atlas", { pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } }) },
+  });
+  const plain = find('[data-discussion-card="d1"]');
+  assert.ok(plain.querySelector(".kin-disc-chevron"), "the card says it opens");
+  assert.ok(plain.querySelector("svg.lucide-chevron-right"), "a right chevron");
+  const waiting = find('[data-discussion-card="d2"]');
+  assert.ok(waiting.querySelector(".kin-disc-hand"), "the approval pill carries the hand");
+  assert.ok(waiting.querySelector(".kin-disc-chevron"), "and a chevron");
+  assert.match(waiting.textContent, /Approval waiting in “Free up backup disk”/);
+});
+
+test("the room panel's ⋯ menu is the room row's own: edit, pin, move, copy the link, delete", async () => {
+  await mount({ summary: { ...list()[0], pinned: false, section: null } });
+  const more = find('[data-room-panel] button[aria-label="More about infra"]');
+  assert.ok(more, "the panel's header has a menu");
+  await click(more);
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent.trim());
+  assert.deepEqual(items.slice(0, 2), ["Open", "Edit room"]);
+  assert.ok(items.includes("Pin to top") && items.includes("Copy link") && items.includes("Delete room"));
+});
+
+test("a discussion's panel slides in, and when it is closed it slides away before it goes", async () => {
+  const disc = discussion("d1", "Server update");
+  gateway.rooms["d1"] = childRoom("d1");
+  await mount({ summary: { ...list()[0], discussions: [disc] } });
+  await click(find('[data-discussion-card="d1"]'));
+  const panel = find('[data-discussion-panel="d1"]');
+  assert.ok(panel && !panel.hasAttribute("data-leaving"));
+  await click(button("Close the discussion"));
+  assert.ok(find("[data-discussion-panel][data-leaving]"), "on its way out");
+  await leave();
+  assert.ok(!find("[data-discussion-panel]"), "gone after its leave");
+});
+
+test("a member at work shows its status in its own colour, and one that is idle stays quiet", async () => {
+  const running = shell("x", { status: "running", activityRunStatus: "running", activityRunStartedAt: at(4) });
+  await mount({ threads: { "ch-atlas": running } });
+  const rows = all("[data-room-panel] ul[aria-label=Members] li");
+  const working = rows.find((row) => row.textContent.includes("Atlas"));
+  const idle = rows.find((row) => row.textContent.includes("Dev"));
+  assert.ok(working.querySelector(".kin-bot-live"), "the live status wears the bot's colour");
+  assert.ok(working.getAttribute("style")?.includes("--bot"), "from the bot's own tokens");
+  assert.ok(!idle.querySelector(".kin-bot-live"), "an idle member's line is plain");
 });

@@ -1,5 +1,5 @@
 // fork: the blocks of the Home page: the stat cards, Continue where you left off, today's routines, the bot cards, the
-// calm strip and the first-time welcome. Each one is drawn from `HomeModel`; none reads the store.
+// calm strip and the first-time welcome. Each one is drawn from `HomeModel`; none reads the store but the faces of a bot (they read its main thread).
 import { clsx } from "clsx";
 import {
   CircleAlert,
@@ -17,39 +17,45 @@ import type { CSSProperties } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import type { HomeBot, HomeChat, HomeModel, HomeRoutine, HomeStat, Mood, RoutineStatus } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
+import { botStatus, useApp } from "../../store";
+import { faceStatusOf } from "../../lib/fork/faceBadge";
+import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
+import { StatusFace } from "./StatusFace";
 
-const AVATAR_STATE = { waiting: "waiting", working: "working", idle: "idle" } as const;
-
-/** A bot's face, with the small badge that says it waits on you or is working. */
+/**
+ * A bot's face. The badge says what the bot is doing: working "…", waiting for you (the amber hand), asleep, failed.
+ * A face for a bot (`live`: the cards and the crew) reads its main thread, so it can sleep, fail and cheer too; a chat
+ * row's face only acts out the chat's mood.
+ */
 export function Face({
   bot,
   mood = "idle",
   size,
   badge = true,
+  live = false,
 }: {
   bot: Bot;
   mood?: Mood;
   size: number;
   badge?: boolean;
+  live?: boolean;
 }) {
-  const dot = Math.max(10, Math.round(size * 0.32));
-  return (
-    <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={size} state={AVATAR_STATE[mood]} />
-      {badge && mood !== "idle" && (
-        <span
-          aria-hidden="true"
-          data-mood={mood}
-          className={clsx(
-            "absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-[var(--bg-chat)]",
-            mood === "waiting" ? "bg-warn" : "bg-success motion-safe:animate-pulse",
-          )}
-          style={{ width: dot, height: dot }}
-        />
-      )}
-    </span>
-  );
+  const own = useApp((s) => (live ? botStatus(bot, s) : null));
+  if (live && bot.mainThreadId)
+    return (
+      <ActivityAvatar
+        threadId={bot.mainThreadId}
+        status={mood === "idle" ? own : mood}
+        shape={bot.shape}
+        color={bot.color}
+        material={bot.material}
+        picture={bot.avatarImage}
+        size={size}
+        badge={badge}
+      />
+    );
+  return <StatusFace bot={bot} status={faceStatusOf(mood)} size={size} badge={badge} />;
 }
 
 const botName = (bot: Bot) => (
@@ -303,7 +309,7 @@ export function BotCards({
               onClick={() => onOpen(card.bot)}
               className="flex h-full w-full flex-col items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <Face bot={card.bot} mood={card.mood} size={44} />
+              <Face bot={card.bot} mood={card.mood} size={44} live />
               <span className="block max-w-full truncate text-[14px]">{botName(card.bot)}</span>
               <span className={clsx("text-[11.5px]", card.tone === "warn" ? "text-warn-text" : "text-muted")}>
                 {card.line}
@@ -322,7 +328,7 @@ export function Crew({ crew }: { crew: HomeModel["crew"] }) {
   return (
     <span className="flex shrink-0 items-end -space-x-2.5" aria-hidden="true">
       {crew.map(({ bot, mood }, index) => (
-        <Face key={bot.slug} bot={bot} mood={mood} size={index === 1 ? 60 : 40} />
+        <Face key={bot.slug} bot={bot} mood={mood} size={index === 1 ? 60 : 40} live />
       ))}
     </span>
   );

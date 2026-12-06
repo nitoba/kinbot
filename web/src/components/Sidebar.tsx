@@ -18,6 +18,7 @@ import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
+import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 
 function preview(bot: Bot, status: BotStatus) {
@@ -40,7 +41,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
-  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" ? null : s.selected); // fork: needs, chats
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" ? null : s.selected); // fork: needs, chats, home
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);
@@ -219,6 +220,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     </div>
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
       <div className="flex justify-center"><ProfileSwitcher /></div>
+      <HomeRow compact current={page === "home"} />{/* fork */}
       <NeedsYouRow compact current={page === "needs"} />{/* fork */}
       <AllChatsRow compact current={page === "chats"} />{/* fork */}
       <WorkRow compact current={page === "work"} />
@@ -253,6 +255,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
 
       <div ref={list} onScroll={wide ? measureAttention : undefined} className="bot-list scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <div className={clsx("mb-1 grid gap-1", projectsOn && "grid-cols-2")}>
+          <HomeRow large={wide} current={page === "home"} />{/* fork */}
           {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
           <MapRow large={wide} current={page === "map"} />
           <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}

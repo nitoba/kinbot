@@ -1,0 +1,470 @@
+// fork: the Home page (delivery 7), driven the way a person does: the app opening on it, each block drawn from the
+// bots' state, the stat cards and rows that lead to other pages, and the composer that starts a chat with the picked
+// bot. The gateway and T3 are the boundaries; the store, the Shell and the page are real.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
+
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://home.test", width: 1440, height: 900 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "history",
+  "location",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let phone = false;
+window.matchMedia = globalThis.matchMedia = (media: string) =>
+  ({
+    media,
+    matches: phone && media.includes("pointer: coarse"),
+    addEventListener() {},
+    removeEventListener() {},
+  }) as unknown as MediaQueryList;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-home-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-home") ? "\0fork-home" : undefined),
+      load: (id) =>
+        id === "\0fork-home"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { Shell } from ${JSON.stringify(`${src}App.tsx`)};
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          : undefined,
+      transform: (code, id) =>
+        isModule(id, `${src}App.tsx`) ? { code: `${code}\nexport { Shell };`, map: null } : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-home", write: false },
+});
+const entry = entryChunk(bundle);
+const testDir = await mkdtemp(join(tmpdir(), "fork-home-"));
+const testEntry = join(testDir, "components.mjs");
+await writeFile(testEntry, entry.code);
+const { createElement: h, act, createRoot, Shell, useApp, t3 } = await import(pathToFileURL(testEntry).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(testDir, { recursive: true });
+});
+
+const now = Date.now();
+const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+const botOf = (slug: string, name: string, extra: Record<string, unknown> = {}) => ({
+  slug,
+  name,
+  label: "",
+  projectId: `p-${slug}`,
+  mainThreadId: `${slug}-main`,
+  color: "green",
+  shape: "sphere",
+  hidden: false,
+  primary: slug === "atlas",
+  pinned: false,
+  section: null,
+  workspaceRoot: `/bots/${slug}`,
+  ...extra,
+});
+const thread = (
+  id: string,
+  projectId: string,
+  title: string,
+  minutes: number,
+  extra: Record<string, unknown> = {},
+) => ({
+  id,
+  projectId,
+  title,
+  archivedAt: null,
+  pinnedAt: null,
+  updatedAt: ago(minutes),
+  latestVisibleMessage: { id: `${id}-m`, role: "assistant", text: `words of ${title}`, updatedAt: ago(minutes) },
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  tags: ["kinbot:chat"],
+  status: "idle",
+  ...extra,
+});
+const mains = () => ({
+  "atlas-main": thread("atlas-main", "p-atlas", "Atlas", 3000, { tags: [] }),
+  "dev-main": thread("dev-main", "p-dev", "Dev", 3000, { tags: [] }),
+});
+const busy = () => ({
+  ...mains(),
+  prod: thread("prod", "p-atlas", "Production server", 1, { pendingRuntimeRequest: { id: "r1", kind: "command" } }),
+  vps: thread("vps", "p-atlas", "Compare VPS providers", 2, { status: "running", activityRunStatus: "running" }),
+  login: thread("login", "p-dev", "Login refactor", 140, { pendingRuntimeRequest: { id: "r2", kind: "user_input" } }),
+});
+const task = (extra: Record<string, unknown>) => ({
+  id: "t",
+  title: "Task",
+  prompt: "",
+  enabled: true,
+  schedule: { type: "fixed_time", timeOfDay: "07:30" },
+  projectId: "p-atlas",
+  threadId: null,
+  nextRunAt: null,
+  lastRunAt: null,
+  lastRunStatus: null,
+  ...extra,
+});
+
+let root, host, creations, dispatched;
+beforeEach(() => {
+  phone = false;
+  localStorage.clear();
+  history.replaceState(null, "", "/");
+  creations = [];
+  dispatched = [];
+  t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
+  t3.call = async (tag: string) => {
+    if (tag === "orchestration.getThreadProjection") return { thread: null };
+    return {};
+  };
+  t3.dispatch = async (command: { type: string; threadId?: string; text?: string; title?: string }) => {
+    dispatched.push(command);
+    return { sequence: 1 };
+  };
+  globalThis.fetch = async (url: string, init: RequestInit = {}) => {
+    const created = /^\/api\/bots\/([^/]+)\/chats$/.exec(url);
+    if (created && init.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      creations.push({ slug: created[1], ...body });
+      const slug = created[1];
+      // The shell stream brings the new thread, as T3 does once the gateway has made it.
+      useApp.setState((state) => ({
+        threads: {
+          ...state.threads,
+          [body.threadId]: thread(body.threadId, `p-${slug}`, "New chat", 0, { latestVisibleMessage: null }),
+        },
+      }));
+      return Response.json({ threadId: body.threadId }, { status: 201 });
+    }
+    if (/\/api\/bot-map/.test(url)) return Response.json({ edges: [], unread: [] });
+    return Response.json([]);
+  };
+  useApp.setState({
+    bots: { atlas: botOf("atlas", "Atlas"), dev: botOf("dev", "Dev") },
+    historicalBots: {},
+    threads: busy(),
+    archivedThreads: {},
+    threadData: {},
+    tasks: [],
+    selected: null,
+    selectedThreadId: null,
+    page: null,
+    selectedRoom: null,
+    dialog: null,
+    toast: null,
+    offline: false,
+    connection: "open",
+    machines: [],
+    providers: [],
+    projects: {},
+    detailsOpen: false,
+    sidebarCompact: false,
+    settings: { userName: "Nitoba", sections: [], theme: "system" },
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const render = () =>
+  act(async () => {
+    root.render(h(Shell));
+    await flush();
+  });
+const update = (patch: Record<string, unknown>) =>
+  act(async () => {
+    useApp.setState(patch);
+    await flush();
+  });
+const home = () => host.querySelector('section[aria-label="Home"]') as HTMLElement | null;
+const page = () => {
+  const el = home();
+  assert.ok(el, "Home is on screen");
+  return el;
+};
+const buttons = (scope: ParentNode) => [...scope.querySelectorAll("button")];
+const click = async (el: Element | null | undefined) => {
+  assert.ok(el, "the control exists");
+  await act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+  });
+};
+const typeInto = async (input: HTMLTextAreaElement, text: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await flush();
+  });
+};
+const stat = (id: string) => page().querySelector<HTMLElement>(`[data-stat="${id}"]`);
+const box = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
+
+test("the desktop app opens on Home when nothing else is selected, not on a bot's chat", async () => {
+  await render();
+  assert.ok(home());
+  assert.equal(useApp.getState().page, "home");
+  assert.equal(host.querySelector(".chat-view"), null, "no chat is open");
+  assert.equal(history.state.view, "home");
+  assert.equal(location.search, "?page=home");
+});
+
+test("a bot that is already open stays open: Home doesn't take it over", async () => {
+  useApp.setState({ selected: "dev", selectedThreadId: null });
+  await render();
+  assert.equal(home(), null);
+  assert.equal(useApp.getState().page, null);
+});
+
+test("Home is the first item of the navigation", async () => {
+  await render();
+  const row = host.querySelector('aside button[aria-label="Home"]')!;
+  assert.ok(row);
+  const items = [...row.parentElement!.children].map((el) => el.textContent!);
+  assert.equal(items[0], "Home", "Home leads the navigation");
+  assert.ok(items[1]!.startsWith("Bot Map") && items[2]!.startsWith("Needs you"), "the rest follows");
+  assert.equal(row.getAttribute("aria-current"), "page");
+});
+
+test("every block is drawn from the bots' state", async () => {
+  useApp.setState({
+    tasks: [
+      task({ id: "sweep", title: "Afternoon inbox sweep", nextRunAt: new Date(now + 38 * 60_000).toISOString() }),
+      task({
+        id: "brief",
+        title: "Daily brief",
+        lastRunAt: ago(1),
+        lastRunStatus: "completed",
+        nextRunAt: new Date(now + 86_400_000).toISOString(),
+      }),
+    ],
+  });
+  await render();
+  const text = page().textContent;
+  assert.match(page().querySelector("h1")!.textContent, /^Good (morning|afternoon|evening), Nitoba$/);
+  assert.match(text, /1 bot is working and 2 things need you\./);
+  assert.match(stat("needs")!.textContent, /2need you/);
+  assert.match(stat("working")!.textContent, /1bot working/);
+  assert.match(stat("routine")!.textContent, /(37|38) minto Afternoon inbox sweep/);
+  assert.match(stat("chats")!.textContent, /5open chats/);
+  assert.match(stat("needs")!.className, /bg-warn-bg/, "the Needs you card is amber while something waits");
+  const recent = [...page().querySelectorAll("[data-recent]")].map((row) => row.getAttribute("data-recent"));
+  assert.deepEqual(recent, ["prod", "vps", "login", "atlas-main"]);
+  assert.match(
+    page().querySelector('[data-recent="prod"]')!.textContent,
+    /Production serverAtlas· Wants your approval/,
+  );
+  const routines = [...page().querySelectorAll("[data-routine]")].map((row) => row.textContent);
+  assert.equal(routines.length, 2);
+  assert.match(routines[0]!, /Daily brief/);
+  assert.match(routines[1]!, /Afternoon inbox sweepAtlasin (37|38) min/);
+  assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /AtlasWants your approval/);
+  assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
+});
+
+test("the stat cards lead to the page they count", async () => {
+  await render();
+  await click(stat("needs"));
+  assert.equal(useApp.getState().page, "needs");
+  await update({ page: "home" });
+  await click(stat("chats"));
+  assert.equal(useApp.getState().page, "chats");
+  await update({ page: "home" });
+  await click(stat("working"));
+  assert.equal(useApp.getState().page, "work");
+});
+
+test("the next-routine card has no page to go to, so it is not a button", async () => {
+  useApp.setState({
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
+  });
+  await render();
+  assert.equal(stat("routine")!.tagName, "DIV");
+});
+
+test("a card with no routine to come is left out, not invented", async () => {
+  await render();
+  assert.equal(stat("routine"), null);
+  assert.deepEqual(
+    [...page().querySelectorAll("[data-stat]")].map((el) => el.getAttribute("data-stat")),
+    ["needs", "working", "chats"],
+  );
+});
+
+test("a recent chat opens that chat, See all and Bot map open their pages, a bot card opens the bot", async () => {
+  await render();
+  await click(page().querySelector('[data-recent="login"]'));
+  assert.deepEqual(
+    [useApp.getState().selected, useApp.getState().selectedThreadId, useApp.getState().page],
+    ["dev", "login", null],
+  );
+  await update({ page: "home", selected: null });
+  await click(buttons(page()).find((el) => el.textContent === "See all"));
+  assert.equal(useApp.getState().page, "chats");
+  await update({ page: "home" });
+  await click(buttons(page()).find((el) => el.textContent === "Bot map"));
+  assert.equal(useApp.getState().page, "map");
+  await update({ page: "home" });
+  await click(page().querySelector('[data-bot="dev"]'));
+  assert.deepEqual([useApp.getState().selected, useApp.getState().page], ["dev", null]);
+});
+
+test("the composer starts a new chat with the picked bot and opens it with the message sent", async () => {
+  await render();
+  await click(buttons(page()).find((el) => el.getAttribute("aria-label") === "Chat with Atlas"));
+  await click([...document.querySelectorAll('[role="option"] button')].find((el) => el.textContent!.includes("Dev")));
+  assert.ok(
+    buttons(page()).some((el) => el.getAttribute("aria-label") === "Chat with Dev"),
+    "the picker now says Dev",
+  );
+  await typeInto(box(), "Check the login tests");
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(creations.length, 1);
+  assert.equal(creations[0].slug, "dev");
+  const sent = dispatched.find((command) => command.type === "message.dispatch");
+  assert.ok(sent, "the message went out");
+  assert.equal(sent.text, "Check the login tests");
+  assert.equal(sent.threadId, creations[0].threadId, "in the new chat");
+  assert.deepEqual(
+    [useApp.getState().selected, useApp.getState().selectedThreadId, useApp.getState().page],
+    ["dev", creations[0].threadId, null],
+  );
+  assert.ok(
+    dispatched.some(
+      (command) => command.type === "thread.metadata.update" && command.title === "Check the login tests",
+    ),
+  );
+});
+
+test("an @Bot at the start picks that bot and is not part of the message", async () => {
+  await render();
+  await typeInto(box(), "@Dev fix the login");
+  assert.ok(
+    buttons(page()).some((el) => el.getAttribute("aria-label") === "Chat with Dev"),
+    "the picker follows the mention",
+  );
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(creations[0].slug, "dev");
+  assert.equal(dispatched.find((command) => command.type === "message.dispatch").text, "fix the login");
+});
+
+test("typing @ offers the bots, and choosing one fills in its name", async () => {
+  await render();
+  await typeInto(box(), "@d");
+  const options = [...document.querySelectorAll('[role="listbox"] [role="option"]')];
+  assert.deepEqual(
+    options.map((el) => el.textContent),
+    ["Dev"],
+  );
+  await click(options[0]!.querySelector("button"));
+  assert.equal(box().value, "@Dev ");
+  assert.ok(buttons(page()).some((el) => el.getAttribute("aria-label") === "Chat with Dev"));
+});
+
+test("an empty message can't be sent, and a failed chat keeps what was typed", async () => {
+  await render();
+  assert.equal(page().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled, true);
+  globalThis.fetch = async () => Response.json({ error: "T3 did not answer thread.create" }, { status: 502 });
+  await typeInto(box(), "Hello");
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(box().value, "Hello");
+  assert.match(useApp.getState().toast, /T3 did not answer thread.create/);
+  assert.ok(home(), "still on Home");
+});
+
+test("all calm: nothing waits and nothing runs", async () => {
+  useApp.setState({
+    threads: mains(),
+    tasks: [task({ id: "brief", title: "Daily brief", nextRunAt: new Date(now + 20 * 3_600_000).toISOString() })],
+  });
+  await render();
+  assert.match(page().textContent, /All quiet\. Nothing needs you and no bot is working\./);
+  assert.match(page().textContent, /You're all caught up/);
+  assert.match(page().textContent, /Next routine .* \(Daily brief\)/);
+  assert.equal(page().querySelector("[data-stat]"), null, "the stat cards give way to the strip");
+  assert.ok(page().querySelector('[data-bot="atlas"]'), "the bots are still there");
+});
+
+test("first time: no bot yet, and the way to make one", async () => {
+  useApp.setState({ bots: {}, threads: {} });
+  await render();
+  assert.match(page().textContent, /Meet your first bot/);
+  assert.equal(page().querySelector("textarea"), null);
+  await click(buttons(page()).find((el) => el.textContent!.includes("Create Assistant")));
+  assert.equal(useApp.getState().dialog, "new-bot");
+});
+
+test("a bot with no T3 project yet can't be asked, but still has its card", async () => {
+  useApp.setState({ bots: { atlas: botOf("atlas", "Atlas", { projectId: null, mainThreadId: null }) }, threads: {} });
+  await render();
+  assert.equal(box().disabled, true);
+  assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /Getting ready…/);
+});
+
+test("on a phone the sidebar list stays the entry, and Home opens from its navigation with a way back", async () => {
+  phone = true;
+  await render();
+  assert.equal(home(), null, "the phone opens on the list");
+  assert.equal(useApp.getState().page, null);
+  await click(host.querySelector('aside button[aria-label="Home"]'));
+  assert.ok(home());
+  assert.ok(page().querySelector('button[aria-label="Back"]'));
+  assert.match(page().textContent, /Good (morning|afternoon|evening), Nitoba/);
+});

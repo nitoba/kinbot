@@ -11,7 +11,7 @@ import { notifyMcpChange } from "../lib/mcp";
 import { refreshBots, refreshRoutineAlerts, subscribeTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell } from "./threadsSlice";
-import { openAllChats, openBotMap, openNeeds, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats
+import { openAllChats, openBotMap, openHome, openNeeds, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome
 
 let booted = false;
 let runtimeStarted = false;
@@ -115,6 +115,7 @@ function openRoute(bots: Bot[], historical: Bot[]) {
   else if (route.get("page") === "work") openWork();
   else if (route.get("page") === "needs") openNeeds(); // fork
   else if (route.get("page") === "chats") openAllChats(); // fork
+  else if (route.get("page") === "home") openHome(); // fork
   if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;

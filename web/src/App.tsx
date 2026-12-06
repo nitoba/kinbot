@@ -20,10 +20,11 @@ import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the ro
 import { WorkPage } from "./components/Work";
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
+import { HomePage } from "./components/fork/Home"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
-import { boot, botStatus, machineOf, openDialog, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
+import { boot, botStatus, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
 import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
@@ -157,12 +158,10 @@ function Shell() {
     if (settings && !projectsOn && useApp.getState().page === "projects") useApp.setState({ page: null, projectItemId: null });
   }, [settings, projectsOn]);
 
+  // fork: with nothing selected the desktop app opens on Home (it used to open the first bot's chat).
   useEffect(() => {
-    if (!narrow && !bot && !page && Object.keys(bots).length) {
-      const first = Object.values(bots).find((b) => b.primary && !b.hidden) ?? Object.values(bots).find((b) => !b.hidden);
-      if (first) select(first.slug);
-    }
-  }, [bot, bots, narrow, page]);
+    if (!narrow && !bot && !page && settings) openHome();
+  }, [bot, narrow, page, settings]);
 
   const content = (
     <div className="flex h-full bg-app">
@@ -177,6 +176,8 @@ function Shell() {
           <WorkPage onBack={narrow ? () => history.back() : undefined} />
         ) : page === "needs" ? ( // fork: the Needs you page
           <NeedsYouPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
+        ) : page === "home" ? ( // fork: the Home page
+          <ErrorBoundary key="home"><HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "chats" ? ( // fork: the All chats page
           <ErrorBoundary key="chats"><AllChatsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
@@ -199,7 +200,7 @@ function Shell() {
       <Dialogs />
     </div>
   );
-  return <WorkScope open={page === "work" || page === "needs"}>{content}</WorkScope>;
+  return <WorkScope open={page === "work" || page === "needs" || page === "home"}>{content}</WorkScope>;
 }
 
 function useNavigationHistory(narrow: boolean) {

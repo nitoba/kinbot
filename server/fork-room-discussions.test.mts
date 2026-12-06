@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { createRooms, type Room } from "./rooms.mts";
 import {
   MAX_ACTIVE_DISCUSSIONS,
+  followNotify,
   canUndo,
   childRoomName,
   createRoomDiscussions,
@@ -300,4 +301,29 @@ test("removing a channel's discussions stops their runs, deletes their threads a
     ["infra"],
   );
   assert.deepEqual(await discussions.discussions(channel.id), []);
+});
+
+test("a discussion's follow level decides which room notifications reach the user", async (t) => {
+  const { discussions, rooms, channel } = await setup(t);
+  const { room } = await open(discussions, channel.id, "Server update");
+  const delivered: string[] = [];
+  const notify = followNotify(discussions, (payload: { room: string; kind: "waiting" | "finished" }) => {
+    delivered.push(`${payload.room === room.id ? "discussion" : "channel"}:${payload.kind}`);
+  });
+  const both = async (roomId: string) => {
+    await notify({ room: roomId, kind: "waiting" });
+    await notify({ room: roomId, kind: "finished" });
+  };
+  await both(room.id);
+  assert.deepEqual(delivered.splice(0), ["discussion:waiting", "discussion:finished"], "followed: everything");
+  await discussions.setFollow(room.id, "mentions");
+  await both(room.id);
+  assert.deepEqual(delivered.splice(0), ["discussion:waiting"], "only mentions: an approval still reaches the user");
+  await discussions.setFollow(room.id, "muted");
+  await both(room.id);
+  assert.deepEqual(delivered.splice(0), ["discussion:waiting"], "muted: an approval still reaches the user");
+  await both(channel.id);
+  assert.deepEqual(delivered.splice(0), ["channel:waiting", "channel:finished"], "a channel is always followed");
+  await both((await rooms.create({ name: "other", members: [ALPHA, BETA] })).id);
+  assert.equal(delivered.splice(0).length, 2, "a room that is no discussion is always followed");
 });

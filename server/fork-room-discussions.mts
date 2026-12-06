@@ -181,6 +181,20 @@ export function childRoomName(parentName: string, title: string, taken: Readonly
   }
 }
 
+/**
+ * A room notification, held back when the user does not follow the discussion it comes from. The
+ * engine's own push is the only one rooms have, so this is where the follow level takes effect.
+ */
+export function followNotify<P extends { room: string; kind: "waiting" | "finished" }>(
+  discussions: Pick<RoomDiscussions, "followOf">,
+  notify: (payload: P) => Promise<void> | void,
+): (payload: P) => Promise<void> {
+  return async (payload) => {
+    // A level that cannot be read is the default one: the user is told rather than left out.
+    const follow = await discussions.followOf(payload.room).catch((): FollowLevel => "following");
+    if (shouldNotify(follow, payload.kind)) await notify(payload);
+  };
+}
 /** The one line the fork adds to a room prompt: how a bot hands long work to a discussion, and how it closes one. */
 export function discussionHint(room: Room): string {
   if (room.parentId) {

@@ -72,7 +72,7 @@ import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // fork: the Bot view type
-import { createRoomDiscussions, roomHasPending } from "./fork-room-discussions.mts"; // fork
+import { createRoomDiscussions, followNotify, roomHasPending } from "./fork-room-discussions.mts"; // fork
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts"; // fork
 import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
@@ -226,7 +226,7 @@ const roomEngine = createRoomEngine({
   defaults: launchDefaults,
   // One push per turn. It carries the room, so the device that has that room open is skipped the
   // same way a device looking at a Bot's conversation is.
-  notify: async ({ speaker, ...payload }) => {
+  notify: followNotify(roomDiscussions, async ({ speaker, ...payload }) => { // fork: a muted discussion only reaches the user when it waits for them
     // A room has no avatar of its own: the Bot that is waiting or spoke last is its face here.
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
@@ -235,7 +235,7 @@ const roomEngine = createRoomEngine({
       ...await roomIdentity(bot),
       timestamp: Date.now(),
     });
-  },
+  }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
 });

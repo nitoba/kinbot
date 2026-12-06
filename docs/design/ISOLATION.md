@@ -8,7 +8,7 @@ Um bot é uma thread do T3 Code cujo agente é o Claude Code (ou o Codex) na pas
 - **O que protegemos:** a chave e o conteúdo do cofre, os tokens do gateway e do T3, o segredo de sessão, e os arquivos que o bot usaria para desfazer a proteção ou para continuar rodando fora dela.
 - **O que não é ameaça aqui:** outro usuário da máquina, um bot que o usuário mandou rodar fora do Kinbot, o próprio Claude Code (confiamos no binário).
 
-- **Caminhos de fuga considerados:** ler o segredo direto; desfazer o wrapper ou o endurecimento; deixar algo que rode depois fora do wrapper (persistência); e pedir a um agente fora do wrapper que leia por ele (delegação).
+- **Caminhos de fuga considerados:** ler o segredo direto; desfazer o wrapper ou o endurecimento; deixar algo que rode depois fora do wrapper (persistência); pedir a um agente fora do wrapper que leia por ele (delegação); e pedir ao próprio Kinbot, pela API no loopback (ver "A API do Kinbot no loopback").
 
 O que o spike mediu (execuções reais do `claude -p --model haiku`):
 
@@ -30,7 +30,8 @@ O script faz `exec bwrap` em volta do `claude` real (o caminho absoluto estável
 | Base | `--die-with-parent --dev-bind / / --unshare-pid --proc /proc`: o sistema de arquivos como está; processos do host ficam invisíveis |
 | **Pastas de cima presas** | toda pasta acima de um caminho escondido ou travado cuja pasta-mãe é gravável (`~/.threebot`, `bots`, `.botapp`, `~/.t3`, `~/.config`, `~/.local`...) é montada sobre si mesma, antes de tudo: vira ponto de montagem, e renomear dá `EBUSY` |
 | **Escondidos** (lêem vazio, `/dev/null` por cima) | `vault.enc`, `.vault-key`, `.bot-mcp-token`, `.env`, `t3-token` (e o `T3_TOKEN_FILE`), `executor-cloud-token`, `transcription.json`, `profiles.json`, `personal-profile.json`, `<botsRoot>/.botapp/{session-secret,push.json,access.json}`, `~/.t3/userdata/server-owner.sqlite*`, `$XDG_RUNTIME_DIR/bus` |
-| **Escondidas** (pasta vazia) | `bot-secrets/`, `profiles/`, `<botsRoot>/.botapp/machines/`, `~/.t3/userdata/{clerk,relay-clients}/`, `$XDG_RUNTIME_DIR/systemd/` |
+| **Escondidas** (pasta vazia) | `bot-secrets/`, `profiles/`, `<botsRoot>/.botapp/machines/`, `~/.t3/userdata/{clerk,relay-clients}/`, `$XDG_RUNTIME_DIR/systemd/`; e os perfis dos navegadores, com o cookie de sessão do Kinbot: `~/.mozilla`, `~/.librewolf`, `~/.waterfox`, `~/.floorp`, `~/.zen`, `~/.config/{google-chrome*,chromium,BraveSoftware,microsoft-edge*,vivaldi,opera,thorium}`, `~/.var/app/<id>` dos Flatpak desses navegadores e `~/snap/{firefox,chromium,brave}` |
+| **`.mcp.json` dos bots** | o `.mcp.json` de cada pasta em `<botsRoot>` e o da pasta onde o Claude sobe (bot adotado): somente leitura, com a pasta do bot montada sobre si mesma (não dá para renomeá-la e recriar). Link é pulado |
 | **Arquivos escondidos de uma pasta** | os arquivos soltos de `~/.t3/userdata/secrets/`, inclusive `.x` e `..x` (a subpasta `files/` continua legível: é onde `request_secret` deixa o que o usuário digitou) |
 | **Somente leitura** (pastas) | `$THREEBOT_HOME/bin`, `$THREEBOT_HOME/runtime`, `~/.t3/userdata` (inteira, então o `settings.json` do T3 também), `~/.t3/bin`, `~/.claude/{hooks,skills,agents,commands,plugins}`, `~/.config` inteira (fish, systemd do usuário, autostart, environment.d e a config de qualquer ferramenta), `~/.local/bin`, `~/.local/share/claude`, `~/.local/share/systemd`, `~/.codex` |
 | **Alvo de link** | o que cada link direto dentro de uma pasta somente leitura aponta (`~/.config/fish` → repositório de dotfiles, ferramentas de `~/.local/bin` → a instalação delas), nunca a home inteira nem `/` |
@@ -53,6 +54,7 @@ Com a opção ligada, o gateway mescla (sem apagar chaves do usuário; listas vi
 - `permissions.deny` `Edit(//...)` para todo caminho escondido ou travado do plano (pastas com `/**`). A ferramenta Write não roda no sandbox do Claude; dentro do wrapper ela não grava no que existe, e estas regras seguram também o que ainda não existe numa pasta gravável (`~/.zlogin`, `~/.bash_login`). `~/.t3/userdata` fica só com o wrapper, porque contém `attachments`, que o bot grava, e uma regra de negar não se desfaz para uma subpasta;
 - `permissions.deny` das ferramentas do T3 que alcançam além desta thread (ver "Delegação" abaixo), e o hook `PreToolUse` do guard;
 - `sandbox.filesystem.allowWrite: [<botsRoot>]`, para o Bash do bot continuar escrevendo em `.botapp/shared-memory.md` e nas pastas de bots auxiliares, como as instruções dele mandam;
+- `.mcp.json`: `enableAllProjectMcpServers: false` e `enabledMcpjsonServers: ["bot", "executor"]` (só os servidores que o gateway escreve sobem), `sandbox.filesystem.denyWrite` com o `.mcp.json` do bot, e `permissions.deny` `Edit(/.mcp.json)`, `Edit(//<pasta do bot>/.mcp.json)` e `Edit(//<botsRoot>/*/.mcp.json)`. O `settings.json` do projeto, que o gateway escreve com `enableAllProjectMcpServers: true`, perde para o `settings.local.json` (precedência do Claude, **inferida** da documentação, não medida). Num bot adotado, os servidores do próprio usuário no `.mcp.json` do projeto param de subir enquanto a opção está ligada, a menos que o usuário os ponha em `enabledMcpjsonServers`;
 - a rede fica como o Claude a tem: aberta pelo proxy dele. Medido com `curl -sI https://example.com` em `bypassPermissions`: `HTTP/1.1 200 Connection Established`, sem configurar `allowedDomains`.
 
 Desvio do pedido: não usamos `denyRead: [<THREEBOT_HOME>]` nem `Read(<THREEBOT_HOME>/**)`, porque a pasta do bot fica **dentro** de `THREEBOT_HOME/bots` e a regra bloquearia o bot de ler os próprios arquivos. Negamos cada segredo pelo caminho.
@@ -62,6 +64,9 @@ Desvio do pedido: não usamos `denyRead: [<THREEBOT_HOME>]` nem `Read(<THREEBOT_
 - o bot não inicia nem manda mensagem para outras threads, Bots ou máquinas; rotinas só postam na própria thread; bots novos nascem no Claude;
 - `~/.config`, `~/.local/bin` e as outras pastas de inicialização ficam somente leitura para ele;
 - o Bash do bot não alcança o loopback do host (`curl http://127.0.0.1:...` falha; o MCP do bot continua, porque quem conecta é o próprio Claude);
+- o Kinbot pede a senha também neste computador, e a opção só liga com uma senha definida (ver "A API do Kinbot no loopback");
+- o bot não muda nenhum `.mcp.json` de bot, e só sobem os servidores MCP do gateway;
+- as pastas de perfil dos navegadores somem para ele;
 - o Bash do bot só escreve na pasta dele e em `<botsRoot>`;
 - os segredos do Kinbot somem para ele (camada 1) e as ferramentas Read/Edit os recusam (camada 2);
 - a internet continua.
@@ -91,6 +96,10 @@ O wrapper só cobre o `claude` que o T3 lança. Um bot dentro dele podia pedir a
 - `server/fork-isolation.test.mts`, com `bwrap` de verdade, também: `mv` de `.botapp`, `bots`, `THREEBOT_HOME` e `~/.t3` dentro do sandbox → negado (e o `session-secret` não aparece no nome novo); `.botapp` renomeada antes, ou trocada por um link para uma isca → o wrapper sai com 126 e o bot nem roda; um `..x` no cofre do T3 → vazio; criar em `~/.config` e `~/.config/autostart`, trocar o link do fish, gravar por `~/.local/bin/claude`, trocar esse link, criar em `~/.local/bin`, gravar na versão do Claude, no alvo de um link de `~/.local/bin`, em `~/.local/share/systemd/user`, `~/.codex`, `~/.claude/CLAUDE.md`, no runtime e no guard → negado; o Claude ainda grava `~/.claude/projects`, `~/.claude.json` e a home.
 - `server/fork-isolation-guard.test.mts`: as decisões do guard e o comando do hook (sai 2 ao recusar, com entrada ilegível e sem runtime).
 - `server/fork-isolation.test.mts` também prova o endurecimento: desligado, o arquivo fica como o `main` escreve (nem é regravado); ligar e desligar, quantas vezes for, devolve os bytes do usuário (novo, adotado, valores trocados, formas estranhas); o que o usuário mudou com a opção ligada fica.
+- `server/fork-isolation.test.mts`, com `bwrap` de verdade: gravar o `.mcp.json` do próprio bot, o de um irmão e o da pasta onde o Claude sobe, renomear esse arquivo e a pasta de um bot → negado, e os arquivos ficam iguais; o resto da pasta continua gravável; os cookies de `~/.mozilla`, `~/.config/google-chrome` e de um Flatpak → vazios. O endurecimento põe `enableAllProjectMcpServers: false`, a lista de servidores do gateway, o `denyWrite` e as regras `Edit` do `.mcp.json`. `wrapperName` não junta `a b` e `a_b`. Sem a mudança, os dois testes do wrapper falham (medido).
+- `server/fork-isolation-control.test.mts`: `requestAuthed` com a opção desligada (igual a antes) e ligada (sem senha ninguém entra; cabeçalho do Tailscale sozinho não basta); a rota recusa ligar sem senha (409, nada muda) e, com senha, troca a sessão ao ligar e não ao desligar.
+- `scripts/fixture.test.mts`, com o gateway de verdade (Node e Bun): desligada e sem senha, o export do cofre abre; com senha e a opção ligada, export e `PUT /api/isolation` sem cookie → 401, com cookie → 200; `/api/health`, `/api/session` e `/api/login` respondem; tirar a senha → 409.
+- `web/tests/fork-settings-page.test.mts` e `web/tests/fork-isolation.test.mts`: sem senha a opção fica desabilitada, não manda nada, e a linha diz onde definir a senha.
 - `server/fork-isolation-control.test.mts`: a mutação do RPC contra um T3 falso (um `upsert` por instância, restauração, T3 que recusa, bwrap sem condições, ambiente secreto do T3), cada instância com o seu `claude`, ligar e desligar pedidos juntos terminam na ordem pedida, e bots novos presos ao Claude isolado.
 - `server/bot-template.test.mts`: o bloco com a opção ligada não manda usar as ferramentas bloqueadas; desligada, é igual ao de sempre.
 - Rodada desta correção com o `claude` real (`-p --model haiku`, `bypassPermissions`, `--allowedTools=mcp__t3-code__*`, um MCP falso chamado `t3-code` que registra cada chamada, `THREEBOT_HOME` sentinela em `~/.cache/kinbot-iso-check-*`, apagado depois):
@@ -101,6 +110,30 @@ O wrapper só cobre o `claude` que o T3 lança. Um bot dentro dele podia pedir a
   - só o wrapper (bot sem endurecimento): `cat` → vazio; o Write do `settings.local.json` **funciona**, e o `cat` depois dele continua vazio. Ou seja, a camada do SO se segura sozinha.
   - controle (sem nada): a sentinela é lida, inclusive depois do Write.
   - o sandbox do próprio Claude funciona dentro do bwrap (aninhado): por isso não passamos `--disable-userns`.
+
+## A API do Kinbot no loopback
+
+**Servidores MCP e hooks rodam fora do sandbox do Claude.** O Claude roda o servidor stdio de um `.mcp.json` e os hooks como processos próprios, fora do sandbox dele; só o nosso bwrap os cerca, e ali a rede está inteira. O caminho que a revisão de segurança achou: o bot escrevia um servidor stdio no `.mcp.json` da pasta dele (ferramenta Write, ou Bash, que grava a própria pasta), forçava uma sessão nova (rotina com `freshSession: true`), e o gateway, com `enableAllProjectMcpServers: true`, deixava subir. Esse processo chamava `http://127.0.0.1:3780`: sem senha, `authed()` deixava tudo passar ("open dev setup"), e um pedido sem `Origin` passa por `sameOriginRequest`; daí `GET /api/vault/export.csv` e `PUT /api/isolation {"enabled":false}`. Com o Tailscale ligado, mesmo com senha, o listener do tailnet confiava em qualquer pedido com `Tailscale-User-Login`, que um processo local forja. Bots sem endurecimento (settings rastreado pelo git, arquivo que não é objeto JSON) nem precisavam do MCP: o Bash deles alcança o loopback.
+
+O que muda com a opção ligada:
+
+- **Ligar exige senha.** `PUT /api/isolation {"enabled":true}` sem senha do Kinbot responde `409` (`code: "needs-password"`) com a frase que diz onde definir (Configurações → Acesso remoto → Senha); a opção fica desabilitada na tela, com essa linha embaixo. Tirar a senha com a opção ligada responde `409` (`code: "isolation-on"`): desligue a opção antes.
+- **Toda `/api`, `/t3` e WebSocket pede sessão, também no loopback** (`requestAuthed`, em `server/fork-isolation-control.mts`; o `authed()` do gateway chama ele). Sem senha não há "open dev setup"; no listener do tailnet o cabeçalho do Tailscale só vale com a sessão do lado. Token do Cloudflare Access continua valendo (é assinado). A sessão é o cookie de sempre (`bot_session`, 30 dias).
+- **Ligar troca o segredo de sessão.** Com a opção desligada o bot lia o `session-secret` e podia forjar sessões; ligar gera outro, derruba as conexões abertas e devolve um cookie novo ao navegador que ligou. Com a senha também é assim.
+- **`.mcp.json` travado** (wrapper, `Edit`, `denyWrite`) e só os servidores do gateway sobem (ver as duas camadas acima).
+- **Desligada, nada muda:** sem senha, o acesso local continua aberto como hoje.
+
+Quem chama o gateway sem ser o navegador, e como entra:
+
+| Quem | Rota | Como entra |
+|---|---|---|
+| CLI (`kinbot`), atualizador, migração, máquinas ligadas | `GET /api/health` | pública (só diz que está de pé e a versão) |
+| Página de login | `/api/login`, `/api/session`, `/api/logout`, a casca do app e seus arquivos | públicas |
+| Claude do bot (o MCP `bot`), a ponte do Antigravity | `/mcp/bot` | bearer por bot, no `.mcp.json` dele; são as ferramentas que o bot já tem por desenho |
+| Webhooks de rotina | `POST /api/webhooks/:id` | `THREEBOT_WEBHOOK_TOKEN` (no `.env`, escondido pelo wrapper) ou sessão |
+| O T3 | nenhuma | o T3 não chama o gateway |
+
+Nenhum chamador fora do navegador precisou de credencial nova.
 
 ## O RPC do T3 no loopback: o bot consegue repontar o `binaryPath`?
 
@@ -120,7 +153,11 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:
 
 - **Bots no Codex e o que os bots deixam uns para os outros.** Um bot no Codex não é isolado. Um bot no Claude ainda grava na pasta dos bots (é como cria bots auxiliares e a memória compartilhada), então pode deixar instruções que um bot no Codex segue: o `AGENTS.md` dele, um `pendingBrief` ou `instructions` no `bot.json`, `.botapp/shared-memory.md`. Com a opção ligada, mantenha todos os bots no Claude. As salas (rooms) também passam mensagens de um bot a outro.
-- **O navegador e os apps conectados.** O bot usa o navegador compartilhado, com as sessões do usuário, as ferramentas `preview_*` do T3 e os apps do Executor; por eles alcança o que essas sessões alcançam (inclusive a interface do Kinbot, se estiver logada nesse navegador). As ferramentas `vault_*` do bot servem senhas e tokens por desenho.
+- **O navegador e os apps conectados.** O bot usa o navegador compartilhado, com as sessões do usuário, as ferramentas `preview_*` do T3 e os apps do Executor; por eles alcança o que essas sessões alcançam (inclusive a interface do Kinbot, se estiver logada nesse navegador). As ferramentas `vault_*` do bot servem senhas e tokens por desenho. Os perfis escondidos são os dos navegadores comuns nos caminhos padrão; outro navegador, um perfil noutro lugar ou um servidor MCP do usuário que abre um navegador com perfil persistente nesses caminhos (que deixa de achar o perfil) ficam de fora.
+- **Servidores MCP e hooks continuam fora do sandbox do Claude.** O que diminuiu: o bot não escreve mais o `.mcp.json` e só os servidores do gateway sobem; a API do Kinbot pede senha. O que fica: um processo desses alcança a rede e o loopback, inclusive serviços locais sem autenticação (servidores de desenvolvimento, bancos). Hooks vêm do `.claude/` do bot, que o `Edit` nega para ele mesmo; o Bash de um bot ainda grava nas pastas dos outros bots (`allowWrite: [<botsRoot>]`), e se a proteção embutida do sandbox do Claude cobre o `.claude/settings.local.json` de um bot irmão **não foi medido**. O `.mcp.json` dos irmãos está travado pelo wrapper.
+- **`.mcp.json` que já é um link** quando o wrapper sobe não fica travado (não dá para montar sobre link); o gateway se recusa a escrever através dele e a lista `enabledMcpjsonServers` limita o que sobe aos nomes `bot` e `executor`.
+- **Credenciais lidas com a opção desligada.** Ligar troca o segredo de sessão; não troca a chave do cofre, o token do MCP dos bots, o do T3, o do webhook. Um bot que rodou sem isolamento pode tê-los copiado: troque-os depois de ligar, se isso importa.
+- **Senha que some com a opção ligada** (o `BOT_PASSWORD` tirado do `.env`): a API fecha para todos, até no loopback. `kinbot password` define outra pelo terminal.
 - **Uma pasta renomeada antes e recriada pelo gateway.** O wrapper recusa rodar com `.botapp` faltando; mas, se o gateway reiniciou e criou uma `.botapp` nova, a antiga (`.botapp.old`) continua legível com o que tinha (tokens de máquinas, `push.json`). Procure pastas assim depois de ligar a opção.
 - **Arquivos de inicialização que não existem, só com o wrapper.** Um `~/.zlogin` ou `~/.bash_login` que ainda não existe não pode ser travado pelo bwrap sem criar o arquivo; quem segura é o endurecimento (o Bash só grava na pasta dos bots, a Write tem `Edit(...)`). Num bot sem endurecimento (settings rastreado pelo git, arquivo que não é JSON), o bot ainda cria esse arquivo.
 - **Outras pastas no PATH e links mais fundos.** `~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins continuam graváveis; só os links diretos de uma pasta travada têm o alvo travado (um link dentro de `~/.config/x/` não).

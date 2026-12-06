@@ -182,6 +182,7 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
     }, exec);
     await fs.writeFile(file, "");
     await stopWindowsGateway(spec, exec);
+    await new Promise((r) => setTimeout(r, 500)); // fork: let the killed gateway free its port first, as restartService does
     await startWindowsGateway(spec);
   }
   return file;

@@ -13,6 +13,7 @@ import {
   considerMigration,
   decideMigration,
   gatewayAnswers,
+  gatewayListening,
   isBundledRuntime,
   type MigrateDeps,
   type MigrationFacts,
@@ -218,14 +219,15 @@ function start(
     log: (line: string) => void lines.push(line),
     start: (command: string[]) =>
       void started.push({ command, stateThen: readMigrationState(path.join(dirOf, "home")) }),
+    ready: async () => true,
     ...overrides,
   };
   return { deps, lines, started, dirOf, run: () => considerMigration(deps) };
 }
 
-test("a start that moves writes `trying` first, then starts the helper once; the next start does not start it again", () => {
+test("a start that moves writes `trying` first, then starts the helper once; the next start does not start it again", async () => {
   const s = start();
-  assert.equal(s.run().action, "migrate");
+  assert.equal((await s.run()).action, "migrate");
   assert.equal(s.started.length, 1);
   assert.equal(s.started[0].stateThen?.status, "trying", "the helper started before `trying` was on disk");
   assert.deepEqual(s.started[0].command.slice(0, 4), ["systemd-run", "--user", "--collect", "--quiet"]);
@@ -233,52 +235,52 @@ test("a start that moves writes `trying` first, then starts the helper once; the
   assert.equal(s.lines.length, 1);
   assert.match(s.lines[0], /Moving Kinbot's background service from Node\.js to Bun/);
   // The service restarts, or doesn't: either way every later start on Node finds `trying` and leaves it.
-  for (let i = 0; i < 5; i++) assert.equal(s.run().action, "stay");
+  for (let i = 0; i < 5; i++) assert.equal((await s.run()).action, "stay");
   assert.equal(s.started.length, 1);
   assert.equal(s.lines.length, 1);
 });
 
-test("a start with no Bun stays on Node and says so once, then moves when Bun shows up", () => {
+test("a start with no Bun stays on Node and says so once, then moves when Bun shows up", async () => {
   let bun: { path: string; version: string } | null = null;
   const s = start({ findBun: () => bun });
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.equal(readMigrationState(s.deps.home)?.status, "no-bun");
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.equal(s.lines.length, 1, "the same status is said once");
   assert.match(s.lines[0], /stays on Node\.js: Bun wasn't found/);
   assert.match(runtimeNote(s.deps.home) ?? "", /Bun wasn't found/);
   assert.equal(s.started.length, 0);
   bun = { path: "/home/me/.bun/bin/bun", version: "1.4.5" };
-  assert.equal(s.run().action, "migrate");
+  assert.equal((await s.run()).action, "migrate");
   assert.equal(s.started.length, 1);
   assert.equal(readMigrationState(s.deps.home)?.status, "trying");
 });
 
-test("a start with an old Bun says which version, and does not move", () => {
+test("a start with an old Bun says which version, and does not move", async () => {
   const s = start({ findBun: () => ({ path: "/usr/bin/bun", version: "1.3.0" }) });
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.match(s.lines[0], /Bun 1\.3\.0 is older than 1\.4\.4/);
   assert.equal(s.started.length, 0);
 });
 
-test("KINBOT_RUNTIME=node keeps the service on Node, and the log says it was chosen (once)", () => {
+test("KINBOT_RUNTIME=node keeps the service on Node, and the log says it was chosen (once)", async () => {
   const s = start();
   s.deps.env = { THREEBOT_SERVICE: "1", KINBOT_RUNTIME: "node" };
-  assert.equal(s.run().action, "stay");
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.equal(s.started.length, 0);
   assert.equal(s.lines.length, 1);
   assert.match(s.lines[0], /stays on Node\.js because you chose it/);
   assert.equal(runtimeNote(s.deps.home), null, "a choice is not something to nag about on the updates screen");
 });
 
-test("a runtime chosen on purpose is seen the same way when it is only in THREEBOT_HOME/runtime-choice", () => {
+test("a runtime chosen on purpose is seen the same way when it is only in THREEBOT_HOME/runtime-choice", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "kb-choice-"));
   writeFileSync(path.join(dir, "runtime-choice"), "node\n");
   assert.equal(readRuntimeChoice(dir), "node"); // cli.mts puts this into KINBOT_RUNTIME before `serve` runs
 });
 
-test("a start not under the service, or already on Bun, or with no service installed, writes nothing and starts nothing", () => {
+test("a start not under the service, or already on Bun, or with no service installed, writes nothing and starts nothing", async () => {
   for (const change of [
     { env: {} as NodeJS.ProcessEnv },
     { runtime: "bun" as const },
@@ -286,14 +288,14 @@ test("a start not under the service, or already on Bun, or with no service insta
     { serviceFile: "/nowhere/threebot.service" },
   ]) {
     const s = start(change);
-    assert.equal(s.run().action, "stay");
+    assert.equal((await s.run()).action, "stay");
     assert.equal(existsSync(s.deps.home), false);
     assert.equal(s.started.length, 0);
     assert.deepEqual(s.lines, []);
   }
 });
 
-test("a start on the Windows bundle stays on Node and says the bundle carries its runtime", () => {
+test("a start on the Windows bundle stays on Node and says the bundle carries its runtime", async () => {
   const app = "C:\\Users\\me\\AppData\\Local\\Programs\\Threebot";
   const s = start({
     platform: "win32",
@@ -301,19 +303,56 @@ test("a start on the Windows bundle stays on Node and says the bundle carries it
     exists: (file) => file === `${app}\\Threebot.exe`,
   });
   writeFileSync(s.deps.serviceFile!, textOn("win32", "node"));
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.equal(readMigrationState(s.deps.home)?.status, "bundle");
   assert.match(s.lines[0], /brings its own runtime/);
   assert.equal(s.started.length, 0);
 });
 
-test("a start that can't write down that it tried does not try (a read-only home would otherwise loop)", () => {
+test("a start that can't write down that it tried does not try (a read-only home would otherwise loop)", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "kb-migrate-ro-"));
   const blocker = path.join(dir, "file");
   writeFileSync(blocker, "not a folder");
   const s = start({ home: path.join(blocker, "home") }, { dirOf: dir });
-  assert.equal(s.run().action, "stay");
+  assert.equal((await s.run()).action, "stay");
   assert.equal(s.started.length, 0);
+});
+
+test("the helper starts only once the gateway listens: before that, nothing is written or started", async () => {
+  let listening: ((value: boolean) => void) | undefined;
+  const s = start({ ready: () => new Promise<boolean>((resolve) => (listening = resolve)) });
+  const pending = s.run();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.started.length, 0, "the helper started before the gateway listened (Windows stops it by gateway.pid)");
+  assert.equal(readMigrationState(s.deps.home), null);
+  listening!(true);
+  assert.equal((await pending).action, "migrate");
+  assert.equal(s.started.length, 1);
+  assert.equal(s.started[0].stateThen?.status, "trying");
+});
+
+test("a gateway that never listens is not moved, and `trying` is not written, so a later start can still move it", async () => {
+  const s = start({ ready: async () => false });
+  assert.equal((await s.run()).action, "stay");
+  assert.equal(s.started.length, 0);
+  assert.equal(readMigrationState(s.deps.home), null);
+  assert.match(s.lines.join("\n"), /didn't start listening/);
+});
+
+test("the gateway listens once gateway.pid holds this process's pid; another pid, or none, is waited out", async () => {
+  let clock = 0;
+  const reads = [null, "4242\n", "777\n"];
+  const wait = (timeoutMs: number) =>
+    gatewayListening("/home/me/.threebot", {
+      pid: 777,
+      timeoutMs,
+      read: (file) => (assert.equal(file, path.join("/home/me/.threebot", "gateway.pid")), reads.shift() ?? null),
+      sleep: async (ms) => void (clock += ms),
+      now: () => clock,
+    });
+  assert.equal(await wait(10_000), true);
+  clock = 0;
+  assert.equal(await wait(1000), false, "a pid that never shows up gives up after the time");
 });
 
 test("the state file is read back, and anything else in it is no state", () => {
@@ -567,8 +606,12 @@ function machine() {
   script("bun", "echo 1.4.5");
   script("node", "echo v24.0.0");
   script("systemctl", `echo "systemctl $@" >> "${log}"`);
-  script("systemd-run", `echo "systemd-run $@" >> "${log}"`);
   const homeDir = path.join(dir, "home");
+  // What gateway.pid held when the helper was started: Windows stops the gateway by it.
+  script(
+    "systemd-run",
+    `read -r pid < "${homeDir}/gateway.pid"; echo "$pid" > "${dir}/pid-at-helper"; echo "systemd-run $@" >> "${log}"`,
+  );
   const env = {
     PATH: [path.dirname(process.execPath), bin].join(path.delimiter),
     THREEBOT_HOME: homeDir,
@@ -670,7 +713,7 @@ test("`service migrate` without a Bun leaves the unit alone and exits with an er
 });
 
 test(
-  "`serve` on a service still on Node records `trying` and starts the helper outside the service, then keeps starting the gateway",
+  "`serve` on a service still on Node starts the gateway, and once it listens records `trying` and starts the helper outside the service",
   { skip: linux.skip || (process.versions.bun && "under Bun the gateway already is on Bun") },
   async () => {
     const m = machine();
@@ -678,7 +721,14 @@ test(
     mkdirSync(m.home, { recursive: true });
     // The gateway itself is real, so keep it away from anything real: port 0, a T3 that isn't there, a home in the temp dir.
     const child = spawn(process.execPath, [cliMjs, "serve"], {
-      env: { ...m.env, THREEBOT_SERVICE: "1", PORT: "0", HOST: "127.0.0.1", T3_URL: "http://127.0.0.1:1" },
+      env: {
+        ...m.env,
+        THREEBOT_SERVICE: "1",
+        PORT: "0",
+        HOST: "127.0.0.1",
+        T3_URL: "http://127.0.0.1:1",
+        T3_TOKEN: "test",
+      },
       stdio: "ignore",
     });
     try {
@@ -687,6 +737,11 @@ test(
       const [call] = m.calls().trim().split("\n");
       assert.match(call, /^systemd-run --user --collect --quiet /);
       assert.match(call, / service migrate$/);
+      assert.equal(
+        readFileSync(path.join(m.dir, "pid-at-helper"), "utf8").trim(),
+        String(child.pid),
+        "the helper started before the gateway listened and wrote gateway.pid",
+      );
       assert.equal(readMigrationState(m.home)?.status, "trying");
       assert.match(
         readFileSync(path.join(m.home, "logs", "update.log"), "utf8"),

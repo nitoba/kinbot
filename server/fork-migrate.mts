@@ -5,7 +5,8 @@
 // the service. Two halves:
 //
 //  - `considerMigration` runs at `serve`, before the gateway starts. It only looks (service file, choice, state,
-//    Bun) and either records why it stays or records `trying` and starts the helper.
+//    Bun) and either records why it stays or, once the gateway listens and has written gateway.pid, records `trying`
+//    and starts the helper. Not before: on Windows the helper stops the gateway by that pid.
 //  - `migrateService` is the helper (`kinbot service migrate`). It runs outside the service (systemd-run on Linux,
 //    a detached process elsewhere), so it survives the restart it causes: writes the service for Bun, waits for the
 //    gateway to answer on Bun, and if it never does, writes Node back. Bun itself can't do that: a gateway that
@@ -152,6 +153,14 @@ export function migrationCommand(
   return detachedCommand([execPath, cli, "service", "migrate"], { env, platform, keys });
 }
 
+const readTextOrNull = (file: string) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
 export type ConsiderDeps = {
   home: string;
   version: string;
@@ -170,8 +179,38 @@ export type ConsiderDeps = {
   /** One line for gateway.log and logs/update.log. */
   log?: (line: string) => void;
   /** Starts the helper. */
-  start?: (command: string[]) => void;
+  start?: (command: string[]) => void | Promise<void>;
+  /** Resolves true once this gateway listens (default: gateway.pid holds this process's pid); false gives up. */
+  ready?: () => Promise<boolean>;
 };
+
+/**
+ * True once THREEBOT_HOME/gateway.pid holds `pid`: the gateway writes it when it listens, and Windows stops the
+ * gateway by it. False when that hasn't happened within the time (a gateway that never listens isn't moved).
+ */
+export async function gatewayListening(
+  home: string,
+  {
+    pid = process.pid,
+    timeoutMs = 120_000,
+    read = readTextOrNull,
+    sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    now = Date.now,
+  }: {
+    pid?: number;
+    timeoutMs?: number;
+    read?: (file: string) => string | null;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+  } = {},
+): Promise<boolean> {
+  const end = now() + timeoutMs;
+  for (;;) {
+    if (read(path.join(home, "gateway.pid"))?.trim() === String(pid)) return true;
+    if (now() >= end) return false;
+    await sleep(250);
+  }
+}
 
 /** The `bun` Kinbot would use, with the version it prints; null when there is none or it can't run. */
 export function findBun(): BunFound | null {
@@ -188,14 +227,6 @@ export function findBun(): BunFound | null {
   }
 }
 
-const readTextOrNull = (file: string) => {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
-};
-
 const explicitRuntime = (env: NodeJS.ProcessEnv): RuntimeName | undefined => {
   const value = env[RUNTIME_ENV]?.trim().toLowerCase();
   return value === "node" || value === "bun" ? value : undefined;
@@ -208,10 +239,11 @@ function detach(command: string[]): void {
 }
 
 /**
- * Called when the gateway starts. Never throws into the start: whatever goes wrong here leaves Kinbot on Node.
- * Writes down what it decided (once per status) and starts the helper only after `trying` is on disk.
+ * Called when the gateway starts, and not awaited by it. Decides at once and writes down a reason to stay (once per
+ * status); a move waits until the gateway listens, then starts the helper only after `trying` is on disk. Whatever
+ * goes wrong here leaves Kinbot on Node.
  */
-export function considerMigration(deps: ConsiderDeps): Decision {
+export async function considerMigration(deps: ConsiderDeps): Promise<Decision> {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
   const execPath = deps.execPath ?? process.execPath;
@@ -237,12 +269,16 @@ export function considerMigration(deps: ConsiderDeps): Decision {
     if (decision.status && decision.note && state?.status !== decision.status) record(decision.status, decision.note);
     return decision;
   }
+  if (!(await (deps.ready ?? (() => gatewayListening(deps.home)))())) {
+    log(`${PRODUCT_NAME} didn't start listening, so it stays on Node.js for now.`);
+    return stay();
+  }
   try {
     record("trying", NOTES.trying); // before the helper starts, so a start that fails can never start it twice
   } catch {
     return stay(); // can't write down that it tried, so it doesn't try
   }
-  (deps.start ?? detach)(migrationCommand(deps.cli, { env, platform, execPath }));
+  await (deps.start ?? detach)(migrationCommand(deps.cli, { env, platform, execPath }));
   return decision;
 }
 

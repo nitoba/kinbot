@@ -2,7 +2,7 @@
 // lives today (its thread in the app, or T3 Code when it only exists on another machine), like Threebot's own Work list.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Hand, TriangleAlert } from "lucide-react";
 import { botReferenceKey, selectThread, useApp } from "../../store";
 import { workingPhrases } from "../../lib/transcript";
 import {
@@ -21,6 +21,7 @@ import {
 import { botTokens } from "../../lib/fork/botTokens";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
+import { enterOnce } from "../../lib/fork/enter";
 import { ShimmerText, Skeleton } from "./Shimmer";
 
 function href(item: BoardItem, handoff = false) {
@@ -41,6 +42,7 @@ function CardLink({ item, className, children }: { item: BoardItem; className: s
       href={href(item)}
       target={item.inApp ? undefined : "_blank"}
       rel={item.inApp ? undefined : "noreferrer"}
+      ref={enterOnce}
       data-board-card={item.id}
       data-column={item.column}
       style={botTokens(item.bot.color)}
@@ -63,12 +65,10 @@ function CardLink({ item, className, children }: { item: BoardItem; className: s
 function Top({
   item,
   state,
-  arrow,
   metaClass,
 }: {
   item: BoardItem;
   state: "waiting" | "working" | "happy" | "failed";
-  arrow?: boolean;
   metaClass?: string;
 }) {
   const { bot } = item;
@@ -90,29 +90,49 @@ function Top({
           <span className={clsx("min-w-0 truncate", metaClass ?? "text-muted")}>· {item.meta}</span>
         </span>
       </span>
-      {arrow && (
-        <ArrowUpRight size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-muted group-hover:text-fg" />
-      )}
     </span>
   );
 }
 
-const chip = "tabular inline-flex items-center rounded-md px-2 py-0.5 text-[11.5px] font-medium";
+/** Every card ends in the same mark: it opens where the work lives (it nudges up and right under the pointer). */
+function OpenMark() {
+  return (
+    <ArrowUpRight
+      size={14}
+      aria-hidden="true"
+      className="kin-open-mark shrink-0 text-muted group-hover:text-fg group-focus-visible:text-fg"
+    />
+  );
+}
+
+const chip = "tabular inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium";
 
 export function NeedsCardView({ item, now }: { item: NeedsCard; now: number }) {
   return (
     <CardLink item={item} className="border-warn">
-      <Top item={item} state="waiting" arrow />
+      <Top item={item} state="waiting" />
       <span className="mt-2.5 flex items-center gap-1.5">
         <span
-          className={clsx(chip, item.ask === "failed" ? "bg-danger-bg text-danger-text" : "bg-warn-bg text-warn-text")}
+          key={item.ask}
+          data-ask={item.ask}
+          className={clsx(
+            chip,
+            "kin-tag",
+            item.ask === "failed" ? "bg-danger-bg text-danger-text" : "bg-warn-bg text-warn-text",
+          )}
         >
+          {item.ask === "failed" ? (
+            <TriangleAlert size={12} aria-hidden="true" />
+          ) : (
+            <Hand size={12} aria-hidden="true" />
+          )}
           {ASK_LABEL[item.ask]}
         </span>
         <span className="flex-1" />
         <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
           {ageText(item.at, now)}
         </time>
+        <OpenMark />
       </span>
     </CardLink>
   );
@@ -188,12 +208,15 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
             <ShimmerText className="block min-w-0 flex-1 truncate text-[12px]">{progress?.text ?? live}</ShimmerText>
           )}
           <Elapsed since={item.at} frozen={offline} until={offline ? lastSeen : undefined} />
+          {!machine && <OpenMark />}
         </span>
         {progress?.fraction != null && <Bar fraction={progress.fraction} label={progress.text} />}
       </span>
       {machine && (
         <span className="mt-2.5 flex items-center gap-1.5">
           <MachineChip machine={machine} />
+          <span className="flex-1" />
+          <OpenMark />
         </span>
       )}
     </CardLink>
@@ -206,11 +229,17 @@ export function DoneCardView({ item, now }: { item: DoneCard; now: number }) {
     <CardLink item={item} className={failed ? "border-danger" : "border-line"}>
       <Top item={item} state={failed ? "failed" : "happy"} metaClass={failed ? "text-danger-text" : undefined} />
       <span className="mt-2.5 flex items-center gap-1.5">
-        {failed && <span className={clsx(chip, "bg-danger-bg text-danger-text")}>Open to see why</span>}
+        {failed && (
+          <span className={clsx(chip, "bg-danger-bg text-danger-text")}>
+            <TriangleAlert size={12} aria-hidden="true" />
+            Open to see why
+          </span>
+        )}
         <span className="flex-1" />
         <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
           {finishedText(item.at, now)}
         </time>
+        <OpenMark />
       </span>
     </CardLink>
   );

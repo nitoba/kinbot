@@ -145,3 +145,20 @@
 .kin-day:active {
   scale: 0.94;
 }
+
+/* ---- Work: the open mark nudges up and right when the card is under the pointer or focused. ---- */
+.kin-open-mark {
+  transition:
+    translate var(--motion-fast) var(--ease-kin),
+    color var(--motion-fast) ease-out;
+}
+[data-board-card]:hover .kin-open-mark,
+[data-board-card]:focus-visible .kin-open-mark {
+  translate: 2px -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-board-card]:hover .kin-open-mark,
+  [data-board-card]:focus-visible .kin-open-mark {
+    translate: none;
+  }
+}

@@ -8742,7 +8742,8 @@
                       "content": "The deploy from yesterday made the server slow.",
                       "lineHeight": 1.5714285714285714,
                       "fontFamily": "$body",
-                      "fontSize": 14
+                      "fontSize": 14,
+                      "fontWeight": "normal"
                     }
                   ]
                 },
@@ -8800,7 +8801,8 @@
                       "content": "Atlas · reading nginx logs",
                       "lineHeight": 1.44,
                       "fontFamily": "$body",
-                      "fontSize": 12.5
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
                     }
                   ]
                 },
@@ -8917,7 +8919,8 @@
                       "content": "git revert a3f9c21 --no-edit",
                       "lineHeight": 1.44,
                       "fontFamily": "$mono",
-                      "fontSize": 12.5
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
                     }
                   ]
                 }
@@ -18716,7 +18719,8 @@
                           "width": 300,
                           "content": "Personagens v3",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18727,7 +18731,8 @@
                           "width": 380,
                           "content": "web/src/components/Avatar.tsx · lib/character.ts",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18738,7 +18743,8 @@
                           "width": 260,
                           "content": "exists · restyle (shine, badge)",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -18777,7 +18783,8 @@
                           "width": 300,
                           "content": "Components › Button",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18788,7 +18795,8 @@
                           "width": 380,
                           "content": "web/src/components/ui.tsx",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18799,7 +18807,8 @@
                           "width": 260,
                           "content": "exists · new variants",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -18838,7 +18847,8 @@
                           "width": 300,
                           "content": "Components › Bot rail item",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18849,7 +18859,8 @@
                           "width": 380,
                           "content": "web/src/components/Sidebar.tsx",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18860,7 +18871,8 @@
                           "width": 260,
                           "content": "new",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -18899,7 +18911,8 @@
                           "width": 300,
                           "content": "Components › Conversation item",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18910,7 +18923,8 @@
                           "width": 380,
                           "content": "not yet (BotThreads.tsx is closest)",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18921,7 +18935,8 @@
                           "width": 260,
                           "content": "new · first fork delivery",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -18960,7 +18975,8 @@
                           "width": 300,
                           "content": "Components › Approval card",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18971,7 +18987,8 @@
                           "width": 380,
                           "content": "web/src/components/RequestCards.tsx",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -18982,7 +18999,8 @@
                           "width": 260,
                           "content": "exists · restyle",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -19021,7 +19039,8 @@
                           "width": 300,
                           "content": "Components › Composer",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -19032,7 +19051,8 @@
                           "width": 380,
                           "content": "web/src/components/Chat.tsx · ComposerActions.tsx",
                           "fontFamily": "$mono",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -19043,7 +19063,8 @@
                           "width": 260,
                           "content": "exists · add presence bar, chips",
                           "fontFamily": "$body",
-                          "fontSize": 12.5
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
                         }
                       ]
                     }
@@ -379726,6 +379747,2759 @@
                           "fontFamily": "$body",
                           "fontSize": 15,
                           "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Qc4pY",
+          "x": 6916,
+          "y": 372,
+          "name": "Guide · Logo · Porcelana",
+          "fill": "#1A1B1E",
+          "cornerRadius": 24,
+          "gap": 40,
+          "padding": 40,
+          "children": [
+            {
+              "type": "frame",
+              "id": "aSTeh",
+              "name": "App Icons",
+              "layout": "vertical",
+              "gap": 24,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "HrPh6",
+                  "name": "icon-512",
+                  "clip": true,
+                  "width": 512,
+                  "height": 512,
+                  "fill": "#0B0C0E",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "e8PvwV",
+                      "name": "Mark ok dark 340",
+                      "width": 340,
+                      "height": 340,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "kRik1",
+                          "x": 160.65,
+                          "y": 34,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 18.7,
+                          "height": 44.2
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "lASRu",
+                          "x": 141.1,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 57.800000000000004,
+                          "height": 57.800000000000004
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "spfLA",
+                          "x": 153.816,
+                          "y": 10.404,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 17.34,
+                          "height": 17.34
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 102,
+                          "id": "ek5T8",
+                          "x": 13.6,
+                          "y": 71.39999999999999,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 312.8,
+                          "height": 268.6,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -23.8
+                              },
+                              "blur": 47.6
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 13.6
+                              },
+                              "blur": 17
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 18.768,
+                          "id": "Nu6SL",
+                          "x": 107.44,
+                          "y": 168.096,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 37.536,
+                          "height": 62.56
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "Lj0m9",
+                          "x": 123.20512,
+                          "y": 175.60320000000002,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 15.76512,
+                          "height": 15.76512
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 18.768,
+                          "id": "OMxgl",
+                          "x": 195.024,
+                          "y": 168.096,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 37.536,
+                          "height": 62.56
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "xpHBa",
+                          "x": 210.78912,
+                          "y": 175.60320000000002,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 15.76512,
+                          "height": 15.76512
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "EFdge",
+                          "x": 63.648,
+                          "y": 237.93200000000002,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 50.048,
+                          "height": 25.024
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "R1qCE",
+                          "x": 226.30400000000003,
+                          "y": 237.93200000000002,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 50.048,
+                          "height": 25.024
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Ckgqz",
+                  "name": "icon-maskable-512",
+                  "clip": true,
+                  "width": 512,
+                  "height": 512,
+                  "fill": "#0B0C0E",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Lnyut",
+                      "name": "Mark ok dark 270",
+                      "width": 270,
+                      "height": 270,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "E1OTJk",
+                          "x": 127.575,
+                          "y": 27,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 14.85,
+                          "height": 35.1
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "T3JI3",
+                          "x": 112.05,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 45.900000000000006,
+                          "height": 45.900000000000006
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "NM1to",
+                          "x": 122.148,
+                          "y": 8.262,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 13.770000000000001,
+                          "height": 13.770000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 81,
+                          "id": "d8B9aS",
+                          "x": 10.8,
+                          "y": 56.699999999999996,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 248.4,
+                          "height": 213.3,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -18.900000000000002
+                              },
+                              "blur": 37.800000000000004
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 10.8
+                              },
+                              "blur": 13.5
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 14.904,
+                          "id": "cxiJ0",
+                          "x": 85.32,
+                          "y": 133.488,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 29.808,
+                          "height": 49.68000000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "O59JCM",
+                          "x": 97.83936,
+                          "y": 139.4496,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 12.519359999999999,
+                          "height": 12.519359999999999
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 14.904,
+                          "id": "qdjbw",
+                          "x": 154.872,
+                          "y": 133.488,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 29.808,
+                          "height": 49.68000000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "nCwVf",
+                          "x": 167.39136000000002,
+                          "y": 139.4496,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 12.519359999999999,
+                          "height": 12.519359999999999
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "W4FBO",
+                          "x": 50.544,
+                          "y": 188.946,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 39.744,
+                          "height": 19.872
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "E5cIH6",
+                          "x": 179.71200000000002,
+                          "y": 188.946,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 39.744,
+                          "height": 19.872
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "TAodI",
+                  "name": "apple-touch-icon",
+                  "clip": true,
+                  "width": 180,
+                  "height": 180,
+                  "fill": "#0B0C0E",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "U9NpKU",
+                      "name": "Mark ok dark 120",
+                      "width": 120,
+                      "height": 120,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "PqiTy",
+                          "x": 56.7,
+                          "y": 12,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 6.6,
+                          "height": 15.600000000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "l8tl9",
+                          "x": 49.8,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 20.400000000000002,
+                          "height": 20.400000000000002
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "RM6ZG",
+                          "x": 54.288,
+                          "y": 3.672,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.12,
+                          "height": 6.12
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 36,
+                          "id": "kIIXa",
+                          "x": 4.8,
+                          "y": 25.2,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 110.4,
+                          "height": 94.80000000000001,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.4
+                              },
+                              "blur": 16.8
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 4.8
+                              },
+                              "blur": 6
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 6.624,
+                          "id": "gFEmU",
+                          "x": 37.919999999999995,
+                          "y": 59.328,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 13.248,
+                          "height": 22.080000000000002
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "h744uu",
+                          "x": 43.484159999999996,
+                          "y": 61.9776,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.564159999999999,
+                          "height": 5.564159999999999
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 6.624,
+                          "id": "Z2Tjez",
+                          "x": 68.832,
+                          "y": 59.328,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 13.248,
+                          "height": 22.080000000000002
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "YekkX",
+                          "x": 74.39616,
+                          "y": 61.9776,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.564159999999999,
+                          "height": 5.564159999999999
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "fjQzr",
+                          "x": 22.464000000000002,
+                          "y": 83.976,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 17.664,
+                          "height": 8.832
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "Kg09g",
+                          "x": 79.872,
+                          "y": 83.976,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 17.664,
+                          "height": 8.832
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "hypB3",
+                  "name": "icon-192",
+                  "clip": true,
+                  "width": 192,
+                  "height": 192,
+                  "fill": "#0B0C0E",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "D8zjn",
+                      "name": "Mark ok dark 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "vHM78",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "E4g4IC",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "D5vIz",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "I6ms1",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "ka8TR",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "rSghm",
+                          "x": 46.383104,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "Wpygy",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "v73RD3",
+                          "x": 79.355904,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "llmma",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "imc2n",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "lSNGC",
+                  "name": "favicon-32",
+                  "clip": true,
+                  "width": 32,
+                  "height": 32,
+                  "fill": "#0B0C0E",
+                  "cornerRadius": 7,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "wBfd2",
+                      "name": "Mark ok dark 26",
+                      "width": 26,
+                      "height": 26,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "LpNDd",
+                          "x": 12.285,
+                          "y": 2.6,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 1.43,
+                          "height": 3.38
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "W4ujsT",
+                          "x": 10.79,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 4.42,
+                          "height": 4.42
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.8,
+                          "id": "WztXa",
+                          "x": 1.04,
+                          "y": 5.46,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 23.92,
+                          "height": 20.54
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "sDfsm",
+                          "x": 8.216000000000001,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "mT41R",
+                          "x": 14.913599999999999,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "EQ6vv",
+                  "name": "favicon-32-working",
+                  "clip": true,
+                  "width": 32,
+                  "height": 32,
+                  "fill": "#0B0C0E",
+                  "cornerRadius": 7,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "By3Jw",
+                      "name": "Mark ok dark 26",
+                      "width": 26,
+                      "height": 26,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "MRREp",
+                          "x": 12.285,
+                          "y": 2.6,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 1.43,
+                          "height": 3.38
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "yEPyW",
+                          "x": 10.79,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 4.42,
+                          "height": 4.42
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.8,
+                          "id": "XEXz6",
+                          "x": 1.04,
+                          "y": 5.46,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 23.92,
+                          "height": 20.54
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "m9nAGO",
+                          "x": 8.216000000000001,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "T9Kxr",
+                          "x": 14.913599999999999,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Ius9T",
+                  "name": "favicon-32-reconnecting",
+                  "clip": true,
+                  "width": 32,
+                  "height": 32,
+                  "fill": "#0B0C0E",
+                  "cornerRadius": 7,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "lySOP",
+                      "name": "Mark ok dark 26",
+                      "width": 26,
+                      "height": 26,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "CiuJD",
+                          "x": 12.285,
+                          "y": 2.6,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 1.43,
+                          "height": 3.38
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "sIa5B",
+                          "x": 10.79,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFE08A",
+                                "position": 0
+                              },
+                              {
+                                "color": "#FFB224",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 4.42,
+                          "height": 4.42
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.8,
+                          "id": "U8SLk",
+                          "x": 1.04,
+                          "y": 5.46,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 23.92,
+                          "height": 20.54
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "H7gyf",
+                          "x": 8.216000000000001,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 1.4352,
+                          "id": "AfgUU",
+                          "x": 14.913599999999999,
+                          "y": 12.854399999999998,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 4.784000000000001
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "W1isx",
+                  "name": "favicon-32-down",
+                  "clip": true,
+                  "width": 32,
+                  "height": 32,
+                  "fill": "#0B0C0E",
+                  "cornerRadius": 7,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "qlrrC",
+                      "name": "Mark ok dark 26",
+                      "width": 26,
+                      "height": 26,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "f3xtBI",
+                          "x": 12.285,
+                          "y": 2.6,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 1.43,
+                          "height": 3.38
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "X9gL3",
+                          "x": 10.79,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FF9EA2",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E5484D",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 4.42,
+                          "height": 4.42
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.8,
+                          "id": "EwE0c",
+                          "x": 1.04,
+                          "y": 5.46,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 23.92,
+                          "height": 20.54
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 0.6,
+                          "id": "YssRu",
+                          "x": 8.216000000000001,
+                          "y": 15.0072,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 1.2
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 0.6,
+                          "id": "BGCzp",
+                          "x": 14.913599999999999,
+                          "y": 15.0072,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 2.8704,
+                          "height": 1.2
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "wKXuY",
+              "name": "Marks by state",
+              "layout": "vertical",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "zUtuy",
+                  "name": "Row dark",
+                  "fill": "#0B0C0E",
+                  "cornerRadius": 12,
+                  "gap": 16,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "alIWA",
+                      "name": "Mark ok dark 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "Fb71C",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "v5Czfp",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "aOi4I",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "M0OkZW",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "aUEmQ",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "v3C1Zd",
+                          "x": 46.383104,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "d8n3u",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "yIoeZ",
+                          "x": 79.355904,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "X9BV6l",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "QkHoQ",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P5o64p",
+                      "name": "Mark working dark 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "xArKf",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "P1DqH",
+                          "x": 40.06399999999999,
+                          "y": -13.056000000000001,
+                          "name": "Bulb Halo",
+                          "fill": "#00C97240",
+                          "width": 47.87200000000001,
+                          "height": 47.87200000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "rc3tQ",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "COImX",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "Fv2x8",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "uTJUC",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "MT66Z",
+                          "x": 46.383104,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "dkijo",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "w0hpc",
+                          "x": 79.355904,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "I8sum",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "dH5XY",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "k7lYm4",
+                      "name": "Mark reconnecting dark 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "ytBMl",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "aanIc",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFE08A",
+                                "position": 0
+                              },
+                              {
+                                "color": "#FFB224",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "nOzvB",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "lfTdv",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "z8WmtF",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "X1yPQ",
+                          "x": 46.383104,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "VdLN3",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#0B0D10",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "r5LG8R",
+                          "x": 79.355904,
+                          "y": 66.10943999999999,
+                          "name": "Eye Shine",
+                          "fill": "#FFFFFFE6",
+                          "width": 5.935104,
+                          "height": 5.935104
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "pkcul",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "YO0Nn",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "OSiye",
+                      "name": "Mark down dark 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "QeD6u",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#D6D9DE",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "wK4sK",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FF9EA2",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E5484D",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "iLU8U",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "c1UAfp",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFFFFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E4E6EA",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#BFC4CB",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2.9440000000000004,
+                          "id": "o4clbL",
+                          "x": 38.0928,
+                          "y": 73.88159999999999,
+                          "name": "Eye Closed",
+                          "fill": "#0B0D10",
+                          "width": 18.8416,
+                          "height": 5.888000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2.9440000000000004,
+                          "id": "L8LXN",
+                          "x": 71.0656,
+                          "y": 73.88159999999999,
+                          "name": "Eye Closed",
+                          "fill": "#0B0D10",
+                          "width": 18.8416,
+                          "height": 5.888000000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "CpHAx",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "vcgjE",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA340",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rBaA5",
+                  "name": "Row light",
+                  "fill": "#F0F0F3",
+                  "cornerRadius": 12,
+                  "gap": 16,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "UQd2a",
+                      "name": "Mark ok light 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "fTtkv",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#2A2E34",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "MUjsU",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "Q54EK",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "U12fFz",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#4A5058",
+                                "position": 0
+                              },
+                              {
+                                "color": "#262A30",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#15171B",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "FGWQP",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "plKuv",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "xFuqd",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "yOHhl",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "U3Zf26",
+                      "name": "Mark working light 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "ODSgD",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#2A2E34",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "hp6Hm",
+                          "x": 40.06399999999999,
+                          "y": -13.056000000000001,
+                          "name": "Bulb Halo",
+                          "fill": "#00C97240",
+                          "width": 47.87200000000001,
+                          "height": 47.87200000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "BtglM",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#8AF7C6",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00C972",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "rAxDk",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "s5m4c9",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#4A5058",
+                                "position": 0
+                              },
+                              {
+                                "color": "#262A30",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#15171B",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "a1obXQ",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "M2iEuc",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "yT6nJ",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "m4fBc3",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "aABFg",
+                      "name": "Mark reconnecting light 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "qCoiC",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#2A2E34",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "OBbHw",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FFE08A",
+                                "position": 0
+                              },
+                              {
+                                "color": "#FFB224",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "ALnp2",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "bKq0D",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#4A5058",
+                                "position": 0
+                              },
+                              {
+                                "color": "#262A30",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#15171B",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "iMIb2",
+                          "x": 40.448,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 7.0656,
+                          "id": "Ro3xe",
+                          "x": 73.4208,
+                          "y": 63.283199999999994,
+                          "name": "Eye",
+                          "fill": "#F2F3F5",
+                          "width": 14.1312,
+                          "height": 23.552000000000003
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "S7FPOa",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "TXLwb",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "goS4M",
+                      "name": "Mark down light 128",
+                      "width": 128,
+                      "height": 128,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "nUxwS",
+                          "x": 60.48,
+                          "y": 12.8,
+                          "name": "Antenna Stem",
+                          "fill": "#2A2E34",
+                          "width": 7.04,
+                          "height": 16.64
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "u0t2L5",
+                          "x": 53.12,
+                          "y": 0,
+                          "name": "Bulb",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.4,
+                              "height": 1.4
+                            },
+                            "colors": [
+                              {
+                                "color": "#FF9EA2",
+                                "position": 0
+                              },
+                              {
+                                "color": "#E5484D",
+                                "position": 0.7
+                              }
+                            ],
+                            "center": {
+                              "x": 0.35,
+                              "y": 0.3
+                            }
+                          },
+                          "width": 21.76,
+                          "height": 21.76
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "V5MdR",
+                          "x": 57.907199999999996,
+                          "y": 3.9168000000000003,
+                          "name": "Bulb Shine",
+                          "fill": "#FFFFFFCC",
+                          "width": 6.5280000000000005,
+                          "height": 6.5280000000000005
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 38.4,
+                          "id": "rzWC2",
+                          "x": 5.12,
+                          "y": 26.88,
+                          "name": "Body",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "radial",
+                            "enabled": true,
+                            "rotation": 0,
+                            "size": {
+                              "width": 1.6,
+                              "height": 1.6
+                            },
+                            "colors": [
+                              {
+                                "color": "#4A5058",
+                                "position": 0
+                              },
+                              {
+                                "color": "#262A30",
+                                "position": 0.55
+                              },
+                              {
+                                "color": "#15171B",
+                                "position": 1
+                              }
+                            ],
+                            "center": {
+                              "x": 0.32,
+                              "y": 0.22
+                            }
+                          },
+                          "width": 117.76,
+                          "height": 101.12,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#00000040",
+                              "offset": {
+                                "x": 0,
+                                "y": -8.96
+                              },
+                              "blur": 17.92
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "inner",
+                              "color": "#FFFFFF80",
+                              "offset": {
+                                "x": 0,
+                                "y": 5.12
+                              },
+                              "blur": 6.4
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2.9440000000000004,
+                          "id": "Idf9P",
+                          "x": 38.0928,
+                          "y": 73.88159999999999,
+                          "name": "Eye Closed",
+                          "fill": "#F2F3F5",
+                          "width": 18.8416,
+                          "height": 5.888000000000001
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2.9440000000000004,
+                          "id": "cHE9V",
+                          "x": 71.0656,
+                          "y": 73.88159999999999,
+                          "name": "Eye Closed",
+                          "fill": "#F2F3F5",
+                          "width": 18.8416,
+                          "height": 5.888000000000001
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "p2qEC",
+                          "x": 23.9616,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "L4MQak",
+                          "x": 85.19680000000001,
+                          "y": 89.5744,
+                          "name": "Cheek",
+                          "fill": "#FF8FA330",
+                          "width": 18.8416,
+                          "height": 9.4208
                         }
                       ]
                     }

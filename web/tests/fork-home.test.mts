@@ -383,11 +383,18 @@ test("first time: no bot yet", () => {
   assert.equal(model.greeting.text, "Good afternoon, Nitoba");
 });
 
-test("needs of a bot Home doesn't show do not count", () => {
+test("a hidden bot's request still needs you: Home counts what the badge and the Needs you page count", () => {
   const ghost = bot("ghost", "Ghost", { hidden: true });
   const model = homeModel(input({ needs: [need(ghost, "approval")] }));
-  assert.equal(model.needsCount, 0);
-  assert.equal(model.mode, "calm");
+  assert.equal(model.needsCount, 1);
+  assert.equal(model.mode, "active");
+  assert.equal(model.greeting.summary, "No bot is working and 1 thing needs you.");
+  assert.equal(model.stats.find((s) => s.id === "needs")!.value, "1");
+  assert.equal(
+    model.bots.find((card) => card.bot.slug === "ghost"),
+    undefined,
+    "the hidden bot still has no card",
+  );
 });
 
 test("the crew beside the greeting puts the bots that wait first", () => {

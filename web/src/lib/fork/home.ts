@@ -217,7 +217,9 @@ export function homeModel(input: HomeInput): HomeModel {
   const bots = orderBots(input.bots);
   const slugs = new Set(bots.map((bot) => bot.slug));
   const open = input.chats.filter((row) => !row.archived && slugs.has(row.slug));
-  const needs = input.needs.filter((item) => slugs.has(item.bot.slug));
+  // "Needs you" means one thing everywhere: Home counts the list the sidebar badge and the Needs you page count, a
+  // hidden bot's request included.
+  const { needs } = input;
   const botBySlug = new Map(bots.map((bot) => [bot.slug, bot]));
 
   const waiting = new Map<string, NeedsKind>();

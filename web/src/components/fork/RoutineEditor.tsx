@@ -3,7 +3,7 @@
 // banner above Setup is the routine's state: what failed, what it waits for, that it is paused or running.
 import { clsx } from "clsx";
 import { ArrowLeft, Play } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import {
   draftErrors,
@@ -15,6 +15,7 @@ import {
   type RoutineDraft,
 } from "../../lib/fork/routineDraft";
 import { deleteRoutine, finishedAlert, runNow, saveDraft, setPaused } from "../../lib/fork/routineActions";
+import { rovingKeys } from "../../lib/fork/roving";
 import { nextText, type RoutineView } from "../../lib/fork/routines";
 import { routineDestination, copyWebhookUrl, chatModelFrom, type RoutineTask } from "../../lib/routines";
 import type { Bot, ModelSelection, ScheduledTask } from "../../lib/types";
@@ -23,7 +24,8 @@ import { Avatar } from "../Avatar";
 import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
 
-type Tab = "setup" | "history";
+const TABS = ["setup", "history"] as const;
+type Tab = (typeof TABS)[number];
 export type NewRoutine = { idea?: Partial<RoutineDraft>; /** The bot a new routine starts on. */ bot?: string };
 
 const message = (cause: unknown, fallback: string) =>
@@ -103,6 +105,7 @@ export function RoutineEditor({
   }
 
   const [tab, setTab] = useState<Tab>("setup");
+  const ids = useId();
   const [pending, setPending] = useState<"save" | "run" | "pause" | "delete" | null>(null);
   const [failure, setFailure] = useState<{ what: string; why: string; retry: () => void } | null>(null);
   const [shown, setShown] = useState<DraftErrors>({});
@@ -240,13 +243,17 @@ export function RoutineEditor({
 
       {task && (
         <div role="tablist" aria-label="Routine" className="flex shrink-0 gap-1 border-b border-line px-4">
-          {(["setup", "history"] as const).map((name) => (
+          {TABS.map((name, index) => (
             <button
               key={name}
+              id={`${ids}-tab-${name}`}
               type="button"
               role="tab"
               aria-selected={tab === name}
+              aria-controls={`${ids}-panel`}
+              tabIndex={tab === name ? 0 : -1}
               onClick={() => setTab(name)}
+              onKeyDown={rovingKeys(index, TABS.length, (next) => setTab(TABS[next]))}
               className={clsx(
                 "flex h-9 items-center gap-1.5 border-b-2 px-2 text-[13px]",
                 tab === name ? "border-bot font-medium text-fg" : "border-transparent text-muted hover:text-fg",
@@ -261,7 +268,10 @@ export function RoutineEditor({
         </div>
       )}
 
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div
+        className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        {...(task ? { id: `${ids}-panel`, role: "tabpanel", "aria-labelledby": `${ids}-tab-${tab}` } : {})}
+      >
         {tab === "history" && task ? (
           <RoutineRuns task={task} now={now} zone={zone} onOpen={(threadId) => selectThread(bot, threadId)} />
         ) : (

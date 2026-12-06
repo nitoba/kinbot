@@ -13,6 +13,7 @@ import {
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/fork/routineDraft";
+import { rovingKeys } from "../../lib/fork/roving";
 import { everyText } from "../../lib/fork/routines";
 import type { Bot, ModelSelection } from "../../lib/types";
 import { ModelLabel, ModelPicker } from "../ModelPicker";
@@ -145,13 +146,15 @@ export function RoutineSetup({
       <fieldset className="flex flex-col gap-2.5" disabled={disabled}>
         <legend className="mb-1.5 text-[12.5px] font-medium text-muted">When</legend>
         <div role="radiogroup" aria-label="How often" className="flex gap-0.5 rounded-lg bg-fill-1 p-0.5">
-          {FREQUENCIES.map(({ id: frequency, label }) => (
+          {FREQUENCIES.map(({ id: frequency, label }, index) => (
             <button
               key={frequency}
               type="button"
               role="radio"
               aria-checked={draft.frequency === frequency}
+              tabIndex={draft.frequency === frequency ? 0 : -1}
               onClick={() => set({ frequency })}
+              onKeyDown={rovingKeys(index, FREQUENCIES.length, (next) => set({ frequency: FREQUENCIES[next].id }))}
               className={clsx(
                 "h-7 flex-1 rounded-md px-1 text-[12.5px] max-md:h-9",
                 draft.frequency === frequency ? "bg-fill-2 font-medium text-fg" : "text-muted hover:text-fg",

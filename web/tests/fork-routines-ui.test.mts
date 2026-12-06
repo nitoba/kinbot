@@ -342,6 +342,16 @@ const byText = (text: string, scope: ParentNode = document) =>
 const listRow = (id: string) => host.querySelector<HTMLElement>(`[data-routine="${id}"]`);
 const pick = (id: string) => click(listRow(id)?.querySelector("button"));
 const editor = () => host.querySelector<HTMLElement>("section[aria-label^='Edit '], section[aria-label='New routine']");
+const press = (el: Element | undefined, key: string) =>
+  act(async () => {
+    assert.ok(el, "the control exists");
+    el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await flush();
+  });
+const radios = () => [...editor().querySelectorAll('[role="radio"]')];
+const checked = () => radios().find((el) => el.getAttribute("aria-checked") === "true");
+const tabs = () => [...editor().querySelectorAll('[role="tab"]')];
+const panel = () => editor().querySelector('[role="tabpanel"]');
 const calledWith = (tag: string) => calls.filter((call) => call.tag === tag);
 
 test("the list has each group, and each routine says what it is and where it stands", async () => {
@@ -423,13 +433,12 @@ test("the top routine is open beside the list; picking another opens it", async 
 test("the editor shows the schedule as a form: frequency, days, time and the days it runs next", async () => {
   await render();
   await pick("brief");
-  const radios = [...editor().querySelectorAll('[role="radio"]')];
   assert.deepEqual(
-    radios.map((el) => el.textContent),
+    radios().map((el) => el.textContent),
     ["Once", "Daily", "Weekly", "Every", "Webhook"],
     "no Monthly: routines can't run monthly",
   );
-  assert.equal(radios.find((el) => el.getAttribute("aria-checked") === "true").textContent, "Weekly");
+  assert.equal(checked().textContent, "Weekly");
   const days = [...editor().querySelectorAll('[aria-label="Days"] button')];
   assert.deepEqual(days.map((el) => el.textContent).join(""), "MTWTFSS");
   assert.deepEqual(
@@ -485,6 +494,38 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
   await render();
   assert.doesNotMatch(host.textContent, /Times are in/);
   assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM/);
+});
+
+test("the When choices and the Setup and History tabs move with the arrow keys", async () => {
+  await render();
+  await pick("brief");
+  assert.deepEqual(
+    radios().map((el) => el.getAttribute("tabindex")),
+    ["-1", "-1", "0", "-1", "-1"],
+    "one stop in the tab order: the chosen one",
+  );
+  await press(checked(), "ArrowRight");
+  assert.equal(checked().textContent, "Every");
+  assert.ok(document.activeElement === checked(), "focus follows the choice");
+  await press(checked(), "ArrowLeft");
+  assert.equal(checked().textContent, "Weekly");
+  await press(checked(), "End");
+  assert.equal(checked().textContent, "Webhook");
+  await press(checked(), "ArrowRight");
+  assert.equal(checked().textContent, "Once", "it wraps around");
+
+  assert.equal(tabs()[0].getAttribute("aria-controls"), panel().id);
+  assert.equal(panel().getAttribute("aria-labelledby"), tabs()[0].id);
+  assert.deepEqual(
+    tabs().map((el) => el.getAttribute("tabindex")),
+    ["0", "-1"],
+  );
+  await press(tabs()[0], "ArrowRight");
+  assert.equal(tabs()[1].getAttribute("aria-selected"), "true");
+  assert.ok(document.activeElement === tabs()[1]);
+  assert.equal(panel().getAttribute("aria-labelledby"), tabs()[1].id, "the panel is now History's");
+  await press(tabs()[1], "Home");
+  assert.equal(tabs()[0].getAttribute("aria-selected"), "true");
 });
 
 test("Save sends what the form says to T3, keeps the rest as stored, and says when it runs next", async () => {

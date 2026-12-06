@@ -1391,3 +1391,173 @@
     font-size: 11.5px;
   }
 }
+
+/* ---- Connect apps (delivery 8): a desktop dialog with the apps as cards; a phone keeps its page. ---- */
+/* On a phone the bar's wrapper vanishes (search stays at the bottom, chips on top) and the desktop-only parts are off. */
+.kin-apps-bar {
+  display: contents;
+}
+.kin-apps-note,
+.kin-apps-foot,
+.kin-apps-to {
+  display: none;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .connect-apps-sheet {
+    width: min(760px, 96vw);
+    height: min(720px, 90vh);
+  }
+  .kin-apps-to {
+    display: inline;
+  }
+  .kin-apps-note {
+    display: block;
+  }
+  .kin-apps-foot {
+    display: flex;
+  }
+  .kin-apps-foot > span {
+    flex: 1;
+    color: var(--text-subtle);
+    font-size: 12px;
+  }
+  .kin-modal > .bot-modal-header .connected-count {
+    height: 30px;
+    padding-inline: 12px;
+    border-radius: 15px;
+    font-size: 12.5px;
+  }
+  .kin-apps-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 20px 12px;
+  }
+  .kin-apps-bar > .apps-search {
+    position: static;
+    flex: none;
+    width: 260px;
+    height: 36px;
+    padding-inline: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .kin-apps-bar > .apps-search input {
+    font-size: 13px;
+  }
+  .kin-apps-bar > .apps-filters {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .kin-apps-bar > .apps-filters button {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 15px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .kin-apps-bar > .apps-filters button[aria-selected="true"] {
+    background: var(--fill-2);
+    box-shadow: none;
+    color: var(--fg);
+  }
+  .connect-apps-sheet .apps-catalog {
+    padding: 0 20px 16px;
+  }
+  .connect-apps-sheet .apps-section {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .connect-apps-sheet .apps-section > :not(.apps-row) {
+    grid-column: 1 / -1;
+  }
+  .connect-apps-sheet .apps-section-title {
+    padding: 4px 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--bg-chat);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] {
+    box-shadow: inset 0 0 0 1px var(--bot-ring);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .connect-apps-sheet .apps-row-main {
+    flex: none;
+    gap: 10px;
+    padding: 0;
+  }
+  .connect-apps-sheet .apps-row-main > span:first-child {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .connect-apps-sheet .apps-row-copy > span {
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .connect-apps-sheet .apps-row-copy small {
+    -webkit-line-clamp: 1;
+    margin-top: 1px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] small {
+    color: var(--success-text);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] small {
+    color: var(--danger-text);
+  }
+  .connect-apps-sheet .apps-row > button:last-child {
+    align-self: flex-start;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .connect-apps-sheet .apps-row > button:last-child:hover {
+    background: var(--bg-hover);
+  }
+  .connect-apps-sheet .apps-row[data-tone="idle"] > button:last-child {
+    background: var(--bot);
+    box-shadow: none;
+    color: var(--on-bot);
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] > button:last-child {
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .connect-apps-sheet .apps-row > button:disabled {
+    opacity: 0.5;
+    color: inherit;
+  }
+}

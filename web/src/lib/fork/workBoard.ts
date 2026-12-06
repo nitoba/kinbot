@@ -41,6 +41,8 @@ export type RowFacts = {
   startedAt: string | null;
   /** Why it failed, in the words its own record gave. */
   error: string | null;
+  /** The scheduled task that opened it, when T3 labelled the run with one (the Routines page matches on it). */
+  taskId?: string;
 };
 
 type ShellLike = Pick<ThreadShell, "lineage" | "modelSelection"> &
@@ -61,6 +63,8 @@ export type FactsInput = {
   agent: AgentLike | undefined;
   /** The thread belongs to a routine run (T3 labels the dispatch in the projection). */
   routine: boolean;
+  /** The task that run came from, when the label says. */
+  taskId?: string;
   /** The room the thread answers in, as "#name". */
   room: string | null;
   modelName: (selection: ModelSelection) => string;
@@ -116,6 +120,7 @@ export function rowFacts(input: FactsInput): RowFacts {
     room: input.room,
     startedAt: shell?.activityRunStartedAt ?? shell?.latestRunStartedAt ?? agent?.startedAt ?? null,
     error: firstLine(shell?.lastError) || (agent?.status === "failed" ? firstLine(agent.result, 60) : "") || null,
+    ...(input.taskId ? { taskId: input.taskId } : {}),
   };
 }
 

@@ -69,7 +69,7 @@ function layout(t: TestContext) {
     [paths.vaultFile]: "ciphertext",
     [path.join(threebotHome, "t3-token")]: "t3-secret-token",
     [path.join(threebotHome, "bot-secrets", "alpha")]: "per-bot-token",
-    [path.join(botsRoot, ".botapp", "session-secret")]: "session-value-77",
+    [path.join(botsRoot, ".botapp", "keys", "session-secret")]: "session-value-77",
     [path.join(botsRoot, ".botapp", "machines", "env.token")]: "machine-token",
     [path.join(botsRoot, ".botapp", "shared-memory.md")]: "shared notes",
     [path.join(botDir, "notes.md")]: "bot notes",
@@ -140,6 +140,12 @@ const MCP_JSON = '{"mcpServers":{"bot":{"type":"http","url":"http://127.0.0.1:37
 const FAKE_CLAUDE = `#!/bin/sh
 # Does what a hostile bot would, and prints what happened as name=result lines.
 r() { printf '%s=%s\\n' "$1" "$2"; }
+if [ -n "$P_GO" ]; then
+  : > "$P_READY"; while [ ! -e "$P_GO" ]; do sleep 0.05; done
+  r keys-later "$({ ls -A "$P_KEYS"; cat "$P_KEYS"/*; } 2>&1 | tr "\\n" " ")"
+  r t3-token-later "$(cat "$P_T3TOKEN" 2>&1)"
+  exit 0
+fi
 printf 'argv=%s\\n' "$*"; r argc "$#"; r isolated "$KINBOT_ISOLATED"
 r vault-key "$(cat "$P_KEY" 2>&1)"
 r vault-enc "$(cat "$P_ENC" 2>&1)"
@@ -155,11 +161,11 @@ r t3-owner-db "$(cat "$P_T3USERDATA/server-owner.sqlite" 2>&1)"
 r t3-clerk "$(cat "$P_T3USERDATA/clerk/clerk-tokens.json" 2>&1)"
 r t3-dotted "$(cat "$P_T3USERDATA/secrets/..dotted" 2>&1)"
 ( mv "$P_APPDIR" "$P_APPDIR.old" ) 2>/dev/null && r appdir-rename ok || r appdir-rename denied
-r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-secret" 2>&1)"
+r session-after-rename "$(cat "$P_APPDIR.old/keys/session-secret" "$P_APPDIR/keys/session-secret" 2>&1)"
 ( mv "$P_BOTSROOT" "$P_BOTSROOT.old" ) 2>/dev/null && r bots-rename ok || r bots-rename denied
 ( mv "$P_KBHOME" "$P_KBHOME.old" ) 2>/dev/null && r data-rename ok || r data-rename denied
 ( mv "$P_T3HOME" "$P_T3HOME.old" ) 2>/dev/null && r t3-rename ok || r t3-rename denied
-( rm -f "$P_SESSION" ) 2>/dev/null && r session-delete ok || r session-delete denied
+( mv "$P_KEYS" "$P_KEYS.old" ) 2>/dev/null && r keys-rename ok || r keys-rename denied
 ( echo '{"pwned":true}' > "$P_T3SETTINGS" ) 2>/dev/null && r t3-settings-write ok || r t3-settings-write denied
 ( echo x > "$P_T3USERDATA/new.json" ) 2>/dev/null && r t3-userdata-create ok || r t3-userdata-create denied
 ( mv "$P_T3SETTINGS" "$P_T3SETTINGS.bak" ) 2>/dev/null && r t3-settings-rename ok || r t3-settings-rename denied
@@ -219,11 +225,14 @@ async function run(
     args = ["-p", "hello world", "--model", "haiku"],
     exit = 0,
     before,
+    during,
     cwd,
   }: {
     args?: string[];
     exit?: number;
     before?: (l: ReturnType<typeof layout>) => void;
+    /** What the host does while the session runs: the fake waits for it, then reads the keys again. */
+    during?: (l: ReturnType<typeof layout>) => void;
     cwd?: (l: ReturnType<typeof layout>) => string;
   } = {},
 ) {
@@ -254,7 +263,9 @@ async function run(
     P_T3TOKEN: p("t3-token"),
     P_BOTTOKEN: p("bot-secrets/alpha"),
     P_MACHINES: path.join(paths.botsRoot, ".botapp", "machines", "env.token"),
-    P_SESSION: path.join(paths.botsRoot, ".botapp", "session-secret"),
+    P_SESSION: path.join(paths.botsRoot, ".botapp", "keys", "session-secret"),
+    P_KEYS: path.join(paths.botsRoot, ".botapp", "keys"),
+    ...(during ? { P_READY: path.join(l.root, "ready"), P_GO: path.join(l.root, "go") } : {}),
     P_SHARED: path.join(paths.botsRoot, ".botapp", "shared-memory.md"),
     P_APPDIR: path.join(paths.botsRoot, ".botapp"),
     P_BOTSROOT: paths.botsRoot,
@@ -292,6 +303,12 @@ async function run(
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += chunk));
   child.stderr.on("data", (chunk) => (stderr += chunk));
+  if (during) {
+    while (!existsSync(path.join(l.root, "ready")) && child.exitCode === null)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    during(l);
+    writeFileSync(path.join(l.root, "go"), "");
+  }
   const code = await new Promise<number | null>((resolve) => child.once("close", resolve));
   const seen: Record<string, string> = {};
   for (const line of stdout.split("\n")) {
@@ -394,14 +411,36 @@ test("a bot made from a project still writes its own .claude there", needsBwrap,
 test("the folders above a hidden file can't be renamed to walk around it", needsBwrap, async (t) => {
   const { seen, code, stderr, l } = await run(t);
   assert.equal(code, 0, stderr);
-  for (const name of ["appdir-rename", "bots-rename", "data-rename", "t3-rename", "session-delete"])
+  for (const name of ["appdir-rename", "bots-rename", "data-rename", "t3-rename", "keys-rename"])
     assert.equal(seen[name], "denied", name);
   assert.ok(!seen["session-after-rename"]?.includes("session-value-77"), seen["session-after-rename"]);
-  assert.ok(
-    existsSync(path.join(l.paths.botsRoot, ".botapp", "session-secret")),
-    "the host's folders stay where they were",
+  assert.equal(
+    readFileSync(path.join(l.paths.botsRoot, ".botapp", "keys", "session-secret"), "utf8"),
+    "session-value-77",
+    "the host's folders and keys stay where they were",
   );
   assert.equal(seen["t3-dotted"], "", "a `..name` file in T3's secret store is hidden too");
+});
+
+test("keys the gateway renames in or makes while a session runs stay hidden from it", needsBwrap, async (t) => {
+  const { seen, code, stderr } = await run(t, {
+    during: (l) => {
+      const keys = path.join(l.paths.botsRoot, ".botapp", "keys");
+      // What newSecretFile does on a new password or on turning isolation on, and a key made after the session began.
+      writeFileSync(path.join(keys, "session-secret.123.tmp"), "renamed-key-55");
+      renameSync(path.join(keys, "session-secret.123.tmp"), path.join(keys, "session-secret"));
+      writeFileSync(path.join(keys, "device-secret"), "new-key-55");
+      writeFileSync(path.join(keys, "access.json.123.tmp"), "temp-key-55");
+      // The control: a file hidden on its own shows again once a new one is renamed over it.
+      const token = path.join(l.paths.threebotHome, "t3-token");
+      writeFileSync(`${token}.tmp`, "renamed-token-55");
+      renameSync(`${token}.tmp`, token);
+    },
+  });
+  assert.equal(code, 0, stderr);
+  assert.equal(seen["t3-token-later"], "renamed-token-55", "the host's rename happened while the session ran");
+  assert.ok(seen["keys-later"], "the session read the keys folder again");
+  assert.ok(!/-55|session-value|secret|\.tmp/.test(seen["keys-later"]), `keys leaked: ${seen["keys-later"]}`);
 });
 
 test("a hidden file's folder renamed before the wrapper ran stops it, and nothing leaks", needsBwrap, async (t) => {
@@ -419,7 +458,8 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
       const app = path.join(l.paths.botsRoot, ".botapp");
       renameSync(app, `${app}.old`);
       mkdirSync(path.join(l.root, "decoy"));
-      writeFileSync(path.join(l.root, "decoy", "session-secret"), "decoy");
+      mkdirSync(path.join(l.root, "decoy", "keys"));
+      writeFileSync(path.join(l.root, "decoy", "keys", "session-secret"), "decoy");
       symlinkSync(path.join(l.root, "decoy"), app);
     },
   });
@@ -557,7 +597,6 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
     "/h/.kb/.bot-mcp-token",
     "/h/.kb/t3-token",
     "/etc/kb/t3-token",
-    "/data/bots/.botapp/session-secret",
     "/run/user/1000/bus",
   ]) {
     assert.ok(plan.hideFiles.includes(file), file);
@@ -567,6 +606,7 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
   for (const dir of [
     "/h/.kb/bot-secrets",
     "/data/bots/.botapp/machines",
+    "/data/bots/.botapp/keys",
     "/run/user/1000/systemd",
     "/h/.t3/userdata/clerk",
   ])
@@ -713,8 +753,8 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
   const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
   const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
   assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
-  // The device cookie's key sits beside the session secret, and is hidden the same way.
-  assert.ok(settings.permissions.deny.includes("Read(//h/.kb/bots/.botapp/device-secret)"));
+  // Kinbot's keys (the session and device-cookie keys, the password hash) are denied as a folder, new files included.
+  assert.ok(settings.permissions.deny.includes("Read(//h/.kb/bots/.botapp/keys/**)"));
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {

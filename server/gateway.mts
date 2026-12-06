@@ -108,6 +108,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -177,6 +178,8 @@ if (!token) {
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
 await fs.mkdir(appDir, { recursive: true });
+// fork: the keys' folder, which the isolation wrapper hides whole; made here, before T3 can start a wrapped session.
+const keysDir = await prepareAppKeys(appDir);
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -193,16 +196,11 @@ async function resolveEnvironment(environmentId: string | null | undefined) {
   if (!environmentId && checkProfileT3) await checkProfileT3();
   return environmentRouter(environmentId);
 }
-const pushStore = createPushStore({ file: path.join(appDir, "push.json") });
-const secretPath = path.join(appDir, "session-secret");
-if (!existsSync(secretPath)) await fs.writeFile(secretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
-let sessionSecret = readFileSync(secretPath, "utf8").trim();
-// fork: the device cookie's own key (routes/auth.mts). A new password keeps every browser known, so the shared login
-// cap holds only new ones; turning isolation on replaces it, since a bot could read it while the switch was off.
-const deviceSecretPath = path.join(appDir, "device-secret");
-if (!existsSync(deviceSecretPath)) await fs.writeFile(deviceSecretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
-let deviceSecret = readFileSync(deviceSecretPath, "utf8").trim();
-/** fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. */
+const pushStore = createPushStore({ file: path.join(keysDir, "push.json") }); // fork: keysDir
+/**
+ * fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
+ * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
+ */
 async function newSecretFile(file: string) {
   const secret = randomBytes(32).toString("hex");
   const temporary = `${file}.${process.pid}.tmp`;
@@ -210,9 +208,25 @@ async function newSecretFile(file: string) {
   await fs.rename(temporary, file);
   return secret;
 }
-/** A new password signs everyone out: sessions from before it stop working. */
-async function rotateSessionSecret() {
+/** fork: the secret in `file`, or a new one when it is missing or too short to be one (a write cut off). */
+async function loadSecret(file: string) {
+  const secret = (readIfExists(file) ?? "").trim();
+  return secret.length >= 32 ? secret : newSecretFile(file);
+}
+const secretPath = path.join(keysDir, "session-secret"); // fork: keysDir
+let sessionSecret = await loadSecret(secretPath); // fork
+// fork: the device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
+// browser that did it gets a new cookie: a cookie minted with the old password, or forged while a bot could read the
+// key, stops counting as known.
+const deviceSecretPath = path.join(keysDir, "device-secret");
+let deviceSecret = await loadSecret(deviceSecretPath);
+/**
+ * A new password signs everyone out: sessions from before it stop working. fork: browsers count as new at the login
+ * cap until they sign in again (the caller gives the browser that asked a new device cookie).
+ */
+async function rotateSecrets() {
   sessionSecret = await newSecretFile(secretPath); // fork: memory changes only once the disk has it
+  deviceSecret = await newSecretFile(deviceSecretPath); // fork
 }
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
@@ -392,7 +406,7 @@ async function closeTailnet() {
   await new Promise<void>((resolve) => { listener.close(() => resolve()); listener.closeAllConnections?.(); });
 }
 const remoteAccess = createRemoteAccess({
-  store: createAccessStore(path.join(appDir, "access.json")),
+  store: createAccessStore(path.join(keysDir, "access.json")), // fork: keysDir
   home: dataRoot, localPort: cfg.port, urlFile: path.join(appDir, "tunnel-url"), exposure, envPassword: cfg.password, envTailnet, openTailnet, closeTailnet,
 });
 const cloudflareAccess = verifyAccess ? { emails: accessEmails, url: exposure.landingOnly ? null : remoteAppOrigin(appUrl) } : null;
@@ -1481,9 +1495,8 @@ const accessRoutes = createAccessRoutes({
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
   beforeOn: async () => {
-    await rotateSessionSecret();
+    await rotateSecrets();
     dropUpgraded();
-    deviceSecret = await newSecretFile(deviceSecretPath);
   },
 });
 await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
@@ -1921,7 +1934,7 @@ const server = http.createServer(async (req, res) => {
       });
       if (!kept) return send(res, 409, { error: PASSWORD_KEEPS_ISOLATION, code: "isolation-on" });
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
-      await rotateSessionSecret();
+      await rotateSecrets();
       dropUpgraded();
       return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // fork: with a device cookie
     }

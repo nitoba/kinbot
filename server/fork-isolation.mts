@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { appKeysDir } from "./fork-app-keys.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
 import { removeInside, writeInside } from "./fork-safe-write.mts";
 
@@ -120,6 +121,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // THREEBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
   const secretDirs = [...new Set([secrets, p.threebotHome])];
   const appDir = path.join(p.botsRoot, ".botapp");
+  const keysDir = appKeysDir(appDir);
   const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
   const configDir = p.configDir ?? path.join(p.home, ".config");
   const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
@@ -136,7 +138,6 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
-    ...["session-secret", "device-secret", "push.json", "access.json"].map((name) => path.join(appDir, name)),
     // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
     // it takes to point T3 back at the real `claude`.
     ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(
@@ -149,6 +150,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ...browserProfiles(p.home, configDir),
     ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     path.join(appDir, "machines"),
+    // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
+    keysDir,
     path.join(userdata, "clerk"),
     path.join(userdata, "relay-clients"),
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
@@ -186,8 +189,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
-  // The gateway makes these when it starts (the session secret too); the vault key is made on first use, so it isn't here.
-  const required = [p.threebotHome, secrets, p.botsRoot, appDir, path.join(appDir, "session-secret"), userdata];
+  // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
+  const required = [p.threebotHome, secrets, p.botsRoot, appDir, keysDir, userdata];
   return {
     hideFiles,
     hideDirs,

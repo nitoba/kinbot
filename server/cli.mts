@@ -16,6 +16,7 @@ import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravity
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
+import { appKeysDir, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -107,7 +108,12 @@ async function setEnv(values: Record<string, string | number>) {
 const settings = () => ({ ...readEnvFile(), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|T3_URL|T3_TOKEN|T3_TOKEN_FILE|HOST)$/.test(k))) });
 const portOf = () => Number(settings().PORT || 3780);
 const appDirOf = () => path.join(settings().BOTS_ROOT || path.join(home, "bots"), ".botapp");
-const accessStore = () => createAccessStore(path.join(appDirOf(), "access.json"));
+// fork: in the keys' folder; loose in .botapp until a gateway of this version moves it (fork-app-keys.mts).
+const accessFile = () => {
+  const kept = path.join(appKeysDir(appDirOf()), "access.json"), loose = path.join(appDirOf(), "access.json");
+  return !existsSync(kept) && existsSync(loose) ? loose : kept;
+};
+const accessStore = () => createAccessStore(accessFile()); // fork
 
 /** The CLI the service runs: the `current` link when installed, so an update is only a link swap. */
 function serviceCli() {
@@ -517,10 +523,10 @@ async function passwordCommand() {
   const first = await ask("New password: ", { secret: true });
   if (first.length < MIN_PASSWORD) fail(`Use at least ${MIN_PASSWORD} characters.`);
   if (process.stdin.isTTY && (await ask("Again: ", { secret: true })) !== first) fail("The passwords don't match.");
+  const keys = await prepareAppKeys(appDirOf()); // fork: the keys' folder first, so the password goes in it
   await accessStore().update({ password: await hashPassword(first) });
-  // A new session secret signs out every device that signed in before.
-  await fs.mkdir(appDirOf(), { recursive: true });
-  await fs.writeFile(path.join(appDirOf(), "session-secret"), randomBytes(32).toString("hex"), { mode: 0o600 });
+  // A new session secret signs out every device that signed in before. fork: a new device-cookie key too
+  for (const name of ["session-secret", "device-secret"]) await fs.writeFile(path.join(keys, name), randomBytes(32).toString("hex"), { mode: 0o600 });
   say("Password set. Every device signs in again with it.");
   await restartIfManaged();
 }

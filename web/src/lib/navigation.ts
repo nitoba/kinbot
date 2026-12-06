@@ -10,11 +10,12 @@ export type Navigation =
   | { view: "work" }
   | { view: "needs" } // fork
   | { view: "chats" } // fork: All chats
+  | { view: "routines" } // fork
   | { view: "home" } // fork: Home
   | { view: "room"; roomId: string }
   | { view: "overlay"; slug: string | null; threadId: string | null; details: boolean; dialog: Dialog };
 
-type RouteState = { selected: string | null; selectedThreadId: string | null; exchangeBotSlug: string | null; detailsOpen: boolean; dialog: Dialog; page?: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | null; projectItemId?: string | null; selectedRoom?: string | null };
+type RouteState = { selected: string | null; selectedThreadId: string | null; exchangeBotSlug: string | null; detailsOpen: boolean; dialog: Dialog; page?: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | "routines" | null; projectItemId?: string | null; selectedRoom?: string | null };
 
 export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.dialog === "search" || (narrow && (state.dialog || (state.detailsOpen && state.selected && state.page !== "room")))) return { view: "overlay", slug: state.selected, threadId: state.selectedThreadId, details: state.detailsOpen, dialog: state.dialog };
@@ -23,6 +24,7 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.page === "work") return { view: "work" };
   if (state.page === "needs") return { view: "needs" }; // fork
   if (state.page === "chats") return { view: "chats" }; // fork
+  if (state.page === "routines") return { view: "routines" }; // fork
   if (state.page === "home") return { view: "home" }; // fork
   if (state.page === "projects") return { view: "projects", itemId: state.projectItemId ?? null };
   if (!state.selected) return { view: "list" };
@@ -34,7 +36,7 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
 export function navigationUrl(route: Navigation, pathname: string) {
   const query = new URLSearchParams();
   if (route.view === "room") query.set("room", route.roomId);
-  else if (route.view === "map" || route.view === "work" || route.view === "needs" || route.view === "chats" || route.view === "home") query.set("page", route.view); // fork: needs, chats, home
+  else if (route.view === "map" || route.view === "work" || route.view === "needs" || route.view === "chats" || route.view === "home" || route.view === "routines") query.set("page", route.view); // fork: needs, chats, home, routines
   else if (route.view === "projects") {
     if (route.itemId) query.set("item", route.itemId);
     else query.set("page", "projects");
@@ -68,6 +70,7 @@ export function readNavigation(value: unknown): Navigation | null {
   if (value.view === "work") return { view: "work" };
   if (value.view === "needs") return { view: "needs" }; // fork
   if (value.view === "chats") return { view: "chats" }; // fork
+  if (value.view === "routines") return { view: "routines" }; // fork
   if (value.view === "home") return { view: "home" }; // fork
   if (value.view === "projects") return "itemId" in value && (value.itemId === null || (typeof value.itemId === "string" && /^[a-z0-9]{4,24}$/.test(value.itemId))) ? { view: "projects", itemId: value.itemId } : null;
   if (value.view === "room") return "roomId" in value && typeof value.roomId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value.roomId) ? { view: "room", roomId: value.roomId } : null;
@@ -85,6 +88,7 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   if (route.view === "work") return { page: "work" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
   if (route.view === "needs") return { page: "needs" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "chats") return { page: "chats" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
+  if (route.view === "routines") return { page: "routines" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "home") return { page: "home" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "projects") return { page: "projects" as const, projectItemId: route.itemId, exchangeBotSlug: null, dialog: null };
   const selected = route.view !== "list" && route.slug && bots[route.slug] ? route.slug : null;

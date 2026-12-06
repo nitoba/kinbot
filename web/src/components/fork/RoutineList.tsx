@@ -1,0 +1,173 @@
+// fork: the Routines list ("Routine List" in docs/design): groups by how often a routine runs, and one row each with the
+// bot's face, the routine's name, when it runs, its state, when it runs next and a switch in the bot's colour.
+import { clsx } from "clsx";
+import { botTokens } from "../../lib/fork/botTokens";
+import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/fork/routines";
+import { Avatar } from "../Avatar";
+import { BotSwitch } from "./BotSwitch";
+import { ShimmerText } from "./Shimmer";
+
+/** The chip's look by state. "Needs you" is amber on every bot; "Running now" is the bot's own colour. */
+const CHIP: Record<RoutineStatus, string> = {
+  "on-schedule": "bg-success-bg text-success-text",
+  running: "bg-bot-bg text-bot-text",
+  failed: "bg-danger-bg text-danger-text",
+  "needs-you": "bg-warn-bg text-warn-text",
+  paused: "bg-fill-2 text-muted",
+  blocked: "bg-warn-bg text-warn-text",
+};
+
+export function StatusChip({ status }: { status: RoutineStatus }) {
+  return (
+    <span
+      data-status={status}
+      className={clsx(
+        "tabular inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
+        CHIP[status],
+      )}
+    >
+      {status === "on-schedule" && <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />}
+      {status === "running" ? <ShimmerText>{STATUS_LABEL[status]}</ShimmerText> : STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
+  failed: "text-danger-text",
+  "needs-you": "text-warn-text",
+  blocked: "text-warn-text",
+};
+
+const FACE = { running: "working", "needs-you": "waiting", failed: "failed" } as const;
+
+function Row({
+  view,
+  selected,
+  narrow,
+  offline,
+  pending,
+  onSelect,
+  onToggle,
+}: {
+  view: RoutineView;
+  selected: boolean;
+  narrow: boolean;
+  offline: boolean;
+  pending: boolean;
+  onSelect: () => void;
+  onToggle: (enabled: boolean) => void;
+}) {
+  const { bot, status } = view;
+  return (
+    <div
+      data-routine={view.id}
+      data-status={status}
+      style={botTokens(bot.color)}
+      className={clsx(
+        "flex items-center gap-3 rounded-xl border px-3.5 py-3",
+        status === "failed" ? "border-danger" : "border-line",
+        selected ? "bg-fill-2" : "bg-fill-1",
+      )}
+    >
+      <button
+        type="button"
+        aria-current={selected ? "true" : undefined}
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+      >
+        <Avatar
+          shape={bot.shape}
+          color={bot.color}
+          material={bot.material}
+          picture={bot.avatarImage}
+          size={32}
+          state={status in FACE ? FACE[status as keyof typeof FACE] : "idle"}
+        />
+        <span className="min-w-0 flex-1">
+          <span
+            className={clsx(
+              "font-display block truncate text-[14px] leading-5 font-semibold",
+              !view.enabled && "text-muted",
+            )}
+          >
+            {view.title}
+          </span>
+          <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
+            <span className="min-w-0 truncate text-muted">{view.when}</span>
+            <span aria-hidden="true" className="text-text-placeholder">
+              ·
+            </span>
+            <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          </span>
+          {narrow && (
+            <span className="mt-1.5 flex min-w-0 items-center gap-2">
+              <StatusChip status={status} />
+              <span className={clsx("min-w-0 truncate text-[12px]", NEXT_TONE[status] ?? "text-muted")}>
+                {view.next}
+              </span>
+            </span>
+          )}
+        </span>
+        {!narrow && (
+          <>
+            <span className="flex w-[120px] shrink-0 items-center">
+              <StatusChip status={status} />
+            </span>
+            <span className={clsx("w-[150px] shrink-0 text-[12px] leading-4", NEXT_TONE[status] ?? "text-muted")}>
+              {view.next}
+            </span>
+          </>
+        )}
+      </button>
+      <BotSwitch
+        checked={view.enabled}
+        busy={pending}
+        disabled={offline || pending}
+        label={`Routine enabled: ${view.title}`}
+        onChange={onToggle}
+      />
+    </div>
+  );
+}
+
+export function RoutineList({
+  groups,
+  selectedId,
+  narrow,
+  offline,
+  pending,
+  onSelect,
+  onToggle,
+}: {
+  groups: RoutineGroup[];
+  selectedId: string | null;
+  narrow: boolean;
+  offline: boolean;
+  pending: ReadonlySet<string>;
+  onSelect: (id: string) => void;
+  onToggle: (view: RoutineView, enabled: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map((group) => (
+        <section key={group.id} aria-labelledby={`routines-${group.id}`} className="flex flex-col gap-2">
+          <h2 id={`routines-${group.id}`} className="px-1.5 pt-2 pb-0.5 text-[11.5px] font-medium text-muted">
+            {group.label}
+          </h2>
+          {group.views.map((view) => (
+            <Row
+              key={view.id}
+              view={view}
+              selected={view.id === selectedId}
+              narrow={narrow}
+              offline={offline}
+              pending={pending.has(view.id)}
+              onSelect={() => onSelect(view.id)}
+              onToggle={(enabled) => onToggle(view, enabled)}
+            />
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}

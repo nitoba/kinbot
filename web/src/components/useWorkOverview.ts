@@ -246,7 +246,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     const child = agent?.remoteChild;
     const route = child ? routes.get(child.environmentId) : undefined;
     const inApp = !child || !!shell || route === "linked" || route === "direct";
-    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp, ...workFacts(shell), facts: rowFacts({ shell, agent, routine: !!origins[id], room: roomOf.get(id) ?? null, modelName, machineLabel }) }; // fork: the row says what its own shell said, and what it is
+    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp, ...workFacts(shell), facts: rowFacts({ shell, agent, routine: !!origins[id], taskId: origins[id]?.taskId, room: roomOf.get(id) ?? null, modelName, machineLabel }) }; // fork: the row says what its own shell said, and what it is
     const linked = linkedRequests[id];
     if (route === "linked" && state.group === "working" && linked && agent) {
       rows.push({ ...common, requestKind: requestKindOf(linked.kind), group: "needs", status: "Needs you", request: { kind: "linked" }, at: agent.updatedAt }); // fork: the kind the other machine's projection gave

@@ -19,6 +19,7 @@ import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { useNeedsItems } from "./fork/useNeedsYou"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
+import { RoutinesRow } from "./fork/RoutinesRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 
@@ -42,7 +43,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
-  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" ? null : s.selected); // fork: needs, chats, home
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" || s.page === "routines" ? null : s.selected); // fork: needs, chats, home, routines
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);
@@ -221,6 +222,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       <HomeRow compact current={page === "home"} />{/* fork */}
       <NeedsYouRow compact current={page === "needs"} />{/* fork */}
       <AllChatsRow compact current={page === "chats"} />{/* fork */}
+      <RoutinesRow compact current={page === "routines"} />{/* fork */}
       <WorkRow compact current={page === "work"} />
       {[pinned, ...groups.map((g) => g.bots)].filter((group) => group.length).map((group, index) => <div key={index} className="flex flex-col items-center gap-2 border-b border-line py-3 last:border-0">{group.map((bot) => {
         const status = botStatus(bot);
@@ -258,6 +260,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           <MapRow large={wide} current={page === "map"} />
           <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}
           <AllChatsRow large={wide} current={page === "chats"} />{/* fork */}
+          <RoutinesRow large={wide} current={page === "routines"} />{/* fork */}
           <WorkRow large={wide} current={page === "work"} />
         </div>
         {pinned.length > 0 && (

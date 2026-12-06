@@ -1,11 +1,14 @@
 // fork: what the Home page reads from the app: the bots, their chats, what waits on the user, what Work shows, the
-// routines and the user's name, handed to the pure `homeModel`. The clock ticks every half minute so "in 38 min" stays true.
+// routines and the zone they run on (the Routines page's, `routineZone`), and the user's name, handed to the pure
+// `homeModel`. The clock ticks every half minute so "in 38 min" stays true.
 import { useMemo } from "react";
 import { useNeedsItems, useNow } from "../../components/fork/useNeedsYou";
 import { useWorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
+import { displayTimezone } from "../routines";
 import { allChatRows } from "./allChats";
 import { homeModel } from "./home";
+import { routineZone } from "./routines";
 
 export function useHomeModel() {
   const bots = useApp((state) => state.bots);
@@ -15,6 +18,11 @@ export function useHomeModel() {
   const needs = useNeedsItems();
   const work = useWorkRows();
   const now = useNow();
+  const viewerZone = displayTimezone(useApp((state) => state.settings?.timezone ?? ""));
+  const zone = routineZone(
+    useApp((state) => state.tasksTimeZone),
+    viewerZone,
+  );
   const visible = useMemo(() => Object.values(bots).filter((bot) => !bot.hidden), [bots]);
   // Open chats are enough here: Home never lists an archived one, so it doesn't wait for the archive sweep.
   const chats = useMemo(
@@ -26,7 +34,10 @@ export function useHomeModel() {
     [visible, threads],
   );
   return useMemo(
-    () => ({ model: homeModel({ now, userName, bots: visible, chats, needs, work, tasks }), bots: visible }),
-    [now, userName, visible, chats, needs, work, tasks],
+    () => ({
+      model: homeModel({ now, userName, bots: visible, chats, needs, work, tasks, zone, viewerZone }),
+      bots: visible,
+    }),
+    [now, userName, visible, chats, needs, work, tasks, zone, viewerZone],
   );
 }

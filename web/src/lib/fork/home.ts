@@ -5,6 +5,7 @@
 // 12 papers" have none, so the page doesn't show them.
 import { rowTime, type AllChatRow } from "./allChats.ts";
 import type { NeedsItem, NeedsKind } from "./needsYou.ts";
+import { clockText, instantIn, wall, WEEKDAYS, zoneNote } from "./routines.ts";
 import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 
@@ -20,11 +21,15 @@ export type HomeInput = {
   /** What the Work page lists: a routine run or a subagent at work counts as its bot working. */
   work: readonly Pick<WorkRow, "bot" | "title" | "group">[];
   tasks: readonly ScheduledTask[];
+  /** The zone routine times read in (`routineZone`): the T3 server's, so Home and the Routines page agree. */
+  zone: string;
+  /** The person's own zone: the routines are named in `zone` only when it reads differently. */
+  viewerZone: string;
 };
 
 export type Mood = "waiting" | "working" | "idle";
 /** Where a stat card goes. `null`: there is no page for it yet. */
-export type StatTarget = "needs" | "work" | "chats" | null;
+export type StatTarget = "needs" | "work" | "chats" | "routines" | null;
 
 export type HomeStat = {
   id: "needs" | "working" | "routine" | "chats";
@@ -34,6 +39,8 @@ export type HomeStat = {
   /** Amber: something is waiting on you. */
   highlight: boolean;
   target: StatTarget;
+  /** The routine the card names, which its page opens on. */
+  routine?: string;
 };
 
 export type HomeChat = {
@@ -69,7 +76,7 @@ export type HomeModel = {
   /** The line that replaces the stats when mode is `calm`. */
   calm: { title: string; detail: string } | null;
   recent: HomeChat[];
-  routines: { title: string; rows: HomeRoutine[] };
+  routines: { title: string; rows: HomeRoutine[]; zoneNote: string | null };
   bots: HomeBot[];
   needsCount: number;
   workingCount: number;
@@ -101,8 +108,11 @@ export function summaryText(working: number, needs: number) {
   return working ? `${work} and nothing needs you.` : `No bot is working and ${ask}.`;
 }
 
-/** The clock time of a routine, "7:30 AM". */
-export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** The clock time of a routine in a zone, "7:30 AM", written the way the Routines page writes it. */
+export function clock(at: number, zone: string) {
+  const w = wall(at, zone);
+  return clockText(`${w.hour}:${w.minute}`);
+}
 
 /** How long until a routine runs: "38 min", "2 h 10 min", "3 d". */
 export function untilText(ms: number) {
@@ -116,19 +126,21 @@ export function untilText(ms: number) {
   return `${Math.round(ms / DAY)} d`;
 }
 
-/** Local midnight `days` days after the day of `at`. A day the clocks move has 23 or 25 hours, so this counts days, not hours. */
-const midnight = (at: number, days = 0) => {
-  const day = new Date(at);
-  day.setHours(0, 0, 0, 0);
-  day.setDate(day.getDate() + days);
-  return day.getTime();
-};
+/**
+ * Midnight in `zone`, `days` calendar days after the day of `at` there. A day the clocks move has 23 or 25 hours, so
+ * this counts days, not hours.
+ */
+function midnight(at: number, zone: string, days = 0) {
+  const w = wall(at, zone);
+  const day = new Date(Date.UTC(w.year, w.month, w.day + days)).toISOString().slice(0, 10);
+  return instantIn(`${day}T00:00`, zone);
+}
 
 /** "tomorrow 7:30 AM", "Sun 8:00 AM" or "7:30 AM": when a routine that isn't today runs. */
-export function nextText(at: number, now: number) {
-  if (at < midnight(now, 1)) return clock(at);
-  if (at < midnight(now, 2)) return `tomorrow ${clock(at)}`;
-  return `${new Date(at).toLocaleDateString([], { weekday: "short" })} ${clock(at)}`;
+export function nextText(at: number, now: number, zone: string) {
+  if (at < midnight(now, zone, 1)) return clock(at, zone);
+  if (at < midnight(now, zone, 2)) return `tomorrow ${clock(at, zone)}`;
+  return `${WEEKDAYS[wall(at, zone).weekday]} ${clock(at, zone)}`;
 }
 
 const stamp = (value: string | null | undefined) => {
@@ -160,9 +172,9 @@ export function nextRoutine(tasks: readonly ScheduledTask[], bots: readonly Bot[
  * Today's routines, one row per routine: the run still to come today, else the run that happened today. The first of
  * the ones still to come says how long it is away.
  */
-export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly Bot[], now: number) {
-  const today = midnight(now);
-  const tomorrow = midnight(now, 1);
+export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly Bot[], now: number, zone: string) {
+  const today = midnight(now, zone);
+  const tomorrow = midnight(now, zone, 1);
   const entries = ownedTasks(tasks, bots).flatMap(({ task, bot }) => {
     const next = stamp(task.nextRunAt);
     const last = stamp(task.lastRunAt);
@@ -181,7 +193,7 @@ export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly B
       bot: entry.bot,
       title: entry.task.title,
       status,
-      time: soon ? `in ${untilText(entry.at - now)}` : clock(entry.at),
+      time: soon ? `in ${untilText(entry.at - now)}` : clock(entry.at, zone),
     };
   });
   const ran = rows.length > 0 && rows.every((row) => row.status === "done");
@@ -213,7 +225,7 @@ const orderBots = (bots: readonly Bot[]) =>
   bots.toSorted((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name));
 
 export function homeModel(input: HomeInput): HomeModel {
-  const { now, tasks } = input;
+  const { now, tasks, zone } = input;
   const bots = orderBots(input.bots);
   const slugs = new Set(bots.map((bot) => bot.slug));
   const open = input.chats.filter((row) => !row.archived && slugs.has(row.slug));
@@ -292,7 +304,8 @@ export function homeModel(input: HomeInput): HomeModel {
             label: `to ${next.task.title}`,
             faces: [],
             highlight: false,
-            target: null,
+            target: "routines",
+            routine: next.task.id,
           } satisfies HomeStat,
         ]
       : []),
@@ -326,7 +339,7 @@ export function homeModel(input: HomeInput): HomeModel {
         : [];
     });
 
-  const today = todaysRoutines(tasks, bots, now);
+  const today = todaysRoutines(tasks, bots, now, zone);
   const crewBots = [
     ...cards.filter((card) => card.mood === "waiting"),
     ...cards.filter((card) => card.mood === "working"),
@@ -345,11 +358,13 @@ export function homeModel(input: HomeInput): HomeModel {
       mode === "calm"
         ? {
             title: "You're all caught up",
-            detail: next ? `Next routine ${nextText(next.at, now)} (${next.task.title})` : "Nothing is scheduled.",
+            detail: next
+              ? `Next routine ${nextText(next.at, now, zone)} (${next.task.title})`
+              : "Nothing is scheduled.",
           }
         : null,
     recent,
-    routines: today,
+    routines: { ...today, zoneNote: zoneNote(zone, input.viewerZone, now) },
     bots: cards,
     needsCount,
     workingCount,

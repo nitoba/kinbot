@@ -92,6 +92,10 @@ export type State = {
   providerModelPreferences: ProviderModelPreferences;
   /** Model picker favorites, kept in this browser. */
   tasks: ScheduledTask[];
+  /** fork: T3 has answered about scheduled tasks at least once, so an empty list means none. */
+  tasksLoaded: boolean;
+  /** fork: the T3 server's time zone, the one fixed-time routines run on (`scheduledTasks.subscribe`); null until said. */
+  tasksTimeZone: string | null;
   /** Per-routine ownership and alert choices, shared by every device through the gateway. */
   routineAlerts: Record<string, RoutineRecord>;
   /** The newest observed conversation per task, from the gateway's persisted refs. */
@@ -114,7 +118,9 @@ export type State = {
   toast: string | null;
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
-  page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | null; // fork: needs, chats, home
+  page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | "routines" | null; // fork: needs, chats, home, routines
+  /** fork: the routine the Routines page opens on, when another page sent the person to one. */
+  routineFocus: string | null;
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;
@@ -156,6 +162,8 @@ export const useApp = create<State>(() => ({
   providers: [],
   providerModelPreferences: {},
   tasks: [],
+  tasksLoaded: false, // fork
+  tasksTimeZone: null, // fork
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},
@@ -175,6 +183,7 @@ export const useApp = create<State>(() => ({
   toast: null,
   toastLink: null,
   page: null,
+  routineFocus: null, // fork
   projectItemId: null,
   rooms: {},
   roomView: null,

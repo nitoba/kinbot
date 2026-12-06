@@ -208,6 +208,7 @@ beforeEach(() => {
     archivedThreads: {},
     threadData: {},
     tasks: [],
+    tasksTimeZone: null,
     selected: null,
     selectedThreadId: null,
     page: null,
@@ -264,6 +265,7 @@ const typeInto = async (input: HTMLTextAreaElement, text: string) => {
     await flush();
   });
 };
+const todays = () => page().querySelector<HTMLElement>('section[aria-label^="Today\'s routines"]')!;
 const stat = (id: string) => page().querySelector<HTMLElement>(`[data-stat="${id}"]`);
 const box = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
 
@@ -367,12 +369,45 @@ test("the stat cards lead to the page they count", async () => {
   assert.equal(useApp.getState().page, "work");
 });
 
-test("the next-routine card has no page to go to, so it is not a button", async () => {
+test("the next-routine card opens the Routines page on that routine, and See all opens the page", async () => {
   useApp.setState({
-    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
+    tasks: [
+      task({ id: "early", title: "Morning stretch", nextRunAt: new Date(now + 2 * 3_600_000).toISOString() }),
+      // Weekly, so the Routines page lists it under the daily one: opening on it is the card's doing.
+      task({
+        id: "sweep",
+        title: "Inbox sweep",
+        schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1] },
+        nextRunAt: new Date(now + 600_000).toISOString(),
+      }),
+    ],
   });
   await render();
-  assert.equal(stat("routine")!.tagName, "DIV");
+  assert.equal(stat("routine")!.tagName, "BUTTON");
+  await click(stat("routine"));
+  assert.equal(useApp.getState().page, "routines");
+  assert.ok(host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the routine it names is open");
+  assert.equal(useApp.getState().routineFocus, null, "the page takes the routine once");
+  // Back to Home and forward through the browser's history: the page opens as it would from anywhere else.
+  await update({ page: "home" });
+  await update({ page: "routines" });
+  assert.ok(!host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the card's routine isn't reopened");
+  await update({ page: "home" });
+  const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
+  await click(buttons(routines).find((el) => el.textContent === "See all"));
+  assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", null]);
+});
+
+test("Today's routines names the T3 server's zone when it differs from the person's, and not when it is the same", async () => {
+  await update({
+    settings: { userName: "Nitoba", sections: [], theme: "system", timezone: "America/Fortaleza" },
+    tasksTimeZone: "Asia/Tokyo",
+  });
+  await render();
+  assert.match(todays().textContent, /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./);
+  await update({ tasksTimeZone: "America/Fortaleza" });
+  assert.ok(!todays().querySelector("[data-zone]"), "one clock is not named");
+  assert.doesNotMatch(todays().textContent, /Times are in/);
 });
 
 test("a card with no routine to come is left out, not invented", async () => {

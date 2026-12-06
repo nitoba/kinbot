@@ -1,0 +1,1095 @@
+// fork: the Routines page (delivery 7), driven the way a person does: the page mounted for real in happy-dom, the Work
+// overview's rows handed in, T3 and the gateway answered by the test. The list with each status, picking a routine,
+// Save, Run now, the switch, History, the first-time state, a phone and an offline page.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, mock, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import type { WorkRow } from "../src/lib/workOverview.ts";
+
+// React act's browser fallback creates Node message ports in this bundled test; close them after the suite.
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://routines.test", width: 1440, height: 900 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "HTMLInputElement",
+  "FormData",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-routines-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-routines") ? "\0fork-routines" : undefined),
+      load: (id) =>
+        id === "\0fork-routines"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { RoutinesPage } from ${JSON.stringify(`${src}components/fork/Routines.tsx`)};
+             export { NeedsYouPage } from ${JSON.stringify(`${src}components/fork/NeedsYou.tsx`)};
+             export { navigationFor, navigationUrl, readNavigation, restoreNavigation } from ${JSON.stringify(`${src}lib/navigation.ts`)};
+             export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
+             export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-routines", write: false },
+});
+const entry = entryChunk(bundle);
+const testDir = await mkdtemp(join(tmpdir(), "fork-routines-"));
+const testEntry = join(testDir, "components.mjs");
+await writeFile(testEntry, entry.code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  RoutinesPage,
+  NeedsYouPage,
+  navigationFor,
+  navigationUrl,
+  readNavigation,
+  restoreNavigation,
+  Sidebar,
+  WorkRows,
+  useApp,
+  subscribeTasks,
+  t3,
+} = await import(pathToFileURL(testEntry).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(testDir, { recursive: true });
+});
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+// Sunday noon in UTC: the zone is set to UTC below, so every clock on the page is exact whatever machine runs this.
+const now = Date.parse("2026-12-06T12:00:00.000Z");
+const ago = (ms: number) => new Date(now - ms).toISOString();
+const later = (ms: number) => new Date(now + ms).toISOString();
+const botOf = (slug: string, name: string, color: string, extra = {}) => ({
+  slug,
+  name,
+  projectId: `p-${slug}`,
+  mainThreadId: `${slug}-main`,
+  color,
+  shape: "ball",
+  workspaceRoot: `/bots/${slug}`,
+  notifications: true,
+  model: { instanceId: "fixture", model: "idle" },
+  ...extra,
+});
+const atlas = botOf("atlas", "Atlas", "green");
+const dev = botOf("dev", "Dev", "blue");
+const saude = botOf("saude", "Saúde", "pink");
+const financas = botOf("financas", "Finanças", "orange");
+const pesquisa = botOf("pesquisa", "Pesquisa", "violet");
+const bots = { atlas, dev, saude, financas, pesquisa };
+
+const task = (id: string, title: string, bot, over = {}) => ({
+  id,
+  title,
+  prompt: `Do the ${title} thing.`,
+  enabled: true,
+  schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] },
+  projectId: bot.projectId,
+  threadId: `own-${id}`,
+  threadMode: "continue",
+  workspaceStrategy: { type: "root" },
+  modelSelection: { instanceId: "fixture", model: "idle" },
+  runtimeMode: "approval-required",
+  interactionMode: "default",
+  nextRunAt: later(19 * HOUR + 30 * MIN),
+  lastRunAt: ago(4 * HOUR + 30 * MIN),
+  lastRunStatus: "succeeded",
+  lastRunError: null,
+  runCount: 42,
+  createdBy: "user",
+  creationSource: "web",
+  ...over,
+});
+/** The design's Default frame: one routine in each state, in each group. */
+const frame = () => [
+  task("brief", "Daily brief", atlas, { threadId: "atlas-main" }),
+  task("sweep", "Afternoon inbox sweep", atlas, {
+    schedule: { type: "fixed_time", timeOfDay: "16:00" },
+    nextRunAt: later(4 * HOUR),
+  }),
+  task("backups", "Check backups", dev, {
+    threadId: null,
+    threadMode: "new_thread",
+    schedule: { type: "fixed_time", timeOfDay: "03:15", weekdays: [1, 2, 3, 4, 5] },
+  }),
+  task("review", "Weekly health summary", saude, {
+    schedule: { type: "fixed_time", timeOfDay: "08:00", weekdays: [0] },
+    nextRunAt: later(DAY - 4 * HOUR),
+  }),
+  task("bills", "Pay the bills", financas, {
+    schedule: { type: "interval", everyMs: 30 * DAY },
+    nextRunAt: "2027-01-05T09:00:00.000Z",
+  }),
+  task("papers", "Summarize new papers", pesquisa, {
+    schedule: { type: "webhook", signature: null },
+    enabled: false,
+    nextRunAt: null,
+    lastRunAt: "2026-12-01T09:00:00.000Z",
+    webhook: { path: "hooks/r_7f3a", url: "https://bot.local/hooks/r_7f3a", hasSecret: true },
+  }),
+];
+
+const row = (id: string, over: Record<string, unknown>): WorkRow =>
+  ({ id, title: id, bot: atlas, inApp: true, ...over }) as WorkRow;
+const rowsFor = (): WorkRow[] => [
+  row("own-sweep", {
+    group: "working",
+    status: "Working",
+    at: ago(40_000),
+    facts: { kind: "routine", startedAt: ago(40_000) },
+  }),
+  row("run-1", {
+    bot: dev,
+    group: "done",
+    status: "Failed",
+    at: "2026-12-06T03:15:00.000Z",
+    facts: { kind: "routine", error: "disk full", taskId: "backups" },
+  }),
+  row("own-review", {
+    bot: saude,
+    group: "needs",
+    status: "Needs you",
+    request: { kind: "inline", id: "req-review" },
+    requestKind: "approval",
+    at: ago(MIN),
+    facts: { kind: "chat" },
+  }),
+];
+
+let root, calls, tasks, rows, fetched;
+let host: HTMLElement;
+beforeEach(() => {
+  mock.timers.enable({ apis: ["Date"], now });
+  calls = [];
+  fetched = [];
+  tasks = frame();
+  rows = rowsFor();
+  // T3 answers a task call with the task as it now stands, as it does.
+  t3.call = async (tag, payload) => {
+    calls.push({ tag, payload });
+    if (tag === "scheduledTasks.upsert") {
+      const existing = tasks.find((candidate) => candidate.id === payload.id);
+      const next = existing
+        ? { ...existing, ...payload }
+        : {
+            ...task(
+              `new-${tasks.length}`,
+              payload.title,
+              bots[Object.keys(bots).find((slug) => bots[slug].projectId === payload.projectId)],
+            ),
+            ...payload,
+            id: `new-${tasks.length}`,
+            runCount: 0,
+            lastRunAt: null,
+          };
+      return { task: next };
+    }
+    if (tag === "scheduledTasks.setEnabled")
+      return { task: { ...tasks.find((candidate) => candidate.id === payload.id), enabled: payload.enabled } };
+    if (tag === "scheduledTasks.runNow")
+      return { task: { ...tasks.find((candidate) => candidate.id === payload.id), lastRunStatus: "running" } };
+    if (tag === "scheduledTasks.delete") return { id: payload.id };
+    return {};
+  };
+  t3.dispatch = async () => ({ sequence: 1 });
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    fetched.push({ url: target, method: init?.method ?? "GET", body: init?.body });
+    if (target.startsWith("/api/routine-alerts") && init?.method === "PUT")
+      return Response.json({ task: JSON.parse(String(init.body)) });
+    if (target.startsWith("/api/routine-alerts")) return Response.json({ tasks: {} });
+    if (target.startsWith("/api/routine-history/latest")) return Response.json({ tasks: {} });
+    if (target.startsWith("/api/routine-history"))
+      return Response.json({
+        observingSince: ago(DAY),
+        incomplete: true,
+        observing: true,
+        rows: [
+          {
+            id: "e1",
+            taskId: "brief",
+            at: ago(4 * HOUR + 30 * MIN),
+            status: "completed",
+            trigger: "scheduled",
+            threadId: "atlas-main",
+            runId: "r1",
+            source: "execution",
+          },
+          {
+            id: "e2",
+            taskId: "brief",
+            at: ago(DAY + 4 * HOUR),
+            status: "failed",
+            trigger: "manual",
+            threadId: "atlas-main",
+            runId: "r0",
+            source: "execution",
+          },
+        ],
+      });
+    return Response.json([]);
+  };
+  useApp.setState({
+    bots,
+    tasks,
+    tasksLoaded: true,
+    tasksTimeZone: null,
+    threads: {},
+    threadData: {},
+    projects: {},
+    providers: [],
+    routineAlerts: {},
+    routineRuns: {},
+    routineRunsStale: {},
+    selected: null,
+    selectedThreadId: null,
+    page: "routines",
+    connection: "open",
+    machines: [],
+    toast: null,
+    settings: { sections: [], beta: {}, timezone: "UTC" },
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  mock.timers.reset();
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const render = (props: Record<string, unknown> = {}, withRows = rows) =>
+  act(async () => {
+    root.render(
+      h(WorkRows.Provider, { value: withRows }, h(RoutinesPage, { narrow: false, onBack: () => {}, ...props })),
+    );
+    await flush();
+    await flush();
+  });
+const click = async (el: Element | null | undefined) => {
+  assert.ok(el, "the control exists");
+  await act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+    await flush();
+  });
+};
+const type = async (el: Element | null, value: string, event = "input") => {
+  assert.ok(el, "the field exists");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el, value);
+    el.dispatchEvent(new window.Event(event, { bubbles: true }));
+    await flush();
+  });
+};
+const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
+const byText = (text: string, scope: ParentNode = document) =>
+  buttons(scope).find((el) => el.textContent.trim() === text);
+const listRow = (id: string) => host.querySelector<HTMLElement>(`[data-routine="${id}"]`);
+const pick = (id: string) => click(listRow(id)?.querySelector("button"));
+const editor = () => host.querySelector<HTMLElement>("section[aria-label^='Edit '], section[aria-label='New routine']");
+const press = (el: Element | undefined, key: string) =>
+  act(async () => {
+    assert.ok(el, "the control exists");
+    el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await flush();
+  });
+const radios = () => [...editor().querySelectorAll('[role="radio"]')];
+const checked = () => radios().find((el) => el.getAttribute("aria-checked") === "true");
+const tabs = () => [...editor().querySelectorAll('[role="tab"]')];
+const panel = () => editor().querySelector('[role="tabpanel"]');
+const calledWith = (tag: string) => calls.filter((call) => call.tag === tag);
+
+test("the list has each group, and each routine says what it is and where it stands", async () => {
+  await render();
+  const heads = [...host.querySelectorAll("h2")]
+    .map((el) => el.textContent)
+    .filter((text) => !/ /.test(text) || /and|On|One/.test(text));
+  assert.deepEqual(heads.slice(0, 3), ["Daily", "Weekly and monthly", "On events"]);
+  assert.match(host.querySelector("header").textContent, /Routines\s*6 routines · next in 4 h/);
+
+  const text = (id: string) => listRow(id).textContent;
+  assert.match(text("brief"), /Daily brief.*Weekdays at 7:30 AM.*Atlas.*On schedule.*Tomorrow 7:30 AM/);
+  assert.match(text("sweep"), /Afternoon inbox sweep.*Every day at 4:00 PM.*Atlas.*Running now.*Started 40 s ago/);
+  assert.match(text("backups"), /Check backups.*Weekdays at 3:15 AM.*Dev.*Failed.*Disk full · 3:15 AM/);
+  assert.match(text("review"), /Weekly health summary.*Sundays at 8:00 AM.*Saúde.*Needs you.*Waits for approval/);
+  assert.match(text("bills"), /Pay the bills.*Every 30 days.*Finanças.*On schedule.*Jan 5 9:00 AM/);
+  assert.match(text("papers"), /Summarize new papers.*Webhook.*Pesquisa.*Paused.*Paused · last ran Dec 1 9:00 AM/);
+  assert.deepEqual(
+    ["brief", "sweep", "backups", "review", "bills", "papers"].map((id) => listRow(id).dataset.status),
+    ["on-schedule", "running", "failed", "needs-you", "on-schedule", "paused"],
+  );
+  assert.ok(listRow("backups").className.includes("border-danger"), "a failed row has a red border");
+  assert.ok(!listRow("brief").className.includes("border-danger"));
+  assert.equal(listRow("papers").querySelector('[role="switch"]').getAttribute("aria-checked"), "false");
+  assert.equal(listRow("brief").querySelector('[role="switch"]').getAttribute("aria-checked"), "true");
+});
+
+test("every bot surface carries its bot's colour tokens, never an inline colour", async () => {
+  await render();
+  for (const [id, color] of [
+    ["brief", "green"],
+    ["backups", "blue"],
+    ["review", "pink"],
+    ["bills", "orange"],
+    ["papers", "violet"],
+  ]) {
+    const style = listRow(id).getAttribute("style");
+    assert.match(style, /--bot-fill/, `${id}'s row sets its bot's fill (${color})`);
+    assert.match(style, /--bot-ink/);
+    const name = [...listRow(id).querySelectorAll("span")].find(
+      (el) => /font-display/.test(el.className) && /text-bot-text/.test(el.className),
+    );
+    assert.ok(name, `${id}'s bot name uses the bot text utility`);
+  }
+  assert.doesNotMatch(host.innerHTML, /style="[^"]*(?:[^-]color|background)\s*:/, "no inline colour");
+  assert.ok(
+    listRow("brief").querySelector('[role="switch"]').className.includes("bg-bot"),
+    "the switch is in the bot's colour",
+  );
+  assert.notEqual(
+    listRow("brief").getAttribute("style"),
+    listRow("backups").getAttribute("style"),
+    "each bot has its own",
+  );
+});
+
+test("the top routine is open beside the list; picking another opens it", async () => {
+  await render();
+  assert.match(
+    editor().getAttribute("aria-label"),
+    /Edit Afternoon inbox sweep/,
+    "the top of the list: it runs soonest",
+  );
+  await pick("brief");
+  assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/);
+  assert.match(editor().textContent, /Ran 42 times · last today 7:30 AM/);
+  await pick("backups");
+  assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
+  assert.equal(listRow("backups").querySelector("button").getAttribute("aria-current"), "true");
+  assert.match(editor().textContent, /What Dev should do/);
+  assert.equal(editor().querySelector("textarea").value, "Do the Check backups thing.");
+  // The failure is said, with what to do about it.
+  assert.match(editor().textContent, /Couldn't run Check backups/);
+  assert.match(editor().textContent, /Disk full/);
+  assert.ok(byText("Try now", editor()));
+  assert.ok(byText("Open the run", editor()));
+});
+
+test("the editor shows the schedule as a form: frequency, days, time and the days it runs next", async () => {
+  await render();
+  await pick("brief");
+  assert.deepEqual(
+    radios().map((el) => el.textContent),
+    ["Once", "Daily", "Weekly", "Every", "Webhook"],
+    "no Monthly: routines can't run monthly",
+  );
+  assert.equal(checked().textContent, "Weekly");
+  const days = [...editor().querySelectorAll('[aria-label="Days"] button')];
+  assert.deepEqual(days.map((el) => el.textContent).join(""), "MTWTFSS");
+  assert.deepEqual(
+    days.map((el) => el.getAttribute("aria-pressed")),
+    ["true", "true", "true", "true", "true", "false", "false"],
+  );
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
+  assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
+  assert.match(
+    editor().textContent,
+    /On the T3 server's clock/,
+    "a time zone of its own isn't drawn: the schedule has none",
+  );
+  assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access|skip runs/);
+  assert.match(editor().textContent, /Where Atlas answers/);
+  assert.match(editor().textContent, /Atlas's chat/);
+  assert.match(editor().textContent, /Tell me/);
+  assert.match(editor().textContent, /When it finishes/);
+});
+
+test("with T3 in another zone, a schedule, its next run and the editor read on T3's clock, which is named", async () => {
+  // The person reads UTC; T3 runs in Fortaleza, 3 h behind, so its "7:30 AM" is 10:30 UTC.
+  tasks = [
+    task("brief", "Daily brief", atlas, { threadId: "atlas-main", nextRunAt: "2026-12-07T10:30:00.000Z" }),
+    task("trip", "Pack for the trip", atlas, {
+      schedule: { type: "once", runAt: "2026-12-07T11:30:00.000Z" },
+      nextRunAt: "2026-12-07T11:30:00.000Z",
+    }),
+  ];
+  let onItem;
+  const stream = t3.stream;
+  t3.stream = (tag, _payload, listener) => {
+    if (tag === "scheduledTasks.subscribe") onItem = listener;
+    return { cancel() {} };
+  };
+  subscribeTasks();
+  t3.stream = stream;
+  await act(async () => onItem({ tasks, timeZone: "America/Fortaleza" }));
+  assert.equal(useApp.getState().tasksTimeZone, "America/Fortaleza", "the zone T3 says it runs on is kept");
+  await render();
+  assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM.*Tomorrow 7:30 AM/);
+  assert.match(listRow("trip").textContent, /Once · Dec 7 8:30 AM.*Tomorrow 8:30 AM/);
+  assert.match(host.textContent, /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  await pick("brief");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
+  assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
+  assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  await pick("trip");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="datetime-local"]').value, "2026-12-07T08:30");
+  assert.match(editor().textContent, /Runs Mon Dec 7 at 8:30 AM/);
+  // A zone whose clock reads the same as the person's isn't named.
+  await act(async () => onItem({ tasks, timeZone: "UTC" }));
+  await render();
+  assert.doesNotMatch(host.textContent, /Times are in/);
+  assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM/);
+});
+
+test("the When choices and the Setup and History tabs move with the arrow keys", async () => {
+  await render();
+  await pick("brief");
+  assert.deepEqual(
+    radios().map((el) => el.getAttribute("tabindex")),
+    ["-1", "-1", "0", "-1", "-1"],
+    "one stop in the tab order: the chosen one",
+  );
+  await press(checked(), "ArrowRight");
+  assert.equal(checked().textContent, "Every");
+  assert.ok(document.activeElement === checked(), "focus follows the choice");
+  await press(checked(), "ArrowLeft");
+  assert.equal(checked().textContent, "Weekly");
+  await press(checked(), "End");
+  assert.equal(checked().textContent, "Webhook");
+  await press(checked(), "ArrowRight");
+  assert.equal(checked().textContent, "Once", "it wraps around");
+
+  assert.equal(tabs()[0].getAttribute("aria-controls"), panel().id);
+  assert.equal(panel().getAttribute("aria-labelledby"), tabs()[0].id);
+  assert.deepEqual(
+    tabs().map((el) => el.getAttribute("tabindex")),
+    ["0", "-1"],
+  );
+  await press(tabs()[0], "ArrowRight");
+  assert.equal(tabs()[1].getAttribute("aria-selected"), "true");
+  assert.ok(document.activeElement === tabs()[1]);
+  assert.equal(panel().getAttribute("aria-labelledby"), tabs()[1].id, "the panel is now History's");
+  await press(tabs()[1], "Home");
+  assert.equal(tabs()[0].getAttribute("aria-selected"), "true");
+});
+
+test("Save sends what the form says to T3, keeps the rest as stored, and says when it runs next", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await click(editor().querySelector('[aria-label="Fri"]'));
+  assert.equal(editor().querySelector('[aria-label="Fri"]').getAttribute("aria-pressed"), "false");
+  await type(editor().querySelector('input[type="time"]'), "08:00", "input");
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "T3 was asked to save");
+  assert.deepEqual(
+    [upsert.payload.id, upsert.payload.title, upsert.payload.requireExisting],
+    ["brief", "Morning brief", true],
+  );
+  assert.deepEqual(upsert.payload.schedule, { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4] });
+  assert.equal(upsert.payload.enabled, true, "saving doesn't resume or pause it");
+  assert.equal(upsert.payload.threadMode, "continue", "where it runs is kept");
+  assert.equal(upsert.payload.runtimeMode, "approval-required", "what T3 stored about access is kept");
+  assert.equal(upsert.payload.createdBy, "user");
+  assert.equal(calledWith("scheduledTasks.setEnabled").length, 0);
+  assert.match(useApp.getState().toast, /Morning brief saved · next run Tomorrow 7:30 AM/);
+});
+
+test("Save with nothing to say stays on the form and says what is missing", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "  ");
+  await click(byText("Save routine", editor()));
+  assert.match(editor().textContent, /Give it a name/);
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0, "nothing was sent");
+  assert.equal(editor().querySelector("input:not([type])").getAttribute("aria-invalid"), "true");
+  // Weekly with no days is the same.
+  await type(editor().querySelector("input:not([type])"), "Brief");
+  for (const el of editor().querySelectorAll('[aria-label="Days"] button[aria-pressed="true"]')) await click(el);
+  await click(byText("Save routine", editor()));
+  assert.match(editor().textContent, /Pick at least one day/);
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+});
+
+test("a save T3 refused keeps the form and offers Try again", async () => {
+  await render();
+  await pick("brief");
+  t3.call = async (tag, payload) => {
+    calls.push({ tag, payload });
+    throw new Error("T3 Code didn't answer.");
+  };
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await click(byText("Save routine", editor()));
+  assert.match(editor().textContent, /Couldn't save Morning brief/);
+  assert.match(editor().textContent, /T3 Code didn't answer\./);
+  assert.equal(
+    editor().querySelector<HTMLInputElement>("input:not([type])").value,
+    "Morning brief",
+    "your changes are kept",
+  );
+  const again = byText("Try again", editor());
+  assert.ok(again);
+  t3.call = async (tag, payload) => {
+    calls.push({ tag, payload });
+    return { task: { ...tasks[0], ...payload } };
+  };
+  await click(again);
+  assert.equal(calledWith("scheduledTasks.upsert").length, 2);
+  assert.doesNotMatch(editor().textContent, /Couldn't save/);
+});
+
+test("Cancel puts the form back as it was", async () => {
+  await render();
+  await pick("brief");
+  const name = () => editor().querySelector("input:not([type])");
+  await type(name(), "Something else");
+  await click(byText("Cancel", editor()));
+  assert.equal((name() as HTMLInputElement).value, "Daily brief");
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+});
+
+test("a routine changed elsewhere while you edit keeps your change and saves theirs", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  // Another device rewrites the prompt.
+  tasks = tasks.map((one) => (one.id === "brief" ? { ...one, prompt: "Read the calendar only." } : one));
+  await act(async () => useApp.setState({ tasks }));
+  await render();
+  assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Morning brief");
+  assert.equal(editor().querySelector("textarea").value, "Read the calendar only.", "their change shows");
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.deepEqual([upsert.payload.title, upsert.payload.prompt], ["Morning brief", "Read the calendar only."]);
+});
+
+test("leaving a routine with unsaved changes asks first, and Keep editing keeps them", async () => {
+  await render();
+  await pick("brief");
+  const name = () => editor().querySelector<HTMLInputElement>("input:not([type])");
+  await type(name(), "Morning brief");
+  await pick("backups");
+  const ask = () => host.querySelector('[role="alertdialog"]');
+  assert.match(ask()?.textContent ?? "", /Discard your changes to Daily brief\?/);
+  assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/, "still open");
+  await click(byText("Keep editing", ask()));
+  assert.ok(!ask());
+  assert.equal(name().value, "Morning brief", "the change is still there");
+  await click(byText("New routine", host.querySelector("header")));
+  await click(byText("Discard", ask()));
+  assert.match(editor().getAttribute("aria-label"), /New routine/);
+  // Nothing changed, nothing asked.
+  await pick("backups");
+  assert.ok(!ask());
+  assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
+});
+
+test("on a phone, Back from a changed routine asks before it drops the changes", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await click(host.querySelector('[aria-label="Back to routines"]'));
+  const ask = host.querySelector('[role="alertdialog"]');
+  assert.ok(ask, "asked");
+  assert.ok(editor());
+  await click(byText("Discard", ask));
+  assert.ok(!editor());
+  assert.ok(listRow("brief"), "back on the list");
+});
+
+const deleteElsewhere = (id: string) =>
+  act(async () => {
+    tasks = tasks.filter((one) => one.id !== id);
+    useApp.setState({ tasks });
+    await flush();
+  });
+const goneNotice = () =>
+  [...(editor()?.querySelectorAll('[role="status"]') ?? [])].find((el) => /deleted on another/.test(el.textContent));
+
+test("a routine deleted on another device while you change it stays open, to save as new or discard", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  assert.match(editor()?.getAttribute("aria-label") ?? "", /Edit Daily brief/, "the form stays");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Morning brief");
+  assert.ok(!byText("Run now", editor()), "nothing left to run");
+  assert.ok(!byText("Save routine", editor()), "nothing left to save over");
+  await click(byText("Save as new", goneNotice()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "T3 was asked to create it");
+  assert.deepEqual(
+    [upsert.payload.title, upsert.payload.requireExisting === true, upsert.payload.id === "brief"],
+    ["Morning brief", false, false],
+  );
+  assert.match(useApp.getState().toast, /Morning brief created/);
+  assert.match(editor()?.getAttribute("aria-label") ?? "", /Edit Morning brief/, "the new routine is open");
+  assert.ok(!goneNotice());
+});
+
+test("a routine deleted elsewhere with its bot too can still be saved as new, on a bot that's still here", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await act(async () => {
+    const { atlas: _gone, ...rest } = useApp.getState().bots;
+    useApp.setState({ bots: rest });
+    await flush();
+  });
+  await deleteElsewhere("brief");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  assert.ok(which, "the bot can be chosen again");
+  assert.ok(![...which!.options].some((option) => option.value === "atlas"), "only bots that are still here");
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "dev");
+    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await click(byText("Save as new", goneNotice()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "T3 was asked to create it");
+  const sent = JSON.stringify(upsert.payload);
+  assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
+});
+
+test("a routine deleted elsewhere can be saved as new on another bot that is picked", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  assert.ok(which);
+  assert.equal(which!.value, "atlas", "its own bot, still here, is the one chosen");
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "dev");
+    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await click(byText("Save as new", goneNotice()));
+  const sent = JSON.stringify(calledWith("scheduledTasks.upsert")[0]?.payload);
+  assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
+});
+
+test("a deleted routine saved as new shows where and on which model the new one will run", async () => {
+  // Check backups runs in a new conversation each time; saved as new it answers in the picked bot's chat.
+  await render();
+  await pick("backups");
+  await type(editor().querySelector("input:not([type])"), "Check the disk");
+  await deleteElsewhere("backups");
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]')!;
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "pesquisa");
+    which.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.match(editor().textContent, /Pesquisa's chat/);
+  assert.doesNotMatch(editor().textContent, /A new conversation each run/);
+  assert.match(editor().textContent, /Follows Pesquisa's chat/, "the model is the chat's, not the old routine's");
+});
+
+test("a deleted routine saved as new keeps its alerts off", async () => {
+  await render();
+  await act(async () => {
+    useApp.setState({ routineAlerts: { brief: { alerts: { finished: false } } } as never });
+    await flush();
+  });
+  await pick("brief");
+  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  assert.equal(finish.getAttribute("aria-checked"), "false", "this routine's alert is off");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  await click(byText("Save as new", goneNotice()));
+  const put = fetched.find((call) => call.method === "PUT" && call.url.startsWith("/api/routine-alerts/"));
+  assert.ok(put && put.url !== "/api/routine-alerts/brief", "the new routine gets its own alert record");
+  assert.deepEqual(JSON.parse(put!.body), { alerts: { finished: false } });
+});
+
+test("a new routine whose alert can't be saved is still created once, and says so", async () => {
+  await render();
+  const failing = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    String(url).startsWith("/api/routine-alerts/") && init?.method === "PUT"
+      ? Response.json({ error: "gateway busy" }, { status: 503 })
+      : failing(url, init);
+  await click(byText("New routine"));
+  await type(editor().querySelector("input:not([type])"), "Water the plants");
+  await type(editor().querySelector("textarea"), "Remind me to water the plants.");
+  await click(byText("Create routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert").length, 1);
+  assert.match(useApp.getState().toast ?? "", /Water the plants created/);
+  assert.match(useApp.getState().toast ?? "", /alert/i, "the alert that didn't save is mentioned");
+  assert.ok(!byText("Try again", editor()), "nothing left to retry, so nothing is created twice");
+});
+
+test("a routine that runs more often than once a minute can still be renamed", async () => {
+  tasks = tasks.map((one) => (one.id === "bills" ? { ...one, schedule: { type: "interval", everyMs: 30_000 } } : one));
+  useApp.setState({ tasks });
+  await render();
+  await pick("bills");
+  await type(editor().querySelector("input:not([type])"), "Pay the bills now");
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "the rename was saved");
+  assert.equal(upsert.payload.schedule.everyMs, 30_000, "its stored interval is kept");
+});
+
+test("on a phone, Discard drops a deleted routine's changes and goes back to the list", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  await click(byText("Discard", goneNotice()));
+  assert.ok(!editor(), "the form is closed");
+  assert.ok(listRow("backups"), "back on the list");
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+});
+
+test("a routine deleted elsewhere with nothing changed just closes", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await deleteElsewhere("brief");
+  assert.ok(!editor());
+  assert.ok(listRow("backups"));
+});
+
+test("Run now asks T3 to run it, and is not offered while it runs or for a webhook", async () => {
+  await render();
+  await pick("brief");
+  await click(byText("Run now", editor()));
+  assert.deepEqual(
+    calledWith("scheduledTasks.runNow").map((call) => call.payload),
+    [{ id: "brief" }],
+  );
+  await pick("sweep");
+  assert.equal(byText("Running…", editor()).disabled, true, "disabled while the run is going");
+  assert.match(editor().textContent, /Run now is off while it runs; the switch still pauses future runs/);
+  assert.ok(byText("Watch", editor()), "a way to watch the run");
+  await pick("papers");
+  assert.equal(byText("Run now", editor()), undefined, "a webhook routine runs when its sender calls it");
+});
+
+test("the switch's knob sits inside its track, on or off", async () => {
+  await render();
+  for (const id of ["brief", "papers"]) {
+    const knob = listRow(id).querySelector('[role="switch"] > span');
+    const classes = knob.className.split(/\s+/);
+    assert.ok(classes.includes("absolute") && classes.includes("left-0.5"), `${id}: anchored to the track's left edge`);
+  }
+  const on = listRow("brief").querySelector('[role="switch"] > span').className;
+  const off = listRow("papers").querySelector('[role="switch"] > span').className;
+  assert.match(on, /(^|\s)translate-x-4(\s|$)/, "on: 2 + 16 + 16 px ends 2 px short of the 36 px track");
+  assert.match(off, /(^|\s)translate-x-0(\s|$)/);
+});
+
+test("the switch pauses and resumes through T3, in the row, without opening the routine", async () => {
+  await render();
+  await click(listRow("sweep").querySelector('[role="switch"]'));
+  assert.deepEqual(
+    calledWith("scheduledTasks.setEnabled").map((call) => call.payload),
+    [{ id: "sweep", enabled: false }],
+  );
+  await click(listRow("papers").querySelector('[role="switch"]'));
+  assert.deepEqual(calledWith("scheduledTasks.setEnabled").at(-1).payload, { id: "papers", enabled: true });
+  assert.match(editor().getAttribute("aria-label"), /Edit Afternoon inbox sweep/, "the open routine didn't change");
+});
+
+test("a paused routine says so in the editor and can be resumed from there", async () => {
+  await render();
+  await pick("papers");
+  assert.match(editor().textContent, /Paused/);
+  assert.match(editor().textContent, /Webhook calls are ignored while it is paused/);
+  await click(byText("Resume", editor()));
+  assert.deepEqual(calledWith("scheduledTasks.setEnabled").at(-1).payload, { id: "papers", enabled: true });
+  // A webhook has its private URL to copy, and no time to set.
+  assert.ok(byText("Copy URL", editor()));
+  assert.match(editor().textContent, /Secret set/);
+  assert.equal(editor().querySelector('input[type="time"]'), null);
+});
+
+test("a routine that waits for an approval says so, and sends you to Needs you", async () => {
+  await render();
+  await pick("review");
+  assert.match(editor().textContent, /Waits for your approval/);
+  await click(byText("Review in Needs you", editor()));
+  assert.equal(useApp.getState().page, "needs");
+});
+
+test("History lists the runs the gateway has seen, newest first, and opens one", async () => {
+  await render();
+  await pick("brief");
+  const tab = editor().querySelector('[role="tab"]:nth-child(2)');
+  assert.match(tab.textContent, /History\s*42 runs/);
+  await click(tab);
+  await act(async () => {
+    await flush();
+    await flush();
+  });
+  assert.ok(fetched.some((call) => call.url.startsWith("/api/routine-history?task=brief")));
+  const runs = [...editor().querySelectorAll("[data-run]")];
+  assert.equal(runs.length, 2);
+  assert.match(runs[0].textContent, /completed.*7:30 AM · On schedule/);
+  assert.match(runs[1].textContent, /failed.*Yesterday 8:00 AM · Run now/);
+  assert.match(editor().textContent, /42 runs/);
+  assert.match(editor().textContent, /Some history may be missing/);
+  await click(byText("Open the run", runs[0]));
+  assert.equal(useApp.getState().page, null, "the run opens in its bot's chat");
+  assert.equal(useApp.getState().selected, "atlas");
+});
+
+test("with no routines the page invites you to start one, with ideas that open a filled form", async () => {
+  useApp.setState({ tasks: [] });
+  await render();
+  assert.match(host.querySelector("header").textContent, /Routines\s*No routines yet/);
+  assert.match(host.textContent, /Let your bots work on a schedule/);
+  assert.match(host.textContent, /A routine is a message a bot gets on its own/);
+  assert.equal(
+    byText("New routine", host.querySelector("header")),
+    undefined,
+    "the header has no button until there is a list",
+  );
+  const ideas = [...host.querySelectorAll("button")].filter((el) =>
+    /Brief me on calendar and email|Check backups and disk space/.test(el.textContent),
+  );
+  assert.equal(ideas.length, 2);
+  assert.match(ideas[0].textContent, /Every weekday at 8/);
+  await click(ideas[0]);
+  assert.match(editor().getAttribute("aria-label"), /New routine/);
+  assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Daily brief");
+  assert.match(editor().querySelector("textarea").value, /Read my calendar and unread email/);
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "08:00");
+  await click(byText("Create routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.equal(upsert.payload.id, undefined, "a new routine has no id until T3 makes one");
+  assert.equal(upsert.payload.requireExisting, undefined);
+  assert.equal(upsert.payload.enabled, true);
+  assert.equal(upsert.payload.projectId, "p-atlas");
+  assert.equal(upsert.payload.threadId, "atlas-main", "it answers in the bot's chat");
+  assert.deepEqual(upsert.payload.schedule, { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] });
+});
+
+test("a new routine asks which bot, and a blank one can't be created", async () => {
+  await render();
+  await click(byText("New routine", host.querySelector("header")));
+  assert.match(editor().getAttribute("aria-label"), /New routine/);
+  const which = editor().querySelector("select");
+  assert.deepEqual([...which.options].map((option) => option.textContent).toSorted(), [
+    "Atlas",
+    "Dev",
+    "Finanças",
+    "Pesquisa",
+    "Saúde",
+  ]);
+  await type(which, "dev", "change");
+  await click(byText("Create routine", editor()));
+  assert.match(editor().textContent, /Give it a name/);
+  assert.match(editor().textContent, /Say what it should do/);
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+  await type(editor().querySelector("input:not([type])"), "Rotate logs");
+  await type(editor().querySelector("textarea"), "Rotate the logs.");
+  await click(byText("Create routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert")[0].payload.projectId, "p-dev");
+});
+
+test("deleting asks first, then asks T3", async () => {
+  await render();
+  await pick("brief");
+  await click(byText("Delete", editor()));
+  assert.match(editor().textContent, /Delete this routine\?/);
+  assert.equal(calledWith("scheduledTasks.delete").length, 0);
+  await click(byText("Keep it", editor()));
+  assert.equal(calledWith("scheduledTasks.delete").length, 0);
+  await click(byText("Delete", editor()));
+  await click(byText("Delete routine", editor()));
+  assert.deepEqual(
+    calledWith("scheduledTasks.delete").map((call) => call.payload),
+    [{ id: "brief" }],
+  );
+});
+
+test("on a phone the list and the editor take turns, and Back goes one step", async () => {
+  let back = 0;
+  await render({ narrow: true, onBack: () => (back += 1) });
+  assert.equal(editor(), null, "the list first");
+  assert.ok(listRow("brief"));
+  assert.match(listRow("brief").textContent, /On schedule.*Tomorrow 7:30 AM/, "state and time sit under the name");
+  await pick("backups");
+  assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
+  assert.equal(listRow("backups"), null, "the list is out of the way");
+  await click(host.querySelector('button[aria-label="Back to routines"]'));
+  assert.equal(editor(), null);
+  assert.ok(listRow("backups"));
+  assert.equal(back, 0);
+  await click(host.querySelector('header button[aria-label="Back"]'));
+  assert.equal(back, 1, "Back from the list leaves the page");
+});
+
+test("offline, the list stays and the switches, Run now and Save are off", async () => {
+  useApp.setState({ connection: "closed" });
+  await render();
+  await pick("brief");
+  assert.ok(listRow("brief"), "the list stays");
+  assert.ok([...host.querySelectorAll('[role="switch"]')].every((el) => (el as HTMLButtonElement).disabled));
+  assert.equal(byText("Run now", editor()).disabled, true);
+  await type(editor().querySelector("input:not([type])"), "Other");
+  assert.equal(byText("Save routine", editor()).disabled, true);
+});
+
+test("a routine in a shared project that no link resolves is counted, not drawn", async () => {
+  useApp.setState({
+    bots: {
+      one: botOf("one", "One", "teal", { projectId: "shared" }),
+      two: botOf("two", "Two", "teal", { projectId: "shared" }),
+    },
+    tasks: [task("lost", "Lost", atlas, { projectId: "shared", threadId: null })],
+  });
+  await render();
+  assert.equal(listRow("lost"), null);
+  assert.match(host.textContent, /1 routine in a shared project isn't linked to a bot/);
+});
+
+test("the sidebar has a Routines row that opens the page", async () => {
+  useApp.setState({ page: null, settings: { sections: [], beta: {} } });
+  await act(async () => {
+    root.render(h(WorkRows.Provider, { value: [] }, h(Sidebar)));
+    await flush();
+  });
+  const button = host.querySelector('button[aria-label="Routines"]');
+  assert.ok(button, "the row is there");
+  await click(button);
+  assert.equal(useApp.getState().page, "routines");
+});
+
+test("this page and the Needs you page agree on what is waiting on you", async () => {
+  await render();
+  const chips = (status: string) =>
+    [...host.querySelectorAll(`[data-routine][data-status="${status}"]`)].map((el) => el.getAttribute("data-routine"));
+  assert.deepEqual([chips("needs-you"), chips("failed")], [["review"], ["backups"]]);
+  await act(async () => {
+    root.render(h(WorkRows.Provider, { value: rows }, h(NeedsYouPage, { narrow: false, onBack: () => {} })));
+    await flush();
+  });
+  const listed = [...host.querySelectorAll('[aria-label="Waiting on you"] [role="option"]')].map((el) => el.id);
+  assert.deepEqual(
+    listed.toSorted(),
+    ["needs-own-review", "needs-run-1"],
+    "the same two: the approval and the failed run",
+  );
+});
+
+test("when it finishes is the routine's own alert, saved with the routine", async () => {
+  await render();
+  await pick("brief");
+  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  assert.equal(
+    finish.getAttribute("aria-checked"),
+    "true",
+    "a routine in the chat tells you when it finishes by default",
+  );
+  await click(finish);
+  await click(byText("Save routine", editor()));
+  const put = fetched.find((call) => call.method === "PUT");
+  assert.equal(put.url, "/api/routine-alerts/brief");
+  assert.deepEqual(JSON.parse(put.body), { alerts: { finished: false } });
+  assert.equal(calledWith("scheduledTasks.upsert").length, 1, "the title and schedule didn't change, the alert did");
+});
+
+test("the model is the chat's where the routine shares it, and its own where it has its own conversation", async () => {
+  await render();
+  await pick("brief");
+  assert.match(editor().textContent, /Follows Atlas's chat/);
+  assert.equal(editor().querySelector('[aria-haspopup="dialog"]'), null, "nothing to pick: it is the chat's");
+  await pick("sweep");
+  assert.match(editor().textContent, /Changes the model of its own conversation/);
+  assert.ok(
+    editor().querySelector('[aria-haspopup="dialog"]'),
+    "a conversation of its own can have a model of its own",
+  );
+});
+
+test("the page has its own route: saved in history, in the address and restored from either", () => {
+  const state = {
+    selected: "atlas",
+    selectedThreadId: null,
+    exchangeBotSlug: null,
+    detailsOpen: false,
+    dialog: null,
+    page: "routines" as const,
+  };
+  const route = navigationFor(state, false);
+  assert.deepEqual(route, { view: "routines" });
+  assert.equal(navigationUrl(route, "/"), "/?page=routines");
+  assert.deepEqual(readNavigation({ view: "routines" }), route);
+  assert.equal(restoreNavigation(route, {}).page, "routines");
+  // The pages beside it keep their own routes.
+  assert.equal(navigationUrl({ view: "needs" }, "/"), "/?page=needs");
+});
+
+test("until T3 has answered, an empty list is loading, not an invitation", async () => {
+  useApp.setState({ tasks: [], tasksLoaded: false });
+  await render();
+  assert.ok(host.querySelector('[aria-label="Loading routines"]'));
+  assert.doesNotMatch(host.textContent, /Let your bots work on a schedule/);
+  assert.match(host.querySelector("header").textContent, /No routines yet/);
+  useApp.setState({ tasksLoaded: true });
+  await render();
+  assert.match(host.textContent, /Let your bots work on a schedule/);
+});

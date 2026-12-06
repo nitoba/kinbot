@@ -270,7 +270,12 @@ export function FullAccessConfirm({
 function Block({ title, items, warn, icon }: { title: string; items: string[]; warn?: boolean; icon?: ReactNode }) {
   return (
     <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>
-      <div className={clsx("mb-1 flex items-center gap-1.5 text-[12.5px] font-medium", warn ? "text-warn-text" : "text-success-text")}>
+      <div
+        className={clsx(
+          "mb-1 flex items-center gap-1.5 text-[12.5px] font-medium",
+          warn ? "text-warn-text" : "text-success-text",
+        )}
+      >
         {icon}
         {title}
       </div>

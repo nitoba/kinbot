@@ -472,9 +472,12 @@ test("⌘K with nothing found says what was asked and searched, and offers to cl
   assert.equal(options(dialog).length, 0);
   assert.ok(dialog.textContent!.includes("Nothing matches “zzzqq”"), "the words asked");
   assert.ok(dialog.textContent!.includes("Searched chat titles and messages, files, bots, rooms, routines and apps."));
-  const clear = [...dialog.querySelectorAll("button")].find((el) => el.textContent === "Clear search")!;
+  const clear = [...dialog.querySelectorAll<HTMLElement>("button")].find((el) => el.textContent === "Clear search")!;
   assert.ok(clear, "Clear search");
-  assert.ok(![...dialog.querySelectorAll("button")].some((el) => el.textContent === "Search everything"), "not narrowed");
+  assert.ok(
+    ![...dialog.querySelectorAll("button")].some((el) => el.textContent === "Search everything"),
+    "not narrowed",
+  );
   await act(async () => clear.click());
   assert.equal(document.querySelector<HTMLInputElement>(".search-dialog input")!.value, "", "the words are gone");
   useApp.setState({ dialog: null });
@@ -483,10 +486,14 @@ test("⌘K with nothing found says what was asked and searched, and offers to cl
 test("⌘K narrowed to one kind says so when empty, and Search everything widens it", async () => {
   searchAnswer = { matches: [] };
   const dialog = await openSearch("zzzqq");
-  const chip = [...dialog.querySelectorAll('[role="group"] button')].find((el) => el.textContent === "Rooms")!;
+  const chip = [...dialog.querySelectorAll<HTMLElement>('[role="group"] button')].find(
+    (el) => el.textContent === "Rooms",
+  )!;
   await act(async () => chip.click());
   assert.ok(dialog.textContent!.includes("Only rooms were searched."));
-  const widen = [...dialog.querySelectorAll("button")].find((el) => el.textContent === "Search everything")!;
+  const widen = [...dialog.querySelectorAll<HTMLElement>("button")].find(
+    (el) => el.textContent === "Search everything",
+  )!;
   assert.ok(widen, "Search everything");
   await act(async () => widen.click());
   const all = [...dialog.querySelectorAll('[role="group"] button')].find((el) => el.textContent === "All")!;

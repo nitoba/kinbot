@@ -188,17 +188,17 @@ export function ChatSwitcher({
                   No chats match “{query.trim()}”.
                 </p>
               ) : (
-              <div className="kin-sheet-invite">
-                <span className="kin-sheet-invite-icon" aria-hidden="true">
-                  <MessagesSquare size={20} />
-                </span>
-                <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
-                <p className="text-[13px] leading-5 text-muted">
-                  Start a new chat for each topic. {bot.name} remembers you in all of them, and you can come back to
-                  Main anytime.
-                </p>
-                {newChat("h-10 text-[14px] font-semibold")}
-              </div>
+                <div className="kin-sheet-invite">
+                  <span className="kin-sheet-invite-icon" aria-hidden="true">
+                    <MessagesSquare size={20} />
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
+                  <p className="text-[13px] leading-5 text-muted">
+                    Start a new chat for each topic. {bot.name} remembers you in all of them, and you can come back to
+                    Main anytime.
+                  </p>
+                  {newChat("h-10 text-[14px] font-semibold")}
+                </div>
               )
             }
           />

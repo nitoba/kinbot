@@ -128,3 +128,20 @@
     translate: none;
   }
 }
+
+/* ---- Routines: the open routine's border follows its bot's colour, and day chips press in. ---- */
+.kin-routine-row {
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.kin-day {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.kin-day:active {
+  scale: 0.94;
+}

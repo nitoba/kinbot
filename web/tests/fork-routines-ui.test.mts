@@ -481,7 +481,11 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
   await render();
   assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM.*Tomorrow 7:30 AM/);
   assert.match(listRow("trip").textContent, /Once · Dec 7 8:30 AM.*Tomorrow 8:30 AM/);
-  assert.match(host.textContent, /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  // fork: round 6a keeps the page's note out of the list: it is a hint beside the page's summary.
+  assert.match(
+    host.querySelector("[data-zone]").getAttribute("aria-label"),
+    /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/,
+  );
   await pick("brief");
   assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
@@ -493,6 +497,7 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
   await act(async () => onItem({ tasks, timeZone: "UTC" }));
   await render();
   assert.doesNotMatch(host.textContent, /Times are in/);
+  assert.ok(!host.querySelector("[data-zone]"), "and the hint goes");
   assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM/);
 });
 
@@ -952,12 +957,13 @@ test("a new routine asks which bot, and a blank one can't be created", async () 
 test("deleting asks first, then asks T3", async () => {
   await render();
   await pick("brief");
-  await click(byText("Delete", editor()));
+  // fork: the trash is icon-only now, named for a screen reader.
+  await click(editor().querySelector('button[aria-label="Delete routine"]'));
   assert.match(editor().textContent, /Delete this routine\?/);
   assert.equal(calledWith("scheduledTasks.delete").length, 0);
   await click(byText("Keep it", editor()));
   assert.equal(calledWith("scheduledTasks.delete").length, 0);
-  await click(byText("Delete", editor()));
+  await click(editor().querySelector('button[aria-label="Delete routine"]'));
   await click(byText("Delete routine", editor()));
   assert.deepEqual(
     calledWith("scheduledTasks.delete").map((call) => call.payload),
@@ -1092,4 +1098,65 @@ test("until T3 has answered, an empty list is loading, not an invitation", async
   useApp.setState({ tasksLoaded: true });
   await render();
   assert.match(host.textContent, /Let your bots work on a schedule/);
+});
+
+// ---- round 6a (frames kDhqZ, xLhVN) ----
+test("the routine open in the editor is marked in its bot's colour; a failed one stays red", async () => {
+  await render();
+  await pick("brief");
+  assert.ok(listRow("brief").className.includes("border-bot"), "the open routine");
+  assert.ok(!listRow("sweep").className.includes("border-bot"), "the others are quiet");
+  assert.ok(listRow("brief").hasAttribute("data-selected"));
+  await pick("backups");
+  assert.ok(listRow("backups").className.includes("border-danger"), "a failure keeps its red border when open");
+  assert.ok(!listRow("brief").className.includes("border-bot"), "and the marker moved");
+});
+
+test("a row says how it repeats before its schedule text: a repeat, or a webhook", async () => {
+  await render();
+  const icon = (id: string) => listRow(id).querySelector('svg[role="img"]')?.getAttribute("aria-label");
+  assert.equal(icon("brief"), "Repeats");
+  assert.equal(icon("sweep"), "Repeats");
+  assert.equal(icon("papers"), "On an event");
+  const line = listRow("brief").querySelector("button .items-baseline")!;
+  assert.equal(line.firstElementChild!.getAttribute("aria-label"), "Repeats", "the icon comes before the text");
+});
+
+test("Daily shows the weekday chips, all on; turning a day off makes it weekly and saves those days", async () => {
+  await render();
+  await pick("sweep");
+  const days = () => [...editor().querySelectorAll<HTMLElement>('[role="group"][aria-label="Days"] button')];
+  assert.deepEqual(
+    days().map((chip) => chip.textContent),
+    ["M", "T", "W", "T", "F", "S", "S"],
+  );
+  assert.ok(
+    days().every((chip) => chip.getAttribute("aria-pressed") === "true"),
+    "every day: that is Daily",
+  );
+  await click(editor().querySelector('button[aria-label="Mon"]'));
+  const weekly = editor().querySelector('[role="radio"][aria-checked="true"]');
+  assert.equal(weekly.textContent, "Weekly", "a day off makes it weekly");
+  assert.equal(editor().querySelector('button[aria-label="Mon"]').getAttribute("aria-pressed"), "false");
+  assert.equal(editor().querySelector('button[aria-label="Tue"]').getAttribute("aria-pressed"), "true");
+  await click(byText("Save routine", editor()));
+  assert.deepEqual(calledWith("scheduledTasks.upsert")[0].payload.schedule, {
+    type: "fixed_time",
+    timeOfDay: "16:00",
+    weekdays: [0, 2, 3, 4, 5, 6],
+  });
+});
+
+test("the time field has its clock, the footer has an icon-only trash and Save with a check, and there is no Access field", async () => {
+  await render();
+  await pick("brief");
+  const time = editor().querySelector('input[type="time"]');
+  assert.ok(time.parentElement.querySelector("svg.lucide-clock"), "the clock icon sits in the field");
+  const trash = editor().querySelector('footer button[aria-label="Delete routine"]');
+  assert.ok(trash && trash.textContent.trim() === "", "the trash is icon-only and named");
+  assert.ok(trash.querySelector("svg.lucide-trash-2"));
+  await click(editor().querySelector('input[type="time"]'));
+  const save = byText("Save routine", editor());
+  assert.ok(save.querySelector("svg.lucide-check"), "Save carries the check");
+  assert.ok(!/Access/.test(editor().textContent), "routines have no access setting of their own: the bot's governs");
 });

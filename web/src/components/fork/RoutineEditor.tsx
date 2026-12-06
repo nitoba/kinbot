@@ -2,7 +2,7 @@
 // one: Setup (what it does and when) and History, "Run now" in the header, delete, Cancel and Save in the footer. The
 // banner above Setup is the routine's state: what failed, what it waits for, that it is paused or running.
 import { clsx } from "clsx";
-import { ArrowLeft, Play } from "lucide-react";
+import { ArrowLeft, Check, Play, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import {
@@ -353,9 +353,11 @@ export function RoutineEditor({
               type="button"
               onClick={() => setConfirmDelete(true)}
               disabled={locked}
-              className="h-9 rounded-lg border border-line px-3 text-[13px] text-danger-text hover:bg-hover disabled:opacity-50"
+              aria-label="Delete routine"
+              title="Delete routine"
+              className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-hover hover:text-danger-text disabled:opacity-50"
             >
-              Delete
+              <Trash2 size={15} aria-hidden="true" />
             </button>
           )}
           {task && confirmDelete && (
@@ -399,8 +401,9 @@ export function RoutineEditor({
                 type="button"
                 onClick={save}
                 disabled={locked || (!!task && !dirty)}
-                className="h-9 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
               >
+                {pending !== "save" && <Check size={14} strokeWidth={2.6} aria-hidden="true" />}
                 {pending === "save" ? "Saving…" : task ? "Save routine" : "Create routine"}
               </button>
             </>

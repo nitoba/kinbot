@@ -13,6 +13,7 @@ import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
 import { RoutinesFirstTime } from "./RoutinesFirstTime";
 import { Skeleton } from "./Shimmer";
+import { ZoneHint } from "./ZoneHint";
 import { useRoutines } from "./useRoutines";
 
 type Selection =
@@ -163,7 +164,10 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         )}
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-[20px] leading-6 font-semibold">Routines</h1>
-          <p className="truncate text-[12.5px] text-muted">{summaryText(views, now)}</p>
+          <p className="flex items-center gap-1 text-[12.5px] text-muted">
+            <span className="truncate">{summaryText(views, now)}</span>
+            {zoneNote && <ZoneHint note={`Times are in ${zoneNote}, the T3 server's time zone.`} />}
+          </p>
         </div>
         {!empty && !(narrow && editing) && (
           <button
@@ -197,11 +201,6 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         <div className="flex min-h-0 flex-1">
           {(!narrow || !editing) && !empty && (
             <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
-              {zoneNote && (
-                <p className="px-1.5 pb-2 text-[12px] text-muted">
-                  Times are in {zoneNote}, the T3 server's time zone.
-                </p>
-              )}
               <RoutineList
                 groups={groups}
                 selectedId={view?.id ?? null}

@@ -62,6 +62,8 @@ export type RoutineDraft = {
 };
 
 export const DEFAULT_DAYS = [1, 2, 3, 4, 5];
+/** Every day of the week, Sunday = 0: what Daily means. */
+export const WEEK_ALL: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 
 /** "7:30" as a time field holds it: "07:30". */
 const padTime = (timeOfDay: string) =>

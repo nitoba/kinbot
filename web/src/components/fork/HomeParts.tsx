@@ -6,7 +6,6 @@ import {
   CircleCheck,
   Clock,
   Hand,
-  Info,
   MessagesSquare,
   Plus,
   Sparkles,
@@ -32,6 +31,7 @@ import { faceStatusOf } from "../../lib/fork/faceBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
 import { StatusFace } from "./StatusFace";
+import { ZoneHint } from "./ZoneHint";
 
 /**
  * A bot's face. The badge says what the bot is doing: working "…", waiting for you (the amber hand), asleep, failed.
@@ -255,22 +255,6 @@ const ROUTINE_ICON: Record<RoutineStatus, { icon: LucideIcon; className: string;
   next: { icon: Clock, className: "text-success-text", label: "Next" },
   later: { icon: Clock, className: "text-muted", label: "Later" },
 };
-
-/** The time zone's note, out of the card's body: a tooltip on an info mark (the Routines page names it too). */
-function ZoneHint({ note }: { note: string }) {
-  return (
-    <span
-      data-zone
-      role="img"
-      tabIndex={0}
-      title={note}
-      aria-label={note}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-text-subtle hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
-    >
-      <Info size={14} aria-hidden="true" />
-    </span>
-  );
-}
 
 export function TodaysRoutines({
   title,

@@ -325,8 +325,7 @@ export function RoutineEditor({
               bot={bot}
               choices={task && !deleted ? null : bots}
               onBot={(next) => {
-                const chosen = bots.find((b) => b.slug === next);
-                if (!chosen) return;
+                if (!bots.some((b) => b.slug === next)) return;
                 setSlug(next);
                 setChosen(next);
                 setDraft({ ...draft, botSlug: next });

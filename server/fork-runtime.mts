@@ -63,6 +63,9 @@ export function runtimeArgs(name: RuntimeName): string[] {
   return name === "bun" ? ["--no-env-file"] : [];
 }
 
+/** The flag that loads a module before the entry file: Node calls it `--import`, Bun `--preload`. */
+export const preloadFlag = (name: RuntimeName): string => (name === "bun" ? "--preload" : "--import");
+
 const binaryNames = (name: RuntimeName, platform: NodeJS.Platform) =>
   platform === "win32" ? [`${name}.exe`, name] : [name, `${name}.exe`];
 

@@ -11,6 +11,7 @@ import type { Readable } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 import { startFakeT3 } from '../scripts/fixture-t3.mts';
 import { tokenForBot } from './bot-token.mts';
+import { currentRuntime, preloadFlag } from './fork-runtime.mts'; // fork
 
 const TOKEN = 'fake-gateway-executor-token';
 const PASSWORD = 'fake-gateway-password';
@@ -66,7 +67,7 @@ async function gateway(t: TestContext, executorEnv: Record<string, string> = {},
     }
     return original(input, init);
   };`);
-  child = spawn(process.execPath, ['--import', pathToFileURL(networkGuard).href, fileURLToPath(new URL('./gateway.mts', import.meta.url))], {
+  child = spawn(process.execPath, [preloadFlag(currentRuntime()) /* fork: --import on Node, --preload on Bun */, pathToFileURL(networkGuard).href, fileURLToPath(new URL('./gateway.mts', import.meta.url))], {
     env: { PATH: path.dirname(process.execPath), HOME: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'), HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: botsRoot,
       T3_URL: `http://127.0.0.1:${fakeT3.port}`, T3_TOKEN: 'fixture-t3-token', BOT_MCP_TOKEN: 'fixture-bot-token', BOT_PASSWORD: PASSWORD,
       VAULT_FILE: path.join(root, 'vault.enc'), VAULT_KEY_FILE: path.join(root, 'vault-key'), T3_SECRETS_DIR: path.join(root, 'secrets'), ...executorEnv },

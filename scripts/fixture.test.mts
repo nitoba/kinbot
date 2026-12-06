@@ -47,7 +47,7 @@ test('the landing page is served by itself and shares nothing with the app', { t
       assert.equal(response.status, 200);
       assert.match(response.headers.get('content-type')!, /text\/html/);
       const html = await response.text();
-      assert.match(html, /<title>Threebot:/);
+      assert.match(html, /<title>Kinbot:/); // fork: the landing says Kinbot
       assert.doesNotMatch(html, /\/assets\//, 'public page must not load the app bundle');
     }
     // The page's own pictures and font are public too; nothing else under the path is.
@@ -1037,7 +1037,7 @@ test('linked machines: discovered from T3, remote threads read and messaged in t
     while (Date.now() < end) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 250)); }
     assert.fail(`timed out waiting for ${what}\n${fixture.logs}`);
   };
-  const alphaMessages = async () => (await bounded(rpc!.call('orchestration.getThreadProjection', { threadId: 'thread-alpha' }))).turnItems.filter((item: Json) => item.type === 'user_message' && item.text.startsWith('From Threebot:')).map((item: Json) => item.text);
+  const alphaMessages = async () => (await bounded(rpc!.call('orchestration.getThreadProjection', { threadId: 'thread-alpha' }))).turnItems.filter((item: Json) => item.type === 'user_message' && item.text.startsWith('From Kinbot:')).map((item: Json) => item.text); // fork
   try {
     rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fixture.t3Port}`, token: 'fixture-only' }); await bounded(rpc.connect());
     // Discovery through the local T3, no routes file: this machine first, the linked one with its versions.
@@ -1069,14 +1069,14 @@ test('linked machines: discovered from T3, remote threads read and messaged in t
     links[0].status = 'unreachable';
     await until('the offline alert', async () => (await alphaMessages()).length === 1);
     const [alert] = await alphaMessages();
-    assert.match(alert, /^From Threebot: Fixture laptop went to sleep with this thread running:\n- \[Remote sample work\]\(t3-thread:\/\/v2\/fixture-peer\/remote-1\)/);
+    assert.match(alert, /^From Kinbot: Fixture laptop went to sleep with this thread running:\n- \[Remote sample work\]\(t3-thread:\/\/v2\/fixture-peer\/remote-1\)/); // fork
     const away = await fixture.request('/api/machines/fixture-peer/threads/remote-1');
     assert.equal(away.status, 503); assert.match(away.body.error, /Fixture laptop isn't reachable right now \(it's asleep\)/);
     await new Promise((resolve) => setTimeout(resolve, 3000));
     assert.equal((await alphaMessages()).length, 1, 'no repeat while it stays away');
     links[0].status = 'reachable';
     await until('the back-online message', async () => (await alphaMessages()).length === 2);
-    assert.match((await alphaMessages())[1], /^From Threebot: Fixture laptop is back online/);
+    assert.match((await alphaMessages())[1], /^From Kinbot: Fixture laptop is back online/); // fork
     // Pairing swaps a code for a direct route: live T3 traffic and files then go straight to that machine.
     assert.equal((await fixture.request('/api/machines/fixture-peer/pair', 'POST', { code: 'WRONG' })).status, 502);
     assert.equal((await fixture.request('/api/machines/fixture-peer/pair', 'POST', { code: FIXTURE_PAIRING_CODE })).status, 200);

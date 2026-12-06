@@ -3,6 +3,8 @@
 shared/access-level.mts text eol=lf
 shared/bot-chat.mts text eol=lf
 shared/brand.mts text eol=lf
+shared/brand-rewrite.mts text eol=lf
+web/plugins/fork-*.ts text eol=lf
 tools/** text eol=lf
 web/src/components/fork/** text eol=lf
 web/src/lib/fork/** text eol=lf

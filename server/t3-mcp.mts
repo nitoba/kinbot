@@ -7,6 +7,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 export type McpFetch = (url: string, init: RequestInit) => Promise<Response>;
 type Credential = { accessToken: string; expiresAt: number };
@@ -40,7 +41,7 @@ export function createT3Mcp({ baseUrl, token, file, fetcher = fetch, now = Date.
   }
 
   async function signIn(): Promise<Credential> {
-    const client = await postJson("/oauth/mcp/register", { client_name: "Threebot", redirect_uris: [REDIRECT] });
+    const client = await postJson("/oauth/mcp/register", { client_name: PRODUCT_NAME, redirect_uris: [REDIRECT] }); // fork
     const verifier = randomBytes(32).toString("base64url");
     const authorization = {
       response_type: "code", client_id: client.client_id, redirect_uri: REDIRECT, state: randomBytes(12).toString("hex"),

@@ -371,7 +371,7 @@ let updating: { version: string; startedAt: number } | null = null;
  */
 async function startSelfUpdate({ target, onExit }: { target?: string; onExit?: (version: string, code: number | null) => void } = {}) {
   if (!selfUpdating) {
-    throw Object.assign(new Error("This copy can't update itself. Install Threebot with the installer and run it as a service, or update it with `git pull` and `bun run setup`."), { status: 409 });
+    throw Object.assign(new Error(`This copy can't update itself. Install ${PRODUCT_NAME} with the installer and run it as a service, or update it with \`git pull\` and \`bun run setup\`.`), { status: 409 }); // fork
   }
   const { updateAvailable, latest, error } = target ? { updateAvailable: true, latest: { version: target } } : await checkUpdates({ force: true });
   if (error) throw Object.assign(new Error(error), { status: 502 });
@@ -658,7 +658,7 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
     return parsed as SavedSettings;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`Threebot couldn't read ${settingsPath}, so it won't save over it. Fix or remove that file, then try again.`, { cause: error });
+    throw new Error(`${PRODUCT_NAME} couldn't read ${settingsPath}, so it won't save over it. Fix or remove that file, then try again.`, { cause: error }); // fork
   }
 }
 // Settings → Beta: decide the Projects board's default once, before anything reads the settings.
@@ -719,7 +719,7 @@ async function syncProfileGatewaysNow() {
   let profiles: ReturnType<typeof readProfileList> = [];
   if ((await settingsOrDefaults()).beta.profiles) {
     try { profiles = readProfileList(); }
-    catch (error) { console.error("Could not read Threebot profiles:", error); }
+    catch (error) { console.error(`Could not read ${PRODUCT_NAME} profiles:`, error); } // fork
   } else if (!managedProfiles) return;
   if (managedProfiles) managedProfiles.sync(profiles);
   else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir });
@@ -2253,7 +2253,7 @@ function stopGateway() {
 for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, stopGateway);
 if (!secondaryProfile && process.platform !== "win32") {
   process.on("SIGHUP", () => {
-    syncProfileGateways().catch((error) => console.error("Could not reload Threebot profiles:", error));
+    syncProfileGateways().catch((error) => console.error(`Could not reload ${PRODUCT_NAME} profiles:`, error)); // fork
   });
 }
 onProfileDisconnect = stopGateway;
@@ -2268,7 +2268,7 @@ if (!secondaryProfile) {
 }
 const onListening = () => {
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
-  syncProfileGateways().catch((error) => console.error("Could not start Threebot profiles:", error));
+  syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {

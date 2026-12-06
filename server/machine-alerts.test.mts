@@ -43,7 +43,7 @@ test("one message per outage to each Bot with work there, and one when the machi
     await alerts.observe([here, machine("asleep")], work);
     assert.equal(posts.length, 1);
     assert.equal(posts[0].thread, "main-coder");
-    assert.match(posts[0].text, /^From Threebot: Air M5 went to sleep with these threads running:/);
+    assert.match(posts[0].text, /^From Kinbot: Air M5 went to sleep with these threads running:/);
     assert.match(posts[0].text, /- \[Fix login\]\(t3-thread:\/\/v2\/m5\/t1\)\n- \[Docs\]\(t3-thread:\/\/v2\/m5\/t2\)/);
     // No spam while it stays away, even across a gateway restart.
     const restarted = createOutageAlerts({ file, post: async (thread, text) => { posts.push({ thread, text }); } });
@@ -51,7 +51,7 @@ test("one message per outage to each Bot with work there, and one when the machi
     assert.equal(posts.length, 1);
     assert.equal(looked, 1);
     await restarted.observe([here, machine("online")], work);
-    assert.deepEqual(posts.slice(1), [{ thread: "main-coder", text: "From Threebot: Air M5 is back online. The threads that were running there can carry on." }]);
+    assert.deepEqual(posts.slice(1), [{ thread: "main-coder", text: "From Kinbot: Air M5 is back online. The threads that were running there can carry on." }]);
     await restarted.observe([here, machine("online")], work);
     assert.equal(posts.length, 2);
   } finally { await rm(root, { recursive: true }); }

@@ -95,7 +95,7 @@ test("Where coding work runs: the setting tells Bots where to start coding work,
   assert.match(global, /`delegate_task` with `target.environmentId` "m5-env"/);
   assert.match(global, /When Air M5 isn't reachable, use this machine/);
   assert.match(global, /replaces any note in your memory/);
-  assert.match(global, /Roka manages in Threebot/);
+  assert.match(global, /Roka manages in Kinbot/); // fork
   // A Bot's own choice wins over the global one.
   const own = renderAgentsMd({ bot: { ...bot, codingWork: { preferred: local, fallback: null } }, settings: { codingWork: { preferred: m5, fallback: local } }, botsRoot: "/bots" });
   assert.doesNotMatch(own, /Where coding work runs/);

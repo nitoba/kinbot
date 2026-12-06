@@ -18,7 +18,7 @@ BIN_DIR="${THREEBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 BASE_URL="${THREEBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'threebot install: %s\n' "$*" >&2; exit 1; }
+die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; } # fork
 
 fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"

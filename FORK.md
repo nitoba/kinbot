@@ -158,12 +158,22 @@ Settings is a page ("07 · Settings" in docs/design), in place of Threebot's mod
 - **Left out because nothing backs it:** the model line "fast and cheap" (no provider describes a model that way), a section (move a bot in the sidebar or on the Bot map), Threebot's starter templates (the role chips replace them), and describing a face to a model: that runs in the bot's own chat, so it needs the bot to exist ("Draw a new object" in its avatar editor). "Draw a custom face" opens the avatar editor with objects, a picture upload, a colour of your own and the faces other bots drew. "Import a bot file" (`.threebot.json`) moved to the footer.
 - Fixture: `node scripts/fixture.mts --scenario basic` (after `bun run --cwd web build`), then Ctrl/⌘+N. `--scenario home-first-time` has no bots (Home's first-time card and the first bot, which becomes the main bot), `--scenario adopt` has projects for "Use an existing T3 project". The fixture's T3 never starts a new bot's conversation, so creating one ends with the "T3 didn't start its conversation" toast.
 
+## Branding: what says Kinbot
+
+Only what people see says Kinbot; internal names stay Threebot's (`THREEBOT_HOME`, `threebot.*` storage keys, `.threebot.json`, `threebot-bot-v1`, file names, URLs of the upstream repo, MCP and bridge names, the managed blocks a Bot's memory holds).
+
+- **Web (built):** `web/plugins/fork-brand.ts` is a Vite plugin (first in `vite.config.ts`, in `serve` and `build`). It parses each file under `web/src` and rewrites `Threebot` to Kinbot in string literals, template parts and JSX text, and `threebot update` (a command, or `threebot:` leading a message) to `kinbot`. It never touches imports, object keys, comparisons and lookups (`=== "Threebot"`, `.includes`, `.get`), identifiers, or `className`, `id`, `href`, `data-*` attributes. After the build it applies the same text rule to the landing pages copied from `public/welcome`. The rules are in `shared/brand-rewrite.mts`; a sync that brings a new visible "Threebot" into `web/src` needs no edit.
+- **Gateway, CLI and installers (not built):** these run from source, so they say `${PRODUCT_NAME}` / `${CLI_NAME}` from `shared/brand.mts`, each line marked `// fork`. `server/cli.mjs` and `server/gateway.mjs` run on a Node too old to import it, so they carry the literal `kinbot`.
+- **Left as Threebot, on purpose** (`LEFT_ALONE` in `web/tests/fork-brand.test.mts`, each with its reason): text only a Bot reads (`bot-template.mts`, `chat-permissions.mts`, `projects-mcp.mts`, the Bot tools' description in `gateway.mts`), the Windows shortcut's file name, the user agent sent to other sites, fixture data, and the rule file itself. The native wrappers (`windows/`, `macos/`) and their READMEs are separate packages that ship under their own names.
+- **The guard** is `web/tests/fork-brand.test.mts`: the web sources rewrite to nothing visible and change nothing else (counted per file), the gateway/scripts/shared sources hold no visible "Threebot" outside `LEFT_ALONE`, and the built bundle and landing pages (`web/dist`, from `bun run setup`) hold none at all, which also catches one the plugin deliberately skips. When it fails after a sync, use `PRODUCT_NAME` / `CLI_NAME` for a gateway string, or (rarely) add the string to `LEFT_ALONE`.
+- The landing pages under `/welcome` are Threebot's marketing site: the text says Kinbot, but the screenshots, the install command and the release lookup still point at the upstream repo until Kinbot has its own.
+
 ## Rules that keep syncs cheap
 
 - New UI goes in new files: `web/src/components/fork/`, `web/src/lib/fork/`, `web/src/fork.css`.
 - New server code goes in `server/fork-*.mts`.
 - Changes to Threebot's files stay small (an import, a route, one call) and carry a `// fork:` comment.
-- Internal names stay Threebot's (`THREEBOT_HOME`, package names, file names). Only what people see says Kinbot.
+- Internal names stay Threebot's (`THREEBOT_HOME`, package names, file names). Only what people see says Kinbot (see "Branding": the web build rewrites it, the gateway uses `PRODUCT_NAME`).
 - Commits follow Conventional Commits and stay atomic.
 
 ## @conversation chips (web)

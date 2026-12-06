@@ -7,6 +7,7 @@
 // An older T3 without links leaves only the direct routes, as before.
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 export type MachineStatus = "online" | "asleep" | "unreachable" | "expired";
 export type MachineRoute = "local" | "direct" | "linked" | "none";
@@ -150,7 +151,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
     const { links } = await list({ maxAge: 0 });
     const candidates = explicitUrl ? [explicitUrl] : links.find((link) => link.environmentId === environmentId)?.urls ?? [];
     const origins = [...new Set(candidates.map(safeOrigin).filter((origin): origin is string => Boolean(origin)))];
-    if (!origins.length) throw failure("Threebot doesn't know a secure address for this machine. Enter its HTTPS address.");
+    if (!origins.length) throw failure(`${PRODUCT_NAME} doesn't know a secure address for this machine. Enter its HTTPS address.`); // fork
     let lastError = "The machine didn't answer.";
     for (const origin of origins) {
       const descriptor: Descriptor | null = await get(origin + "/.well-known/t3/environment", 8000);
@@ -159,7 +160,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
         headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({
           grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: pairing,
           subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap", requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-          client_label: "Threebot", client_device_type: "bot",
+          client_label: PRODUCT_NAME, client_device_type: "bot", // fork
         }) }).catch(() => null);
       const issued = response?.ok ? await response.json().catch(() => null) : null;
       if (typeof issued?.access_token !== "string" || !issued.access_token || /[\r\n]/.test(issued.access_token)) {

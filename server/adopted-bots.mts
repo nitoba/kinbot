@@ -10,6 +10,7 @@
 // `.botapp/adopted.json` lists the adopted folders, so discovery finds Bots outside BOTS_ROOT. Each entry
 // remembers what adoption added, so "Turn back into a plain project" can take exactly that away again.
 import { execFile } from "node:child_process";
+import { binary } from "./fork-binaries.mts"; // fork
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
@@ -99,9 +100,15 @@ export function within(parent: string, child: string) {
 // ---------- git ----------
 
 export type Git = (cwd: string, args: string[]) => Promise<string>;
+/**
+ * fork: the project is the bot's to write, `.git/config` included, and `~/.gitconfig` too: nothing in them may make git
+ * start a program here (`core.fsmonitor` runs on `ls-files`), outside the bot's sandbox.
+ */
+const SAFE_GIT_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never"];
+const SAFE_GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 /** Runs the machine's git. Errors carry git's exit code, or ENOENT when git isn't installed. */
 export const runGit: Git = (cwd, args) => new Promise((resolve, reject) => {
-  execFile("git", ["-C", cwd, ...args], { timeout: 15_000, maxBuffer: 8 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout) => error ? reject(error) : resolve(stdout));
+  execFile(binary("git"), [...SAFE_GIT_CONFIG, "-C", cwd, ...args], { timeout: 15_000, maxBuffer: 8 << 20, env: { ...process.env, ...SAFE_GIT_ENV } }, (error, stdout) => error ? reject(error) : resolve(stdout)); // fork: SAFE_GIT_*, binary
 });
 
 /** `dir`'s path inside the git repo around it. Null when `dir` isn't in a git repo. */

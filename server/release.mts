@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { updaterCommand } from "./fork-updater.mts"; // fork
+import { binary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // fork: Kinbot releases come from its own repository, never Threebot's.
@@ -200,13 +201,13 @@ export async function installRelease(release: Pick<Release, "version" | "archive
   try {
     const file = path.join(staging, assetName(release.version));
     await fs.writeFile(file, archive);
-    await run("tar", ["-xzf", file, "-C", staging, "--strip-components=1"]);
+    await run(binary("tar"), ["-xzf", file, "-C", staging, "--strip-components=1"]); // fork: binary
     await fs.rm(file);
     const unpacked = currentVersion(staging);
     if (unpacked !== release.version) throw new Error(`The archive holds version ${unpacked}, not ${release.version}`);
     log("Installing server dependencies");
     // fork: Bun installs the server dependencies from server/bun.lock.
-    await run(bun, ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") });
+    await run(binary(bun), ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") }); // fork: binary
     await fs.writeFile(path.join(staging, ".install-complete"), new Date().toISOString() + "\n");
     await fs.rm(target, { recursive: true, force: true });
     await fs.rename(staging, target);

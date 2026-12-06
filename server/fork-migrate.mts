@@ -20,6 +20,7 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
 import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
 import { run } from "./release.mts";
+import { binary, mayRun } from "./fork-binaries.mts";
 import { loadLaunchAgent, startLaunchdJob } from "./fork-launchd.mts";
 import {
   installService,
@@ -231,6 +232,8 @@ export async function gatewayListening(
 export function findBun(): BunFound | null {
   try {
     const bin = stableRuntime("bun");
+    // A bun a bot planted on PATH would run here, then become the service's runtime.
+    if (!mayRun(bin)) return null;
     const version = execFileSync(bin, ["--version"], {
       encoding: "utf8",
       timeout: 5000,
@@ -431,7 +434,7 @@ export async function reloadService(
   const platform = options.platform ?? process.platform;
   const exec = options.exec ?? run;
   if (platform === "darwin") return loadLaunchAgent({ label: spec.label, file: serviceFile(spec, platform)!, exec });
-  if (platform === "linux") await exec("systemctl", ["--user", "daemon-reload"]);
+  if (platform === "linux") await exec(binary("systemctl"), ["--user", "daemon-reload"]);
   await restartService(spec, { platform, exec });
 }
 

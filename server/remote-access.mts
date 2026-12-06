@@ -6,13 +6,14 @@
 // Choices persist in access.json and are applied again when the gateway starts.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual, type BinaryLike } from "node:crypto";
 import { spawn, type SpawnOptionsWithStdioTuple, type StdioNull, type StdioPipe } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { binary, findBinary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
 
 // scrypt's overloads leave promisify without a result type; this is the three-argument form used here.
 const scrypt = promisify(scryptCb) as (password: BinaryLike, salt: BinaryLike, keylen: number) => Promise<Buffer>;
@@ -80,7 +81,7 @@ export function findOnPath(name: string, pathEnv: string = process.env.PATH ?? "
   return null;
 }
 export function findTailscale(env: NodeJS.ProcessEnv = process.env): string | null {
-  return env.TAILSCALE_PATH || findOnPath("tailscale", env.PATH) || (process.platform === "darwin" && exists(TAILSCALE_APP) ? TAILSCALE_APP : null);
+  return env.TAILSCALE_PATH || findBinary("tailscale", { pathEnv: env.PATH }) || (process.platform === "darwin" && exists(TAILSCALE_APP) ? TAILSCALE_APP : null); // fork: findBinary
 }
 
 /** The fields of `tailscale status --json` this file reads. */
@@ -172,15 +173,17 @@ export interface TailscaleControl {
   unserve(httpsPort: number): Promise<unknown>;
 }
 
-export function createTailscale({ bin = findTailscale(), exec = run }: { bin?: string | null; exec?: typeof run } = {}) {
+export function createTailscale({ bin: given, exec = run }: { bin?: string | null; exec?: typeof run } = {}) {
+  // fork: looked up for each call, so one found before bots were isolated isn't run after
+  const which = () => (given === undefined ? findTailscale() : given);
   // The macOS app's binary only acts as the CLI when SHLVL says a shell started it; services have none.
   const env = { ...process.env, SHLVL: process.env.SHLVL || "1" };
   // Only status() checks for a missing binary; elsewhere spawn rejects, as it always has.
-  const ts = (args: string[], timeout = 10000) => exec(bin as string, args, { timeout, env });
+  const ts = (args: string[], timeout = 10000) => exec(which() as string, args, { timeout, env });
   return {
-    bin,
+    get bin() { return which(); },
     async status(): Promise<TailscaleStatus> {
-      if (!bin) return { installed: false };
+      if (!which()) return { installed: false };
       try { return { installed: true, ...parseTailscaleStatus(await ts(["status", "--json"], 5000)) }; }
       catch (error) {
         // `status --json` exits non-zero while logged out; it still prints the state.
@@ -207,13 +210,33 @@ export const CLOUDFLARED_ASSETS: Record<string, { url: string; sha256: string; a
   "linux-arm64": { url: `${CF}/cloudflared-linux-arm64`, sha256: "2b7203b4fb0ba28a0c1e12f8855ce2c25f76d266a8d5edafac5540b6812acff6", archive: "binary" },
   "linux-x64": { url: `${CF}/cloudflared-linux-amd64`, sha256: "ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42", archive: "binary" },
 };
+// fork: in `bin/`, which the isolation wrapper makes read-only, not `tools/`, which bots write: the gateway runs it
+// outside the sandbox. An older copy left in `tools/` is never run.
 export const pinnedCloudflared = (home: string, platform: string = process.platform, arch: string = process.arch) =>
-  path.join(home, "tools", "cloudflared", CLOUDFLARED_VERSION, `${platform}-${arch}`, platform === "win32" ? "cloudflared.exe" : "cloudflared");
+  path.join(home, "bin", "tools", "cloudflared", CLOUDFLARED_VERSION, `${platform}-${arch}`, platform === "win32" ? "cloudflared.exe" : "cloudflared");
 
 export function findCloudflared(home: string, env: NodeJS.ProcessEnv = process.env): string | null {
   if (env.CLOUDFLARED_PATH) return env.CLOUDFLARED_PATH;
   const pinned = pinnedCloudflared(home);
-  return exists(pinned) ? pinned : findOnPath("cloudflared", env.PATH);
+  return exists(pinned) ? pinned : findBinary("cloudflared", { pathEnv: env.PATH }); // fork: findBinary
+}
+
+/**
+ * fork: the downloaded cloudflared must still be the file whose checksum was checked when it came in: the gateway runs it
+ * as the user, outside the sandbox. Checked before every start; anything else refuses to run. A cloudflared of the
+ * user's own (CLOUDFLARED_PATH, PATH) has no checksum to hold it to.
+ */
+export function checkCloudflared(home: string, bin: string, { platform = process.platform, arch = process.arch }: { platform?: string; arch?: string } = {}) {
+  const pinned = pinnedCloudflared(home, platform, arch);
+  if (bin !== pinned) return;
+  const asset = CLOUDFLARED_ASSETS[`${platform}-${arch}`];
+  let expected: string | undefined, actual: string | undefined;
+  try {
+    expected = asset?.archive === "binary" ? asset.sha256 : readFileSync(`${pinned}.sha256`, "utf8").trim();
+    actual = createHash("sha256").update(readFileSync(pinned)).digest("hex");
+  } catch {}
+  if (!expected || actual !== expected)
+    throw Object.assign(new Error(`${pinned} isn't the cloudflared ${PRODUCT_NAME} downloaded (its checksum changed), so it won't run. Delete it and turn the Cloudflare link on again to download it afresh.`), { status: 409 });
 }
 
 export async function installCloudflared(home: string, { fetchImpl = fetch, platform = process.platform, arch = process.arch }: { fetchImpl?: FetchBytes; platform?: string; arch?: string } = {}): Promise<string> {
@@ -229,8 +252,10 @@ export async function installCloudflared(home: string, { fetchImpl = fetch, plat
   if (asset.archive === "tgz") {
     const tgz = `${target}.tgz`;
     await fs.writeFile(tgz, bytes);
-    await run("tar", ["-xzf", tgz, "-C", path.dirname(target)]);
+    await run(binary("tar"), ["-xzf", tgz, "-C", path.dirname(target)]); // fork: binary
     await fs.rm(tgz);
+    // fork: the archive's checksum was checked; the binary's is kept for checkCloudflared
+    await fs.writeFile(`${target}.sha256`, createHash("sha256").update(await fs.readFile(target)).digest("hex") + "\n");
   } else {
     await fs.writeFile(target, bytes);
   }
@@ -371,6 +396,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     if (tunnel) return { url: tunnel.url };
     let bin = tunnelBin();
     if (!bin) bin = await installTunnelBin();
+    checkCloudflared(home, bin); // fork: never a cloudflared that changed since it was downloaded
     tunnelError = null;
     const started = await startTunnel({
       bin,

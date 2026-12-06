@@ -3,6 +3,7 @@ import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { promisify } from "node:util";
 import path from "node:path";
+import { binary } from "./fork-binaries.mts"; // fork
 
 const run = promisify(execFile);
 
@@ -43,7 +44,7 @@ export function createThreadLinkResolver({ cli = process.env.T3_CLI, home = proc
         const candidate = path.join(home, ".local/bin/t3");
         if (await access(candidate, constants.X_OK).then(() => true, () => false)) command = candidate;
       }
-      const { stdout } = await exec(command ?? "t3", ["environment", "list", "--json"], { timeout: 15000, maxBuffer: 1024 * 1024 });
+      const { stdout } = await exec(command ?? binary("t3") /* fork: never a t3 a bot planted on PATH */, ["environment", "list", "--json"], { timeout: 15000, maxBuffer: 1024 * 1024 });
       const parsed: unknown = JSON.parse(stdout);
       if (!Array.isArray(parsed)) throw new Error("T3 did not return its linked machines.");
       cached = parsed; expiresAt = Date.now() + 60000;

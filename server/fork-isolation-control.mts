@@ -1,8 +1,11 @@
 // fork: the switch behind Settings → Permissions → "Isolate bots from Kinbot's secrets" (docs/design/ISOLATION.md).
 // Turning it on writes the wrapper (fork-isolation.mts) and points T3's `claudeAgent` provider instance at it with
 // T3's own settings RPC, never by editing `~/.t3/userdata/settings.json`; turning it off puts the binary path back.
-//   GET /api/isolation                 -> { supported, reason?, enabled, active, wrapper, error }
-//   PUT /api/isolation { enabled }     -> the same, after the change; a failure answers it with `error` set (502)
+// While it is on, Kinbot's own API needs a signed-in session on every listener, loopback included (`requestAuthed`): a
+// bot's MCP servers and hooks run outside Claude's sandbox and reach the loopback. So turning it on needs a password.
+//   GET /api/isolation                 -> { supported, reason?, enabled, active, wrappers, error, passwordSet }
+//   PUT /api/isolation { enabled }     -> the same, after the change; a failure answers it with `error` set (502), and
+//                                         turning it on without a password is refused (409, code "needs-password")
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -78,6 +81,42 @@ export function isolationEnabled(threebotHome: string): boolean {
   } catch {
     return false;
   }
+}
+
+export const NEEDS_PASSWORD =
+  "Set a Kinbot password first, in Settings → Remote access → Password. While bots are isolated, Kinbot asks for it on this computer too, so a program a bot starts can't use Kinbot's API.";
+export const PASSWORD_KEEPS_ISOLATION =
+  "Turn off \"Isolate bots from Kinbot's secrets\" in Settings → Permissions before removing the password: while it's on, the password is what keeps bots out of Kinbot's API.";
+
+/** What `authed` knows about one request. The checks that cost something are functions, asked only when needed. */
+export type AuthFacts = {
+  /** "Isolate bots from Kinbot's secrets" is on. */
+  isolated: boolean;
+  /** The request came in on the Tailscale listener. */
+  tailnet: boolean;
+  tailnetUser: () => boolean;
+  /** Cloudflare Access is configured, and whether this request carries a valid Access token. */
+  hasAccess: boolean;
+  accessToken: () => Promise<boolean>;
+  passwordSet: () => Promise<boolean>;
+  /** The request carries a valid session cookie (one only the password, or the open setup, hands out). */
+  session: () => boolean;
+};
+
+/**
+ * Whether a request may use Kinbot's API. With isolation off this is Threebot's rule as it was. With it on, a bot's
+ * process on this computer must not get in: no open setup without a password, and on the Tailscale listener the
+ * `Tailscale-User-Login` header (which any local process can send) needs a session beside it.
+ */
+export async function requestAuthed(facts: AuthFacts): Promise<boolean> {
+  // Tailscale identity is the only way in on this port, and it counts nowhere else.
+  if (facts.tailnet)
+    return facts.tailnetUser() && (!facts.isolated || ((await facts.passwordSet()) && facts.session()));
+  if (facts.hasAccess && (await facts.accessToken())) return true;
+  if (await facts.passwordSet()) return facts.session();
+  // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup,
+  // never while bots are isolated.
+  return !facts.hasAccess && !facts.isolated;
 }
 
 const failure = (message: string) => Object.assign(new Error(message), { status: 502 });
@@ -298,18 +337,27 @@ export function createIsolationRoutes({
   readBody,
   requireJson,
   checkOrigin,
+  passwordSet,
+  freshSession,
 }: {
   isolation: Isolation;
-  send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
+  send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string | string[]>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
+  passwordSet: () => Promise<boolean>;
+  /**
+   * After the switch went on: signs everyone out and hands this browser a new session (its `set-cookie` header). While
+   * it was off a bot could read the session secret, and a session made with it must not outlive the switch.
+   */
+  freshSession: (req: IncomingMessage) => Promise<Record<string, string | string[]>>;
 }) {
   const noStore = { "cache-control": "no-store" };
+  const state = async () => ({ ...(await isolation.status()), passwordSet: await passwordSet() });
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname !== "/api/isolation") return false;
-      if (req.method === "GET") return (send(res, 200, await isolation.status(), noStore), true);
+      if (req.method === "GET") return (send(res, 200, await state(), noStore), true);
       if (req.method !== "PUT") return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
@@ -317,11 +365,13 @@ export function createIsolationRoutes({
       if (!body || typeof body !== "object" || typeof body.enabled !== "boolean") {
         return (send(res, 400, { error: "enabled must be true or false" }), true);
       }
+      if (body.enabled && !(await passwordSet())) {
+        return (send(res, 409, { ...(await state()), error: NEEDS_PASSWORD, code: "needs-password" }, noStore), true);
+      }
       const result = await (body.enabled ? isolation.enable() : isolation.disable());
-      return (
-        send(res, result.error ? 502 : 200, result.error ? { ...result, error: result.error } : result, noStore),
-        true
-      );
+      if (result.error) return (send(res, 502, { ...result, passwordSet: await passwordSet() }, noStore), true);
+      const session = body.enabled && result.enabled ? await freshSession(req) : {};
+      return (send(res, 200, { ...result, passwordSet: await passwordSet() }, { ...noStore, ...session }), true);
     },
   };
 }

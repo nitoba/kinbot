@@ -2,7 +2,7 @@
 // what the gateway found (not available here, on, T3 not using it, or why it didn't apply), so a failure is never silent.
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
-import { isolationNote, type IsolationStatus } from "../../lib/fork/isolation";
+import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/fork/isolation";
 import { getIsolation, setIsolation } from "../../lib/fork/isolationApi";
 import { SwitchSetting } from "./SettingRows";
 
@@ -42,7 +42,7 @@ export function IsolationSetting() {
         id="permissions.isolation"
         label="Isolate bots from Kinbot's secrets"
         checked={status?.enabled === true}
-        disabled={!status?.supported}
+        disabled={!status?.supported || needsPassword(status)}
         save={save}
       />
       <p

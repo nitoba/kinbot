@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isolationNote, type IsolationStatus } from "../src/lib/fork/isolation.ts";
+import { isolationNote, needsPassword, type IsolationStatus } from "../src/lib/fork/isolation.ts";
 import { buildOnce, entryChunk } from "./support.mts";
 
 const file = (path: string) => JSON.stringify(fileURLToPath(new URL(path, import.meta.url)));
@@ -52,6 +52,21 @@ test("the note says what each state means, and an error is never hidden behind i
   assert.equal(isolationNote(status({ enabled: true, active: true }), null).tone, "ok");
   assert.match(isolationNote(status({ enabled: true, active: false }), null).text, /isn't launching the sandbox/);
   assert.match(isolationNote(status({ enabled: true, active: null }), null).text, /isn't answering/);
+});
+
+test("without a password the switch can't go on, and the note says where the password is set", () => {
+  const note = isolationNote(status({ passwordSet: false }), null);
+  assert.equal(note.tone, "warn");
+  assert.match(note.text, /Settings → Remote access → Password/);
+  assert.equal(needsPassword(status({ passwordSet: false })), true);
+  assert.equal(needsPassword(status({ passwordSet: true })), false);
+  // One already on can always be turned off, and a machine that can't run it says that instead.
+  assert.equal(needsPassword(status({ enabled: true, passwordSet: false })), false);
+  assert.equal(needsPassword(status({ supported: false, passwordSet: false })), false);
+  assert.match(
+    isolationNote(status({ enabled: true, active: true, passwordSet: true }), null).text,
+    /asks for your password/,
+  );
 });
 
 test("turning it on sends PUT /api/isolation with the choice, and a failure rejects with the gateway's sentence", async () => {

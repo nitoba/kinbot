@@ -108,7 +108,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled } from "./fork-isolation-control.mts"; // fork
+import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -560,17 +560,22 @@ async function passwordMatches(password: string) {
   return remoteAccess.verify(password);
 }
 const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
+// fork: Threebot's rule, moved into `requestAuthed` (server/fork-isolation-control.mts), which closes the open setup and
+// the bare Tailscale header while bots are isolated.
 async function authed(req: IncomingMessage) {
-  // Tailscale identity is the only way in on this port, and it counts nowhere else.
-  if (onTailnet(req, exposure)) return tailnetUserAllowed(req, exposure);
   const jar = cookies(req);
-  if (verifyAccess) {
-    const accessToken = accessTokenFrom(req, jar);
-    if (accessToken && (await verifyAccess(accessToken))) return true;
-  }
-  if (await passwordRequired()) return validSession(jar[COOKIE]);
-  // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup.
-  return !verifyAccess;
+  return requestAuthed({
+    isolated: isolationEnabled(dataRoot),
+    tailnet: onTailnet(req, exposure),
+    tailnetUser: () => tailnetUserAllowed(req, exposure),
+    hasAccess: Boolean(verifyAccess),
+    accessToken: async () => {
+      const accessToken = accessTokenFrom(req, jar);
+      return Boolean(accessToken && verifyAccess && (await verifyAccess(accessToken)));
+    },
+    passwordSet: passwordRequired,
+    session: () => validSession(jar[COOKIE]),
+  });
 }
 
 // ---------- helpers ----------
@@ -1441,7 +1446,14 @@ const accessRoutes = createAccessRoutes({
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({ paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd });
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
-const isolationRoutes = createIsolationRoutes({ isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+const isolationRoutes = createIsolationRoutes({
+  isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
+  freshSession: async (req) => {
+    await rotateSessionSecret();
+    dropUpgraded();
+    return { "set-cookie": `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}` };
+  },
+});
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
   discussions: roomDiscussions,
@@ -1858,6 +1870,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/access" && req.method === "GET") return send(res, 200, await accessStatus());
     if (p === "/api/access/password" && req.method === "PUT") {
       const { password } = await readBody(req, 4096);
+      if ((password ?? null) === null && isolationEnabled(dataRoot)) return send(res, 409, { error: PASSWORD_KEEPS_ISOLATION, code: "isolation-on" }); // fork: the password keeps bots out of the API
       await remoteAccess.setPassword(password ?? null);
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSessionSecret();

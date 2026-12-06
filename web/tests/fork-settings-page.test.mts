@@ -680,6 +680,34 @@ test("the isolation switch is off and says why where the machine can't run the s
   assert.match($("[data-isolation]")!.textContent!, /Not available here\. The wrapper needs bubblewrap/);
 });
 
+test("the isolation switch can't be turned on without a password, and says where to set one", async () => {
+  const sent: unknown[] = [];
+  handle = async (req) => {
+    if (req.url !== "/api/isolation") return defaultHandler(req);
+    if (req.method === "PUT") sent.push(req.body);
+    return Response.json({
+      supported: true,
+      enabled: false,
+      active: false,
+      wrappers: [],
+      error: null,
+      passwordSet: false,
+    });
+  };
+  await open("permissions");
+  await settle();
+  const toggle = labeled<HTMLInputElement>("Isolate bots from Kinbot's secrets")!;
+  assert.equal(toggle.disabled, true);
+  assert.match(
+    $("[data-isolation]")!.textContent!,
+    /Needs a Kinbot password first\. Set one in Settings → Remote access → Password/,
+  );
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /needs a Kinbot password/);
+  await click(toggle);
+  await settle();
+  assert.equal(sent.length, 0, "a disabled switch sends nothing");
+});
+
 test("a failed select keeps the choice with Try again, and Try again saves it", async () => {
   await open("permissions");
   handle = async (req) =>

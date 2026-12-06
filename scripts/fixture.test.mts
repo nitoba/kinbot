@@ -202,6 +202,42 @@ test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s setti
   } finally { await fixture.close(); }
 });
 
+// fork: a bot's MCP server or hook runs outside Claude's sandbox and reaches the loopback, so while bots are isolated
+// Kinbot's API wants the password's session there too (docs/design/ISOLATION.md).
+test('with isolation on, the API on this computer needs a signed-in session, and the password stays while it is on', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const call = async (route: string, { method = 'GET', body, cookie }: { method?: string; body?: unknown; cookie?: string } = {}) => {
+      const response = await fetch(fixture.url + route, { method, signal: AbortSignal.timeout(5000),
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    };
+    // Off and no password: the open local setup, as before.
+    assert.equal((await call('/api/vault/export.csv')).status, 200);
+    const set = await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-1' } });
+    assert.equal(set.status, 200, set.body);
+    const cookie = set.cookie!;
+    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, JSON.stringify({ enabled: true }));
+    await fixture.restart();
+    // What a program a bot starts would send: no cookie, no Origin.
+    assert.equal((await call('/api/vault/export.csv')).status, 401);
+    assert.equal((await call('/api/isolation', { method: 'PUT', body: { enabled: false } })).status, 401);
+    assert.equal((await call('/api/vault/export.csv', { cookie })).status, 200);
+    // What the sign-in page needs still answers.
+    assert.equal((await call('/api/health')).status, 200);
+    assert.equal(JSON.parse((await call('/api/session')).body).authenticated, false);
+    const login = await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' } });
+    assert.equal(login.status, 200);
+    assert.equal((await call('/api/vault/export.csv', { cookie: login.cookie })).status, 200);
+    const removal = await call('/api/access/password', { method: 'PUT', body: { password: null }, cookie });
+    assert.equal(removal.status, 409);
+    assert.equal(JSON.parse(removal.body).code, 'isolation-on');
+    assert.equal(JSON.parse((await call('/api/access', { cookie })).body).password.set, true);
+  } finally { await fixture.close(); }
+});
+
 test('foreground CLI restarts/resets on command and SIGTERM removes only its own fixture', { timeout: 20000 }, async () => {
   const child = spawn(process.execPath, [fileURLToPath(new URL('./fixture.mts', import.meta.url))], { stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '';

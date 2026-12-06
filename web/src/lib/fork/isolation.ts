@@ -9,7 +9,13 @@ export type IsolationStatus = {
   active: boolean | null;
   wrappers: string[];
   error: string | null;
+  /** A Kinbot password is set: the switch needs one, since while it's on Kinbot asks for it on this computer too. */
+  passwordSet?: boolean;
 };
+
+/** The switch can't be turned on without a password; one already on can always be turned off. */
+export const needsPassword = (status: IsolationStatus | null) =>
+  !!status && status.supported && !status.enabled && status.passwordSet === false;
 
 export type IsolationNote = { tone: "ok" | "warn" | "error" | "info"; text: string };
 
@@ -19,6 +25,11 @@ export function isolationNote(status: IsolationStatus | null, loadError: string 
   if (!status) return { tone: "info", text: "Checking this machine…" };
   if (!status.supported) return { tone: "info", text: `Not available here. ${status.reason ?? ""}`.trim() };
   if (status.error) return { tone: "error", text: `Not applied: ${status.error}` };
+  if (needsPassword(status))
+    return {
+      tone: "warn",
+      text: "Needs a Kinbot password first. Set one in Settings → Remote access → Password: while bots are isolated, Kinbot asks for it on this computer too.",
+    };
   if (!status.enabled)
     return { tone: "info", text: "Off. Bots run Claude Code as you, with access to Kinbot's files." };
   if (status.active === null)
@@ -27,6 +38,6 @@ export function isolationNote(status: IsolationStatus | null, loadError: string 
     return { tone: "warn", text: "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it." };
   return {
     tone: "ok",
-    text: "On. Claude Code sessions that start now run in the sandbox; a session already running keeps going without it until it restarts.",
+    text: "On. Claude Code sessions that start now run in the sandbox; a session already running keeps going without it until it restarts. Kinbot asks for your password on this computer too.",
   };
 }

@@ -5,7 +5,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createIsolation, isolatedInstances, isolatedModel, isolationEnabled } from "./fork-isolation-control.mts";
+import {
+  createIsolation,
+  createIsolationRoutes,
+  isolatedInstances,
+  isolatedModel,
+  isolationEnabled,
+  NEEDS_PASSWORD,
+  requestAuthed,
+  type AuthFacts,
+} from "./fork-isolation-control.mts";
 
 type Call = { tag: string; payload: any };
 
@@ -290,4 +299,107 @@ test("on and off asked at once run one after the other, in the order asked", asy
   assert.equal(on.enabled, true);
   assert.equal(off.enabled, false);
   assert.equal(t3.providerInstances.claudeAgent.config, undefined, "off came last, so T3 runs the real Claude");
+});
+
+// ---- while bots are isolated, Kinbot's API needs a session everywhere -------------------------------------------
+
+const facts = (extra: Partial<AuthFacts> = {}): AuthFacts => ({
+  isolated: false,
+  tailnet: false,
+  tailnetUser: () => false,
+  hasAccess: false,
+  accessToken: async () => false,
+  passwordSet: async () => false,
+  session: () => false,
+  ...extra,
+});
+
+test("with isolation off, who gets in is what it was: the open setup with no password, the Tailscale header alone", async () => {
+  assert.equal(await requestAuthed(facts()), true, "no password, no Access: open on this computer");
+  assert.equal(await requestAuthed(facts({ passwordSet: async () => true })), false);
+  assert.equal(await requestAuthed(facts({ passwordSet: async () => true, session: () => true })), true);
+  assert.equal(await requestAuthed(facts({ tailnet: true, tailnetUser: () => true })), true, "the header was enough");
+  assert.equal(
+    await requestAuthed(facts({ tailnet: true, session: () => true })),
+    false,
+    "and nothing else counts there",
+  );
+  assert.equal(await requestAuthed(facts({ hasAccess: true })), false, "Access configured, no token: closed");
+  assert.equal(await requestAuthed(facts({ hasAccess: true, accessToken: async () => true })), true);
+});
+
+test("with isolation on, a request from this computer needs a session: the open setup is closed", async () => {
+  const on = { isolated: true };
+  assert.equal(await requestAuthed(facts(on)), false, "no password: nobody, not even a bot's process on the loopback");
+  assert.equal(
+    await requestAuthed(facts({ ...on, session: () => true })),
+    false,
+    "a session from the open setup is no key",
+  );
+  assert.equal(await requestAuthed(facts({ ...on, passwordSet: async () => true })), false);
+  assert.equal(await requestAuthed(facts({ ...on, passwordSet: async () => true, session: () => true })), true);
+  assert.equal(await requestAuthed(facts({ ...on, hasAccess: true, accessToken: async () => true })), true);
+});
+
+test("with isolation on, the Tailscale header alone opens nothing: any process here can send it", async () => {
+  const tailnet = { isolated: true, tailnet: true, tailnetUser: () => true, passwordSet: async () => true };
+  assert.equal(await requestAuthed(facts(tailnet)), false);
+  assert.equal(await requestAuthed(facts({ ...tailnet, session: () => true })), true);
+  assert.equal(await requestAuthed(facts({ ...tailnet, tailnetUser: () => false, session: () => true })), false);
+  assert.equal(
+    await requestAuthed(facts({ ...tailnet, passwordSet: async () => false, session: () => true })),
+    false,
+    "without a password a session proves nothing",
+  );
+});
+
+/** The route with a fake gateway around it: what it answered, and how often the session was renewed. */
+function routeSetup(t: TestContext, { password }: { password: boolean }) {
+  const { make } = setup(t);
+  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }));
+  let renewed = 0;
+  const routes = createIsolationRoutes({
+    isolation,
+    send: (res, status, body, headers = {}) => Object.assign(res, { status, body, headers }),
+    readBody: async (req) => (req as unknown as { body: unknown }).body,
+    requireJson: () => {},
+    checkOrigin: () => true,
+    passwordSet: async () => password,
+    freshSession: async () => (renewed++, { "set-cookie": "bot_session=new" }),
+  });
+  const call = async (method: string, body?: unknown) => {
+    const res = {} as { status: number; body: any; headers: Record<string, string> };
+    const req = { method, headers: {}, body };
+    assert.equal(await routes.handle(req as never, res as never, new URL("http://x/api/isolation")), true);
+    return res;
+  };
+  return { call, isolation, renewed: () => renewed };
+}
+
+test("turning isolation on without a password is refused with a sentence that says where to set one", async (t) => {
+  const { call, isolation, renewed } = routeSetup(t, { password: false });
+  const got = await call("GET");
+  assert.equal(got.body.passwordSet, false);
+  const refused = await call("PUT", { enabled: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "needs-password");
+  assert.equal(refused.body.error, NEEDS_PASSWORD);
+  assert.match(refused.body.error, /Settings → Remote access → Password/);
+  assert.equal(refused.body.enabled, false);
+  assert.equal((await isolation.status()).enabled, false, "nothing was changed");
+  assert.equal(renewed(), 0);
+  assert.equal((await call("PUT", { enabled: false })).status, 200, "turning it off never needs one");
+});
+
+test("turning isolation on with a password signs everyone out and hands this browser a new session", async (t) => {
+  const { call, renewed } = routeSetup(t, { password: true });
+  const on = await call("PUT", { enabled: true });
+  assert.equal(on.status, 200);
+  assert.equal(on.body.enabled, true);
+  assert.equal(on.body.passwordSet, true);
+  assert.equal(on.headers["set-cookie"], "bot_session=new");
+  assert.equal(renewed(), 1, "a session made with a secret a bot could read while it was off stops working");
+  const off = await call("PUT", { enabled: false });
+  assert.equal(off.headers["set-cookie"], undefined, "turning it off keeps everyone signed in");
+  assert.equal(renewed(), 1);
 });

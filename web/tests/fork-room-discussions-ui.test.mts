@@ -965,3 +965,14 @@ test("a discussion's panel slides in, and when it is closed it slides away befor
   await leave();
   assert.ok(!find("[data-discussion-panel]"), "gone after its leave");
 });
+
+test("a member at work shows its status in its own colour, and one that is idle stays quiet", async () => {
+  const running = shell("x", { status: "running", activityRunStatus: "running", activityRunStartedAt: at(4) });
+  await mount({ threads: { "ch-atlas": running } });
+  const rows = all("[data-room-panel] ul[aria-label=Members] li");
+  const working = rows.find((row) => row.textContent.includes("Atlas"));
+  const idle = rows.find((row) => row.textContent.includes("Dev"));
+  assert.ok(working.querySelector(".kin-bot-live"), "the live status wears the bot's colour");
+  assert.ok(working.getAttribute("style")?.includes("--bot"), "from the bot's own tokens");
+  assert.ok(!idle.querySelector(".kin-bot-live"), "an idle member's line is plain");
+});

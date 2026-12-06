@@ -6,6 +6,7 @@ import { BellOff, Ellipsis, Hash, MessageSquare, Plus } from "lucide-react";
 import { StatusFace } from "./StatusFace";
 import { openDialog, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/fork/botTokens";
 import { openDiscussionPanel, useOpenDiscussion } from "../../lib/fork/discussionPanel";
 import {
   GROUP_LABEL,
@@ -81,7 +82,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
           {room.members.map((member) => {
             const status = memberStatus(member, rows, room.name);
             return (
-              <li key={member.slug} className="flex min-w-0 items-center gap-2.5">
+              <li key={member.slug} className="flex min-w-0 items-center gap-2.5" style={botTokens(member.color)}>
                 <StatusFace
                   bot={member}
                   status={memberFaceStatus(member.slug, rows)}
@@ -92,7 +93,12 @@ export function RoomPanel({ room }: { room: RoomView }) {
                 <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(member.color) }}>
                   {member.name}
                 </span>
-                <span className={clsx("min-w-0 truncate text-[12px]", status.live ? "kin-shimmer-text" : "text-muted")}>
+                <span
+                  className={clsx(
+                    "min-w-0 truncate text-[12px]",
+                    status.live ? "kin-shimmer-text kin-bot-live" : "text-muted",
+                  )}
+                >
                   {status.text}
                 </span>
               </li>

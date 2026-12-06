@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileImage, X } from "lucide-react"; // fork: FileImage names the file in the dialog head
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, localAssetUrl, promptly } from "../lib/assetCopies";
 import type { LibraryResource } from "../lib/workspaceLinks";
@@ -258,8 +258,10 @@ export function ImageViewer({ images, initialIndex, onClose, scopeThreadId = nul
 
   const label = image.alt || image.name || "Image";
   return createPortal(
-    <div ref={panel} data-bot-modal role="dialog" aria-modal="true" aria-label={`Image viewer: ${label}`} tabIndex={-1} className="image-viewer">
+    <div ref={panel} data-bot-modal role="dialog" aria-modal="true" aria-label={`Image viewer: ${label}`} tabIndex={-1} className="image-viewer" onMouseDown={(event) => event.target === event.currentTarget && requestClose()}>
+      {/* fork: on a desktop the viewer is a dialog (fork.css, "File viewer"): its head names the file, the foot browses */}
       <div className="image-viewer-bar">
+        <span className="image-viewer-file"><span className="image-viewer-file-icon"><FileImage size={16} aria-hidden="true" /></span><span className="image-viewer-name" title={label}>{image.name ?? label}</span></span>
         <span className="image-viewer-count" aria-live="polite">{many ? `${index + 1} / ${images.length}` : ""}</span>
         <button type="button" className="image-viewer-button" onClick={() => void act("open")} aria-label="Open original" title="Open original"><ExternalLink size={18} aria-hidden="true" /></button>
         {image.resource && <button type="button" className="image-viewer-button" onClick={() => void act("download")} aria-label="Download" title="Download"><Download size={18} aria-hidden="true" /></button>}
@@ -278,12 +280,18 @@ export function ImageViewer({ images, initialIndex, onClose, scopeThreadId = nul
             // Applied only if this image is still the one on screen: the user may have moved on meanwhile.
             void localAssetUrl(key).then((copy) => setState((current) => stillShowing(current) ? (copy ? { kind: "ready", url: copy } : { kind: "error" }) : current));
           }} />}
+      </div>
+      {(image.alt || actionError) && <p className="image-viewer-caption">{actionError ? "Couldn't get the original. Try again." : image.alt}</p>}
+      {/* fork: the foot: where you are among the files, the arrows (they sat over the picture) and the keys */}
+      <div className="image-viewer-foot">
+        <span className="image-viewer-where">{many ? `${index + 1} of ${images.length} files in this chat` : "1 file"}</span>
+        <span className="flex-1" />
         {many && <>
           <button type="button" className="image-viewer-button image-viewer-nav" data-side="prev" onClick={() => go(-1)} aria-label="Previous image" title="Previous image"><ChevronLeft size={22} aria-hidden="true" /></button>
           <button type="button" className="image-viewer-button image-viewer-nav" data-side="next" onClick={() => go(1)} aria-label="Next image" title="Next image"><ChevronRight size={22} aria-hidden="true" /></button>
         </>}
+        <span className="image-viewer-hint">{many ? "← → to browse · Esc to close" : "Esc to close"}</span>
       </div>
-      {(image.alt || actionError) && <p className="image-viewer-caption">{actionError ? "Couldn't get the original. Try again." : image.alt}</p>}
     </div>, document.body,
   );
 }

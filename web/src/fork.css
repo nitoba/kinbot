@@ -458,3 +458,354 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---- Modal shell (delivery 8): every Threebot modal is ui.tsx's Modal, so this restyles them all. ---- */
+/* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
+.kin-modal {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+}
+/* A footer is the canvas colour, a step below the panel, with no rule above it. */
+.kin-modal-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+  background: var(--bg-chat);
+}
+.kin-modal .dialog-footer {
+  padding: 14px 20px;
+  border-top: 0;
+  background: var(--bg-chat);
+}
+/* The head of a modal that draws its own (title and subtitle, a face above them). */
+.kin-modal-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-modal > .bot-modal-header {
+    min-height: 0;
+    gap: 12px;
+    padding: 14px 14px 12px 20px;
+    border: 0;
+  }
+  .kin-modal > .bot-modal-header > .bot-modal-title {
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  /* Close and Back: a 30px square with soft corners (not Threebot's round 32px). */
+  .kin-modal > .bot-modal-header > button:not([data-pill]) {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--text-subtle);
+  }
+  .kin-modal > .bot-modal-header > button:not([data-pill]):hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  /* Footer and header buttons: 36px, 8px corners; the quiet one is an outline. */
+  .kin-modal > .bot-modal-header [data-pill],
+  .kin-modal .dialog-footer [data-pill],
+  .kin-modal-foot [data-pill] {
+    height: 36px;
+    padding-inline: 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kin-modal > .bot-modal-header [data-pill="soft"],
+  .kin-modal .dialog-footer [data-pill="soft"],
+  .kin-modal-foot [data-pill="soft"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
+
+/* ---- Modal on a phone: a bottom sheet (frame "07 · Modal · On mobile (sheet)"). ---- */
+/* Threebot filled the screen from the status bar down. A sheet is as tall as its content, capped below the status bar,
+ * with a grabber, 28px top corners and the home indicator's room. The modals in lib/fork/modalShape.ts's PAGE_MODALS
+ * (`kin-modal-page`) are whole pages and keep Threebot's full-height layout. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .bot-modal-backdrop.kin-modal-backdrop:has(> .kin-modal-sheet) {
+    padding: 0;
+    align-items: end;
+    justify-items: center;
+  }
+  .bot-modal-backdrop.kin-modal-backdrop > .kin-modal.kin-modal-sheet {
+    width: 100% !important;
+    max-width: 560px !important;
+    height: auto !important;
+    max-height: calc(100dvh - max(44px, env(safe-area-inset-top))) !important;
+    /* Threebot's phone rule hides overflow for its full-height panels, whose lists scroll inside. A sheet stops at the
+     * cap instead, so what doesn't fit (a short phone, landscape) scrolls here; inner scrollers still shrink first. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-pop);
+  }
+  .kin-modal-sheet::before {
+    content: "";
+    flex: none;
+    align-self: center;
+    width: 38px;
+    height: 5px;
+    margin: 8px 0 6px;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+  .kin-modal-sheet > .bot-modal-header {
+    min-height: 0;
+    gap: 8px;
+    padding: 6px 12px 12px 20px;
+    border: 0;
+  }
+  .kin-modal-sheet > .bot-modal-header > .bot-modal-title {
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  /* Close goes to the right, 44px for a finger; Back stays first. */
+  .kin-modal-sheet > .bot-modal-header > button:not([data-pill]) {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-subtle);
+  }
+  .kin-modal-sheet > .bot-modal-header > .bot-modal-dismiss {
+    order: 5;
+  }
+  .kin-modal-sheet > .bot-modal-header [data-pill] {
+    height: 44px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  /* The footer runs under the home indicator, so its colour reaches the edge. */
+  .kin-modal-sheet .dialog-footer,
+  .kin-modal-sheet .kin-modal-foot {
+    gap: 10px;
+    margin-bottom: calc(-1 * env(safe-area-inset-bottom));
+    padding: 12px 20px calc(20px + env(safe-area-inset-bottom));
+  }
+  .kin-modal-sheet .dialog-footer [data-pill],
+  .kin-modal-sheet .kin-modal-foot [data-pill] {
+    height: 50px;
+    padding-inline: 20px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  .kin-modal-sheet .dialog-footer [data-pill="soft"],
+  .kin-modal-sheet .kin-modal-foot [data-pill="soft"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .kin-modal-sheet .kin-modal-foot > :last-child {
+    flex: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .kin-modal-backdrop:has(> .kin-modal-sheet) {
+      animation: kin-sheet-fade 160ms var(--ease-kin);
+    }
+  }
+}
+
+/* ---- Delete bot (delivery 8): the note, "Archive instead" and "Delete" in one footer; the note takes a row on a phone. ---- */
+.kin-delete-foot {
+  flex-wrap: wrap;
+}
+.kin-delete-note {
+  flex: 1 1 160px;
+  max-width: 200px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-delete-note {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .kin-delete-foot [data-pill] {
+    flex: 1;
+  }
+}
+
+/* ---- Open on phone (delivery 8): the QR code beside the routes; above them on a phone. ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-phone-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-phone-qr {
+    align-self: center;
+    width: 184px;
+    height: 184px;
+  }
+}
+
+/* ---- File viewer (delivery 8): the image viewer as the frame's dialog (880px: head, stage, foot). ---- */
+/* The viewer is its own backdrop (ImageViewer.tsx). On a desktop its rows become a centred column drawn as one dialog;
+ * a phone keeps the full-screen black viewer, which swipes. The foot's arrows only show where there is a pointer. */
+.image-viewer-file,
+.image-viewer-where,
+.image-viewer-hint {
+  display: none;
+}
+.image-viewer-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+.image-viewer-foot > .flex-1 {
+  flex: 1;
+}
+.image-viewer-foot .image-viewer-nav {
+  position: static;
+  translate: none;
+  width: 40px;
+  height: 40px;
+}
+@media (hover: none) and (pointer: coarse) {
+  .image-viewer-foot {
+    display: none;
+  }
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .image-viewer {
+    display: grid;
+    grid-template-columns: min(880px, calc(100vw - 64px));
+    grid-template-rows: auto auto auto auto;
+    align-content: center;
+    justify-content: center;
+    padding: 0;
+    background: var(--overlay);
+    color: var(--fg);
+  }
+  .image-viewer-bar {
+    min-height: 0;
+    gap: 10px;
+    padding: 12px 14px 12px 18px;
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    background: var(--surface-raised);
+  }
+  .image-viewer-file {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+  }
+  .image-viewer-file-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--fill-1);
+    color: var(--text-subtle);
+  }
+  .image-viewer-name {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .image-viewer-count {
+    display: none;
+  }
+  .image-viewer-button {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text-subtle);
+  }
+  .image-viewer-button:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  .image-viewer-button[data-viewer-close] {
+    box-shadow: none;
+  }
+  .image-viewer-button:focus-visible,
+  .image-viewer-retry:focus-visible {
+    outline-color: var(--focus);
+  }
+  .image-viewer-stage {
+    flex: none;
+    height: min(420px, calc(100dvh - 240px));
+    padding: 24px;
+    border-inline: 1px solid var(--border);
+    background: var(--bg-app);
+  }
+  .image-viewer-note,
+  .image-viewer-retry {
+    color: var(--text-subtle);
+  }
+  .image-viewer-retry {
+    background: var(--fill-2);
+    color: var(--fg);
+  }
+  .image-viewer-caption {
+    max-width: none;
+    max-height: 72px;
+    margin: 0;
+    padding: 8px 18px;
+    border-inline: 1px solid var(--border);
+    background: var(--surface-raised);
+    color: var(--text-subtle);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: left;
+  }
+  .image-viewer-foot {
+    gap: 10px;
+    min-height: 47px;
+    padding: 10px 18px;
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 20px 20px;
+    background: var(--bg-chat);
+  }
+  .image-viewer-where {
+    display: block;
+    color: var(--text-subtle);
+    font-size: 12px;
+  }
+  .image-viewer-hint {
+    display: block;
+    color: var(--text-placeholder);
+    font-size: 11.5px;
+  }
+  .image-viewer-foot .image-viewer-nav {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+}

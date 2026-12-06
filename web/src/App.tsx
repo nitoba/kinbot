@@ -6,11 +6,13 @@ import { RemoteThread } from "./components/RemoteThread";
 import { ComputerOverlay } from "./components/Computer";
 import { ConnectApps } from "./components/ConnectApps";
 import { Details } from "./components/Details";
-import { DeleteBotDialog, RenameBotDialog } from "./components/NewBotDialog";
+import { RenameBotDialog } from "./components/NewBotDialog";
+import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
 import { SearchDialog } from "./components/SearchDialog";
-import { MobileDialog } from "./components/MobileDialog";
+import { WhatsNew } from "./components/fork/WhatsNew"; // fork
+import { OpenOnPhone as MobileDialog } from "./components/fork/OpenOnPhone"; // fork: Kinbot's Open on phone (the QR beside its routes)
 import { SettingsPage } from "./components/fork/SettingsPage"; // fork: Settings as a page (components/SettingsDialog.tsx is left untouched and unused)
 import { UsageStatsPrompt } from "./components/UsageStats";
 import { Sidebar } from "./components/Sidebar";
@@ -299,6 +301,7 @@ function Dialogs() {
       {dialog === "adopt-project" && <AdoptProjectDialog />}
       {dialog === "search" && <SearchDialog />}
       {dialog === "mobile" && <MobileDialog />}
+      {typeof dialog === "object" && dialog?.kind === "whats-new" && <WhatsNew />} {/* fork: the release notes dialog */}
       {dialog === "connect-apps" && <ConnectApps />}
       {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
       {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}

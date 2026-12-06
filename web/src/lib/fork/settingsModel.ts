@@ -1,0 +1,381 @@
+// fork: the Settings page's data shape (delivery 8, "07 · Settings" in docs/design). Thirteen sections in four groups,
+// and for each one the rows a person can find in it. The components draw these rows with this copy, so a row that is
+// here is a row on the page, and search reads the same words the page shows. Nothing here knows React.
+import { queryTerms, fold } from "./chatSearch.ts";
+
+export type SectionId =
+  | "general"
+  | "appearance"
+  | "notifications"
+  | "bots"
+  | "permissions"
+  | "models"
+  | "vault"
+  | "machines"
+  | "remote-access"
+  | "computer"
+  | "updates"
+  | "usage-stats"
+  | "beta";
+
+export type GroupId = "you" | "bots" | "access" | "system";
+
+/** What a row needs from the device or the server before it exists. A row that needs nothing is always there. */
+export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model";
+
+export type SettingRow = { id: string; label: string; helper: string; need?: Need };
+
+export type SettingsSection = {
+  id: SectionId;
+  group: GroupId;
+  label: string;
+  subtitle: string;
+  rows: readonly SettingRow[];
+};
+
+export const GROUPS: readonly { id: GroupId; label: string }[] = [
+  { id: "you", label: "You" },
+  { id: "bots", label: "Bots" },
+  { id: "access", label: "Access" },
+  { id: "system", label: "System" },
+];
+
+const row = (id: string, label: string, helper: string, need?: Need): SettingRow => ({ id, label, helper, need });
+
+export const SECTIONS: readonly SettingsSection[] = [
+  {
+    id: "general",
+    group: "you",
+    label: "General",
+    subtitle: "Who you are and how the app talks to you.",
+    rows: [
+      row("general.name", "Your name", "Your Bots use it when they talk to you."),
+      row(
+        "general.timezone",
+        "Time zone",
+        "Set automatically from this computer. Routines run on the T3 server's clock.",
+      ),
+      row("general.voice-language", "Voice language", "For dictation and voice calls. Only on this device."),
+      row(
+        "general.t3-transcription",
+        "Transcribe on T3 Code",
+        "Dictation records here and your T3 Code server transcribes it, then discards the audio. Used automatically when this browser has no voice input.",
+        "t3-transcription",
+      ),
+      row(
+        "general.cloud-transcription",
+        "Cloud transcription",
+        "Beta. Transcribe with OpenAI or Gemini: the gateway sends the audio to the provider you pick. Off keeps the browser or T3 Code.",
+      ),
+      row(
+        "general.cloud-key",
+        "API key",
+        "Saved and encrypted on the gateway. Paste a new one to replace it.",
+        "cloud-provider",
+      ),
+      row(
+        "general.cloud-model",
+        "Transcription model",
+        "Which model the provider uses to write your words.",
+        "cloud-model",
+      ),
+      row("general.sign-out", "Sign out", "Leave this device. Your Bots keep running."),
+    ],
+  },
+  {
+    id: "appearance",
+    group: "you",
+    label: "Appearance",
+    subtitle: "Changes show right away. Theme and colours sync across your devices.",
+    rows: [
+      row("appearance.theme", "Theme", "Follow your system, or pick light or dark."),
+      row("appearance.colours", "Colours", "The palette tints backgrounds. Bots keep their own colour."),
+      row("appearance.accent", "Accent", "Use each bot's colour for its buttons, or keep everything neutral."),
+      row(
+        "appearance.sidebar",
+        "Sidebar",
+        "Collapsed shows faces only; expanded shows names and live status. ⌘B switches. Only on this device.",
+      ),
+      row("appearance.square-corners", "Square corners", "Make every rounded corner square. Only on this device."),
+      row(
+        "appearance.fullscreen",
+        "Full screen",
+        "Hide the status bar. Comes back after a tap if you leave the app. Only on this device.",
+        "fullscreen",
+      ),
+    ],
+  },
+  {
+    id: "notifications",
+    group: "you",
+    label: "Notifications",
+    subtitle: "Push to your devices when a bot needs you or finishes something you asked.",
+    rows: [
+      row(
+        "notifications.device",
+        "Push on this device",
+        "Turn push notifications on or off, see the browser's permission and the devices that get them, and send a test notification.",
+      ),
+    ],
+  },
+  {
+    id: "bots",
+    group: "bots",
+    label: "Bots",
+    subtitle: "Every bot and the section it is in. Make one from a project, or turn it back.",
+    rows: [
+      row("bots.new", "New bot", "Start a bot with its own face, name and model."),
+      row(
+        "bots.adopt",
+        "Make a Bot from a project",
+        "Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.",
+      ),
+      row(
+        "bots.list",
+        "Your Bots",
+        "Each bot, its folder and the section it is in. A bot made from a project can turn back into a plain project.",
+      ),
+      row("bots.skills", "Skills", "What your Bots know how to do, and the ones you add."),
+    ],
+  },
+  {
+    id: "permissions",
+    group: "bots",
+    label: "Permissions",
+    subtitle: "How much each bot can do before it asks you. Your Always Ask rules apply to every bot.",
+    rows: [
+      row("permissions.default", "Approvals", "The default for new bots: provider approval checks before actions run."),
+      row("permissions.per-bot", "Access per bot", "Ask first, Auto-review or Full access, one bot at a time."),
+      row("permissions.always-ask", "Always Ask", "Stop and ask when an action matches these rules."),
+      row("permissions.allow", "Allow without Asking", "Continue automatically when an action matches these rules."),
+      row(
+        "permissions.chat-permissions",
+        "Chats can give permissions",
+        "Threads your Bots and other chats start or message act on those requests as if you'd typed them, without asking you to confirm again.",
+      ),
+    ],
+  },
+  {
+    id: "models",
+    group: "bots",
+    label: "Models",
+    subtitle: "Defaults for new bots and chats. Each bot and routine can pick its own.",
+    rows: [
+      row("models.default", "Default model", "Used for new Bots. Each Bot can switch in its details."),
+      row(
+        "models.backup",
+        "Backup model",
+        "T3 uses it for new threads when the default model is out of usage. Routines in their own conversation keep their model.",
+      ),
+      row(
+        "models.avatar",
+        "Avatar drawing model",
+        "Draws the avatars you describe in a Bot's avatar editor, under Drawn by your Bots.",
+      ),
+      row("models.providers", "Providers", "From T3 Code. Sign in there to add more."),
+      row("models.usage", "Plan usage", "How much of each provider's plan your Bots have used."),
+    ],
+  },
+  {
+    id: "vault",
+    group: "access",
+    label: "Vault",
+    subtitle: "Logins and contact info your bots can use. Encrypted on this machine.",
+    rows: [
+      row(
+        "vault.items",
+        "Vault items",
+        "Logins and contact info your Bots can use: add, search, import from a CSV, reveal and copy.",
+      ),
+    ],
+  },
+  {
+    id: "machines",
+    group: "access",
+    label: "Machines",
+    subtitle: "Computers linked to this app. Coding work runs where you choose.",
+    rows: [
+      row(
+        "machines.linked",
+        "Linked computers",
+        "The computers your T3 Code links, and where coding work runs: worktrees and test runs. Each Bot can choose differently in its details.",
+      ),
+    ],
+  },
+  {
+    id: "remote-access",
+    group: "access",
+    label: "Remote access",
+    subtitle: "Open Kinbot on your phone and other computers.",
+    rows: [
+      row(
+        "remote.ways",
+        "Ways in",
+        "Tailscale, a Cloudflare link or your own domain: pick one way to open the app on your phone and other computers.",
+      ),
+    ],
+  },
+  {
+    id: "computer",
+    group: "access",
+    label: "Computer",
+    subtitle: "The computer your bots share, the tools they use and the desktop they can drive.",
+    rows: [
+      row(
+        "computer.info",
+        "Bot's computer",
+        "All your Bots share this computer: its files, browser and sign-ins. Its connection, the Bots folder and the agent runtime.",
+      ),
+      row(
+        "computer.desktop",
+        "Remote desktop address",
+        "Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of T3's browser.",
+      ),
+      row(
+        "computer.desktop-how",
+        "How Bots drive it",
+        "A note for every Bot's instructions, such as Chrome over CDP at a local address, or xdotool with a display.",
+      ),
+      row("computer.mcp", "MCP servers", "Tools your Bots use, and their sign-ins. On every Bot, or only some."),
+      row("computer.connect-apps", "Connect apps", "Search plugins and connect the apps your Bots can use."),
+    ],
+  },
+  {
+    id: "updates",
+    group: "system",
+    label: "Updates",
+    subtitle: "Checks for new versions every day. Installing restarts the service.",
+    rows: [
+      row(
+        "updates.version",
+        "Version",
+        "The version you run, what a newer one adds, and Update. Also the T3 Code server this app talks to.",
+      ),
+    ],
+  },
+  {
+    id: "usage-stats",
+    group: "system",
+    label: "Usage stats",
+    subtitle: "Anonymous stats help the project. Off unless you turn them on.",
+    rows: [
+      row(
+        "usage-stats.share",
+        "Share anonymous usage stats",
+        "Once a day. No messages, names, files or logins, ever. See what would be sent.",
+      ),
+    ],
+  },
+  {
+    id: "beta",
+    group: "system",
+    label: "Beta",
+    subtitle: "Experimental features. They may change or go away.",
+    rows: [
+      row(
+        "beta.projects",
+        "Projects board",
+        "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots.",
+      ),
+      row(
+        "beta.settleBotThreads",
+        "Settle Bot threads in T3 Code",
+        "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual.",
+      ),
+      row(
+        "beta.profiles",
+        "User profiles",
+        "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault. Profiles open only on this device.",
+        "main-profile",
+      ),
+    ],
+  },
+];
+
+export const SECTION_IDS = SECTIONS.map((section) => section.id);
+
+export const sectionOf = (id: string | null | undefined): SettingsSection | null =>
+  SECTIONS.find((section) => section.id === id) ?? null;
+
+export const isSectionId = (value: unknown): value is SectionId => SECTIONS.some((section) => section.id === value);
+
+/** Where the modal's panes went. The modal's `settingsPane` is what every old call site still sets before it opens Settings. */
+const LEGACY_PANES: Record<string, SectionId | null> = {
+  overview: null,
+  general: "general",
+  account: "general",
+  timezone: "general",
+  bots: "bots",
+  appearance: "appearance",
+  computer: "computer",
+  machines: "machines",
+  mcp: "computer",
+  permissions: "permissions",
+  notifications: "notifications",
+  vault: "vault",
+  access: "remote-access",
+  updates: "updates",
+  beta: "beta",
+  "usage-stats": "usage-stats",
+  usage: "models",
+  models: "models",
+};
+
+/** The section a legacy pane id (or a section id) names; null for the modal's overview, which a phone shows as its list. */
+export function sectionForPane(pane: string | null | undefined): SectionId | null {
+  if (!pane) return null;
+  return isSectionId(pane) ? pane : (LEGACY_PANES[pane] ?? null);
+}
+
+/** What the device and the server allow right now, so a row that needs one isn't searched for in vain. */
+export type Env = Partial<Record<Need, boolean>>;
+
+/** The rows of a section that exist in this environment. */
+export function rowsOf(section: SettingsSection, env: Env): SettingRow[] {
+  return section.rows.filter((entry) => !entry.need || env[entry.need] === true);
+}
+
+export const rowMatches = (entry: SettingRow, query: string) => matches(`${entry.label} ${entry.helper}`, query);
+
+function matches(text: string, query: string) {
+  const folded = fold(text).text;
+  const terms = queryTerms(query);
+  return terms.length > 0 && terms.every((term) => folded.includes(term));
+}
+
+export type SearchResult = {
+  /** The sections still in the nav, in nav order. */
+  sections: SettingsSection[];
+  /** Per section, the rows that match. A section that matched by its name alone has none and shows everything. */
+  rows: ReadonlyMap<SectionId, ReadonlySet<string>>;
+};
+
+/** A query of nothing keeps the whole nav. Otherwise a section stays when its name or any of its rows matches. */
+export function searchSettings(query: string, env: Env): SearchResult {
+  const rows = new Map<SectionId, Set<string>>();
+  if (!query.trim()) return { sections: [...SECTIONS], rows };
+  const sections = SECTIONS.filter((section) => {
+    const hits = rowsOf(section, env).filter((entry) => rowMatches(entry, query));
+    if (hits.length) rows.set(section.id, new Set(hits.map((hit) => hit.id)));
+    return hits.length > 0 || matches(section.label, query);
+  });
+  return { sections, rows };
+}
+
+/** The section's first matching row, for the page to scroll to. */
+export function firstMatch(result: SearchResult, section: SectionId, env: Env): string | null {
+  const hits = result.rows.get(section);
+  const found = rowsOf(sectionOf(section)!, env).find((entry) => hits?.has(entry.id));
+  return found?.id ?? null;
+}
+
+/** The right-hand value a section shows in the phone's list, from facts the app already holds. */
+export function sectionValue(
+  id: SectionId,
+  facts: { theme: string; palette: string; fullAccessBots: number },
+): { text: string; tone?: "warn" } | null {
+  if (id === "appearance") return { text: `${facts.theme} · ${facts.palette}` };
+  if (id === "permissions" && facts.fullAccessBots > 0)
+    return { text: `${facts.fullAccessBots} full access`, tone: "warn" };
+  return null;
+}

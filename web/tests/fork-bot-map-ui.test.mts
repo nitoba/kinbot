@@ -620,6 +620,26 @@ test("when the exchanges can't be read the chart still draws and says so, with a
   assert.deepEqual(chips(), { "atlas|dev": "⇆ 3", "dev|pesquisa": "⇆ 1" });
 });
 
+test("an answer without the messages list counts as a failed source, not a crash", async () => {
+  // An older gateway, or a stub, can answer 200 with another shape: the chart still draws, with the failure shown.
+  gateway.rooms = [];
+  globalThis.fetch = async (input: string, init?: RequestInit) =>
+    input === "/api/bot-talk"
+      ? json({})
+      : input === "/api/rooms"
+        ? new Response("{}", { status: 500 })
+        : answer(input, init);
+  await render();
+  assert.equal(
+    host.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, " "),
+    "Couldn't load exchanges · Retry",
+  );
+  assert.deepEqual(
+    lines().map(([, kind]) => kind),
+    Array(5).fill("reports"),
+  );
+});
+
 test("while the gateway is still counting a bot's messages the page says how many", async () => {
   gateway.unread = ["dev", "pesquisa"];
   await render();

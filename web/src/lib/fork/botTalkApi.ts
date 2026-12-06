@@ -21,8 +21,15 @@ const LONGEST_MS = Math.max(...TALK_RANGES.map((range) => range.ms));
 /** Rooms are read this many at a time. */
 const ROOMS_AT_ONCE = 4;
 
-export const fetchBotTalk = (signal?: AbortSignal) =>
-  apiRequest<{ messages: BotTalkMessage[]; unread?: string[] }>("/api/bot-talk", signal ? { signal } : {});
+/** The gateway's timed messages. Another shape (an older gateway) is a failed source, never a crash further in. */
+export async function fetchBotTalk(signal?: AbortSignal) {
+  const body = await apiRequest<{ messages?: unknown; unread?: unknown }>("/api/bot-talk", signal ? { signal } : {});
+  if (!Array.isArray(body?.messages)) throw new Error("The gateway answered /api/bot-talk without its messages.");
+  const unread = Array.isArray(body.unread)
+    ? body.unread.filter((slug): slug is string => typeof slug === "string")
+    : [];
+  return { messages: body.messages as BotTalkMessage[], unread };
+}
 
 /** A roundtable room worth reading: it had a turn inside the longest range. */
 const recentRoundtable = (room: RoomSummary, now: number) => {
@@ -50,7 +57,7 @@ export async function loadBotTalk(now: number, signal?: AbortSignal): Promise<Ta
   if (rooms.status === "rejected") failed.push("rooms");
   return {
     messages: messages.status === "fulfilled" ? messages.value.messages : [],
-    unread: messages.status === "fulfilled" ? (messages.value.unread ?? []) : [],
+    unread: messages.status === "fulfilled" ? messages.value.unread : [],
     rooms: rooms.status === "fulfilled" ? rooms.value.list : [],
     roundtables: rooms.status === "fulfilled" ? rooms.value.views : [],
     failed,

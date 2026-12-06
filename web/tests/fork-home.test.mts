@@ -183,8 +183,10 @@ test("with bots at work and things waiting, every block is built from the app's 
   );
   assert.deepEqual(
     [stat("needs").target, stat("working").target, stat("routine").target, stat("chats").target],
-    ["needs", "work", null, "chats"],
+    ["needs", "work", "routines", "chats"],
   );
+  assert.equal(stat("routine").routine, model.stats.find((s) => s.id === "routine")!.routine);
+  assert.ok(stat("routine").routine, "the next-routine card names the routine it opens on");
   assert.equal(model.calm, null);
   assert.deepEqual(model.needsCount, 3);
 });

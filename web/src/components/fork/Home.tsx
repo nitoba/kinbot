@@ -3,11 +3,31 @@
 // the chats and the bot cards are doors to pages and chats that already exist.
 import { ArrowLeft } from "lucide-react";
 import { useHomeModel } from "../../lib/fork/useHome";
-import { openAllChats, openBotMap, openDialog, openNeeds, openWork, select, selectThread } from "../../store";
+import type { HomeStat } from "../../lib/fork/home";
+import {
+  openAllChats,
+  openBotMap,
+  openDialog,
+  openNeeds,
+  openRoutines,
+  openWork,
+  select,
+  selectThread,
+} from "../../store";
 import { HomeAsk } from "./HomeAsk";
 import { BotCards, CalmStrip, Crew, FirstTime, RecentChats, StatCards, TodaysRoutines } from "./HomeParts";
 
-const OPEN = { needs: openNeeds, work: openWork, chats: openAllChats } satisfies Record<string, () => void>;
+const OPEN = {
+  needs: openNeeds,
+  work: openWork,
+  chats: openAllChats,
+} satisfies Record<Exclude<HomeStat["target"], "routines" | null>, () => void>;
+
+/** A stat card's page; the next-routine card opens Routines on the routine it names. */
+function openStat(stat: HomeStat) {
+  if (stat.target === "routines") openRoutines(stat.routine ?? null);
+  else if (stat.target) OPEN[stat.target]();
+}
 
 export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const { model, bots } = useHomeModel();
@@ -48,7 +68,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
               {model.calm ? (
                 <CalmStrip {...model.calm} />
               ) : (
-                <StatCards stats={model.stats} narrow={narrow} onOpen={(target) => OPEN[target]()} />
+                <StatCards stats={model.stats} narrow={narrow} onOpen={openStat} />
               )}
               <div className="flex items-start gap-4 max-md:flex-col">
                 <RecentChats
@@ -56,7 +76,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                   onOpen={(chat) => selectThread(chat.bot, chat.threadId)}
                   onSeeAll={openAllChats}
                 />
-                <TodaysRoutines {...model.routines} />
+                <TodaysRoutines {...model.routines} onSeeAll={() => openRoutines()} />
               </div>
               <BotCards bots={model.bots} narrow={narrow} onOpen={(bot) => select(bot.slug)} onMap={openBotMap} />
             </>

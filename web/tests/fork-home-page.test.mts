@@ -367,12 +367,28 @@ test("the stat cards lead to the page they count", async () => {
   assert.equal(useApp.getState().page, "work");
 });
 
-test("the next-routine card has no page to go to, so it is not a button", async () => {
+test("the next-routine card opens the Routines page on that routine, and See all opens the page", async () => {
   useApp.setState({
-    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
+    tasks: [
+      task({ id: "early", title: "Morning stretch", nextRunAt: new Date(now + 2 * 3_600_000).toISOString() }),
+      // Weekly, so the Routines page lists it under the daily one: opening on it is the card's doing.
+      task({
+        id: "sweep",
+        title: "Inbox sweep",
+        schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1] },
+        nextRunAt: new Date(now + 600_000).toISOString(),
+      }),
+    ],
   });
   await render();
-  assert.equal(stat("routine")!.tagName, "DIV");
+  assert.equal(stat("routine")!.tagName, "BUTTON");
+  await click(stat("routine"));
+  assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", "sweep"]);
+  assert.ok(host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the routine it names is open");
+  await update({ page: "home" });
+  const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
+  await click(buttons(routines).find((el) => el.textContent === "See all"));
+  assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", null]);
 });
 
 test("a card with no routine to come is left out, not invented", async () => {

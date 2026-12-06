@@ -58,9 +58,9 @@ export function openAllChats() {
   set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: the Routines page (delivery 7).
-export function openRoutines() {
-  set({ page: "routines", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+// fork: the Routines page (delivery 7), open on one routine when `taskId` names it.
+export function openRoutines(taskId: string | null = null) {
+  set({ page: "routines", routineFocus: taskId, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
 // fork: the Home page (delivery 7).

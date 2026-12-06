@@ -24,7 +24,7 @@ export type HomeInput = {
 
 export type Mood = "waiting" | "working" | "idle";
 /** Where a stat card goes. `null`: there is no page for it yet. */
-export type StatTarget = "needs" | "work" | "chats" | null;
+export type StatTarget = "needs" | "work" | "chats" | "routines" | null;
 
 export type HomeStat = {
   id: "needs" | "working" | "routine" | "chats";
@@ -34,6 +34,8 @@ export type HomeStat = {
   /** Amber: something is waiting on you. */
   highlight: boolean;
   target: StatTarget;
+  /** The routine the card names, which its page opens on. */
+  routine?: string;
 };
 
 export type HomeChat = {
@@ -292,7 +294,8 @@ export function homeModel(input: HomeInput): HomeModel {
             label: `to ${next.task.title}`,
             faces: [],
             highlight: false,
-            target: null,
+            target: "routines",
+            routine: next.task.id,
           } satisfies HomeStat,
         ]
       : []),

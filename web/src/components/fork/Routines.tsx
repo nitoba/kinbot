@@ -28,7 +28,11 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     () => Object.values(allBots).filter((bot): bot is Bot => !!bot.projectId && !bot.hidden),
     [allBots],
   );
-  const [selection, setSelection] = useState<Selection>(null);
+  // Another page (Home's next-routine card) may have sent the person to one routine.
+  const [selection, setSelection] = useState<Selection>(() => {
+    const id = useApp.getState().routineFocus;
+    return id ? { kind: "routine", id } : null;
+  });
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   // An open form with unsaved changes isn't closed without asking: `leaving` is what waits on the answer.
   const [dirty, setDirty] = useState(false);

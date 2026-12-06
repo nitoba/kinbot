@@ -106,7 +106,7 @@ export function StatCards({
 }: {
   stats: readonly HomeStat[];
   narrow: boolean;
-  onOpen: (target: NonNullable<HomeStat["target"]>) => void;
+  onOpen: (stat: HomeStat) => void;
 }) {
   return (
     <div
@@ -145,7 +145,7 @@ export function StatCards({
             key={stat.id}
             type="button"
             data-stat={stat.id}
-            onClick={() => onOpen(stat.target!)}
+            onClick={() => onOpen(stat)}
             className={clsx(
               className,
               "transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus",
@@ -229,9 +229,17 @@ const ROUTINE_ICON: Record<RoutineStatus, { icon: LucideIcon; className: string;
   later: { icon: Clock, className: "text-muted", label: "Later" },
 };
 
-export function TodaysRoutines({ title, rows }: { title: string; rows: readonly HomeRoutine[] }) {
+export function TodaysRoutines({
+  title,
+  rows,
+  onSeeAll,
+}: {
+  title: string;
+  rows: readonly HomeRoutine[];
+  onSeeAll: () => void;
+}) {
   return (
-    <Card title={title} className="w-full md:w-80 md:shrink-0">
+    <Card title={title} aside={<SeeAll label="See all" onClick={onSeeAll} />} className="w-full md:w-80 md:shrink-0">
       {rows.length === 0 ? (
         <p className="py-3 text-[13px] text-muted">No routines today.</p>
       ) : (

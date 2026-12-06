@@ -7,7 +7,7 @@ export function RoutinesRow({ large, compact, current }: { large?: boolean; comp
   return (
     <button
       type="button"
-      onClick={openRoutines}
+      onClick={() => openRoutines()}
       aria-label="Routines"
       title={compact ? "Routines" : undefined}
       aria-current={current ? "page" : undefined}

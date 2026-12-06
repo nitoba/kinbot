@@ -119,6 +119,8 @@ export type State = {
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
   page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | "routines" | null; // fork: needs, chats, home, routines
+  /** fork: the routine the Routines page opens on, when another page sent the person to one. */
+  routineFocus: string | null;
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;
@@ -181,6 +183,7 @@ export const useApp = create<State>(() => ({
   toast: null,
   toastLink: null,
   page: null,
+  routineFocus: null, // fork
   projectItemId: null,
   rooms: {},
   roomView: null,

@@ -49,7 +49,7 @@ const base: MigrationFacts = {
   serviceText: textOn("linux", "node"),
   state: null,
   version: "0.3.0",
-  bun: { path: "/home/me/.bun/bin/bun", version: "1.4.5" },
+  findBun: () => ({ path: "/home/me/.bun/bin/bun", version: "1.4.5" }),
 };
 const state = (status: MigrationState["status"], version = "0.3.0"): MigrationState => ({
   status,
@@ -120,11 +120,28 @@ test("decision: a version that fell back, or never finished, is tried again with
   assert.deepEqual(decideMigration({ ...base, state: state("chose-node") }), migrate);
 });
 
+test("decision: Bun is only looked for (a process is run for its version) once nothing else has decided", () => {
+  let looked = 0;
+  const findBun = () => (looked++, base.findBun());
+  for (const facts of [
+    { underService: false },
+    { runtime: "bun" },
+    { explicit: "node" },
+    { bundled: true },
+    { serviceText: null },
+    { state: state("done") },
+  ] as const)
+    decideMigration({ ...base, ...facts, findBun });
+  assert.equal(looked, 0);
+  decideMigration({ ...base, findBun });
+  assert.equal(looked, 1);
+});
+
 test("decision: without Bun, or with a Bun older than 1.4.4, it stays on Node and says why", () => {
-  const missing = decideMigration({ ...base, bun: null }) as { status: string; note: string };
+  const missing = decideMigration({ ...base, findBun: () => null }) as { status: string; note: string };
   assert.equal(missing.status, "no-bun");
   assert.match(missing.note, /Bun wasn't found.*https:\/\/bun\.sh/);
-  const old = decideMigration({ ...base, bun: { path: "/usr/bin/bun", version: "1.3.0" } }) as {
+  const old = decideMigration({ ...base, findBun: () => ({ path: "/usr/bin/bun", version: "1.3.0" }) }) as {
     status: string;
     note: string;
   };
@@ -685,3 +702,46 @@ test(
     }
   },
 );
+
+for (const [how, setUp] of [
+  ["KINBOT_RUNTIME=node in the environment", (m: ReturnType<typeof machine>) => ({ ...m.env, KINBOT_RUNTIME: "node" })],
+  [
+    "KINBOT_RUNTIME=node in THREEBOT_HOME/.env",
+    (m: ReturnType<typeof machine>) => (writeFileSync(path.join(m.home, ".env"), "KINBOT_RUNTIME=node\n"), m.env),
+  ],
+  [
+    "node in THREEBOT_HOME/runtime-choice (what `service install --runtime node` and `install.sh --runtime node` write)",
+    (m: ReturnType<typeof machine>) => (writeFileSync(path.join(m.home, "runtime-choice"), "node\n"), m.env),
+  ],
+] as const) {
+  test(
+    `\`serve\` never moves a service whose owner chose Node: ${how}`,
+    { skip: linux.skip || (process.versions.bun && "under Bun the gateway already is on Bun") },
+    async () => {
+      const m = machine();
+      m.nodeUnit();
+      mkdirSync(m.home, { recursive: true });
+      const before = readFileSync(m.unit, "utf8");
+      const child = spawn(process.execPath, [cliMjs, "serve"], {
+        env: { ...setUp(m), THREEBOT_SERVICE: "1", PORT: "0", HOST: "127.0.0.1", T3_URL: "http://127.0.0.1:1" },
+        stdio: "ignore",
+      });
+      try {
+        // `chose-node` is written before the gateway starts; after it, the helper would already have been started.
+        const end = Date.now() + 20000;
+        while (Date.now() < end && readMigrationState(m.home)?.status !== "chose-node")
+          await new Promise((r) => setTimeout(r, 100));
+        assert.equal(readMigrationState(m.home)?.status, "chose-node");
+        await new Promise((r) => setTimeout(r, 500));
+        assert.equal(m.calls(), "", "nothing was started");
+        assert.equal(readFileSync(m.unit, "utf8"), before);
+        assert.match(
+          readFileSync(path.join(m.home, "logs", "update.log"), "utf8"),
+          /stays on Node\.js because you chose it/,
+        );
+      } finally {
+        child.kill();
+      }
+    },
+  );
+}

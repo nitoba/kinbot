@@ -89,8 +89,8 @@ export type MigrationFacts = {
   state: MigrationState | null;
   /** This version of Kinbot. */
   version: string;
-  /** The `bun` found on PATH or in ~/.bun, or null. */
-  bun: BunFound | null;
+  /** Looks for the `bun` on PATH or in ~/.bun; null when there is none. Only asked once nothing else decided (it runs `bun --version`). */
+  findBun: () => BunFound | null;
 };
 
 export type Decision = { action: "migrate"; bun: string } | { action: "stay"; status?: MigrationStatus; note?: string };
@@ -119,9 +119,10 @@ export function decideMigration(f: MigrationFacts): Decision {
   if (f.bundled) return stay("bundle", NOTES.bundle);
   if (f.serviceText === null || runtimeInServiceFile(f.serviceText) !== "node") return stay();
   if (tried(f.state, f.version)) return stay();
-  if (!f.bun) return stay("no-bun", NOTES.noBun);
-  if (!bunIsNewEnough(f.bun.version)) return stay("no-bun", NOTES.oldBun(f.bun.version));
-  return { action: "migrate", bun: f.bun.path };
+  const bun = f.findBun();
+  if (!bun) return stay("no-bun", NOTES.noBun);
+  if (!bunIsNewEnough(bun.version)) return stay("no-bun", NOTES.oldBun(bun.version));
+  return { action: "migrate", bun: bun.path };
 }
 
 /** A gateway run from `<app>\runtime\node.exe` with `<app>\Threebot.exe` beside the folder is the Windows bundle's. */
@@ -226,7 +227,7 @@ export function considerMigration(deps: ConsiderDeps): Decision {
     serviceText: deps.serviceFile ? (deps.readText ?? readTextOrNull)(deps.serviceFile) : null,
     state,
     version: deps.version,
-    bun: (deps.findBun ?? findBun)(),
+    findBun: deps.findBun ?? findBun,
   });
   const record = (status: MigrationStatus, note: string) => {
     writeMigrationState(deps.home, { status, at: now().toISOString(), version: deps.version, note });

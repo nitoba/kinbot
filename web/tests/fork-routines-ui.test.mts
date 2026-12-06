@@ -684,6 +684,50 @@ test("a routine deleted on another device while you change it stays open, to sav
   assert.ok(!goneNotice());
 });
 
+test("a routine deleted elsewhere with its bot too can still be saved as new, on a bot that's still here", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await act(async () => {
+    const { atlas: _gone, ...rest } = useApp.getState().bots;
+    useApp.setState({ bots: rest });
+    await flush();
+  });
+  await deleteElsewhere("brief");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  assert.ok(which, "the bot can be chosen again");
+  assert.ok(![...which!.options].some((option) => option.value === "atlas"), "only bots that are still here");
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "dev");
+    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await click(byText("Save as new", goneNotice()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "T3 was asked to create it");
+  const sent = JSON.stringify(upsert.payload);
+  assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
+});
+
+test("a routine deleted elsewhere can be saved as new on another bot that is picked", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  assert.ok(which);
+  assert.equal(which!.value, "atlas", "its own bot, still here, is the one chosen");
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "dev");
+    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await click(byText("Save as new", goneNotice()));
+  const sent = JSON.stringify(calledWith("scheduledTasks.upsert")[0]?.payload);
+  assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
+});
+
 test("on a phone, Discard drops a deleted routine's changes and goes back to the list", async () => {
   await render({ narrow: true });
   await pick("brief");

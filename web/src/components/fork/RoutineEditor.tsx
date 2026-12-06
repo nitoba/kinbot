@@ -86,7 +86,10 @@ export function RoutineEditor({
   const records = useApp((s) => s.routineAlerts);
   const task = view?.task ?? null;
   const [slug, setSlug] = useState(() => creating?.bot ?? bots[0]?.slug ?? "");
-  const bot = view?.bot ?? bots.find((b) => b.slug === slug) ?? bots[0];
+  // A routine deleted elsewhere saves as new: on its own bot while that bot is still here, else on one that is.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const held = view?.bot && (!deleted || (!chosen && bots.some((b) => b.slug === view.bot.slug))) ? view.bot : null;
+  const bot = held ?? bots.find((b) => b.slug === (chosen ?? slug)) ?? bots[0];
   const model = useRoutineModel(task, bot);
   const notify = bot ? finishedAlert(task, bot, records) : true;
 
@@ -145,7 +148,13 @@ export function RoutineEditor({
     if (Object.keys(found).length) return;
     void act("save", `Couldn't save ${draft.title || "this routine"}`, async () => {
       const over = deleted ? null : task;
-      const saved = await saveDraft({ draft: over ? draft : { ...draft, taskId: null }, task: over, bot, base, now });
+      const saved = await saveDraft({
+        draft: over ? draft : { ...draft, taskId: null, botSlug: bot.slug },
+        task: over,
+        bot,
+        base,
+        now,
+      });
       setBase(draft);
       setShown({});
       const next = saved.nextRunAt && saved.enabled ? ` · next run ${nextText(saved.nextRunAt, now, zone)}` : "";
@@ -314,11 +323,12 @@ export function RoutineEditor({
               onChange={setDraft}
               errors={shown}
               bot={bot}
-              choices={task ? null : bots}
+              choices={task && !deleted ? null : bots}
               onBot={(next) => {
                 const chosen = bots.find((b) => b.slug === next);
                 if (!chosen) return;
                 setSlug(next);
+                setChosen(next);
                 setDraft({ ...draft, botSlug: next });
               }}
               now={now}

@@ -15,11 +15,15 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   currentRuntime,
+  DEFAULT_RUNTIME,
   preloadFlag,
+  readRuntimeChoice,
   requestedRuntime,
   runtimeArgs,
+  runtimeChoiceFile,
   runtimeInServiceFile,
   stableRuntime,
+  writeRuntimeChoice,
 } from "./fork-runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 
@@ -43,7 +47,7 @@ function sandbox() {
   return { dir, binary, link, join: (...dirs: string[]) => dirs.join(path.delimiter) };
 }
 
-test("a runtime is named by --runtime, then KINBOT_RUNTIME, and nothing asks for Node by default", () => {
+test("a runtime is named by --runtime, then KINBOT_RUNTIME, and nothing asks when neither is set", () => {
   assert.equal(requestedRuntime(undefined, {}), undefined);
   assert.equal(requestedRuntime(undefined, { KINBOT_RUNTIME: "" }), undefined);
   assert.equal(requestedRuntime(undefined, { KINBOT_RUNTIME: "bun" }), "bun");
@@ -148,8 +152,8 @@ test("Bun falls back to its own install folder, and a missing Bun is an error, n
   );
 });
 
-// What the service files were at 5b574da, before the runtime was chosen here. With nothing set, they must stay
-// byte for byte this (Node).
+// What the service files were at 5b574da, before the runtime was chosen here, and what `--runtime node` still writes:
+// the way back from Bun (docs/design/BUN.md, slice 7) must stay byte for byte this.
 const home = "/home/me/.threebot";
 const cli = `${home}/runtime/current/server/cli.mjs`;
 const log = path.join(home, "logs", "gateway.log");
@@ -216,8 +220,8 @@ const nodeCmd = [
   "",
 ].join("\r\n");
 
-test("with nothing set, the launchd plist, systemd unit and Windows .cmd are byte for byte what they were", () => {
-  const spec = serviceSpec({ bin: "/usr/bin/node", cli, home, pathEnv });
+test("with runtime node, the launchd plist, systemd unit and Windows .cmd are byte for byte what they were", () => {
+  const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli, home, pathEnv });
   assert.equal(launchdPlist(spec), nodePlist);
   assert.equal(systemdUnit(spec), nodeUnit);
   assert.equal(windowsRunnerScript(spec), nodeCmd);
@@ -253,6 +257,17 @@ test("with runtime bun, the plist, unit and .cmd run bun with --no-env-file and 
     windowsRunnerScript(spec),
     nodeCmd.replace('"/usr/bin/node" ', `"${bun}" "--no-env-file" `).replaceAll(servicePath, bunPath),
   );
+});
+
+test("with nothing set the service runs Bun: the same plist, unit and .cmd as runtime bun", () => {
+  assert.equal(DEFAULT_RUNTIME, "bun");
+  const asked = serviceSpec({ runtime: "bun", bin: bun, cli, home, pathEnv });
+  const byDefault = serviceSpec({ bin: bun, cli, home, pathEnv });
+  assert.equal(byDefault.runtime, "bun");
+  assert.equal(launchdPlist(byDefault), launchdPlist(asked));
+  assert.equal(systemdUnit(byDefault), systemdUnit(asked));
+  assert.equal(windowsRunnerScript(byDefault), windowsRunnerScript(asked));
+  assert.match(systemdUnit(byDefault), new RegExp(`^ExecStart=${bun} --no-env-file `, "m"));
 });
 
 test("a path with spaces is quoted for bun the same way as for node", () => {
@@ -370,7 +385,7 @@ test("looking the service up needs no runtime besides the one running (Bun witho
 const configOf = (gemini: string): { command: string } =>
   JSON.parse(readFileSync(path.join(gemini, "config", "mcp_config.json"), "utf8")).mcpServers.threebot;
 
-test("`bridge install` writes the runtime asked for, and `node` when nothing asks", async () => {
+test("`bridge install` writes the runtime asked for, and the one running the CLI when nothing asks", async () => {
   const other = currentRuntime() === "node" ? "bun" : "node"; // the one this test is not running on, so PATH has to be searched
   const dir = mkdtempSync(path.join(tmpdir(), "kb-bridge-"));
   const fake = path.join(dir, "tools", process.platform === "win32" ? `${other}.exe` : other);
@@ -386,5 +401,85 @@ test("`bridge install` writes the runtime asked for, and `node` when nothing ask
   assert.equal(configOf(viaEnv).command, fake);
   const plain = path.join(dir, "gemini-plain");
   assert.equal((await kinbot(["bridge", "install"], { PATH, GEMINI_HOME: plain })).code, 0);
-  assert.equal(configOf(plain).command, "node");
+  assert.equal(configOf(plain).command, stableRuntime(currentRuntime(), { pathEnv: PATH }));
+});
+
+// A machine of its own: fake node, bun and systemctl on PATH (the systemctl only logs), and a home, config and HOME in a
+// temp folder. Nothing here can reach a real service.
+function machine() {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-flip-"));
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  for (const name of ["node", "bun"]) {
+    writeFileSync(path.join(bin, name), "#!/bin/sh\n");
+    chmodSync(path.join(bin, name), 0o755);
+  }
+  const systemctl = path.join(dir, "systemctl.log");
+  writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$@" >> "${systemctl}"\n`);
+  chmodSync(path.join(bin, "systemctl"), 0o755);
+  const env = {
+    PATH: [path.dirname(process.execPath), bin].join(path.delimiter),
+    THREEBOT_HOME: path.join(dir, "home"),
+    XDG_CONFIG_HOME: path.join(dir, "config"),
+    HOME: dir,
+  };
+  const unit = path.join(dir, "config", "systemd", "user", "threebot.service");
+  return { dir, bin, env, unit, systemctl, home: env.THREEBOT_HOME };
+}
+const linux = { skip: process.platform !== "linux" && "writes a systemd unit" };
+
+test("a service installed with nothing chosen runs the default, Bun, and records no choice", linux, async () => {
+  const m = machine();
+  const result = await kinbot(["service", "install"], m.env);
+  assert.equal(result.code, 0, result.stderr);
+  const wanted = stableRuntime("bun", { pathEnv: m.env.PATH }); // the fake bun under Node; this very bun when the CLI runs on it
+  assert.ok(
+    readFileSync(m.unit, "utf8")
+      .split("\n")
+      .some((line) => line.startsWith(`ExecStart=${wanted} --no-env-file `)),
+  );
+  assert.equal(existsSync(path.join(m.home, "runtime-choice")), false);
+});
+
+test(
+  "`service install --runtime node` writes Node and records the choice, which a later install without options keeps",
+  linux,
+  async () => {
+    const m = machine();
+    assert.equal((await kinbot(["service", "install", "--runtime", "node"], m.env)).code, 0);
+    assert.equal(readFileSync(path.join(m.home, "runtime-choice"), "utf8"), "node\n");
+    assert.match(readFileSync(m.unit, "utf8"), /^ExecStart=\S*node \S*cli\.mjs serve$/m);
+    // A reinstall with no option stays on Node, and so does one that starts from a Bun unit after the choice was made.
+    assert.equal((await kinbot(["service", "install"], m.env)).code, 0);
+    assert.match(readFileSync(m.unit, "utf8"), /^ExecStart=\S*node /m);
+    writeFileSync(
+      m.unit,
+      readFileSync(m.unit, "utf8").replace(
+        /^ExecStart=\S*node /m,
+        `ExecStart=${path.join(m.bin, "bun")} --no-env-file `,
+      ),
+    );
+    assert.equal((await kinbot(["service", "install"], m.env)).code, 0);
+    assert.match(readFileSync(m.unit, "utf8"), /^ExecStart=\S*node /m);
+  },
+);
+
+test("KINBOT_RUNTIME=node on an install is a choice too, and `--runtime bun` over it replaces it", linux, async () => {
+  const m = machine();
+  assert.equal((await kinbot(["service", "install"], { ...m.env, KINBOT_RUNTIME: "node" })).code, 0);
+  assert.equal(readFileSync(path.join(m.home, "runtime-choice"), "utf8"), "node\n");
+  assert.equal((await kinbot(["service", "install", "--runtime", "bun"], m.env)).code, 0);
+  assert.equal(readFileSync(path.join(m.home, "runtime-choice"), "utf8"), "bun\n");
+  assert.match(readFileSync(m.unit, "utf8"), /^ExecStart=\S*bun --no-env-file /m);
+});
+
+test("the recorded choice is read back, and anything else in the file is no choice", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-choice-"));
+  assert.equal(readRuntimeChoice(dir), undefined);
+  writeRuntimeChoice(dir, "node");
+  assert.equal(readRuntimeChoice(dir), "node");
+  writeFileSync(runtimeChoiceFile(dir), " Bun \n");
+  assert.equal(readRuntimeChoice(dir), "bun");
+  writeFileSync(runtimeChoiceFile(dir), "deno\n");
+  assert.equal(readRuntimeChoice(dir), undefined);
 });

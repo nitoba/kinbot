@@ -11,7 +11,7 @@ Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) (MIT). It 
 
 ## Tooling
 
-Bun manages everything: installs, scripts, type checks, lint, format, CI, the installer and the updater. The server still runs on Node 22.18+ for now (see "Runtime" below).
+Bun manages everything: installs, scripts, type checks, lint, format, CI, the installer and the updater. The server runs on Bun too (see "Runtime" below); Node 22.18+ still works.
 
 ```sh
 bun run setup       # install web, server and tools dependencies, build the web app
@@ -33,7 +33,7 @@ Lockfiles are `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's
 
 ## Runtime
 
-The gateway runs on Node. Threebot's fixture tests run it under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/fork-sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Node by default), in `server/fork-runtime.mts`. The installers take the same choice (`install.sh --runtime bun`, or `KINBOT_RUNTIME` in both) and write the `kinbot` wrapper for it; the updater relaunches on the runtime that runs the gateway (`server/fork-updater.mts`). The Windows bundle can carry `bun.exe` instead of `node.exe` (`build-bundle.ps1 -Runtime bun`); the launcher runs whichever `runtime\` holds (`windows/launcher/forkruntime`), and no release ships the Bun one yet.
+The gateway runs on Bun 1.4.4+ by default, and on Node 22.18+ with `--runtime node` (the way back); the Node gate stays in `bun run check` and the CI until Bun is stable. Threebot's fixture tests run the gateway under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/fork-sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Bun by default), in `server/fork-runtime.mts`; a choice made on purpose is kept in `THREEBOT_HOME/runtime-choice`. An install that ran on Node moves to Bun once, by itself, and goes back to Node if Bun doesn't answer (`server/fork-migrate.mts`; never when Node was chosen; `kinbot service migrate` does it by hand). The installers take the same choice (`install.sh --runtime node`, or `KINBOT_RUNTIME` in both) and write the `kinbot` wrapper for it; the updater relaunches on the runtime that runs the gateway (`server/fork-updater.mts`). The Windows bundle carries `bun.exe` by default and `node.exe` with `build-bundle.ps1 -Runtime node`; the launcher runs whichever `runtime\` holds (`windows/launcher/forkruntime`), and the release ships the Bun one.
 
 ## Versions
 

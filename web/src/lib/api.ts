@@ -38,7 +38,8 @@ export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
 export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
-  auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null };
+  auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null;
+  runtime?: "node" | "bun"; runtimeNote?: string | null }; // fork: the runtime the gateway runs on, and a sentence when it stays on Node or went back to it
 export type TailscaleState = { installed: boolean; running?: boolean; needsLogin?: boolean; state?: string; authUrl: string | null; dnsName?: string | null; https?: boolean; login?: string | null; enabled: boolean; fromEnv: boolean; users: string[]; url?: string; serving?: boolean; error?: string };
 export type AccessState = {
   password: { set: boolean; fromEnv: boolean };

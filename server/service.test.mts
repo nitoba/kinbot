@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { stableRuntime } from "./fork-runtime.mts"; // fork: stableNode moved here
 import { launchdPlist, serviceSpec, stopWindowsGateway, systemdUnit } from "./service.mts";
 
-const spec = serviceSpec({ bin: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin" });
+const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin" });
 
 test("the launchd agent runs `serve` from the current link and keeps the user's PATH", () => {
   const plist = launchdPlist(spec);
@@ -18,7 +18,7 @@ test("the launchd agent runs `serve` from the current link and keeps the user's 
 });
 
 test("values are escaped in the plist and quoted in the systemd unit", () => {
-  const odd = serviceSpec({ bin: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.threebot", pathEnv: "" });
+  const odd = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.threebot", pathEnv: "" });
   assert.match(launchdPlist(odd), /A &amp; B/);
   const unit = systemdUnit(odd);
   assert.match(unit, /^ExecStart=\/usr\/bin\/node "\/Users\/A & B\/cli\.mjs" serve$/m);
@@ -41,7 +41,7 @@ test("the service uses the PATH entry for node, not the versioned folder it poin
 
 test("Windows restart stops only the gateway, preserving its updater child", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
-  const service = serviceSpec({ bin: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  const service = serviceSpec({ runtime: "node", bin: process.execPath, cli: path.join(home, "cli.mjs"), home });
   writeFileSync(path.join(home, "gateway.pid"), "12345");
   const calls: { command: string; args: string[] }[] = [];
   await stopWindowsGateway(service, async (command, args) => { calls.push({ command, args }); return ""; });

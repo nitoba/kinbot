@@ -5,11 +5,12 @@
   "description": "Open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and AI subscriptions.",
   "license": "MIT",
   "engines": {
+    "bun": ">=1.4.4",
     "node": ">=22.18"
   },
   "scripts": {
     "setup": "bun install --cwd web --frozen-lockfile && bun install --cwd server --frozen-lockfile && bun install --cwd tools --frozen-lockfile && bun run --cwd web build",
-    "start": "node --env-file-if-exists=.env server/gateway.mjs",
+    "start": "bun server/gateway.mjs",
     "dev": "bun run --cwd web dev",
     "check": "node scripts/check.mts",
     "check:bun": "node scripts/check.mts bun",

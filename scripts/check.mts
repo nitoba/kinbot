@@ -22,8 +22,9 @@ const run = (command: string, args: string[], cwd = root) => {
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
 //   node scripts/check.mts [web-tests[:<index>/<total>] | fixture | rest | bun]
-// fork: `bun` is the server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3), part of `all`: merges
-// are gated on the local check, so Bun breaking shows there.
+// fork: Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7), and the gate is still Node's: `web-tests`, `rest` and
+// `fixture` run on Node until Bun is stable, so `--runtime node` keeps working. `bun` is the server and fixture tests again
+// under `bun test` (slice 3), part of `all`: merges are gated on the local check, so either breaking shows there.
 const [part = 'all', shard] = (process.argv[2] ?? 'all').split(':');
 if (!['all', 'web-tests', 'fixture', 'rest', 'bun'].includes(part) || (shard && !/^\d+\/\d+$/.test(shard))) {
   console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], fixture, rest or bun.`);

@@ -16,6 +16,24 @@ export type UpdaterCommandOptions = {
   runtime?: RuntimeName;
 };
 
+const UPDATER_ENV = ["PATH", "HOME", "THREEBOT_HOME", "THREEBOT_RELEASES_URL", "THREEBOT_RELEASE_BASE_URL"];
+
+/**
+ * Wraps a command so it outlives the service that starts it. On Linux systemd-run starts it outside the service's cgroup, with
+ * only the variables in `keys` (systemd-run starts with a clean environment); elsewhere it runs as it is.
+ */
+export function detachedCommand(
+  args: string[],
+  {
+    env = process.env,
+    platform = process.platform,
+    keys = UPDATER_ENV,
+  }: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; keys?: string[] } = {},
+): string[] {
+  const keep = keys.filter((key) => env[key]).map((key) => `--setenv=${key}=${env[key]}`);
+  return platform === "linux" ? ["systemd-run", "--user", "--collect", "--quiet", ...keep, ...args] : args;
+}
+
 /** What to spawn, command first. On Linux systemd-run starts it outside the service's cgroup, with the variables the updater needs. */
 export function updaterCommand(
   version: string,
@@ -29,8 +47,5 @@ export function updaterCommand(
   }: UpdaterCommandOptions,
 ): string[] {
   const args = [execPath, ...runtimeArgs(runtime), cli, "update", "--yes", ...(preview ? ["--preview"] : []), version];
-  const keep = ["PATH", "HOME", "THREEBOT_HOME", "THREEBOT_RELEASES_URL", "THREEBOT_RELEASE_BASE_URL"]
-    .filter((key) => env[key])
-    .map((key) => `--setenv=${key}=${env[key]}`);
-  return platform === "linux" ? ["systemd-run", "--user", "--collect", "--quiet", ...keep, ...args] : args;
+  return detachedCommand(args, { env, platform });
 }

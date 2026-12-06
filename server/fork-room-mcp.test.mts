@@ -387,6 +387,17 @@ test("a run still busy with an earlier message can't open a discussion for the m
   assert.match(after.text, /not answering a message in a room/, "a failed dispatch leaves nobody answering");
 });
 
+test("a run T3 already finished can't open a discussion, even before the room records its outcome", async (t) => {
+  let opened!: { error: boolean; text: string };
+  const { settled } = await queuedBehind(
+    t,
+    (messageId) => [{ id: "run-mine", status: "completed", userMessageId: messageId, ordinal: 1 }],
+    (result) => (opened = result),
+  );
+  await settled();
+  assert.equal(opened.error, true, opened.text);
+});
+
 test("the Bot's own run counts as answering before the room has recorded it", async (t) => {
   let opened!: { error: boolean; text: string };
   const { settled } = await queuedBehind(

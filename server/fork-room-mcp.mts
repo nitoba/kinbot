@@ -92,6 +92,8 @@ async function answeringNow(
       (part.messageId !== undefined && run.userMessageId === part.messageId) ||
       (part.runId !== null && run.id === part.runId),
   );
+  // T3 already ended the run answering this message; the room may not have recorded it yet.
+  if (mine >= 0 && ROOM_RUN_OVER.has(runs[mine].status ?? "")) return null;
   const older = runs.some(
     (run, index) => index !== mine && !ROOM_RUN_OVER.has(run.status ?? "") && (mine < 0 || order(index) < order(mine)),
   );

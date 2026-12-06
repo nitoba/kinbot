@@ -160,7 +160,7 @@ never reported as anybody's result.
 
 ## Web Push
 
-The gateway keeps one VAPID key pair and the browser push subscriptions in `.botapp/keys/push.json`
+The gateway keeps one VAPID key pair and the browser push subscriptions in `~/.config/kinbot/keys/<install>/push.json`
 (mode `0600`). The public key is served by `GET /api/push/key`; the signed-in browser subscribes
 with `POST /api/push/subscribe` and can remove its endpoint with `POST /api/push/unsubscribe`.
 

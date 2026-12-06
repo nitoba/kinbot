@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
-import { writeInside } from "./fork-safe-write.mts"; // fork
+import { replaceFile, writeInside } from "./fork-safe-write.mts"; // fork
 
 /** A Bot as the app sees it: its `.bot/bot.json`, with defaults filled in, plus where its folder is. */
 export interface Bot {
@@ -53,8 +53,7 @@ function metadataProblem(meta: any): string | null {
 
 async function writeJson(file: string, value: unknown) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(`${file}.tmp`, JSON.stringify(value, null, 2) + "\n");
-  await fs.rename(`${file}.tmp`, file);
+  await replaceFile(file, JSON.stringify(value, null, 2) + "\n"); // fork
 }
 
 /** One writer owns the selection and its compatibility flags, including provisioning writes. */

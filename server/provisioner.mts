@@ -9,11 +9,12 @@ import { syncBotProject } from "./bot-avatar.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
+import { isolatedModel } from "./fork-isolation-control.mts"; // fork
 
 /** A project as T3's /api/projects lists it; only the fields used here. */
 type T3Project = { id: string; workspaceRoot?: string; defaultModelSelection?: unknown; [key: string]: unknown };
 /** The global settings the provisioner reads. */
-type ProvisionerSettings = { defaultModel?: unknown; autoReview?: boolean };
+type ProvisionerSettings = { defaultModel?: unknown; autoReview?: boolean; isolatedInstances?: string[] | null /* fork */ };
 
 const DEFAULT_MODEL = { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
 
@@ -127,7 +128,7 @@ export async function launchMain(c: T3Client, bot: Bot, settings: ProvisionerSet
       threadId,
       projectId: bot.projectId,
       title: bot.name,
-      modelSelection: model ?? settings.defaultModel ?? DEFAULT_MODEL,
+      modelSelection: isolatedModel(model ?? settings.defaultModel ?? DEFAULT_MODEL, settings.isolatedInstances, DEFAULT_MODEL), // fork: on the wrapped Claude while isolation is on
       runtimeMode: effectiveRuntimeMode(bot.accessLevel, globalRuntimeMode(settings)), // fork: the bot's own level wins
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
@@ -260,7 +261,7 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
 
   async function provision(c: T3Client, bot: Bot, settings: ProvisionerSettings, byId: Map<string, T3Project>) {
     const existing = [...byId.values()].find((p) => p.workspaceRoot === bot.workspaceRoot);
-    const model = bot.model ?? settings.defaultModel ?? DEFAULT_MODEL;
+    const model = isolatedModel(bot.model ?? settings.defaultModel ?? DEFAULT_MODEL, settings.isolatedInstances, DEFAULT_MODEL); // fork
     let projectId = existing?.id;
     if (!projectId) {
       projectId = randomUUID();

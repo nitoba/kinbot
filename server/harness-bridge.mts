@@ -4,6 +4,7 @@
 import { existsSync, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type HarnessBridgeOptions = {
   home?: string;
@@ -68,9 +69,7 @@ async function writeConfig(file: string, config: McpConfig, now: Date): Promise<
     backup = `${file}.bak-threebot-${now.toISOString().replace(/[:.]/gu, "-")}`;
     await fs.copyFile(file, backup);
   }
-  const temp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  await fs.rename(temp, file);
+  await replaceFile(file, `${JSON.stringify(config, null, 2)}\n`, 0o600); // fork
   await fs.chmod(file, 0o600).catch(() => {});
   return backup;
 }

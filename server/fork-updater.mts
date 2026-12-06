@@ -3,6 +3,7 @@
 // Bun gateway), and it gets the flags that runtime's service has (`--no-env-file` on Bun). The service file is not
 // touched by an update, so the next start is on the same runtime too.
 import { currentRuntime, runtimeArgs, type RuntimeName } from "./fork-runtime.mts";
+import { binary } from "./fork-binaries.mts";
 
 export type UpdaterCommandOptions = {
   /** The CLI to run: the one of the version that is running. */
@@ -31,7 +32,16 @@ export function detachedCommand(
   }: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; keys?: string[] } = {},
 ): string[] {
   const keep = keys.filter((key) => env[key]).map((key) => `--setenv=${key}=${env[key]}`);
-  return platform === "linux" ? ["systemd-run", "--user", "--collect", "--quiet", ...keep, ...args] : args;
+  return platform === "linux"
+    ? [
+        binary("systemd-run") /* fork: never one a bot planted on PATH */,
+        "--user",
+        "--collect",
+        "--quiet",
+        ...keep,
+        ...args,
+      ]
+    : args;
 }
 
 /** What to spawn, command first. On Linux systemd-run starts it outside the service's cgroup, with the variables the updater needs. */

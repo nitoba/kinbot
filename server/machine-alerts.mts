@@ -4,10 +4,11 @@
 // (delegate_task with target.environmentId) keeps it as a task with `remoteChild`, so the list is
 // known even after the other machine has gone quiet.
 import { randomUUID } from "node:crypto"; // fork
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Machine } from "./machines.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type RemoteThread = { threadId: string; title: string };
 export type BotWork = { slug: string; mainThreadId: string; threads: RemoteThread[] };
@@ -52,7 +53,7 @@ export function createOutageAlerts({ file, post, now = Date.now, log = () => {} 
 }) {
   let state: Record<string, Outage> | null = null;
   const load = async (): Promise<Record<string, Outage>> => state ??= await readFile(file, "utf8").then((text) => JSON.parse(text) as Record<string, Outage>).catch((): Record<string, Outage> => ({}));
-  const save = async () => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, JSON.stringify(state) + "\n", { mode: 0o600 }); };
+  const save = async () => { await mkdir(path.dirname(file), { recursive: true }); await replaceFile(file, JSON.stringify(state) + "\n", 0o600); }; // fork
 
   /** One look at the machines. `work` lists the Bots with threads running on a machine. */
   async function observe(machines: Machine[], work: (environmentId: string) => Promise<BotWork[]>) {

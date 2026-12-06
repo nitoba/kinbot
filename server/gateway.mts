@@ -6,7 +6,7 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerRespon
 import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { promises as fs, existsSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, readFileSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +40,7 @@ import { createAlertPost } from "./fork-alert-post.mts"; // fork
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
-import { createVault } from "./vault.mts";
+import { createVault, loadOrCreateKey } from "./vault.mts"; // fork: loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
@@ -53,7 +53,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { holdsFolder, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
+import { createFileOnce, holdsFolder, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -99,7 +99,7 @@ import { createDatabase } from "./db.mts";
 import { createT3Adapter } from "./t3-adapter.mts";
 import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
-import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
@@ -107,6 +107,10 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
+import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
+import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -175,6 +179,50 @@ if (!token) {
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
 await fs.mkdir(appDir, { recursive: true });
+/**
+ * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
+ * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
+ */
+async function holdClosed(error: unknown): Promise<never> {
+  console.error(`[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`);
+  const closed = http.createServer((_req, res) => {
+    res.writeHead(503, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.` }));
+  });
+  if (anyPort) listenOnHeld(closed, anyPort, () => {});
+  else closed.listen(cfg.port, cfg.host);
+  return new Promise<never>(() => {});
+}
+// fork: the keys live outside every folder a bot can write (fork-app-keys.mts), at a path fixed here, once; made before
+// T3 can start a wrapped session, which hides the folder whole.
+const isolatedAtStart = isolationEnabled(dataRoot);
+const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, appDir, isolated: isolatedAtStart })
+  .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
+/** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
+const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
+// The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
+const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
+const isolationPaths: IsolationPaths = {
+  home: homedir(), configDir: configHome(), threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+  runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
+  runtime: guardRuntime,
+};
+// fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
+guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
+/**
+ * fork: what the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
+ * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
+ */
+async function prepareHidden() {
+  const linked = linkedSecret(isolationPlan(isolationPaths));
+  if (linked) throw new Error(linked);
+  await makeHiddenPaths(isolationPaths);
+  // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
+  if (!existsSync(cfg.vaultFile)) await loadOrCreateKey(cfg.vaultKeyFile);
+}
+if (isolatedAtStart) await prepareHidden().catch(holdClosed);
 // Direct routes to other machines: T3_ENVIRONMENTS_FILE wins over the ones paired in Settings → Machines.
 const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)];
 const environmentRouter = createEnvironmentRouter({ local: { baseUrl: cfg.t3Url, token }, file: routeFiles });
@@ -182,14 +230,41 @@ async function resolveEnvironment(environmentId: string | null | undefined) {
   if (!environmentId && checkProfileT3) await checkProfileT3();
   return environmentRouter(environmentId);
 }
-const pushStore = createPushStore({ file: path.join(appDir, "push.json") });
-const secretPath = path.join(appDir, "session-secret");
-if (!existsSync(secretPath)) await fs.writeFile(secretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
-let sessionSecret = readFileSync(secretPath, "utf8").trim();
-/** A new password signs everyone out: sessions from before it stop working. */
-async function rotateSessionSecret() {
-  sessionSecret = randomBytes(32).toString("hex");
-  await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
+const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), beforeWrite: checkKeys }); // fork: keysDir
+/**
+ * fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
+ * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
+ */
+async function newSecretFile(file: string) {
+  const secret = randomBytes(32).toString("hex");
+  checkKeys(); // fork
+  await replaceFile(file, secret, 0o600);
+  return secret;
+}
+/**
+ * fork: the secret in `file`, as `newSecretFile` writes it (64 hex digits), or a new one: anything else was cut off, or
+ * written there by something other than Kinbot, whose content its writer may know.
+ */
+async function loadSecret(file: string) {
+  const secret = (readIfExists(file) ?? "").trim();
+  if (/^[0-9a-f]{64}$/.test(secret)) return secret;
+  if (secret) console.warn(`[keys] ${file} didn't hold a key Kinbot made; it has a new one, and every device signs in again.`);
+  return newSecretFile(file);
+}
+const secretPath = path.join(keysDir, "session-secret"); // fork: keysDir
+let sessionSecret = await loadSecret(secretPath); // fork
+// fork: the device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
+// browser that did it gets a new cookie: a cookie minted with the old password, or forged while a bot could read the
+// key, stops counting as known.
+const deviceSecretPath = path.join(keysDir, "device-secret");
+let deviceSecret = await loadSecret(deviceSecretPath);
+/**
+ * A new password signs everyone out: sessions from before it stop working. fork: browsers count as new at the login
+ * cap until they sign in again (the caller gives the browser that asked a new device cookie).
+ */
+async function rotateSecrets() {
+  sessionSecret = await newSecretFile(secretPath); // fork: memory changes only once the disk has it
+  deviceSecret = await newSecretFile(deviceSecretPath); // fork
 }
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
@@ -197,7 +272,7 @@ let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ??
 if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
   await fs.mkdir(path.dirname(botMcpTokenPath), { recursive: true });
-  await fs.writeFile(botMcpTokenPath, botMcpToken + "\n", { mode: 0o600 });
+  await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // fork: never through a link
 }
 const vault = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
@@ -293,6 +368,9 @@ const COOKIE = "bot_session";
 function sign(value: string) {
   return createHmac("sha256", sessionSecret).update(value).digest("hex");
 }
+function signDevice(value: string) { // fork
+  return createHmac("sha256", deviceSecret).update(value).digest("hex");
+}
 function makeSession() {
   const exp = Date.now() + 30 * 24 * 3600 * 1000;
   const v = `v1.${exp}`;
@@ -366,7 +444,7 @@ async function closeTailnet() {
   await new Promise<void>((resolve) => { listener.close(() => resolve()); listener.closeAllConnections?.(); });
 }
 const remoteAccess = createRemoteAccess({
-  store: createAccessStore(path.join(appDir, "access.json")),
+  store: createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }), // fork: keysDir
   home: dataRoot, localPort: cfg.port, urlFile: path.join(appDir, "tunnel-url"), exposure, envPassword: cfg.password, envTailnet, openTailnet, closeTailnet,
 });
 const cloudflareAccess = verifyAccess ? { emails: accessEmails, url: exposure.landingOnly ? null : remoteAppOrigin(appUrl) } : null;
@@ -549,17 +627,22 @@ async function passwordMatches(password: string) {
   return remoteAccess.verify(password);
 }
 const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
+// fork: Threebot's rule, moved into `requestAuthed` (server/fork-isolation-control.mts), which closes the open setup and
+// the bare Tailscale header while bots are isolated.
 async function authed(req: IncomingMessage) {
-  // Tailscale identity is the only way in on this port, and it counts nowhere else.
-  if (onTailnet(req, exposure)) return tailnetUserAllowed(req, exposure);
   const jar = cookies(req);
-  if (verifyAccess) {
-    const accessToken = accessTokenFrom(req, jar);
-    if (accessToken && (await verifyAccess(accessToken))) return true;
-  }
-  if (await passwordRequired()) return validSession(jar[COOKIE]);
-  // No password: Cloudflare Access is the only way in. Without Access configured either, it's an open dev setup.
-  return !verifyAccess;
+  return requestAuthed({
+    isolated: isolationEnabled(dataRoot),
+    tailnet: onTailnet(req, exposure),
+    tailnetUser: () => tailnetUserAllowed(req, exposure),
+    hasAccess: Boolean(verifyAccess),
+    accessToken: async () => {
+      const accessToken = accessTokenFrom(req, jar);
+      return Boolean(accessToken && verifyAccess && (await verifyAccess(accessToken)));
+    },
+    passwordSet: passwordRequired,
+    session: () => validSession(jar[COOKIE]),
+  });
 }
 
 // ---------- helpers ----------
@@ -627,17 +710,7 @@ async function readJson<T>(p: string, fallback: T): Promise<any> {
 }
 async function writeJson(p: string, data: unknown) {
   await fs.mkdir(path.dirname(p), { recursive: true });
-  const tmp = p + ".tmp";
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n");
-  // Windows briefly refuses to replace a file another reader (the memory watcher, a GET) has open.
-  for (let attempt = 1; ; attempt++) {
-    try { return await fs.rename(tmp, p); }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
-  }
+  await replaceFile(p, JSON.stringify(data, null, 2) + "\n"); // fork: never through a link a bot put at a fixed name
 }
 
 // ---------- bots & settings ----------
@@ -834,6 +907,17 @@ function syncAntigravityBridge() {
   return antigravityBridge;
 }
 
+/** fork: bots the gateway just made, whose `.claude/settings.json` and `settings.local.json` start over at their first write. */
+const freshBotDirs = new Set<string>();
+/**
+ * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
+ * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
+ */
+async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false) {
+  const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir) });
+  if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
+}
+
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval']) {
   await syncAntigravityBridge();
   const botToken = workspaceToken(slug);
@@ -846,7 +930,9 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   catch { console.error('Executor credential unavailable; managed Executor MCP is disabled.'); }
   if (adoption) return writeAdoptedMcpConfig(adoption, servers);
   const mcpPath = path.join(dir, ".mcp.json");
-  const mcp = (await readJson(mcpPath, {})) ?? {};
+  // fork: a new bot's settings start over: what a running session planted between the folder and these writes stays out.
+  const fresh = freshBotDirs.delete(path.resolve(dir));
+  const mcp = (fresh ? {} : await readJson(mcpPath, {})) ?? {};
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
@@ -861,9 +947,10 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   await writeInside(dir, codexConfig, toml, 0o600); // fork
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
-  const cs = (await readJson(claudeSettings, {})) ?? {};
+  const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
+  await hardenClaude(dir, undefined, fresh); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
@@ -900,6 +987,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
   await write(CONFIG_FILES.mcp, named("mcpServers", servers));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
+  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
   await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
   }]))));
@@ -939,7 +1027,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     organization: executorConfig.profile!.organization, skippedApps: (executorConfig.profile as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [] } : null;
   const memory = snapshot ?? await readSnapshot({ botDir: bot.dataDir, sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md") });
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
-  const block = renderAgentsMd({ bot, settings, botsRoot: cfg.botsRoot, executor, memory, instructions });
+  const block = renderAgentsMd({ bot, settings, botsRoot: cfg.botsRoot, executor, memory, instructions, isolated: isolationEnabled(dataRoot) }); // fork: isolated
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
   const existing = await readTextIfExists(file);
@@ -1067,11 +1155,11 @@ async function createBot(input: NewBot) {
   await fs.mkdir(path.join(dir, "memory"), { recursive: true });
   await fs.mkdir(path.join(dir, "library"), { recursive: true });
   const mem = path.join(dir, "memory", "MEMORY.md");
-  if (!existsSync(mem)) await fs.writeFile(mem, `# ${input.name} memory\n\n`);
-  const log = path.join(dir, "memory", "log.md");
-  if (!existsSync(log)) await fs.writeFile(log, `# Work log\n\n`);
-  const shared = path.join(appDir, "shared-memory.md");
-  if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
+  // fork: made only where nothing is, a link included (an existence check follows one, and the write would too)
+  await createFileOnce(mem, `# ${input.name} memory\n\n`);
+  await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
+  await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
+  freshBotDirs.add(path.resolve(dir)); // fork: a running session may have written its .claude already
   const bot = await mainBots.save(slug, {
     name: input.name,
     label: input.label ?? "",
@@ -1166,9 +1254,9 @@ async function adoptProject(input: AdoptRequest) {
   if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry)); // fork
   try {
     await createAdoptedData(dir, name); // fork
-    const shared = path.join(appDir, "shared-memory.md");
-    if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
+    await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n"); // fork
     await registerAdopted(cfg.botsRoot, entry);
+    adoptedProjectsChanged(); // fork
     await mainBots.save(slug, {
       name,
       label: input.label ?? "",
@@ -1202,6 +1290,7 @@ async function undoAdoption(entry: AdoptedBot) {
   await undoAdoptionFiles(entry);
   if (entry.codexTrust) await untrustInCodex(entry.path);
   await unregisterAdopted(cfg.botsRoot, entry.slug);
+  adoptedProjectsChanged(); // fork
 }
 /**
  * "Turn back into a plain project": the project, its T3 project and its threads stay as they are; the
@@ -1215,10 +1304,12 @@ async function releaseAdopted(slug: string) {
     releasing.add(slug);
     try {
       await withFileLock(adoptedLock(slug), async () => {
+        await hardenClaude(entry.path, false); // fork: Kinbot's sandbox settings come out before the merge is undone
         await undoAdoptionFiles(entry);
         if (entry.codexTrust) await untrustInCodex(entry.path);
         archive = await archiveAdoptedData(cfg.botsRoot, entry);
         await unregisterAdopted(cfg.botsRoot, entry.slug);
+        adoptedProjectsChanged(); // fork
       });
     } finally { releasing.delete(slug); }
   });
@@ -1228,6 +1319,18 @@ async function releaseAdopted(slug: string) {
 
 async function refreshAllAgentsMd() {
   await mainBots.refreshInstructions();
+}
+
+/** fork: the projects bots were made from, whose `.claude` the wrapper and every bot's hardening lock (ISOLATION.md). */
+async function syncAdoptedProjects() {
+  isolationPaths.adoptedProjects = (await readAdopted(cfg.botsRoot)).map((entry) => entry.path);
+}
+/** fork: after a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
+function adoptedProjectsChanged() {
+  void syncAdoptedProjects()
+    .then(() => isolation.exclusive(async () => isolation.refresh()))
+    .then(() => (isolationEnabled(dataRoot) ? refreshAllAgentsMd() : undefined))
+    .catch((error) => console.warn("[isolation] Couldn't lock the projects' .claude:", error instanceof Error ? error.message : error));
 }
 
 // ---------- Executor ----------
@@ -1415,6 +1518,28 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+// fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
+const isolation = createIsolation({
+  paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
+  // fork: a link a bot could swap on the way to the keys or THREEBOT_HOME refuses the switch (fork-app-keys.mts)
+  check: async () => {
+    const problem = isolationTrustProblem(homedir(), dataRoot);
+    if (problem) throw new Error(problem);
+    assertAppKeys(keysDir, { isolated: true });
+    await prepareHidden(); // fork: a linked `.env` refuses the switch; absent hidden files are made first
+  },
+  beforeOn: async () => {
+    assertAppKeys(keysDir, { isolated: true }); // fork: a link planted while the switch was off fails the change
+    await rotateSecrets();
+    dropUpgraded();
+  },
+});
+await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
+try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
+const isolationRoutes = createIsolationRoutes({
+  isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
+  freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
+});
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
   discussions: roomDiscussions,
@@ -1567,7 +1692,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
-  sign,
+  sign: signDevice, // fork: device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
   authed,
@@ -1575,7 +1700,12 @@ const authRoutes = createAuthRoutes({
   readBody,
   send,
   isHttps,
+  isolated: () => isolationEnabled(dataRoot), // fork: a loopback request can't name its client while bots are isolated
 });
+/** fork: this browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
+function freshSessionCookies(req: IncomingMessage) {
+  return [`${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`, authRoutes.deviceCookie(req)];
+}
 // fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
@@ -1831,12 +1961,17 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/access" && req.method === "GET") return send(res, 200, await accessStatus());
     if (p === "/api/access/password" && req.method === "PUT") {
       const { password } = await readBody(req, 4096);
-      await remoteAccess.setPassword(password ?? null);
+      // fork: the password keeps bots out of the API; checked in the switch's queue, so it can't go on meanwhile
+      const kept = await isolation.exclusive(async () => {
+        if ((password ?? null) === null && isolationEnabled(dataRoot)) return false;
+        await remoteAccess.setPassword(password ?? null);
+        return true;
+      });
+      if (!kept) return send(res, 409, { error: PASSWORD_KEEPS_ISOLATION, code: "isolation-on" });
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
-      await rotateSessionSecret();
+      await rotateSecrets();
       dropUpgraded();
-      const secure = isHttps(req) ? "; Secure" : "";
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}` } : {});
+      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // fork: with a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
@@ -1969,6 +2104,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
     if (p === "/api/thread-meta/reactions" && req.method === "POST") {
@@ -2178,7 +2314,7 @@ function codingWorkPatch(value: unknown): CodingWork | null {
   return { preferred: machine(work.preferred), fallback: machine(work.fallback) };
 }
 
-const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: settingsOrDefaults, writeInstructions: writeBotInstructions, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
+const provisioner = startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots, saveBot, getSettings: async () => ({ ...(await settingsOrDefaults()), isolatedInstances: isolatedInstances(dataRoot) }), writeInstructions: writeBotInstructions, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
 
 // T3 settles a thread after a week idle; the threads Threebot owns stay active. A new thread is
 // caught within the hour, long before it could settle.
@@ -2280,7 +2416,7 @@ const onListening = () => {
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
-    try { writeFileSync(pidFile, String(process.pid)); } catch { /* best effort */ }
+    try { replaceFileSync(pidFile, String(process.pid)); } catch { /* best effort */ } // fork: never through a link
   }
 };
 if (anyPort) listenOnHeld(server, anyPort, onListening); // fork: Bun can't hand a net listener to an HTTP server

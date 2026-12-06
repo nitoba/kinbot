@@ -193,7 +193,10 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
     motion,
     /@keyframes kin-count-pop \{\s*0% \{\s*transform: scale\(0\.6\);\s*\}\s*60% \{\s*transform: scale\(1\.15\);/,
   );
-  assert.match(motion, /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count \{\s*animation: none;/);
+  assert.match(
+    motion,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count(?:,\s*\.[\w-]+)* \{\s*animation: none;/,
+  );
   // The badges are keyed on their number, so a new number is a new element.
   // fork: every count of the sidebar's navigation (Needs you, All chats, Routines, Work) is one NavRow, keyed on its number.
   assert.match(read("components/fork/NavRow.tsx"), /key=\{badge\.value\}[\s\S]{0,60}"kin-count /);

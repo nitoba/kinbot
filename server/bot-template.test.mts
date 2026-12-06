@@ -102,3 +102,28 @@ test("Where coding work runs: the setting tells Bots where to start coding work,
   const nas = { environmentId: "nas", label: "truenas" };
   assert.match(codingWorkSection({ preferred: m5, fallback: nas }), /use \*\*truenas\*\* \(environmentId `nas`\) instead and start it there/);
 });
+
+// fork: while "Isolate bots from Kinbot's secrets" is on, T3's tools that reach other threads are blocked.
+test("an isolated Bot isn't told to use the T3 tools it can't, and the text is main's when isolation is off", () => {
+  const bot = { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" };
+  const settings = {
+    userName: "Sam",
+    codingWork: { preferred: { environmentId: "env-1", label: "Box" }, fallback: null },
+  };
+  const off = renderAgentsMd({ bot, settings, botsRoot: "/bots" });
+  assert.equal(renderAgentsMd({ bot, settings, botsRoot: "/bots", isolated: false }), off);
+  assert.match(off, /send a message to its main thread with `t3_thread_send`/);
+  const on = renderAgentsMd({ bot, settings, botsRoot: "/bots", isolated: true });
+  for (const told of [
+    /with `t3_thread_send`, starting with/,
+    /subagents or `delegate_task`/,
+    /start or continue a real thread there/,
+    /`delegate_task` with `target.environmentId`/,
+    /## Where coding work runs/,
+  ])
+    assert.doesNotMatch(on, told);
+  assert.match(on, /can't start, message, configure or hand off other threads/);
+  assert.match(on, /You can't message other Bots/);
+  assert.match(on, /set `bindToCurrentThread` to true/);
+  assert.match(on, /"brief": "its first task"/, "helper Bots still start, on the isolated Claude");
+});

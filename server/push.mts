@@ -9,6 +9,7 @@ import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -162,8 +163,11 @@ export function createPushStore({
   sender = sendNotification as unknown as Sender,
   generateKeys = generateVAPIDKeys,
   now = () => new Date(),
+  beforeWrite, // fork
 }: {
   file: string;
+  /** fork: runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
+  beforeWrite?: () => void;
   /** VAPID_SUBJECT. Used as given when set; otherwise the app's own address signs the push. */
   subject?: string;
   appUrl?: string;
@@ -196,8 +200,8 @@ export function createPushStore({
   function save(): Promise<void> {
     writes = writes.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(`${file}.tmp`, file);
+      beforeWrite?.(); // fork
+      await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600); // fork
     });
     return writes;
   }

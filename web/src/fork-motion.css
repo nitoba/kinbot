@@ -286,7 +286,8 @@
  * (chats, All chats, discussion cards, the roster) arrive from script, lib/fork/enter.ts, on these same tokens: a CSS
  * animation would replay each time React moves a row, and All chats reorders on every message.
  * A count badge is keyed on its number in the markup (`key={count}` + `kin-count`), so a new number is a new element and
- * runs the pop. Reduced motion: none of these run. */
+ * runs the pop. A row's tag ("Experimental", `kin-tag`) pops in with the row, the way an overlay does.
+ * Reduced motion: none of these run. */
 @keyframes kin-count-pop {
   0% {
     transform: scale(0.6);
@@ -303,11 +304,15 @@
   .kin-count {
     animation: kin-count-pop var(--motion-in) var(--ease-kin);
   }
+  .kin-tag {
+    animation: kin-pop-in var(--motion-in) var(--ease-kin);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
-  .kin-count {
+  .kin-count,
+  .kin-tag {
     animation: none;
   }
 }

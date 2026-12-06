@@ -2,10 +2,11 @@
 // The gateway asks the site itself, so no icon service learns which sites you have logins for.
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import sharp from "sharp";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const MAX_PAGE = 512 * 1024, MAX_ICON = 1024 * 1024, MAX_HOPS = 3, TIMEOUT = 8000;
@@ -117,7 +118,7 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
     const { icon = null, unsure } = await find(domain);
     if (icon || !unsure) {
       await mkdir(dir, { recursive: true });
-      await writeFile(file, JSON.stringify(icon ? { type: icon.type, data: icon.bytes.toString("base64") } : {}));
+      await replaceFile(file, JSON.stringify(icon ? { type: icon.type, data: icon.bytes.toString("base64") } : {})); // fork
     }
     return icon;
   }

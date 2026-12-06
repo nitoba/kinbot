@@ -1,13 +1,13 @@
-// The runtime the gateway runs on, chosen in one place (docs/design/BUN.md, slice 2). Node is the
-// default until the last slice; `--runtime` and KINBOT_RUNTIME pick Bun for what is written to disk
-// (the systemd unit, the launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
-import { existsSync, realpathSync } from "node:fs";
+// The runtime the gateway runs on, chosen in one place (docs/design/BUN.md, slices 2 and 7). Bun is the default;
+// `--runtime` and KINBOT_RUNTIME pick Node (the way back) for what is written to disk (the systemd unit, the
+// launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
 export const RUNTIMES = ["node", "bun"] as const;
 export type RuntimeName = (typeof RUNTIMES)[number];
-export const DEFAULT_RUNTIME: RuntimeName = "node";
+export const DEFAULT_RUNTIME: RuntimeName = "bun";
 export const RUNTIME_ENV = "KINBOT_RUNTIME";
 
 const isRuntime = (value: string): value is RuntimeName => (RUNTIMES as readonly string[]).includes(value);
@@ -33,6 +33,25 @@ function parseRuntime(value: string, source: string): RuntimeName {
   const name = value.trim().toLowerCase();
   if (isRuntime(name)) return name;
   throw new Error(`Unknown runtime "${value}" in ${source}. Use ${RUNTIMES.join(" or ")}.`);
+}
+
+/** THREEBOT_HOME/runtime-choice: the runtime someone asked for on purpose, one word. The service reads it as KINBOT_RUNTIME. */
+export const runtimeChoiceFile = (home: string) => path.join(home, "runtime-choice");
+
+/** The recorded choice, or undefined when there is none or the file says something else. */
+export function readRuntimeChoice(home: string): RuntimeName | undefined {
+  try {
+    const name = readFileSync(runtimeChoiceFile(home), "utf8").trim().toLowerCase();
+    return isRuntime(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Record a runtime chosen on purpose (`--runtime`, KINBOT_RUNTIME, `install.sh --runtime`), so an automatic move to the default never undoes it. */
+export function writeRuntimeChoice(home: string, name: RuntimeName): void {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(runtimeChoiceFile(home), `${name}\n`);
 }
 
 /**

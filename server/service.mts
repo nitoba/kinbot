@@ -7,7 +7,7 @@ import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { run } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
+import { DEFAULT_RUNTIME, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
 export const SYSTEMD_UNIT = "threebot.service";
@@ -15,7 +15,7 @@ export const SYSTEMD_UNIT = "threebot.service";
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ runtime = "node", bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string }) { // fork: `runtime` (Node unless asked) and `bin`, the runtime's path, replace `node`
+export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   const baseDirs = process.platform === "win32" ? [] : ["/usr/local/bin", "/usr/bin", "/bin"];
   const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter(Boolean), ...baseDirs])];

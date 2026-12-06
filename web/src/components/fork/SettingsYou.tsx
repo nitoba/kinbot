@@ -161,10 +161,10 @@ function CloudTranscriptionSettings() {
   const saveKey = () => {
     if (!chosen || !key.trim()) return;
     const value = key;
-    // Cleared inside the save, so Try again clears it too.
+    // Cleared inside the save, so Try again clears it too; a newer key typed meanwhile stays.
     void apiKey.run(async () => {
       await apply({ apiKey: { provider: chosen, value }, provider: chosen });
-      setKey("");
+      setKey((current) => (current === value ? "" : current));
     });
   };
   return (

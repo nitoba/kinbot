@@ -91,6 +91,9 @@ export function RoutineEditor({
   const held = view?.bot && (!deleted || (!chosen && bots.some((b) => b.slug === view.bot.slug))) ? view.bot : null;
   const bot = held ?? bots.find((b) => b.slug === (chosen ?? slug)) ?? bots[0];
   const model = useRoutineModel(task, bot);
+  // Saved as new, a routine deleted elsewhere answers in the chosen bot's chat on its model: say that, not the old place.
+  const live = deleted ? null : task;
+  const chatModel = useRoutineModel(null, bot);
   const notify = bot ? finishedAlert(task, bot, records) : true;
 
   // What the form opens with. It follows T3 (a save, another device) until the person has changed something.
@@ -184,15 +187,15 @@ export function RoutineEditor({
     );
   };
 
-  const place = task ? routineDestination(task, bot) : "chat";
+  const place = live ? routineDestination(live, bot) : "chat";
   const where = {
     text:
       place === "chat"
         ? `${bot.name}'s chat`
         : place === "new-thread"
           ? "A new conversation each run"
-          : `Its own conversation · ${task?.title ?? ""}`,
-    open: task?.threadId && place === "own" ? () => selectThread(bot, task.threadId as string) : null,
+          : `Its own conversation · ${live?.title ?? ""}`,
+    open: live?.threadId && place === "own" ? () => selectThread(bot, live.threadId as string) : null,
   };
   const modelNote =
     place === "chat"
@@ -333,7 +336,7 @@ export function RoutineEditor({
               now={now}
               zoneNote={zoneNote}
               where={where}
-              model={{ own: !!task && place !== "chat", note: modelNote, shown: model }}
+              model={{ own: !!live && place !== "chat", note: modelNote, shown: live ? model : chatModel }}
               webhook={webhook}
               notifications={bot.notifications !== false}
               disabled={locked}

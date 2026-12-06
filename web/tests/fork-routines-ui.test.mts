@@ -728,6 +728,23 @@ test("a routine deleted elsewhere can be saved as new on another bot that is pic
   assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
 });
 
+test("a deleted routine saved as new shows where and on which model the new one will run", async () => {
+  // Check backups runs in a new conversation each time; saved as new it answers in the picked bot's chat.
+  await render();
+  await pick("backups");
+  await type(editor().querySelector("input:not([type])"), "Check the disk");
+  await deleteElsewhere("backups");
+  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]')!;
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
+    set.call(which, "pesquisa");
+    which.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.match(editor().textContent, /Pesquisa's chat/);
+  assert.doesNotMatch(editor().textContent, /A new conversation each run/);
+  assert.match(editor().textContent, /Follows Pesquisa's chat/, "the model is the chat's, not the old routine's");
+});
+
 test("on a phone, Discard drops a deleted routine's changes and goes back to the list", async () => {
   await render({ narrow: true });
   await pick("brief");

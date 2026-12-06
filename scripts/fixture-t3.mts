@@ -86,7 +86,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' ? ACCESS_SAMPLES : SAMPLES; // fork: per-bot-access
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -110,6 +110,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   tokens?: string[];
 } = {}) {
   validateScenario(scenario);
+  const roomsLike = scenario === 'rooms' || scenario === 'room-discussions'; // fork
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,
@@ -366,7 +367,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         const result = latest.transcribe(Buffer.concat(chunks));
         return json(res, result.status, result.body);
       }
-      if (url.pathname === '/.well-known/t3/environment') return json(res, 200, { label: 'Disposable local fixture (fake T3)', serverVersion: 'fixture', environmentId, platform: { os: 'fixture', arch: 'fixture', machine: links ? 'server' : 'laptop' }, ...(links ? { capabilities: { peerLinks: true } } : scenario === 'rooms' ? { capabilities: { freshContext: true } } : {}) });
+      if (url.pathname === '/.well-known/t3/environment') return json(res, 200, { label: 'Disposable local fixture (fake T3)', serverVersion: 'fixture', environmentId, platform: { os: 'fixture', arch: 'fixture', machine: links ? 'server' : 'laptop' }, ...(links ? { capabilities: { peerLinks: true } } : roomsLike ? { capabilities: { freshContext: true } } : {}) });
       // T3's token exchange for a one-time pairing code; only the fixture's own code works.
       if (url.pathname === '/oauth/token' && req.method === 'POST') {
         const form = new URLSearchParams(await readText(req));
@@ -478,10 +479,11 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'orchestration.getOlderSettledThreads') return exit(ws, id, { snapshotSequence: sequence, threads: threads.filter((t) => t.settledAt && !t.archivedAt && (t.settledAt < payload.before.settledAt || (t.settledAt === payload.before.settledAt && t.id > (payload.before.threadId ?? '\uffff')))).sort((a,b) => b.settledAt!.localeCompare(a.settledAt!) || a.id.localeCompare(b.id)).slice(0, payload.limit), counts: [] });
         if (tag === 'orchestration.searchThreads') return exit(ws, id, { matches: threads.flatMap((t) => (items.get(t.id) ?? []).filter((item) => /^(user|assistant)_message$/.test(item.type) && item.text!.toLowerCase().includes(payload.query.toLowerCase())).slice(0, scenario === 'all-chats' ? 5 : 1).map((item) => ({ threadId: t.id, projectId: t.projectId, messageId: item.id, snippet: item.text!.slice(0,240), source: item.type === 'user_message' ? 'user' : 'assistant', messageCreatedAt: item.updatedAt }))).slice(0, payload.limit) });
         if (tag === 'orchestration.searchThread') { const match = (items.get(payload.threadId) ?? []).find((item) => item.text?.toLowerCase().includes(payload.query.toLowerCase())); return exit(ws, id, { snapshotSequence: sequence, totalMatches: match ? 1 : 0, activeIndex: 0, match: match ? { entryId: match.id, runId: match.runId, occurrence: 0 } : null, navigation: [] }); }
-        if (scenario === 'rooms' && tag === 'orchestration.dispatchCommand' && payload.type === 'thread.delete') {
+        if (roomsLike && tag === 'orchestration.dispatchCommand' && payload.type === 'thread.delete') {
           const index = threads.findIndex((t) => t.id === payload.threadId);
           if (index < 0) return fail(ws, id, 'Unknown fixture thread');
           threads.splice(index, 1);
+          items.delete(payload.threadId); runs.delete(payload.threadId); // fork: a deleted room thread has no projection any more
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }
@@ -509,9 +511,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // Making a Bot from a project, and a room's member threads.
-        if ((scenario === 'adopt' || scenario === 'rooms') && tag === 'orchestration.launchThread') {
+        if ((scenario === 'adopt' || roomsLike) && tag === 'orchestration.launchThread') {
           if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');
-          const thread = { ...makeThread('alpha'), id: payload.threadId, projectId: payload.projectId, title: payload.title, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId } };
+          const thread = { ...makeThread('alpha'), id: payload.threadId, projectId: payload.projectId, title: payload.title, ...(roomsLike && payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) /* fork */, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId } };
           threads.push(thread);
           items.set(thread.id, []);
           runs.set(thread.id, []);
@@ -550,7 +552,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
             Object.assign(thread, { status: 'running', activityRunStatus: 'running', activeRunId: run.id, latestRunId: run.id, latestRunStartedAt: now });
             avatars?.afterMessage(thread, payload.text, publish);
             // A room thread answers with a scripted line a moment later, so a room conversation can be seen.
-            if (scenario === 'rooms' && thread.title.startsWith('#')) {
+            if (roomsLike && thread.title.startsWith('#')) {
               const answered = run;
               // "...delegate..." scripts the shape the room has to follow: the run ends with a child
               // still out and a wake-up run, a moment later, carries the real answer.
@@ -583,7 +585,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
                 Object.assign(answered, { status: 'completed', completedAt: done });
                 Object.assign(thread, { status: 'idle', activityRunStatus: null, activeRunId: null, latestRunCompletedAt: done, updatedAt: done });
                 publish();
-              }, 1200);
+              }, /The user.s message:\n[^\n]*long job/i.test(payload.text) && !thread.title.includes(' › ') ? 2500 : 1200); // fork: "long job" keeps a channel run open long enough for a Bot to hand it to a discussion
             }
           } else {
             for (const run of threadRuns) if (run.status === 'running') Object.assign(run, { status: 'interrupted', completedAt: now });

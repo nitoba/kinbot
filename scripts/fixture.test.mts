@@ -1198,6 +1198,140 @@ test('a room follows a member run that delegated, and the line is the run its ch
   } finally { await fixture.close(); }
 });
 
+// fork: rooms with discussions, end to end through the real gateway: a Bot hands a long job to a discussion
+// with its own MCP bearer, the user works in it, and a Bot @mentioned from outside joins (and is taken back).
+test('room-discussions scenario: a Bot opens a discussion with its tools, the user follows and resolves it, an outside Bot joins with Undo, and deleting the room deletes it all', { timeout: 120000 }, async () => {
+  const fixture = await createFixture({ scenario: 'room-discussions' });
+  let rpc: T3Client | undefined;
+  const until = async <T,>(label: string, read: () => Promise<T | null | undefined | false>, tries = 150): Promise<T> => {
+    for (let i = 0; i < tries; i += 1) {
+      const value = await read();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`Timed out waiting for ${label}\n${fixture.logs}`);
+  };
+  const room = async (id: string): Promise<Json> => (await fixture.request(`/api/rooms/${id}`)).body.room;
+  const channels = async (): Promise<Json[]> => (await fixture.request('/api/rooms')).body.rooms;
+  const bearerOf = async (slug: string) => {
+    const file = path.join(fixture.root, 'bots', slug, '.mcp.json');
+    await until(`${slug}'s .mcp.json`, async () => existsSync(file));
+    return JSON.parse(await readFile(file, 'utf8')).mcpServers.bot.headers.Authorization as string;
+  };
+  const tool = async (authorization: string, name: string, args: Json) => {
+    const response = await fetch(fixture.url + '/mcp/bot', { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    assert.equal(response.status, 200);
+    const { result } = await response.json() as Json;
+    return { isError: result.isError === true, text: result.content[0].text as string };
+  };
+  /** The Bot is answering: its run is recorded and has no outcome yet. */
+  const answering = (turns: Json[], slug: string) => turns.find((turn) => turn.status === 'running' && turn.runs.some((run: Json) => run.slug === slug && !run.status));
+  try {
+    rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+    await bounded(rpc.connect());
+    const alpha = await bearerOf('alpha');
+    const created = await fixture.request('/api/rooms', 'POST', { name: 'Design review', members: ['alpha', 'beta'] });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const channel = created.body.room;
+    assert.deepEqual(channel.members.map((member: Json) => member.runtimeMode), ['approval-required', 'full-access'], "each member thread is at its Bot's level");
+
+    // The user sends a long job to Alpha; while Alpha answers, it hands the job to a discussion.
+    assert.equal((await fixture.request(`/api/rooms/${channel.id}/messages`, 'POST', { text: '@Alpha long job', mentions: ['alpha'] })).status, 202);
+    const turn = await until("Alpha's run", async () => answering((await room(channel.id)).turns, 'alpha'));
+    const unknown = await fetch(fixture.url + '/mcp/bot', { method: 'POST', headers: { authorization: 'Bearer not-a-bearer', 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(unknown.status, 401, 'a bearer the gateway does not know is refused');
+    const shared = await tool('Bearer fixture-only' /* BOT_MCP_TOKEN, the legacy shared bearer */, 'room_discussion_open', { room: 'Design review', title: 'Anonymous' });
+    assert.equal(shared.isError, true);
+    assert.match(shared.text, /own workspace credentials/, 'the shared bearer cannot say which Bot is asking');
+    const refused = await tool(alpha, 'room_discussion_open', { room: 'Design review', title: 'x'.repeat(61) });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /longer than 60/);
+    const beta = await tool(await bearerOf('beta'), 'room_discussion_open', { room: 'Design review', title: 'Not mine' });
+    assert.match(beta.text, /not answering a message in a room/, 'Beta was not addressed, so it cannot open one');
+    const opened = await tool(alpha, 'room_discussion_open', { room: 'Design review', title: 'Server update', with: ['Beta'], plan: 'Upgrade, then reboot.' });
+    assert.equal(opened.isError, false, opened.text);
+    const discussionId: string = JSON.parse(opened.text).id;
+
+    // The channel list nests it; its anchor is the reply Alpha was giving.
+    let listed = await channels();
+    assert.deepEqual(listed.map((entry) => entry.name), ['Design review'], "a discussion's room is not listed beside its channel");
+    const [summary] = listed[0].discussions;
+    assert.deepEqual([summary.id, summary.title, summary.state.state, summary.follow], [discussionId, 'Server update', 'active', 'following']);
+    assert.deepEqual(summary.anchor, { turnId: turn.id, slug: 'alpha' });
+    assert.deepEqual(summary.members.map((member: Json) => member.slug), ['alpha', 'beta']);
+
+    // Its threads are launched like a room's, named after it, at each Bot's own level, and it starts from what the user said.
+    const child = await room(discussionId);
+    assert.equal(child.name, 'Design review › Server update');
+    assert.equal(child.parentId, channel.id);
+    assert.match(child.guidance, /Opened by Alpha from #Design review\. Plan: Upgrade, then reboot\./);
+    const threadOf = async (threadId: string) => (await bounded(rpc!.call('orchestration.getThreadProjection', { threadId })) as Json).thread;
+    const alphaThread = await threadOf(child.members[0].threadId);
+    assert.equal(alphaThread.title, '#Design review › Server update');
+    assert.equal(alphaThread.runtimeMode, 'approval-required', "Alpha's discussion thread has Alpha's level");
+    assert.equal((await threadOf(child.members[1].threadId)).runtimeMode, 'full-access', "and Beta's has Beta's");
+    const first = await until("the discussion's first turn", async () => (await room(discussionId)).turns.find((entry: Json) => entry.status === 'done'));
+    assert.equal(first.text, '@Alpha long job', "the discussion starts with the user's own message");
+    assert.deepEqual(first.runs.map((run: Json) => [run.slug, run.status]), [['alpha', 'replied']], 'the lead answers');
+
+    // The user replies in the discussion; the channel's own turn is a separate slot.
+    assert.equal((await fixture.request(`/api/rooms/${discussionId}/messages`, 'POST', { text: 'Thanks, go on', mentions: ['alpha'] })).status, 202);
+    await until('the reply turn', async () => (await room(discussionId)).turns.find((entry: Json) => entry.text === 'Thanks, go on' && entry.status === 'done'));
+    assert.equal(listed[0].discussions[0].replies, 0, 'the earlier list was a snapshot');
+    listed = await channels();
+    assert.equal(listed[0].discussions[0].replies, 2, 'two replies by the Bots in the discussion');
+
+    // The user resolves, reopens and mutes it, through the routes.
+    const patch = (body: Json) => fixture.request(`/api/rooms/${channel.id}/discussions/${discussionId}`, 'PATCH', body);
+    const resolved = await patch({ state: 'resolved', summary: 'Upgrade done' });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+    assert.deepEqual([resolved.body.discussion.state.state, resolved.body.discussion.state.by, resolved.body.discussion.state.summary], ['resolved', { kind: 'user' }, 'Upgrade done']);
+    assert.equal((await patch({ state: 'active' })).body.discussion.state.state, 'active');
+    assert.equal((await patch({ follow: 'muted' })).body.discussion.follow, 'muted');
+    assert.equal((await channels())[0].discussions[0].follow, 'muted');
+    // Alpha resolves it too, from inside its own run, with its own tool.
+    assert.equal((await fixture.request(`/api/rooms/${discussionId}/messages`, 'POST', { text: 'Wrap up', mentions: ['alpha'] })).status, 202);
+    await until("Alpha's run in the discussion", async () => answering((await room(discussionId)).turns, 'alpha'));
+    const byBot = await tool(alpha, 'room_discussion_resolve', { summary: 'Rebooted and checked.' });
+    assert.equal(byBot.isError, false, byBot.text);
+    const botResolved = (await channels())[0].discussions[0].state;
+    assert.deepEqual([botResolved.state, botResolved.by, botResolved.summary], ['resolved', { kind: 'bot', slug: 'alpha' }, 'Rebooted and checked.']);
+    assert.equal((await patch({ state: 'active' })).body.discussion.state.state, 'active', 'the user can reopen it');
+
+    // Gamma, who is not in the room, is @mentioned after Alpha's long job ends: it joins, and the join can be undone.
+    await until("the channel's turn", async () => (await room(channel.id)).turns[0].status === 'done');
+    const mention = await fixture.request(`/api/rooms/${channel.id}/messages`, 'POST', { text: '@Gamma can you check this too?', mentions: ['gamma'] });
+    assert.equal(mention.status, 202, JSON.stringify(mention.body));
+    const joined = await room(channel.id);
+    assert.deepEqual(joined.members.map((member: Json) => member.slug), ['alpha', 'beta', 'gamma']);
+    assert.equal(typeof joined.members[2].threadId, 'string', 'Gamma has a thread of its own');
+    const [join] = (await channels())[0].joins;
+    assert.deepEqual([join.slug, join.turnId, join.canUndo], ['gamma', mention.body.turn.id, true]);
+    await until("Gamma's run", async () => answering((await room(channel.id)).turns, 'gamma'));
+    const undone = await fixture.request(`/api/rooms/${channel.id}/joins/${join.id}/undo`, 'POST', {});
+    assert.equal(undone.status, 200, JSON.stringify(undone.body));
+    const after = await room(channel.id);
+    assert.deepEqual(after.members.map((member: Json) => member.slug), ['alpha', 'beta']);
+    assert.deepEqual(after.formerMembers.map((member: Json) => member.slug), ['gamma']);
+    const gammaRuns = (await bounded(rpc.call('orchestration.getThreadProjection', { threadId: joined.members[2].threadId })) as Json).runs;
+    assert.equal(gammaRuns.at(-1).status, 'interrupted', "Undo stopped Gamma's run");
+    assert.equal((await channels())[0].joins[0].canUndo, false);
+    assert.equal((await fixture.request(`/api/rooms/${channel.id}/joins/${join.id}/undo`, 'POST', {})).status, 200, 'asking twice is the same answer');
+
+    // Deleting the channel deletes the discussion: its threads, its room and its record.
+    const threadIds = [...after.members, ...after.formerMembers, ...child.members].map((member: Json) => member.threadId as string);
+    assert.equal(new Set(threadIds).size, 5);
+    const removed = await fixture.request(`/api/rooms/${channel.id}`, 'DELETE', {});
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.deepEqual(removed.body.threads, { deleted: 3, failed: [] });
+    assert.deepEqual(await channels(), []);
+    assert.equal((await fixture.request(`/api/rooms/${discussionId}`)).status, 404);
+    for (const threadId of threadIds) await assert.rejects(bounded(rpc.call('orchestration.getThreadProjection', { threadId })), /Unknown fixture thread/, `thread ${threadId} is gone`);
+    const file = JSON.parse(await readFile(path.join(fixture.root, 'bots', '.botapp', 'room-discussions.json'), 'utf8'));
+    assert.deepEqual([Object.keys(file.discussions), file.joins], [[], []]);
+  } finally { rpc?.close(); await fixture.close(); }
+});
+
 test('the gateway turns T3 auto-settle off for Bot main threads soon after it starts', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
   let rpc: T3Client | undefined;

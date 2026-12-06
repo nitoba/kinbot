@@ -154,7 +154,7 @@ test("a room's threads include its current members even before its thread list i
     a: { threadIds: ["old"], members: [{ threadId: "new" }, { threadId: null }] },
     b: { members: [{ threadId: "joined" }] },
   };
-  assert.deepEqual([...roomThreadsOf(rooms)].sort(), ["joined", "new", "old"]);
+  assert.deepEqual([...roomThreadsOf(rooms)].toSorted(), ["joined", "new", "old"]);
 });
 
 test("files come from names and contents, merged by path, and one failing bot doesn't hide the others", async () => {

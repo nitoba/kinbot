@@ -102,6 +102,7 @@ import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
+import { openChannelToParent } from "./fork-ipc.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -142,8 +143,10 @@ const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
 if (secondaryProfile) {
-  if (!process.connected) process.exit(0);
-  process.once("disconnect", () => onProfileDisconnect());
+  // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
+  const parent = openChannelToParent();
+  if (!parent) process.exit(0);
+  parent.once("disconnect", () => onProfileDisconnect());
 }
 const profileRoot = secondaryProfile ? process.env.THREEBOT_PROFILE_ROOT! : dataRoot;
 const profileRootPort = secondaryProfile ? Number(process.env.THREEBOT_PROFILE_ROOT_PORT) : cfg.port;

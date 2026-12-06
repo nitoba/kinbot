@@ -247,8 +247,8 @@ const click = async (element) => {
 const settle = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
 };
-/** A panel on its way out stays for its leave (130 ms), then goes. */
-const leave = () => act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+/** A panel on its way out stays for its leave (190 ms), then goes. */
+const leave = () => act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
 const type = async (element, value) => {
   const setter = Object.getOwnPropertyDescriptor(
     element instanceof window.HTMLTextAreaElement

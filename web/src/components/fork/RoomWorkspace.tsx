@@ -11,7 +11,7 @@ import {
   useRoomPanelShown,
 } from "../../lib/fork/discussionPanel";
 import { RoomView } from "../RoomView";
-import { usePresence } from "../../lib/fork/presence";
+import { PANEL_LEAVE_MS, usePresence } from "../../lib/fork/presence";
 import { Spinner } from "../ui";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { RoomPanel } from "./RoomPanel";
@@ -22,7 +22,7 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
   const shown = useRoomPanelShown();
   const parentId = room?.parentId ?? null;
   // The discussion panel slides in and out: it stays mounted for the length of its leave, on the discussion it showed.
-  const { mounted: panelMounted, leaving: panelLeaving } = usePresence(!!open);
+  const { mounted: panelMounted, leaving: panelLeaving } = usePresence(!!open, PANEL_LEAVE_MS);
   const [held, setHeld] = useState(open);
   if (open && open !== held) setHeld(open);
   useEffect(() => {

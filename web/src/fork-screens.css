@@ -48,17 +48,12 @@
 
 /* ---- Room: the discussion card's chevron and hand, the new-messages divider, the discussion panel's slide. ---- */
 @keyframes kin-hand-wave {
-  0% {
-    rotate: 0deg;
-  }
-  30% {
-    rotate: 16deg;
-  }
-  60% {
-    rotate: -8deg;
-  }
+  0%,
   100% {
     rotate: 0deg;
+  }
+  50% {
+    rotate: 14deg;
   }
 }
 @keyframes kin-rule-grow {
@@ -89,7 +84,7 @@
     translate: 2px 0;
   }
   .kin-disc-hand {
-    animation: kin-hand-wave 520ms var(--ease-kin) 160ms;
+    animation: kin-hand-wave var(--motion-in) var(--ease-kin);
     transform-origin: 70% 90%;
   }
   /* The divider's rules grow out from its words, and the words fade in after them. */

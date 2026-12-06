@@ -8,6 +8,8 @@ import { reducedMotion } from "./faceMotion";
 
 /** The leave animation is --motion-out (120 ms); the node stays this long, then goes. */
 export const LEAVE_MS = 130;
+/** A panel's leave is --motion-panel-out (180 ms). */
+export const PANEL_LEAVE_MS = 190;
 
 export function usePresence(on: boolean, ms = LEAVE_MS) {
   const [state, setState] = useState({ mounted: on, leaving: false });

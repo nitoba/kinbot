@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ADOPT_REPO, createFixture, gatewayInvocation, smokeFixture } from './fixture.mts';
+import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, gatewayInvocation, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
 import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { APPROVAL_OPTIONS, DUMMY_SECRET, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_SIGN_IN_URL, SECRET_FIELDS, fixtureReleases } from './fixture-scenarios.mts';
@@ -68,7 +68,8 @@ test('the landing page is served by itself and shares nothing with the app', { t
   } finally { await fixture.close(); }
 });
 
-test('gateway permissions deny writes and reads outside fixture and deny subprocesses', { timeout: 15000 }, async () => {
+// fork: Bun has no permission model, so its gateway runs with no limit until the OS sandbox of docs/design/BUN.md, slice 4.
+test('gateway permissions deny writes and reads outside fixture and deny subprocesses', { timeout: 15000, skip: FIXTURE_ISOLATION === 'none' && 'BUN slice 4: Bun has no --permission; the proof moves to an OS sandbox' }, async () => {
   const outside = await mkdtemp(path.join(tmpdir(), 'bot-parity-outside-'));
   const fixture = await createFixture();
   try {
@@ -106,7 +107,7 @@ test('gateway permissions deny writes and reads outside fixture and deny subproc
 });
 
 test('real Vault contact and login writes are encrypted and survive gateway restart', {
-  timeout: 30000, skip: process.platform !== 'darwin' && 'Node permissions forbid fsync; durable Vault fixture requires macOS sandbox-exec',
+  timeout: 30000, skip: FIXTURE_ISOLATION !== 'macos-sandbox' && 'Node permissions forbid fsync, and Bun runs unsandboxed; durable Vault fixture requires macOS sandbox-exec', // fork
 }, async () => {
   const fixture = await createFixture();
   try {

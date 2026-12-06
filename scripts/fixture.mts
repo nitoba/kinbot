@@ -54,17 +54,23 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
 (allow network-outbound (remote ip "localhost:*"))`;
 }
 
+// fork: how the gateway is kept inside the fixture. macOS: sandbox-exec. Node elsewhere: its permission model.
+// Bun has neither yet, so its gateway runs with the environment allowlist below and no filesystem or process
+// limit ('none') until the OS sandbox of docs/design/BUN.md, slice 4.
+export const FIXTURE_ISOLATION: 'macos-sandbox' | 'node-permissions' | 'none' =
+  'bun' in process.versions ? 'none' : process.platform === 'darwin' ? 'macos-sandbox' : 'node-permissions';
+
 // An allowlist, never {...process.env}: ignore production URLs, tokens, NODE_OPTIONS,
 // proxy settings, CF Access, executors, T3_CLI, and the user's actual HOME.
 export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean } = {}) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535)) throw new Error('Invalid local Executor fixture port');
-  if (!process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.');
-  const osSandbox = process.platform === 'darwin';
+  if (FIXTURE_ISOLATION === 'node-permissions' && !process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.'); // fork: only Node needs it
+  const osSandbox = FIXTURE_ISOLATION === 'macos-sandbox';
   const gitBinary = git ? findGit() : null;
   return {
     command: osSandbox ? '/usr/bin/sandbox-exec' : process.execPath,
-    isolation: osSandbox ? 'macos-sandbox' : 'node-permissions',
-    args: [...(osSandbox ? ['-p', macSandboxProfile(root, gitBinary), process.execPath] :
+    isolation: FIXTURE_ISOLATION,
+    args: [...(osSandbox ? ['-p', macSandboxProfile(root, gitBinary), process.execPath] : FIXTURE_ISOLATION === 'none' ? [] : // fork
       ['--permission', `--allow-fs-read=${serverDir}`, `--allow-fs-read=${sharedDir}`, `--allow-fs-read=${staticDir}`,
       `--allow-fs-read=${root}`, `--allow-fs-write=${root}`,
       ...(gitBinary ? ['--allow-child-process'] : []),
@@ -180,7 +186,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
   let gatewayPort = port;
   const fixture = {
     root, scenario, get url() { return `http://127.0.0.1:${gatewayPort}`; },
-    isolation: process.platform === 'darwin' ? 'macos-sandbox' : 'node-permissions',
+    isolation: FIXTURE_ISOLATION, // fork
     get gatewayPid() { return child?.pid; },
     get t3Port() { return fake?.port; },
     get executorUrl() { return executor?.origin ?? null; },
@@ -359,7 +365,7 @@ async function main() {
   process.once('SIGINT', () => void quit().catch(fatal));
   process.once('SIGTERM', () => void quit().catch(fatal));
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
-  console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'node-permissions' ? ' (Vault writes unavailable: Node forbids fsync)' : ' (real durable Vault writes supported)'}`);
+  console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model yet)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');

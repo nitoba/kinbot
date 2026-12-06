@@ -24,7 +24,7 @@ export function markState(input: { connection: Connection; offline: boolean; wor
 export const MARK_STATUS: Record<MarkState, string> = {
   ok: "T3 connected",
   working: "T3 connected, bots working",
-  reconnecting: "T3 reconnecting…",
+  reconnecting: "T3 connecting…",
   down: "T3 disconnected",
 };
 

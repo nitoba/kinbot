@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { run } from "./release.mts";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
 export const SYSTEMD_UNIT = "threebot.service";
@@ -72,7 +73,7 @@ ${env}
 const quoteUnit = (value: string) => /[\s"\\]/.test(value) ? `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : value;
 export function systemdUnit(spec: ServiceSpec): string {
   return `[Unit]
-Description=Threebot
+Description=${PRODUCT_NAME}
 After=network-online.target
 
 [Service]
@@ -156,7 +157,7 @@ export async function createWindowsShortcut({ lnk, target, args = "", workdir, i
 /** Start the runner detached, with no console window, so `up` can return and the app keeps running. */
 export async function startWindowsGateway(spec: ServiceSpec): Promise<void> {
   const runner = windowsRunnerPath(spec);
-  if (!existsSync(runner)) throw new Error(`Threebot's runner script is missing: ${runner}`);
+  if (!existsSync(runner)) throw new Error(`${PRODUCT_NAME}'s runner script is missing: ${runner}`); // fork
   const { spawn } = await import("node:child_process");
   const child = spawn(comspecPath(), ["/d", "/s", "/c", `""${runner}""`], {
     cwd: spec.home, detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true,
@@ -195,7 +196,7 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
       target: comspecPath(),
       args: `/d /s /c ""${windowsRunnerPath(spec)}""`,
       workdir: spec.home,
-      description: "Threebot gateway",
+      description: `${PRODUCT_NAME} gateway`, // fork
     }, exec);
     await fs.writeFile(file, "");
     await stopWindowsGateway(spec, exec);

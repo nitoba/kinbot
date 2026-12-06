@@ -171,7 +171,7 @@ async function up(flags: Flags) {
   const t3Url = String(flags["t3-url"] || settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");
 
   if (!existsSync(envFile)) {
-    await fs.writeFile(envFile, `# Threebot settings. See .env.example in the release for every option.
+    await fs.writeFile(envFile, `# ${PRODUCT_NAME} settings. See .env.example in the release for every option.
 T3_URL=${t3Url}
 T3_TOKEN_FILE=${tokenFile}
 HOST=127.0.0.1
@@ -214,7 +214,7 @@ PORT=${port}
   say(`Installed the background service (${file})`);
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
-  say(`\nThreebot ${h.version} is running: http://127.0.0.1:${port}`);
+  say(`\n${PRODUCT_NAME} ${h.version} is running: http://127.0.0.1:${port}`); // fork
   if (process.platform === "linux") say("On a server, run `loginctl enable-linger $USER` so it keeps running after you log out.");
   say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
 }
@@ -278,41 +278,41 @@ async function profilesCommand(args: string[], flags: Flags) {
     return;
   }
   if (action === "archive") {
-    if (!id) fail("Usage: threebot profile archive <id>");
+    if (!id) fail(`Usage: ${CLI_NAME} profile archive <id>`); // fork
     await editProfile(home, port, id, { archived: true });
     const reloaded = notifyGatewayProfileReload();
-    say(`Archived profile ${id}.${reloaded ? " Reloaded running gateway." : " Restart Threebot if it's running to apply."}`);
+    say(`Archived profile ${id}.${reloaded ? " Reloaded running gateway." : ` Restart ${PRODUCT_NAME} if it's running to apply.`}`); // fork
     return;
   }
   if (action === "restore") {
-    if (!id) fail("Usage: threebot profile restore <id>");
+    if (!id) fail(`Usage: ${CLI_NAME} profile restore <id>`); // fork
     await editProfile(home, port, id, { archived: false });
     const reloaded = notifyGatewayProfileReload();
-    say(`Restored profile ${id}.${reloaded ? " Reloaded running gateway." : " Restart Threebot if it's running to apply."}`);
+    say(`Restored profile ${id}.${reloaded ? " Reloaded running gateway." : ` Restart ${PRODUCT_NAME} if it's running to apply.`}`); // fork
     return;
   }
   if (action === "remove") {
-    if (!id) fail("Usage: threebot profile remove <id>");
+    if (!id) fail(`Usage: ${CLI_NAME} profile remove <id>`); // fork
     // A running gateway may still be stopping this profile's, and only it can wait for that: the app's
     // Manage profiles does, so permanent deletes go there while Threebot runs.
-    if ((await health(port))?.ok) fail("Threebot is running: delete the profile from Manage profiles, or stop Threebot first");
+    if ((await health(port))?.ok) fail(`${PRODUCT_NAME} is running: delete the profile from Manage profiles, or stop ${PRODUCT_NAME} first`); // fork
     await removeProfile(home, port, id);
     say(`Removed profile ${id}.`);
     return;
   }
   if (action === "renew-token") {
     if (!id || typeof flags["t3-token-file"] !== "string") {
-      fail("Usage: threebot profile renew-token <id> --t3-token-file <file>");
+      fail(`Usage: ${CLI_NAME} profile renew-token <id> --t3-token-file <file>`); // fork
     }
     const token = (await fs.readFile(flags["t3-token-file"], "utf8")).trim();
     await renewProfileToken(home, port, id, token, primaryToken());
     const reloaded = notifyGatewayProfileReload();
-    say(`Renewed T3 token for ${id}.${reloaded ? " Reloaded running gateway." : " Restart Threebot if it's running to apply."}`);
+    say(`Renewed T3 token for ${id}.${reloaded ? " Reloaded running gateway." : ` Restart ${PRODUCT_NAME} if it's running to apply.`}`); // fork
     return;
   }
   if (action !== "add" || !id || typeof flags.name !== "string" || typeof flags.port !== "string"
       || typeof flags["t3-url"] !== "string" || typeof flags["t3-token-file"] !== "string") {
-    fail("Usage: threebot profile <list|add|archive|restore|remove|renew-token|status> ...");
+    fail(`Usage: ${CLI_NAME} profile <list|add|archive|restore|remove|renew-token|status> ...`); // fork
   }
   const token = (await fs.readFile(flags["t3-token-file"], "utf8")).trim();
   const profile = await addProfile({
@@ -322,7 +322,7 @@ async function profilesCommand(args: string[], flags: Flags) {
     t3SecretsDir: typeof flags["t3-secrets-dir"] === "string" ? flags["t3-secrets-dir"] : undefined,
   });
   const reloaded = notifyGatewayProfileReload();
-  say(`Added ${profile.name}.${reloaded ? " Reloaded running gateway." : " Turn on Settings → Beta → User profiles, or restart Threebot if it's already on, to open it from the profile switcher."}`);
+  say(`Added ${profile.name}.${reloaded ? " Reloaded running gateway." : ` Turn on Settings → Beta → User profiles, or restart ${PRODUCT_NAME} if it's already on, to open it from the profile switcher.`}`); // fork
 }
 
 async function status(flags: Flags) {
@@ -336,7 +336,7 @@ async function status(flags: Flags) {
     access: { password: Boolean(saved.password) || Boolean(settings().BOT_PASSWORD), tailscale: Boolean(saved.tailscale?.enabled), tunnel: Boolean(saved.tunnel?.enabled) },
   };
   if (flags.json) return say(JSON.stringify(out, null, 2));
-  say(`Threebot ${out.version}${out.installed ? "" : " (source checkout)"}`);
+  say(`${PRODUCT_NAME} ${out.version}${out.installed ? "" : " (source checkout)"}`); // fork
   say(`Data:      ${home}`);
   say(`Service:   ${!out.service.supported ? "not supported here" : out.service.installed ? "installed" : "not installed"}`);
   say(`Gateway:   ${h ? `running ${h.version} at ${out.gateway.url}` : "not running"}`);
@@ -354,31 +354,31 @@ async function update(flags: Flags, rest: string[]) {
   const release = await findRelease({ version: rest[0], channel: flags.preview ? "preview" : "stable" }).catch((error) => stop(error instanceof Error ? error.message : String(error)));
   if (!release) stop(rest[0] ? `There is no release ${rest[0]}.` : "There are no releases yet.");
   const newer = compareVersions(release.version, from) > 0;
-  if (flags.check) return say(newer ? `Threebot ${release.version} is available (you have ${from}). ${release.url}` : `Threebot ${from} is up to date.`);
+  if (flags.check) return say(newer ? `${PRODUCT_NAME} ${release.version} is available (you have ${from}). ${release.url}` : `${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && bun run setup`, or install a release with the installer.");
-  if (!newer && !rest[0]) return say(`Threebot ${from} is up to date.`);
+  if (!newer && !rest[0]) return say(`${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (compareVersions(release.version, from) < 0 && !flags["allow-downgrade"]) fail(`${release.version} is older than ${from}. Pass --allow-downgrade to go back anyway.`);
 
   // From here on every step is also written there.
   const log = updateLogger(home);
-  log(`Updating Threebot ${from} → ${release.version}`);
+  log(`Updating ${PRODUCT_NAME} ${from} → ${release.version}`); // fork
   try {
     const dir = await installRelease(release, { home, log });
     const managed = serviceSupported() && serviceInstalled(spec());
-    if (managed && !(await confirm(`Restart Threebot to switch from ${from} to ${release.version}? Running Bot turns keep going in T3 Code.`, flags.yes))) {
+    if (managed && !(await confirm(`Restart ${PRODUCT_NAME} to switch from ${from} to ${release.version}? Running Bot turns keep going in T3 Code.`, flags.yes))) { // fork
       stop("Not restarted. Run `kinbot update --yes` to switch.");
     }
     await activate(dir, home);
     log(`Switched to ${release.version}`);
     if (!managed) {
-      log(`Installed ${release.version}. Restart Threebot (\`${CLI_NAME} serve\`) to use it.`);
+      log(`Installed ${release.version}. Restart ${PRODUCT_NAME} (\`${CLI_NAME} serve\`) to use it.`); // fork
       return;
     }
     await restartService(spec());
     log(`Restarted on ${release.version}; waiting for it to answer`);
     if (await waitForHealth({ version: release.version, timeoutMs: 90000 })) {
       const removed = await prune(home);
-      log(`Threebot ${release.version} is running.${removed.length ? ` Removed ${removed.join(", ")}.` : ""}`);
+      log(`${PRODUCT_NAME} ${release.version} is running.${removed.length ? ` Removed ${removed.join(", ")}.` : ""}`); // fork
       return;
     }
     // The new version never answered: put the old one back.
@@ -386,7 +386,7 @@ async function update(flags: Flags, rest: string[]) {
     const back = await rollback(home);
     await restartService(spec());
     const ok = await waitForHealth({ timeoutMs: 60000 });
-    stop(`${release.version} didn't start, so Threebot went back to ${path.basename(back)}${ok ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`);
+    stop(`${release.version} didn't start, so ${PRODUCT_NAME} went back to ${path.basename(back)}${ok ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`); // fork
   } catch (error) {
     stop(error instanceof Error ? error.message : String(error));
   }
@@ -409,7 +409,7 @@ async function serviceCommand([action = "status"]: string[]) {
 
 async function restartIfManaged() {
   if (serviceSupported() && serviceInstalled(spec())) { await restartService(spec()); await waitForHealth({ timeoutMs: 45000 }); return true; }
-  say("Restart Threebot for this to take effect.");
+  say(`Restart ${PRODUCT_NAME} for this to take effect.`); // fork
   return false;
 }
 
@@ -438,10 +438,10 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
   const port = saved?.port || portOf() + 1;
   const localUrl = `http://127.0.0.1:${port}`;
   const pick = pickServePort(await ts.serveConfig(), localUrl);
-  if (!pick) fail("Every HTTPS port Threebot tries is already used by Tailscale Serve.");
+  if (!pick) fail(`Every HTTPS port ${PRODUCT_NAME} tries is already used by Tailscale Serve.`); // fork
   if (!pick.ours) await ts.serve(pick.port, localUrl);
   await store.update({ tailscale: { enabled: true, port, httpsPort: pick.port, users: [state.login!.toLowerCase()] } });
-  say(`Threebot on your tailnet: ${tailnetUrl(state.dnsName!, pick.port)} (only ${state.login})`);
+  say(`${PRODUCT_NAME} on your tailnet: ${tailnetUrl(state.dnsName!, pick.port)} (only ${state.login})`); // fork
   if (restart) await restartIfManaged();
 }
 

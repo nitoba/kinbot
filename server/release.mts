@@ -8,6 +8,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // fork: Kinbot releases come from its own repository, never Threebot's.
@@ -187,7 +188,7 @@ export async function installRelease(release: Pick<Release, "version" | "archive
   const target = path.join(paths.versions, release.version);
   if (existsSync(path.join(target, ".install-complete"))) return target;
   await fs.mkdir(paths.versions, { recursive: true });
-  log(`Downloading Threebot ${release.version}`);
+  log(`Downloading ${PRODUCT_NAME} ${release.version}`); // fork
   const [archive, sums] = await Promise.all([download(release.archive, fetchImpl), download(release.sums, fetchImpl)]);
   const expected = expectedSum(sums.toString("utf8"), assetName(release.version));
   if (!expected) throw new Error(`SHA256SUMS has no entry for ${assetName(release.version)}`);

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto"; // fork
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Machine } from "./machines.mts";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 export type RemoteThread = { threadId: string; title: string };
 export type BotWork = { slug: string; mainThreadId: string; threads: RemoteThread[] };
@@ -37,10 +38,10 @@ export function remoteThreads(projection: { subagents?: unknown[] } | null | und
 export function offlineMessage(machine: Pick<Machine, "environmentId" | "label" | "status">, threads: RemoteThread[]) {
   const how = machine.status === "asleep" ? "went to sleep" : "went offline";
   const list = threads.map((thread) => `- [${thread.title.replace(/[[\]]/g, "")}](t3-thread://v2/${machine.environmentId}/${thread.threadId})`).join("\n");
-  return `From Threebot: ${machine.label} ${how} with ${threads.length === 1 ? "this thread" : "these threads"} running:\n${list}\n\nThey are paused until it's back. If the work is already pushed, you can pick it up on another machine. I'll tell you when ${machine.label} is back.`;
+  return `From ${PRODUCT_NAME}: ${machine.label} ${how} with ${threads.length === 1 ? "this thread" : "these threads"} running:\n${list}\n\nThey are paused until it's back. If the work is already pushed, you can pick it up on another machine. I'll tell you when ${machine.label} is back.`; // fork
 }
 export function backMessage(label: string) {
-  return `From Threebot: ${label} is back online. The threads that were running there can carry on.`;
+  return `From ${PRODUCT_NAME}: ${label} is back online. The threads that were running there can carry on.`; // fork
 }
 
 export function createOutageAlerts({ file, post, now = Date.now, log = () => {} }: {

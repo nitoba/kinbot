@@ -71,7 +71,10 @@ import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./ex
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
-import { createRoomRoutes } from "./rooms-routes.mts";
+import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // fork: the Bot view type
+import { createRoomDiscussions, followNotify, roomHasPending } from "./fork-room-discussions.mts"; // fork
+import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts"; // fork
+import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
@@ -207,6 +210,15 @@ const roomRpc = {
   call: async (tag: string, payload: object) => (await t3rpc()).call(tag, payload),
   dispatch: async (command: object) => (await t3rpc()).dispatch(command),
 };
+// fork: a discussion is a child room; its own state (title, resolved, follow level, joins) is one file next to the rooms.
+const roomDiscussions = createRoomDiscussions({
+  rooms,
+  root: appDir,
+  file: path.join(appDir, "room-discussions.json"),
+  onChange: () => events.emit("rooms"),
+  log: (line) => console.log(line),
+  hasPending: (room) => roomHasPending(roomRpc, room),
+});
 const roomEngine = createRoomEngine({
   rooms,
   rpc: roomRpc,
@@ -214,7 +226,7 @@ const roomEngine = createRoomEngine({
   defaults: launchDefaults,
   // One push per turn. It carries the room, so the device that has that room open is skipped the
   // same way a device looking at a Bot's conversation is.
-  notify: async ({ speaker, ...payload }) => {
+  notify: followNotify(roomDiscussions, async ({ speaker, ...payload }) => { // fork: a muted discussion only reaches the user when it waits for them
     // A room has no avatar of its own: the Bot that is waiting or spoke last is its face here.
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
@@ -223,9 +235,27 @@ const roomEngine = createRoomEngine({
       ...await roomIdentity(bot),
       timestamp: Date.now(),
     });
-  },
+  }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+});
+// fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
+const roomDiscussionFlow = createRoomDiscussionFlow({
+  rooms,
+  discussions: roomDiscussions,
+  engine: roomEngine,
+  rpc: roomRpc,
+  bots: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
+  launch: launchDefaults,
+  log: (line) => console.log(line),
+});
+const roomMcpTools = createRoomMcpTools({
+  rooms,
+  discussions: roomDiscussions,
+  flow: roomDiscussionFlow,
+  roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
+  projection: (threadId) => withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
+  log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
@@ -1348,7 +1378,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null),
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools), // fork: the room_discussion_* tools
 });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 // fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
@@ -1375,6 +1405,17 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+const roomDiscussionRoutes = createRoomDiscussionRoutes({
+  rooms,
+  discussions: roomDiscussions,
+  flow: roomDiscussionFlow,
+  engine: roomEngine,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+}); // fork
 const roomRoutes = createRoomRoutes({
   rooms,
   engine: roomEngine,
@@ -1401,6 +1442,8 @@ const roomRoutes = createRoomRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
+  discussions: roomDiscussions, // fork
+  discussionFlow: roomDiscussionFlow, // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {
@@ -1912,6 +1955,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
+    if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.

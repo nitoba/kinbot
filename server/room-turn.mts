@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
+import { discussionHint } from "./fork-room-discussions.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -113,7 +114,7 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
   const asked = message.text.trim()
     ? `The user's message:\n${message.text.trim()}`
     : files.length > 0 ? "The user sent these files without a message." : "";
-  return [header, intro, about, mode, body, quote, attached, asked, `It's your turn, ${nameOf(member.slug)}.`]
+  return [header, intro, about, mode, discussionHint(room), body, quote, attached, asked, `It's your turn, ${nameOf(member.slug)}.`] // fork: one line on discussions
     .filter((part) => part !== "")
     .join("\n\n");
 }
@@ -312,6 +313,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
         const messageId = randomUUID();
+        part.messageId = messageId; // fork: the room tools tell this member's run by it
         state.threads.set(member.slug, member.threadId);
         // The member's own unseen user messages, then — in a roundtable — what was said before it.
         const floor = roundtable ? spoken.filter((line) => line.slug !== member.slug).map((line) => `${nameOf(line.slug)}: ${line.text}`) : [];
@@ -333,6 +335,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           creationSource: "server",
           dispatchMode: { type: "queue_after_active" },
         });
+        await rooms.setTurnRun(roomId, turn.id, part); // fork: the member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
           // fork: the bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
           await withAccess(member.slug, member.threadId, async (mode) => {
@@ -397,7 +400,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           ? (replied ? "replied" : result.reply ? "passed" : "no-reply")
           : result.status === "timeout"
             ? "timeout"
-            : result.status === "stopped"
+            : result.status === "stopped" || result.status === "interrupted" // fork: T3's word for a run stopped from outside the turn, as Undo does
               ? "stopped"
               : "failed" });
         await rooms.setMember(roomId, member.slug, { lastTurnAt: (replied ? result.reply?.at : null) ?? at() });
@@ -418,6 +421,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     const statusAfter = (): RoomTurn["status"] => {
       if (state.abort) return "stopped";
       const list = parts.filter((part) => part.status !== undefined);
+      if (list.length > 0 && list.every((outcome) => outcome.status === "stopped")) return "stopped"; // fork: a turn whose every answer was stopped (an Undo) reads as stopped, not failed
       const everyFailed = list.length > 0 && list.every((outcome) => outcome.status === "failed" || outcome.status === "timeout" || outcome.status === "stopped");
       return everyFailed ? "failed" : "done";
     };

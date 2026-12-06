@@ -85,6 +85,8 @@ export type RoomTurnStatus = "queued" | "running" | "done" | "stopped" | "interr
 export type RoomRun = {
   slug: string;
   runId: string | null;
+  /** fork: the message the member was sent, so the room tools can tell its run from an older one on the thread. */
+  messageId?: string;
   /** The wake-up run that produced the published answer. */
   replyRunId?: string;
   /** The exact assistant item published, even if a device has only seen earlier rows. */
@@ -124,6 +126,8 @@ export type Room = {
   /** Members that were removed; their threads are read-only history, never addressed. */
   formerMembers: FormerMember[];
   turns: RoomTurn[];
+  /** fork: set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
+  parentId?: string | null;
 };
 
 /** What a route needs to validate a member list: the slug and the name the user will type. */
@@ -263,6 +267,8 @@ export type CreateRoomInput = {
   pinned?: unknown;
   members: BotIdentity[];
   settings?: unknown;
+  /** fork: the channel a discussion room belongs to; the fork's discussions module is the only caller that sets it. */
+  parentId?: string | null;
 };
 
 /**
@@ -379,10 +385,12 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           members,
           formerMembers: [],
           turns: [],
+          ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // fork: a discussion's room names its channel in the same write that creates it
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
           throw new RoomsError("a room with that name already exists", 409);
         }
+        if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId)) throw new RoomsError("no such room", 404); // fork: a discussion is created only while its channel exists, in the same write
         state.rooms.push(room);
         return save(state).then(() => clone(room));
       });
@@ -497,7 +505,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
         const turn = room?.turns.find((candidate) => candidate.id === turnId);
         if (!turn) return;
         // Roundtables can dispatch the same member more than once.
-        const entry = turn.runs.find((candidate) => candidate.slug === part.slug && candidate.runId === part.runId);
+        const entry = turn.runs.find((candidate) => candidate.slug === part.slug && (candidate.runId === part.runId || (candidate.runId === null && candidate.status === undefined))); // fork: a run recorded at dispatch, before T3 named it, is the one T3 now names
         if (entry) Object.assign(entry, part);
         else turn.runs.push({ ...part });
         await save(state);

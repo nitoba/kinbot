@@ -502,10 +502,10 @@ test("the turn records who is answering before the reply arrives", async () => {
   const rooms = createRooms({ file });
   const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1 });
   await engine.send(room.id, { text: "@Alpha hola" });
-  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs.length === 1, "the run to be recorded");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs[0]?.runId === "run-1", "the run to be recorded");
   const live = (await rooms.get(room.id))!.turns[0];
   assert.equal(live.status, "running");
-  assert.deepEqual(live.runs, [{ slug: "alpha", runId: "run-1" }]);
+  assert.deepEqual(live.runs.map(({ slug, runId }) => ({ slug, runId })), [{ slug: "alpha", runId: "run-1" }]);
   runtime.complete("thread-alpha", "ok");
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
   await done();
@@ -922,4 +922,19 @@ test("a malformed last-turn timestamp keeps room history", async () => {
   } finally {
     await done();
   }
+});
+
+// fork: Undo of "You added X" stops that Bot's thread directly; T3 then reports the run interrupted.
+test("a run stopped from outside the room is recorded as stopped, not failed", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1 });
+  await engine.send(room.id, { text: "@Alpha hola" });
+  await waitFor(() => runtime.runs.has("thread-alpha"), "the dispatch");
+  Object.assign(runtime.runs.get("thread-alpha")!, { status: "interrupted" });
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
+  const stored = (await rooms.get(room.id))!.turns[0];
+  assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
+  await done();
 });

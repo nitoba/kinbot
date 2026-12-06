@@ -7,6 +7,8 @@ import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat sw
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
 import { BotMessageHead, LiveWork, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
+import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived
+import { allT3Clients } from "../lib/t3"; // fork: Retry now
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
 import { BotExchange } from "./BotExchange";
@@ -58,7 +60,7 @@ import { ChildApprovals, ForceStop } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
 import { MentionMenu } from "./MentionMenu";
 import { chatMentionEdit, parseChatRefs, type ChatRef } from "../lib/fork/chatRefs"; // fork
-import { chatRefOptions } from "../lib/fork/chats"; // fork
+import { chatRefOptions, isBotChat } from "../lib/fork/chats"; // fork
 import { ComposerChatRefs, ConversationOptions, MessageChatRefs } from "./fork/ChatRefs"; // fork
 import { UserMessageText } from "./UserMessageText";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
@@ -142,7 +144,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const switcher = !!onBack;
-  const forkHeader = !isChild && !embedded; // fork: the breadcrumb header on a wide screen, the chat's own title on a phone
+  const forkHeader = !embedded && (!isChild || (!!shell && isBotChat(bot, shell))); // fork: a chat of the bot is not a child thread; the breadcrumb header on a wide screen, the chat's own title on a phone
   const [voiceChat, setVoiceChat] = useState(false);
   const voiceCalls = useApp((s) => (threadId ? s.threadMeta?.[threadId]?.voiceCalls : undefined));
   useEffect(() => {
@@ -180,6 +182,8 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
   const phrase = activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
   const runHasMessage = !!activeRun && entries.some((e) => e.kind === "bot" && e.runId === activeRun.id); // fork
+  const chatArchived = !!shell?.archivedAt && threadId !== bot.mainThreadId && !embedded; // fork: a chat put away shows the archived bar in place of the composer
+  const composerHint = !data?.loaded ? "Loading chat…" : data.loadError ? "Reply when the chat loads" : !entries.some((e) => e.kind === "user" || e.kind === "bot") ? `Message ${bot.name}…` : `Reply to ${bot.name}…`; // fork
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
   // browser says so or a live socket went away; otherwise the rows are simply a saved copy.
@@ -208,6 +212,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
+  const loadFailed = !!data?.loadError && !entries.some((e) => e.kind === "user" || e.kind === "bot"); // fork
   const reply = (text: string) => chatDraft(bot, threadId).setReply(text);
   const citeTo = useRef<((quote: string) => void) | null>(null);
   const cite = (quote: string) => citeTo.current?.(quote);
@@ -220,6 +225,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
+      {offline && !embedded && forkHeader && <OfflineBanner onRetry={() => { for (const client of allT3Clients()) client.checkAlive(); }} />}{/* fork */}
       {forkHeader && (onBack ? <PhoneHeader bot={bot} identity={identity} threadId={threadId} status={status} statusText={offline || data?.stale ? statusText : ""} onBack={onBack} /> : <ConversationHeader bot={bot} threadId={threadId} working={working} statusText={offline || data?.stale ? statusText : ""} />)}{/* fork */}
       {!embedded && !forkHeader && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         {(onBack || isChild) && (
@@ -264,13 +270,12 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
               <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
             </div>
           ) : (
-            <div className="flex justify-center py-10 text-muted">
+            embedded ? <div className="flex justify-center py-10 text-muted">
               <Spinner size={18} />
-            </div>
+            </div> : <LoadingChat /> /* fork: the skeleton of a conversation */
           ))}
-          {greeting && !embedded && (
-            <BotBubble text={`Hey${settings?.userName ? ` ${settings.userName}` : ""}, good to meet you. What do you want me around for? Anything concrete, or more of a general sidekick?`} />
-          )}
+          {loadFailed && threadId && !embedded && <LoadFailedChat bot={bot} threadId={threadId} title={shell?.title || bot.name} message={data?.loadError ?? ""} />}{/* fork */}
+          {greeting && !loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}{/* fork: the welcome of a chat with nothing in it (it replaced the greeting bubble) */}
           {(hiddenCount > 0 || (data?.hasMoreHistory && !offline && !data.stale)) && <button className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
           <WorkLogProvider items={items} runs={runs}>{/* fork: the steps and run times the bot's message heads read */}
@@ -279,6 +284,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
               <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
             </div>
           ))}
+          {threadId && !embedded && <OutboxBubbles bot={bot} threadId={threadId} accent={settings?.accent ?? "bot"} />}{/* fork: what waits for the connection */}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
@@ -310,7 +316,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
 
       {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
-      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : <Composer key={threadId ?? bot.slug} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
+      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : chatArchived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <Composer key={threadId ?? bot.slug} placeholder={composerHint} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
         if (!threadId || !voiceChatSupported()) return;
         const problem = await requestMicrophone();
         if (problem) toast(problem); else setVoiceChat(true);
@@ -537,7 +543,7 @@ function useMobileChat() {
   return mobile;
 }
 
-function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots }: { bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
+function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots, placeholder }: { placeholder?: string; bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
   const draft = chatDraft(bot, threadId);
   const { text, attachments: atts, sending, failed, replyTo, fresh, refs } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   const { setText, addFiles, setReply, setFresh, addRef, removeRef } = draft;
@@ -969,7 +975,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
                   submit();
                 }
               }}
-              placeholder={embedded ? "Ask on the side" : `Ask ${bot.name}`}
+              placeholder={embedded ? "Ask on the side" : placeholder ?? `Ask ${bot.name}`}
               className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
             {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${voiceLang(settings)})`}>

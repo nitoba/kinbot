@@ -479,10 +479,19 @@ export function watchThread(threadId: string, bounded = true) {
 function subscribedThread(threadId: string, bounded: boolean) {
   const handle = openThreadStream(threadId, bounded);
   void handle.done.catch((error: unknown) => {
-    patchThread(threadId, (data) => ({ ...data, loaded: true }));
+    patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: error instanceof Error ? error.message : "Couldn't read this conversation" })); // fork: the page shows "Couldn't load this chat" with Retry
     toast(error instanceof Error ? error.message : "Couldn't read this conversation");
   });
   return handle;
+}
+
+/** fork: Retry on "Couldn't load this chat": forget the failure and open the conversation's stream again. */
+export function retryThread(threadId: string) {
+  patchThread(threadId, (data) => ({ ...data, loaded: false, loadError: undefined }));
+  const sub = threadSubs.get(threadId);
+  if (!sub) return;
+  sub.handle.cancel();
+  sub.handle = subscribedThread(threadId, sub.bounded);
 }
 
 export function resubscribeThreads() {

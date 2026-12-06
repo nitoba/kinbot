@@ -17,12 +17,14 @@ type Mod = {
   status: typeof import("../src/lib/fork/chatStatus.ts");
   composer: typeof import("../src/lib/fork/composerStatus.ts");
   ComposerStatus: unknown;
+  Chat: unknown;
+  outbox: { clearOutbox(): void; queueOutboxMessage(entry: object): void };
   workLog: typeof import("../src/lib/fork/workLog.ts");
   WorkLogProvider: unknown;
   BotMessageHead: unknown;
   LiveWork: unknown;
   ChildApprovals: unknown;
-  t3: { call: unknown; dispatch: unknown; stream: unknown };
+  t3: { call: unknown; dispatch: unknown; stream: unknown; checkAlive: unknown };
 };
 const env = await forkEnv<Mod>(
   "conversation-frames",
@@ -32,6 +34,8 @@ const env = await forkEnv<Mod>(
              export * as status from ${path("lib/fork/chatStatus.ts")};
              export * as composer from ${path("lib/fork/composerStatus.ts")};
              export { ComposerStatus } from ${path("components/fork/ComposerStatus.tsx")};
+             export { Chat } from ${path("components/Chat.tsx")};
+             export * as outbox from ${path("lib/outbox.ts")};
              export * as workLog from ${path("lib/fork/workLog.ts")};
              export { WorkLogProvider, BotMessageHead, LiveWork } from ${path("components/fork/WorkLog.tsx")};
              export { ChildApprovals } from ${path("components/RunControls.tsx")};
@@ -757,4 +761,200 @@ test("on a phone a run in progress keeps its timeline open", async () => {
     assert.ok(!document.querySelector(".kin-steps-fold"), "no fold while it works");
     assert.equal(document.querySelectorAll(".kin-step").length, 5);
   });
+});
+
+// ---- slice 5: the states of the conversation, through the whole Chat ----
+
+type Handle = { cancel(): void; done: Promise<void>; live(): boolean };
+let streams: string[] = [];
+let alive = 0;
+function stubChat() {
+  stubT3();
+  streams = [];
+  alive = 0;
+  const t3 = mod.t3;
+  t3.call = async () => ({ sequence: 1 });
+  t3.stream = (tag: string) => {
+    streams.push(tag);
+    const handle: Handle = { cancel() {}, done: new Promise(() => {}), live: () => true };
+    return handle;
+  };
+  t3.checkAlive = () => {
+    alive += 1;
+  };
+}
+const chat = (id: string | null = "prod") => h(mod.Chat, { bot, threadId: id });
+const empty = { loaded: true, items: {}, runs: {}, requests: {}, subagents: {} };
+const withMessage = {
+  ...empty,
+  items: {
+    u1: {
+      id: "u1",
+      threadId: "prod",
+      runId: "run1",
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      type: "user_message",
+      text: "hello",
+      startedAt: ago(5),
+      completedAt: null,
+      updatedAt: ago(5),
+      parentItemId: null,
+      messageId: "m1",
+      attachments: [],
+    },
+    a1: {
+      id: "a1",
+      threadId: "prod",
+      runId: "run1",
+      ordinal: 2,
+      status: "completed",
+      title: null,
+      type: "assistant_message",
+      text: "Hi there",
+      startedAt: ago(4),
+      completedAt: ago(3),
+      updatedAt: ago(3),
+      parentItemId: null,
+      attachments: [],
+    },
+  },
+  runs: {
+    run1: {
+      id: "run1",
+      ordinal: 1,
+      status: "completed",
+      requestedAt: ago(5),
+      startedAt: ago(5),
+      completedAt: ago(3),
+      modelSelection: {},
+      userMessageId: "m1",
+    },
+  },
+};
+const placeholder = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.placeholder;
+const base = () => ({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") });
+
+test("a conversation T3 has not answered for yet shows its skeleton, and says so when it is slow", async () => {
+  stubChat();
+  seed(base(), "prod");
+  await env.mount(chat());
+  const loading = document.querySelector('[role="status"][aria-label="Loading chat"]');
+  assert.ok(loading, "the skeleton");
+  assert.ok(loading.querySelector(".shimmer-container"), "one sweep over the whole of it");
+  assert.equal(placeholder(), "Loading chat…");
+  assert.ok(!loading.textContent!.includes("Still loading"));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+  });
+  assert.ok(
+    document
+      .querySelector('[aria-label="Loading chat"]')!
+      .textContent!.includes("Still loading · T3 is slow to answer"),
+  );
+});
+
+test("a conversation T3 failed to load says so, with Try again that opens it again", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: { ...empty, loadError: "orchestration.getThread timeout" } } });
+  await env.mount(chat());
+  const failed = document.querySelector('[role="alert"]');
+  assert.ok(failed, "the failure");
+  assert.ok(failed.textContent!.includes("Couldn't load this chat"));
+  assert.ok(failed.textContent!.includes("thread prod · orchestration.getThread timeout"));
+  assert.ok(!document.querySelector(".kin-welcome"), "not the empty chat's welcome");
+  assert.equal(placeholder(), "Reply when the chat loads");
+  const before = streams.filter((tag) => tag === "orchestration.subscribeThread").length;
+  await env.click(env.buttonNamed(/Try again/, failed));
+  assert.equal(
+    streams.filter((tag) => tag === "orchestration.subscribeThread").length,
+    before + 1,
+    "its stream is opened again",
+  );
+  assert.ok(
+    !(mod.useApp.getState() as unknown as { threadData: { prod: { loadError?: string } } }).threadData.prod.loadError,
+  );
+});
+
+test("an empty chat opens on the bot with starters that only fill the composer", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: empty } });
+  await env.mount(chat());
+  const welcome = document.querySelector(".kin-welcome");
+  assert.ok(welcome, "the welcome");
+  assert.equal(text(".kin-welcome h2"), "Hi, I'm Atlas");
+  assert.equal(welcome.querySelectorAll("button").length, 4);
+  assert.equal(placeholder(), "Message Atlas…");
+  await env.click(env.buttonNamed(/Check my server/, welcome));
+  assert.equal(
+    document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!.value,
+    "Check my server and tell me what's slow.",
+  );
+  assert.equal(dispatched.length, 0, "nothing was sent");
+});
+
+test("a chat with messages shows neither the welcome nor the skeleton, and the composer says Reply", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage } });
+  await env.mount(chat());
+  assert.ok(!document.querySelector(".kin-welcome"));
+  assert.ok(!document.querySelector('[aria-label="Loading chat"]'));
+  assert.equal(placeholder(), "Reply to Atlas…");
+  assert.ok(document.querySelector(".kin-msg-head"), "the bot's message wears its head");
+});
+
+test("an archived chat shows its bar in place of the composer: reopen it or start one that links back", async () => {
+  stubChat();
+  seed({ ...base(), prod: thread("prod", "Production server", { archivedAt: ago(60) }) }, "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage } });
+  await env.mount(chat());
+  const bar = document.querySelector('[aria-label="This chat is archived"]');
+  assert.ok(bar, "the bar");
+  assert.ok(!document.querySelector(".chat-composer textarea"), "no composer");
+  assert.ok(bar.textContent!.includes("Reopen it to continue, or start a new chat that links back here."));
+  assert.ok(env.buttonNamed(/New chat from here/, bar));
+  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("Archived"), "the header says it too");
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    asked.push(`${init.method ?? "GET"} ${url}`);
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  await env.click(env.buttonNamed("Reopen", bar));
+  assert.ok(asked.includes("POST /api/bots/atlas/chats/prod/reopen"), `the gateway reopens it: ${asked.join(", ")}`);
+});
+
+test("offline: a strip says T3 can't be reached, Retry now asks again, and queued messages wait under the conversation", async () => {
+  stubChat();
+  mod.outbox.clearOutbox();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage }, offline: true });
+  mod.outbox.queueOutboxMessage({
+    id: "q1",
+    threadId: "prod",
+    text: "Ok, approve it. I'm on my phone.",
+    attachments: [],
+    fresh: false,
+  });
+  await env.mount(chat());
+  const strip = document.querySelector(".kin-offline-bar");
+  assert.ok(strip, "the strip");
+  assert.ok(/Can't reach T3 Code/.test(strip.textContent!));
+  await env.click(env.buttonNamed(/Retry now/, strip));
+  assert.equal(alive > 0, true, "every connection checks itself again");
+  const waiting = document.querySelector("[data-waiting]");
+  assert.ok(waiting, "the queued message");
+  assert.ok(waiting.textContent!.includes("Ok, approve it. I'm on my phone."));
+  assert.ok(waiting.textContent!.includes("Queued · sends when T3 is back"));
+  assert.equal(text(".kin-composer-status .kin-swap"), "Offline · 1 message queued");
+  // Back online: the strip and the line go.
+  await env.act(async () => {
+    mod.outbox.clearOutbox();
+    mod.useApp.setState({ offline: false });
+  });
+  assert.ok(!document.querySelector(".kin-offline-bar"));
+  assert.ok(!document.querySelector("[data-waiting]"));
 });

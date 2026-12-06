@@ -23,6 +23,8 @@ export type ThreadData = {
   /** Bounded snapshots hold only recent rows; older ones load page by page from this cursor. */
   historyCursor?: string | null;
   hasMoreHistory?: boolean;
+  /** fork: T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
+  loadError?: string;
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };

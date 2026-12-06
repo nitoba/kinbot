@@ -7,14 +7,29 @@ export type ComposerStatusInput = {
   working: boolean;
   /** Messages queued behind the active run. */
   queued: number;
+  /** Messages kept on this device because T3 can't be reached; null while it can. */
+  offlineQueued?: number | null;
 };
 
-export type ComposerStatus = { text: string; tone: "waiting" | "working"; stop: boolean };
+export type ComposerStatus = { text: string; tone: "waiting" | "working" | "offline"; stop: boolean };
 
 export const inLine = (count: number) => `${count} ${count === 1 ? "message" : "messages"} waiting in line`;
 
 /** Null when the bot is not busy with this conversation: nothing to say, no line. */
-export function composerStatus({ botName, asking, working, queued }: ComposerStatusInput): ComposerStatus | null {
+export function composerStatus({
+  botName,
+  asking,
+  working,
+  queued,
+  offlineQueued = null,
+}: ComposerStatusInput): ComposerStatus | null {
+  if (offlineQueued !== null && offlineQueued > 0) {
+    return {
+      text: `Offline · ${offlineQueued} ${offlineQueued === 1 ? "message" : "messages"} queued`,
+      tone: "offline",
+      stop: false,
+    };
+  }
   if (asking) {
     const what = asking === "approval" ? "your approval" : "your answer";
     return { text: `${botName} is waiting for ${what} above`, tone: "waiting", stop: true };

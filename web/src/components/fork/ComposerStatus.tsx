@@ -8,6 +8,7 @@ import { composerStatus } from "../../lib/fork/composerStatus";
 import { usePresence } from "../../lib/fork/presence";
 import { requestKindOf } from "../../lib/fork/needsYou";
 import { queuedWork, useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
+import { useOutbox } from "../../lib/fork/offline";
 import { useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { StatusFace } from "./StatusFace";
@@ -19,11 +20,14 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
   const shell = useApp((s) => s.threads[threadId]);
   const request = shell?.pendingRuntimeRequest;
   const queued = queuedWork(state).length;
+  const offline = useApp((s) => s.offline);
+  const outbox = useOutbox(threadId).length;
   const status = composerStatus({
     botName: bot.name,
     asking: request ? requestKindOf(request.kind) : null,
     working: working || !!shell?.activeRunId || RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
     queued,
+    offlineQueued: offline ? outbox : null,
   });
   // The line keeps its last words while it fades out.
   const [last, setLast] = useState(status);
@@ -66,7 +70,12 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
       data-leaving={leaving ? "" : undefined}
       className="kin-composer-status flex min-h-9 items-center gap-2 border-b border-line px-3 py-1.5 text-[12.5px] text-muted"
     >
-      <StatusFace bot={bot} status={view.tone === "waiting" ? "waiting" : "working"} size={18} badge={false} />
+      <StatusFace
+        bot={bot}
+        status={view.tone === "waiting" ? "waiting" : view.tone === "offline" ? "idle" : "working"}
+        size={18}
+        badge={false}
+      />
       <span key={view.text} className="kin-swap min-w-0 flex-1 truncate">
         {view.text}
       </span>

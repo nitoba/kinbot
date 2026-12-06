@@ -212,3 +212,44 @@
   transition-property: grid-template-rows, opacity, visibility;
   transition-delay: 0s, 0s, var(--motion-panel-out);
 }
+
+/* ---- States of the conversation: a state arrives with a short rise; a starter card in turn; the face of a new chat breathes. ---- */
+@keyframes kin-state-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes kin-welcome-face {
+  50% {
+    translate: 0 -4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-state-in {
+    animation: kin-state-in var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-offline-bar {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-starter {
+    animation: kin-step-in var(--motion-in) ease-out backwards;
+    animation-delay: calc(var(--kin-step-i, 0) * 60ms + 120ms);
+  }
+  .kin-welcome-face {
+    animation: kin-welcome-face 3200ms ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-state-in,
+  .kin-offline-bar,
+  .kin-starter,
+  .kin-welcome-face {
+    animation: none;
+  }
+}
+.kin-state-btn {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { withFileLock } from "./file-lock.mts";
 import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -700,6 +701,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
   type Entry = {
     profile: Profile;
     child?: ChildProcess;
+    channel?: Channel; // fork: the child's lifeline (fork-ipc.mts), in place of Node's IPC
     timer?: ReturnType<typeof setTimeout>;
     healthyTimer?: ReturnType<typeof setTimeout>;
     restart?: boolean;
@@ -761,13 +763,14 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      const child = spawn(process.execPath, [gateway], { stdio: ["ignore", "inherit", "inherit", "ipc"], env: {
+      const child = spawn(process.execPath, [gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
         ...inherited, THREEBOT_HOME: dir, THREEBOT_PROFILE_ROOT: home, THREEBOT_PROFILE_ID: profile.id,
         THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
         ...t3, STATIC_DIR: staticDir,
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
-      } });
+      }) });
       entry.child = child;
+      entry.channel = openParentChannel(child); // fork
       entry.healthyTimer = setTimeout(() => {
         entry.healthyTimer = undefined;
         if (entry.child === child && wanted(entry)) {
@@ -831,7 +834,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         if (stopping.get(id) === done) stopping.delete(id);
       });
       stopping.set(id, done);
-      if (child.connected) child.disconnect();
+      if (entry.channel?.connected) entry.channel.disconnect(); // fork
       else child.kill();
     }
   }
@@ -858,7 +861,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     if (!entry) return;
     if (entry.child) {
       entry.restart = true;
-      if (entry.child.connected) entry.child.disconnect();
+      if (entry.channel?.connected) entry.channel.disconnect(); // fork
     } else if (entry.timer) {
       clearTimeout(entry.timer);
       entry.timer = undefined;
@@ -874,7 +877,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     entry.lastError = null;
     if (entry.child) {
       entry.restart = true;
-      if (entry.child.connected) entry.child.disconnect();
+      if (entry.channel?.connected) entry.channel.disconnect(); // fork
       else entry.child.kill();
     } else {
       void start(entry);

@@ -205,18 +205,31 @@ export function RoutineSetup({
         {(draft.frequency === "daily" || draft.frequency === "weekly") && (
           <div className="flex flex-col gap-1.5">
             <span className="relative block w-[150px]">
-              <Clock
-                size={14}
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
-              />
+              {/* One clock: ours opens the browser's picker, whose own icon is hidden (fork-lists.css). */}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Pick a time"
+                onClick={(event) => {
+                  const input = event.currentTarget.nextElementSibling as HTMLInputElement | null;
+                  input?.focus();
+                  try {
+                    input?.showPicker?.();
+                  } catch {
+                    // A browser without a picker (or one that refuses it here) keeps the typed field.
+                  }
+                }}
+                className="absolute top-1/2 left-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-fg"
+              >
+                <Clock size={14} aria-hidden="true" />
+              </button>
               <input
                 type="time"
                 aria-label="Time"
                 value={draft.time}
                 onChange={(event) => set({ time: event.target.value })}
                 aria-invalid={errors.time ? true : undefined}
-                className={clsx(field, "h-[38px] pl-9 font-mono", caret(errors.time))}
+                className={clsx(field, "kin-time-field h-[38px] pl-9 font-mono", caret(errors.time))}
               />
             </span>
             {errors.time && (

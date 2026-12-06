@@ -163,3 +163,21 @@
     translate: none;
   }
 }
+
+/* ---- The time zone hint: its note fades and rises in; it leaves at once. ---- */
+@keyframes kin-zone-in {
+  from {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-zone-tip {
+    animation: kin-zone-in var(--motion-in) var(--ease-kin);
+  }
+}
+
+/* ---- A routine's time field: one clock, ours (it opens the browser's picker); the browser's own is hidden. ---- */
+.kin-time-field::-webkit-calendar-picker-indicator {
+  display: none;
+}

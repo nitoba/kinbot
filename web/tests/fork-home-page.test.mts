@@ -428,7 +428,7 @@ test("Today's routines names the T3 server's zone when it differs from the perso
   await render();
   // fork: round 6a keeps the note out of the card's body: it is a hint beside See all.
   assert.match(
-    todays().querySelector("[data-zone]")!.getAttribute("title")!,
+    todays().querySelector("[data-zone]")!.getAttribute("aria-label")!,
     /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./,
   );
   assert.doesNotMatch(todays().textContent, /Times are in/, "the card's text is only the routines");
@@ -837,6 +837,18 @@ test("the time zone is a hint beside See all, not two lines inside the card", as
   const hint = todays().querySelector<HTMLElement>("[data-zone]");
   assert.ok(hint, "the hint is there");
   assert.match(hint!.getAttribute("aria-label")!, /^Times are in Asia\/Tokyo/);
-  assert.equal(hint!.getAttribute("title"), hint!.getAttribute("aria-label"), "the tooltip says it too");
+  assert.ok(!hint!.hasAttribute("title"), "no title-only tooltip: a touch screen could never read it");
+  assert.ok(!document.querySelector('[role="tooltip"]'), "closed until asked");
+  await click(hint);
+  const tip = document.querySelector<HTMLElement>('[role="tooltip"]');
+  assert.ok(tip && tip.textContent === hint!.getAttribute("aria-label"), "a tap opens the note");
+  assert.ok(tip!.className.includes("kin-zone-tip"), "and it comes in with the motion rule");
+  assert.ok(hint!.getAttribute("aria-describedby") === tip!.id);
+  await act(async () => {
+    document.body.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true }));
+  });
+  assert.ok(!document.querySelector('[role="tooltip"]'), "a tap elsewhere closes it");
+  await act(async () => hint!.focus());
+  assert.ok(document.querySelector('[role="tooltip"]'), "focus opens it too");
   assert.ok(!todays().querySelector("p[data-zone]"), "no paragraph of its own");
 });

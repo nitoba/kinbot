@@ -632,9 +632,9 @@ const renderWide = () =>
     root.render(h(AllChatsPage, { narrow: false, onBack: () => {} }));
     await flush();
   });
-const press = (key: string) =>
+const press = (name: string) =>
   act(async () => {
-    window.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
     await flush();
   });
 const rowOf = (title: string) =>

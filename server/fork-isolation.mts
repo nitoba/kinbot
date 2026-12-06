@@ -7,7 +7,16 @@
 // `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { removeInside, writeInside } from "./fork-safe-write.mts";
@@ -48,6 +57,11 @@ export type IsolationPlan = {
   readOnlyDirs: string[];
   /** Folders made writable again inside a read-only one. */
   writableDirs: string[];
+  /**
+   * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
+   * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
+   */
+  required: string[];
 };
 
 const SHELL_FILES = [
@@ -124,41 +138,112 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
-  return { hideFiles, hideDirs, hideChildFiles, readOnlyFiles, readOnlyDirs, writableDirs };
+  // The gateway makes these when it starts (the session secret too); the vault key is made on first use, so it isn't here.
+  const required = [p.threebotHome, secrets, p.botsRoot, appDir, path.join(appDir, "session-secret"), userdata];
+  return { hideFiles, hideDirs, hideChildFiles, readOnlyFiles, readOnlyDirs, writableDirs, required };
 }
 
 // ---- the wrapper ----------------------------------------------------------------------------------------------
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
+/** The path with every link in it resolved; a part that isn't there yet is kept as written. */
+export function canonicalPath(file: string): string {
+  const rest: string[] = [];
+  let dir = path.resolve(file);
+  for (;;) {
+    try {
+      return path.join(realpathSync(dir), ...rest.toReversed());
+    } catch {
+      if (dir === path.dirname(dir)) return path.resolve(file);
+      rest.push(path.basename(dir));
+      dir = path.dirname(dir);
+    }
+  }
+}
+
+const real = (list: string[]) => list.map(canonicalPath);
+
+const canWrite = (dir: string) => {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The folders above `targets` that something could rename: those whose own folder is writable. The wrapper binds each
+ * onto itself, which makes it a mount point inside the sandbox, and a mount point can't be renamed (EBUSY). Without
+ * that, `mv .botapp .botapp.old` moves the hidden file out from under its mount. Shallowest first: a bind covers what
+ * was mounted below it before, so the parents go in before anything inside them.
+ */
+export function parentsToPin(targets: string[], writable: (dir: string) => boolean = canWrite): string[] {
+  const found = new Set<string>();
+  for (const target of targets)
+    for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir))
+      if (writable(path.dirname(dir))) found.add(dir);
+  return [...found].toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b));
+}
+
 /**
  * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
  * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
  * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
- * mount wins over an earlier one).
+ * mount wins over an earlier one). Paths are resolved when the wrapper is written (`canonicalPath`) and again when it
+ * runs, since bubblewrap can't mount onto a link.
  */
-export function renderWrapper({ bwrap, claude, plan }: { bwrap: string; claude: string; plan: IsolationPlan }): string {
-  // bubblewrap can't mount onto a symlink (`~/.config/fish` is one on a dotfiles setup), so each path is resolved when the
-  // wrapper runs and the real file or folder is mounted; a path that isn't there is skipped, never created.
+export function renderWrapper({
+  bwrap,
+  claude,
+  plan,
+  writable,
+}: {
+  bwrap: string;
+  claude: string;
+  plan: IsolationPlan;
+  writable?: (dir: string) => boolean;
+}): string {
+  const c: IsolationPlan = {
+    hideFiles: real(plan.hideFiles),
+    hideDirs: real(plan.hideDirs),
+    hideChildFiles: real(plan.hideChildFiles),
+    readOnlyFiles: real(plan.readOnlyFiles),
+    readOnlyDirs: real(plan.readOnlyDirs),
+    writableDirs: real(plan.writableDirs),
+    required: real(plan.required),
+  };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
-    ...plan.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
-    ...plan.readOnlyFiles.map((target) => ({ target, test: "-e" as const, flags: ["--ro-bind", TARGET, TARGET] })),
-    ...plan.writableDirs.map((target) => ({ target, test: "-d" as const, flags: ["--bind", TARGET, TARGET] })),
-    ...plan.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
-    ...plan.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
+    ...c.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.readOnlyFiles.map((target) => ({ target, test: "-e" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.writableDirs.map((target) => ({ target, test: "-d" as const, flags: ["--bind", TARGET, TARGET] })),
+    ...c.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
+    ...c.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
   ];
-  const children = plan.hideChildFiles.map(
+  const pinned = parentsToPin([...steps.map((step) => step.target), ...c.hideChildFiles, ...c.required], writable);
+  const pins = pinned.map(
     (dir) =>
-      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in "$d"/* "$d"/.[!.]*; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+      `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
+  );
+  // Every name in the folder: `.[!.]*` alone misses `..x`, so `..?*` takes those.
+  const children = c.hideChildFiles.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
   );
   const lines = [
+    ...pins,
     ...steps.map(({ target, test, flags }) => {
       const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
       return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
     }),
     ...children,
   ].toReversed();
+  const checks = c.required.map(
+    (file) =>
+      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+  );
   return `#!/bin/sh
 # Written by Kinbot (server/fork-isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
 # Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
@@ -168,6 +253,7 @@ fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
+${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 set -- -- "$CLAUDE" "$@"

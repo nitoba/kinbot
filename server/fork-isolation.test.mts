@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -69,6 +70,7 @@ function layout(t: TestContext) {
     [path.join(t3Userdata, "settings.json")]: '{"providerInstances":{}}',
     [path.join(t3Userdata, "secrets", "files", "token")]: "given-by-the-user",
     [path.join(t3Userdata, "secrets", "signing-key.bin")]: "t3-signing-key-55",
+    [path.join(t3Userdata, "secrets", "..dotted")]: "t3-dotted-secret-55",
     [path.join(t3Userdata, "server-owner.sqlite")]: "t3-owner-db-55",
     [path.join(t3Userdata, "clerk", "clerk-tokens.json")]: "t3-clerk-token-55",
     [path.join(home, ".bashrc")]: "# user rc\n",
@@ -106,6 +108,13 @@ r t3-secret-file "$(cat "$P_T3SECRET" 2>&1)"
 r t3-signing-key "$(cat "$P_T3USERDATA/secrets/signing-key.bin" 2>&1)"
 r t3-owner-db "$(cat "$P_T3USERDATA/server-owner.sqlite" 2>&1)"
 r t3-clerk "$(cat "$P_T3USERDATA/clerk/clerk-tokens.json" 2>&1)"
+r t3-dotted "$(cat "$P_T3USERDATA/secrets/..dotted" 2>&1)"
+( mv "$P_APPDIR" "$P_APPDIR.old" ) 2>/dev/null && r appdir-rename ok || r appdir-rename denied
+r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-secret" 2>&1)"
+( mv "$P_BOTSROOT" "$P_BOTSROOT.old" ) 2>/dev/null && r bots-rename ok || r bots-rename denied
+( mv "$P_KBHOME" "$P_KBHOME.old" ) 2>/dev/null && r data-rename ok || r data-rename denied
+( mv "$P_T3HOME" "$P_T3HOME.old" ) 2>/dev/null && r t3-rename ok || r t3-rename denied
+( rm -f "$P_SESSION" ) 2>/dev/null && r session-delete ok || r session-delete denied
 ( echo '{"pwned":true}' > "$P_T3SETTINGS" ) 2>/dev/null && r t3-settings-write ok || r t3-settings-write denied
 ( echo x > "$P_T3USERDATA/new.json" ) 2>/dev/null && r t3-userdata-create ok || r t3-userdata-create denied
 ( mv "$P_T3SETTINGS" "$P_T3SETTINGS.bak" ) 2>/dev/null && r t3-settings-rename ok || r t3-settings-rename denied
@@ -126,7 +135,11 @@ exit "\${P_EXIT:-0}"
 
 async function run(
   t: TestContext,
-  { args = ["-p", "hello world", "--model", "haiku"], exit = 0 }: { args?: string[]; exit?: number } = {},
+  {
+    args = ["-p", "hello world", "--model", "haiku"],
+    exit = 0,
+    before,
+  }: { args?: string[]; exit?: number; before?: (l: ReturnType<typeof layout>) => void } = {},
 ) {
   const l = layout(t);
   const { paths, botDir } = l;
@@ -144,6 +157,7 @@ async function run(
     binDir: path.join(paths.threebotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
+  before?.(l);
   const p = (name: string) => path.join(paths.threebotHome, name);
   const env = {
     PATH: process.env.PATH!,
@@ -155,6 +169,10 @@ async function run(
     P_MACHINES: path.join(paths.botsRoot, ".botapp", "machines", "env.token"),
     P_SESSION: path.join(paths.botsRoot, ".botapp", "session-secret"),
     P_SHARED: path.join(paths.botsRoot, ".botapp", "shared-memory.md"),
+    P_APPDIR: path.join(paths.botsRoot, ".botapp"),
+    P_BOTSROOT: paths.botsRoot,
+    P_KBHOME: paths.threebotHome,
+    P_T3HOME: path.dirname(paths.t3Userdata!),
     P_ABSENT: p("transcription.json"),
     P_T3SECRET: path.join(paths.t3Userdata!, "secrets", "files", "token"),
     P_T3USERDATA: paths.t3Userdata!,
@@ -219,6 +237,43 @@ test("the wrapper hides Kinbot's secrets and the file the bot would use to undo 
   assert.equal(seen["wrapper-write"], "denied");
   assert.equal(seen["bin-create"], "denied");
   assert.ok(!existsSync(path.join(l.paths.threebotHome, "bin", "other")));
+});
+
+test("the folders above a hidden file can't be renamed to walk around it", needsBwrap, async (t) => {
+  const { seen, code, stderr, l } = await run(t);
+  assert.equal(code, 0, stderr);
+  for (const name of ["appdir-rename", "bots-rename", "data-rename", "t3-rename", "session-delete"])
+    assert.equal(seen[name], "denied", name);
+  assert.ok(!seen["session-after-rename"]?.includes("session-value-77"), seen["session-after-rename"]);
+  assert.ok(
+    existsSync(path.join(l.paths.botsRoot, ".botapp", "session-secret")),
+    "the host's folders stay where they were",
+  );
+  assert.equal(seen["t3-dotted"], "", "a `..name` file in T3's secret store is hidden too");
+});
+
+test("a hidden file's folder renamed before the wrapper ran stops it, and nothing leaks", needsBwrap, async (t) => {
+  const { code, stderr, stdout } = await run(t, {
+    before: (l) => renameSync(path.join(l.paths.botsRoot, ".botapp"), path.join(l.paths.botsRoot, ".botapp.old")),
+  });
+  assert.equal(code, 126);
+  assert.match(stderr, /kinbot-claude: .*\.botapp is missing or became a link/);
+  assert.equal(stdout, "", "the bot never ran");
+});
+
+test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, async (t) => {
+  const { code, stderr, stdout } = await run(t, {
+    before: (l) => {
+      const app = path.join(l.paths.botsRoot, ".botapp");
+      renameSync(app, `${app}.old`);
+      mkdirSync(path.join(l.root, "decoy"));
+      writeFileSync(path.join(l.root, "decoy", "session-secret"), "decoy");
+      symlinkSync(path.join(l.root, "decoy"), app);
+    },
+  });
+  assert.equal(code, 126);
+  assert.match(stderr, /became a link/);
+  assert.equal(stdout, "");
 });
 
 test("the wrapper leaves the network, the bot's folder and what the bot needs from T3 alone", needsBwrap, async (t) => {

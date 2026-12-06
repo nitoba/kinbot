@@ -37,11 +37,6 @@
   --success-bg: color-mix(in srgb, var(--success) 12%, transparent);
   --success-text: #007a45;
 
-  /* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/fork/botTokens.ts. */
-  --bot: var(--bot-fill, var(--accent));
-  --bot-text: var(--bot-ink, var(--bot));
-  --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
-  --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
   --on-bot: #0b0d10;
 
   /* Motion: one easing for most things (Guide · Foundations). */
@@ -59,9 +54,24 @@
   --warn-text: #ffc757;
   --danger-text: #ff7a86;
   --success-text: #3be39a;
+  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+}
+
+/* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/fork/botTokens.ts.
+ * A custom property resolves where it is declared, so tokens declared on :root alone would stay the accent
+ * inside every surface: each surface derives its own. */
+:root,
+[style*="--bot-fill"] {
+  --bot: var(--bot-fill, var(--accent));
+  --bot-text: var(--bot-ink, var(--bot));
+  --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
+  --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
+}
+
+.dark,
+.dark [style*="--bot-fill"] {
   --bot-bg: color-mix(in srgb, var(--bot) 13%, transparent);
   --bot-ring: color-mix(in srgb, var(--bot) 36%, transparent);
-  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
 }
 
 /* Threebot's @theme is `inline`, so .font-sans/.font-mono carry the old stacks as literals: point them back. */

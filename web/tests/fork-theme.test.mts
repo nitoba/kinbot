@@ -66,3 +66,12 @@ test("names and titles get the display face", () => {
   // An unlayered rule beats the utilities layer: it must not point at a variable the inline theme never defines.
   assert.ok(!families.includes("var(--font-display)"), families.join(" | "));
 });
+
+test("a bot surface derives its own colour tokens", () => {
+  // A custom property resolves where it is declared: --bot set on :root alone stays the accent on every
+  // element, whatever --bot-fill a surface sets. Each surface must declare the derived tokens itself.
+  const rules = [...css.matchAll(/([^{}]*\[style\*=["']?--bot-fill["']?\][^{}]*)\{([^}]*)\}/g)];
+  const declared = rules.flatMap(([, , body]) => [...body.matchAll(/(--bot[\w-]*):/g)].map(([, name]) => name));
+  for (const token of ["--bot", "--bot-text", "--bot-bg", "--bot-ring"])
+    assert.ok(declared.includes(token), `${token} is declared on a bot surface`);
+});

@@ -401,7 +401,9 @@ input[type="password"]::-ms-clear {
   padding: 10px;
 }
 .kin-calendar {
-  width: 252px;
+  /* The popup is at least as wide as its field; the calendar fills it, the days spread over the width. */
+  width: 100%;
+  min-width: 252px;
 }
 .kin-calendar-head {
   display: flex;
@@ -496,7 +498,7 @@ input[type="password"]::-ms-clear {
 }
 @media (max-width: 640px) {
   .kin-calendar {
-    width: 294px;
+    min-width: 294px;
   }
   .kin-calendar-day {
     width: 40px;

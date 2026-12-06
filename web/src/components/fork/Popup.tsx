@@ -125,12 +125,14 @@ export function Popup({
     return () => window.removeEventListener("pointerdown", away, true);
   }, [anchor]);
 
+  // Only once placed: until then the panel is `visibility: hidden`, and a hidden element can't take the focus.
+  const placed = at !== null;
   useEffect(() => {
-    if (!autoFocus || !box.current) return;
+    if (!autoFocus || !placed || !box.current) return;
     // A calendar starts on its roving day, where the arrows work; anything else on its first control.
     const start = box.current.querySelector<HTMLElement>('[role="grid"] [tabindex="0"]') ?? focusables(box.current)[0];
     start?.focus({ preventScroll: true });
-  }, [autoFocus]);
+  }, [autoFocus, placed]);
 
   return createPortal(
     <div

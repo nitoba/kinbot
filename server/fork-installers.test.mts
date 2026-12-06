@@ -25,6 +25,7 @@ import { stableRuntime } from "./fork-runtime.mts";
 const posix = { skip: process.platform === "win32" && "install.sh needs a POSIX shell" };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const installSh = path.join(here, "..", "install.sh");
+const installPs1 = path.join(here, "..", "install.ps1");
 
 const onPath = (name: string) =>
   (process.env.PATH ?? "")
@@ -346,4 +347,30 @@ test("install.sh stays valid POSIX sh", posix, () => {
     const result = spawnSync(shell, ["-n", installSh], { encoding: "utf8" });
     assert.equal(result.status, 0, `${shell}: ${result.stderr}`);
   }
+});
+
+// install.ps1 can't run here (no PowerShell). What can be checked is that the launcher it writes with nothing chosen is
+// the text it always was, and that the runtime handling is there and mirrors install.sh.
+test("install.ps1: the launcher written with nothing chosen is the one it always was", () => {
+  const text = readFileSync(installPs1, "utf8").replace(/\r\n/g, "\n");
+  assert.ok(
+    text.includes(`    @"
+@echo off
+set THREEBOT_HOME=$HomeDir
+"$nodeExe" "%THREEBOT_HOME%\\runtime\\current\\server\\cli.mjs" %*
+"@ | Out-File -Encoding ASCII $launcher`),
+    "the Node launcher changed",
+  );
+});
+
+test("install.ps1 mirrors install.sh: KINBOT_RUNTIME, the same refusals and the Bun launcher", () => {
+  const text = readFileSync(installPs1, "utf8").replace(/\r\n/g, "\n");
+  assert.match(text, /\$env:KINBOT_RUNTIME/);
+  assert.match(text, /Unknown runtime `"\$env:KINBOT_RUNTIME`" in KINBOT_RUNTIME\. Use node or bun\./);
+  assert.match(text, /Bun 1\.4\.4 or newer is required to run Kinbot/);
+  assert.ok(
+    text.includes('if not defined KINBOT_RUNTIME set KINBOT_RUNTIME=bun\n"$bunExe" --no-env-file "%THREEBOT_HOME%'),
+  );
+  // Node is only checked when it is the runtime (or, by default, nothing was chosen).
+  assert.match(text, /if \(\$Runtime -eq "node"\) \{[^}]*Get-Command node/s);
 });

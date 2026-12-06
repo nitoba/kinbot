@@ -70,6 +70,15 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+## Isolating bots from Kinbot's secrets
+
+Bots run as the user, so they can read the vault and the tokens. Two layers (`docs/design/ISOLATION.md` has the threat model, the exact bwrap contract and what isn't covered):
+
+- **Claude's own sandbox, on for every bot and every OS.** `hardenClaudeSettings` (`server/fork-isolation.mts`) merges `sandbox` and `permissions` into each bot's `.claude/settings.local.json` (new bots in `writeMcpConfig`, adopted ones through `mergeJsonFile`, which keeps the user's own values in `originals`).
+- **A bubblewrap wrapper around the `claude` T3 launches (Linux), off by default**: Settings → Permissions → "Isolate bots from Kinbot's secrets", `GET`/`PUT /api/isolation` (`server/fork-isolation-control.mts`). Turning it on writes `$THREEBOT_HOME/bin/kinbot-claude` and points T3's `claudeAgent` instance `config.binaryPath` at it with T3's `server.updateSettings` RPC; turning it off puts the previous path back. Never edit `~/.t3/userdata/settings.json` by hand for this.
+
+`isolationPlan` is the only list of paths hidden or locked; the wrapper and Claude's settings both read it. Threebot files with fork edits: `server/gateway.mts` (the plan's paths, the two writers, the route) and `scripts/fixture.test.mts` (asserts the settings).
+
 ## Rooms with discussions (web)
 
 A discussion is a child room (`Room.parentId`); the gateway nests each channel's `discussions` and undoable `joins` in `GET /api/rooms`, so one list feeds everything the app shows. `web/src/lib/fork/roomDiscussions.ts` is the data shape (grouping, follow levels, card and row text, the activity strip, the @ picker's "Not in #room" section), `roomDiscussionsApi.ts` the calls, `useDiscussion.ts` the hook that loads one discussion room and watches its threads with the channel's own line and card functions. The room is three columns (`components/fork/RoomWorkspace.tsx`: room panel, Threebot's `RoomView`, discussion panel). Rules worth keeping:

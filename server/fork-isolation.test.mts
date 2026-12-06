@@ -317,7 +317,7 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
     "/h/.t3/userdata/clerk",
   ])
     assert.ok(plan.hideDirs.includes(dir), dir);
-  for (const dir of ["/h/.kb/bin", "/h/.t3/userdata", "/h/.claude/hooks"])
+  for (const dir of ["/h/.kb/bin", "/h/.t3/userdata", "/h/.t3/bin", "/h/.claude/hooks"])
     assert.ok(plan.readOnlyDirs.includes(dir), dir);
   for (const file of ["/h/.claude/settings.json", "/h/.bashrc", "/h/.zshrc"])
     assert.ok(plan.readOnlyFiles.includes(file), file);

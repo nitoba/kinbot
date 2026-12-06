@@ -104,6 +104,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.threebotHome, "bin"),
     path.join(p.threebotHome, "runtime"),
     userdata,
+    // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
+    path.join(p.home, ".t3", "bin"),
     ...["hooks", "skills", "agents", "commands", "plugins"].map((name) => path.join(claudeDir, name)),
     path.join(configDir, "fish"),
     path.join(configDir, "systemd", "user"),

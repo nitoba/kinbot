@@ -1,7 +1,7 @@
 // The Windows bundle's build scripts, the installer and the workflows can't run here (no PowerShell, Inno Setup or
-// Actions), so their text is pinned instead (docs/design/BUN.md, slice 6). What matters: a build with no new option
-// is the Node bundle it always was, and the Bun build only adds a path next to it. The launcher's own behavior is
-// tested in Go (windows/launcher/forkruntime and fork_runtime_test.go).
+// Actions), so their text is pinned instead (docs/design/BUN.md, slices 6 and 7). What matters: a build with no option
+// carries Bun, `-Runtime node` is the Node bundle it always was, and the release ships the Bun one. The launcher's own
+// behavior is tested in Go (windows/launcher/forkruntime and fork_runtime_test.go).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -27,8 +27,8 @@ const between = (text: string, from: string, to: string) => {
   return text.slice(start, end);
 };
 
-test("build-bundle.ps1: with no option the bundle ships runtime\\node.exe, copied the way it always was", () => {
-  assert.ok(bundle.includes('[ValidateSet("node", "bun")][string]$Runtime = "node"'), "Node is the default");
+test("build-bundle.ps1: with no option the bundle ships runtime\\bun.exe, and -Runtime node copies node.exe the way it always did", () => {
+  assert.ok(bundle.includes('[ValidateSet("node", "bun")][string]$Runtime = "bun"'), "Bun is the default");
   const copies = bundle.match(/^\s*Copy-Item \$\w+Exe \(Join-Path \$bundle "runtime\\[^"]+"\) -Force$/gm);
   assert.deepEqual(
     copies?.map((line) => line.trim()),
@@ -61,15 +61,10 @@ test("build-bundle.ps1: the README.txt of a Bun bundle is rewritten from sentenc
   }
 });
 
-test("build-installer.ps1: a Node build calls build-bundle.ps1 with only -OutDir, as it always did", () => {
-  assert.ok(installerScript.includes("$bundleArgs = @{ OutDir = $OutDir }"));
-  assert.ok(
-    installerScript.includes(
-      'if ($Runtime -eq "bun") { $bundleArgs.Runtime = "bun"; if ($BunExe) { $bundleArgs.BunExe = $BunExe } }',
-    ),
-    "Runtime and BunExe are added only for Bun",
-  );
-  assert.ok(installerScript.includes('[ValidateSet("node", "bun")][string]$Runtime = "node"'));
+test("build-installer.ps1: it builds the Bun bundle unless -Runtime node, and always says which to build-bundle.ps1", () => {
+  assert.ok(installerScript.includes("$bundleArgs = @{ OutDir = $OutDir; Runtime = $Runtime }"));
+  assert.ok(installerScript.includes("if ($BunExe) { $bundleArgs.BunExe = $BunExe }"), "BunExe only when given");
+  assert.ok(installerScript.includes('[ValidateSet("node", "bun")][string]$Runtime = "bun"'));
 });
 
 test("installer.iss: the installer stops a gateway on either runtime and replaces the runtime folder whole", () => {
@@ -83,14 +78,13 @@ for (const [name, text] of [
   ["release.yml", release],
   ["windows-launcher.yml", launcherWorkflow],
 ] as const) {
-  test(`${name}: the Windows job builds node and bun, and the node leg is the job it was`, () => {
-    assert.ok(text.includes("runtime: [node, bun]"), "a matrix of the two runtimes");
-    assert.ok(text.includes("fail-fast: false"), "a Bun failure does not cancel the Node leg");
-    assert.ok(text.includes("continue-on-error: ${{ matrix.runtime == 'bun' }}"), "only the Bun leg may fail");
+  test(`${name}: the Windows job builds bun and node, and the bun leg is the job that ships`, () => {
+    assert.ok(text.includes("runtime: [bun, node]"), "a matrix of the two runtimes");
+    assert.ok(text.includes("fail-fast: false"), "a Node failure does not cancel the Bun leg");
     assert.match(
       text,
-      /name: \$\{\{ matrix\.runtime == 'node' && '(release-windows|installer)' \|\| format\(/,
-      "the Node leg keeps its name",
+      /name: \$\{\{ matrix\.runtime == 'bun' && '(release-windows|installer)' \|\| format\(/,
+      "the Bun leg has the name the job always had",
     );
     // The Node pin stays, and only the Node leg installs Node: a Bun bundle carries no node.exe.
     assert.match(
@@ -102,15 +96,20 @@ for (const [name, text] of [
   });
 }
 
-test("release.yml: only the Node leg uploads release assets; the Bun build stays a workflow artifact", () => {
-  const upload = between(release, "- name: Upload the Windows assets to the release", "run: |");
-  assert.ok(upload.includes("if: matrix.runtime == 'node'"));
-  assert.equal(release.match(/gh release upload "/g)?.length, 1, "one upload, for the Node build");
-  const bun = between(
+test("release.yml: only the Bun leg uploads release assets and may not fail; the Node build is a check kept as a workflow artifact", () => {
+  assert.ok(release.includes("continue-on-error: ${{ matrix.runtime == 'node' }}"), "only the Node leg may fail");
+  const upload = between(release, "- name: Upload the Windows assets to the release", "env:");
+  assert.ok(upload.includes("if: matrix.runtime == 'bun'"));
+  assert.equal(release.match(/gh release upload "/g)?.length, 1, "one upload, for the Bun build");
+  assert.ok(
+    release.includes('"dist\\windows\\Threebot-$version-win64.zip", "dist\\windows\\Threebot-Setup-$version.exe"'),
+    "the names the release always had",
+  );
+  const node = between(
     release,
-    "- name: Keep the Bun build as a workflow artifact",
+    "- name: Keep the Node build as a workflow artifact",
     "- name: Upload the Windows assets",
   );
-  assert.ok(bun.includes("if: matrix.runtime == 'bun'"));
-  assert.ok(bun.includes("uses: actions/upload-artifact@"));
+  assert.ok(node.includes("if: matrix.runtime == 'node'"));
+  assert.ok(node.includes("uses: actions/upload-artifact@"));
 });

@@ -1,9 +1,9 @@
-# Builds the portable Windows bundle: Threebot.exe + app/ + runtime/node.exe.
+# Builds the portable Windows bundle: Threebot.exe + app/ + runtime/bun.exe (runtime/node.exe with -Runtime node).
 #
 #   powershell -ExecutionPolicy Bypass -File windows\build-bundle.ps1
 #
-# fork: -Runtime bun ships runtime\bun.exe instead of runtime\node.exe (docs/design/BUN.md, slice 6). The
-# launcher runs whichever one the bundle has. Without it the bundle is the one it always was.
+# fork: the bundle carries Bun by default (runtime\bun.exe); -Runtime node ships runtime\node.exe instead, the bundle it
+# always was (docs/design/BUN.md, slices 6 and 7). The launcher runs whichever one the bundle has.
 #
 # Output: dist\windows\Threebot-<version>-win64\ and Threebot-<version>-win64.zip
 param(
@@ -11,7 +11,7 @@ param(
   [string]$NodeExe = "",
   [switch]$SkipZip,
   # fork: the runtime the bundle carries, and where its bun.exe is (default: bun.exe on PATH).
-  [ValidateSet("node", "bun")][string]$Runtime = "node",
+  [ValidateSet("node", "bun")][string]$Runtime = "bun",
   [string]$BunExe = ""
 )
 

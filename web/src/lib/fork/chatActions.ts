@@ -7,7 +7,7 @@ import { chatModelSelection } from "../routines";
 import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
 import { botOfProject } from "./access";
-import { isBotChat } from "./chats";
+import { isBotChat, NEW_CHAT_TITLE, titleFromMessage } from "./chats";
 
 /**
  * A new chat with the bot, created by the gateway at the bot's access level as it is now and tagged as a chat, then
@@ -54,6 +54,26 @@ export async function renameChat(threadId: string, title: string) {
   const clean = title.replace(/\s+/g, " ").trim();
   if (!clean) throw new Error("A chat needs a name.");
   await t3.dispatch({ type: "thread.metadata.update", threadId, title: clean.slice(0, 120) });
+}
+
+const named = new Set<string>();
+
+/**
+ * Names a chat after its first message, the way chat apps do, once: only a bot's chat still called "New chat", so a name
+ * the user chose is kept. `made`: the caller just created the chat, whose shell may not be on this device yet.
+ */
+export async function nameNewChat(slug: string, threadId: string, text: string, made = false) {
+  const title = titleFromMessage(text);
+  if (title === NEW_CHAT_TITLE || named.has(threadId)) return;
+  if (!made) {
+    const { bots, threads } = useApp.getState();
+    const bot = bots[slug];
+    const shell = threads[threadId];
+    if (!bot || !shell || !isBotChat(bot, shell) || (shell.title && shell.title !== NEW_CHAT_TITLE)) return;
+  }
+  named.add(threadId);
+  // A name that doesn't arrive leaves "New chat", which the user can change; the next message tries again.
+  await renameChat(threadId, title).catch(() => named.delete(threadId));
 }
 
 export async function pinChat(threadId: string, pinned: boolean) {

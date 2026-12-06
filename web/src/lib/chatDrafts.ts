@@ -2,6 +2,7 @@ import { answerQuestion, requestNotificationPermission, sendMessage, toast, uplo
 import { T3RpcError, uuid } from "./t3";
 import { parseReply, withReply } from "./reply";
 import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
+import { nameNewChat } from "./fork/chatActions"; // fork
 import { questionDraft } from "./questionDrafts";
 import { typedFile } from "./pendingAttachments";
 import { customQuestionAnswer, findRequest, requestQuestions, requestStatus } from "./runtimeRequests";
@@ -231,6 +232,7 @@ class ChatDraft {
       this.inFlight = null;
       this.update({ sending: false });
       message.attachments.forEach(release);
+      if (this.threadId) void nameNewChat(this.slug, this.threadId, parseReply(parseChatRefs(message.text).text).text); // fork: a "New chat" takes its first message's words
     } catch (error) {
       // An accepted receipt is replayed with the same command ID. Only this
       // explicit server rejection proves a new command cannot duplicate it.

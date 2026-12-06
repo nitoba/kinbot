@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
-import { Archive, ArrowLeftRight, Bot as BotIcon, FolderKanban, CircleCheck, ArrowUp, ArrowDown, RotateCcw, Check, ChevronDown, ChevronRight, ChevronUp, CloudDownload, Copy, Ellipsis, EyeOff, Eye, Folder, FolderInput, FolderPlus, Grid2x2Plus, ListChecks, MailOpen, PanelLeftClose, PanelLeftOpen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Star, Trash2, Users, WandSparkles, Map as MapIcon } from "lucide-react";
+import { Archive, ArrowLeftRight, Bot as BotIcon, FolderKanban, CircleCheck, ArrowUp, ArrowDown, RotateCcw, Check, ChevronDown, ChevronRight, ChevronUp, CloudDownload, Copy, Ellipsis, EyeOff, Eye, Folder, FolderInput, FolderPlus, Grid2x2Plus, ListChecks, MailOpen, PanelLeftClose, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Star, Trash2, Users, WandSparkles, Map as MapIcon } from "lucide-react";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
@@ -8,17 +8,19 @@ import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
 import { archivedInT3, unarchiveBotProject, ensureBotSection, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap } from "../store"; // fork: section saves go through lib/fork/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
-import { RoomsCompact, RoomsSection } from "./Rooms";
+import { RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import { availableSections } from "../lib/sections";
 import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/botMapActions"; // fork: section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
-import { BotsSection } from "./fork/SidebarBots"; // fork
+import { BotsSection, NewBotRail } from "./fork/SidebarBots"; // fork
+import { RailBrand } from "./fork/SidebarBrand"; // fork
+import { RailScroll } from "./fork/RailScroll"; // fork
 import { SidebarNav } from "./fork/SidebarNav"; // fork
 import { SidebarBrand } from "./fork/SidebarBrand"; // fork
 import { SidebarFooter } from "./fork/SidebarFooter"; // fork
-import { RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
+import { RoomsRail, RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
 import { WorkRow } from "./fork/WorkRow"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
@@ -220,19 +222,19 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   };
 
   if (!wide && compact) return <aside className={clsx("compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion.className)} style={{ ...motion.style, width: RAIL_WIDTH }} onAnimationEnd={motion.onAnimationEnd} aria-label="Bots" aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B">
-    <div className="flex h-[60px] shrink-0 items-end justify-center">
-      <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(false)} title="Expand sidebar (⌘B)" aria-label="Expand sidebar" aria-keyshortcuts="Meta+B"><PanelLeftOpen size={16} /></RoundButton>
-    </div>
-    <div className="scroll-thin min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[9px]">{/* fork: 72 px rail, 54 px tiles */}
+    <RailBrand onExpand={() => setSidebarCompact(false)} buttonRef={sidebarToggleRef} />{/* fork: the ball is the Expand button */}
+    <RailScroll>{/* fork: 72 px rail, 54 px tiles, scrolls with edge fades */}
       <div className="flex justify-center"><ProfileSwitcher /></div>
       <SidebarNav compact />{/* fork: Home to Bot map, as icons */}
+      <div className="mx-auto mt-3 h-px w-9 bg-line" aria-hidden="true" />
       {[pinned, ...groups.map((g) => g.bots)].filter((group) => group.length).map((group, index) => <div key={index} className="flex flex-col items-center gap-2 border-b border-line py-3 last:border-0">{group.map((bot) => {
         const status = botStatus(bot);
         const role = botRole(bot);
         return <BotPeek key={bot.slug} bot={bot}>{/* fork: hover card */}<RosterButton aria-label={bot.name} aria-description={role ?? undefined} aria-current={selected === bot.slug ? "page" : undefined} onClick={() => select(bot.slug)} onMenu={(event) => openMenu(event, bot)} className={clsx("relative grid size-[54px] place-items-center rounded-[14px]", selected === bot.slug ? "bg-active" : "hover:bg-hover")}><ActivityAvatar threadId={bot.mainThreadId} status={status} shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={36} role={role} badge badgeSurface="sidebar" />{status === "unread" && <Dot status={status} className="absolute top-1 right-1" />}{/* fork: the face's badge says working/waiting; unread keeps its dot, at the tile's corner */}</RosterButton></BotPeek>;
       })}</div>)}
-      <RoomsCompact />
-    </div>
+      <div className="flex justify-center pt-1 pb-3"><NewBotRail /></div>{/* fork */}
+      <RoomsRail />{/* fork: "#" with the members' faces */}
+    </RailScroll>
     <div className="flex shrink-0 flex-col items-center pt-2 empty:hidden"><UpdateButton /></div>
     <SidebarFooter compact />{/* fork */}
     {menu && <Menu {...menu} onClose={() => setMenu(null)} />}

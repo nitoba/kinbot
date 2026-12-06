@@ -202,3 +202,33 @@
     animation: kin-count-pop var(--motion-in) var(--ease-kin) calc(var(--motion-panel-in) * 0.6) backwards;
   }
 }
+
+/* ---- The rail's scroll area: edge fades say there is more above or below; each shows only on its own side ---- */
+.kin-rail-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-rail-fade-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--bg-sidebar), transparent);
+}
+.kin-rail-fade-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg-sidebar), transparent);
+}
+.kin-rail-scroll[data-top="true"] > .kin-rail-fade-top,
+.kin-rail-scroll[data-bottom="true"] > .kin-rail-fade-bottom {
+  opacity: 1;
+}
+/* The scrollbar stays out of the 72 px column: the fades and the wheel say it scrolls. */
+.kin-rail-list {
+  scrollbar-width: none;
+}
+.kin-rail-list::-webkit-scrollbar {
+  display: none;
+}

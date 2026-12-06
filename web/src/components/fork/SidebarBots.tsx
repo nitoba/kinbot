@@ -206,6 +206,23 @@ export function NewBotRow() {
   );
 }
 
+/** The rail's "+": the dashed circle, no label. */
+export function NewBotRail() {
+  return (
+    <button
+      type="button"
+      onClick={() => openDialog("new-bot")}
+      title="New bot"
+      aria-label="New bot"
+      className="kin-add-bot kin-rail-add grid size-[54px] place-items-center rounded-[14px] hover:bg-hover"
+    >
+      <span className="kin-add-bot-mark grid size-9 place-items-center rounded-full border border-dashed border-line text-text-subtle">
+        <Plus size={16} aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
+
 type Group = { name: string; bots: Bot[] };
 
 /**

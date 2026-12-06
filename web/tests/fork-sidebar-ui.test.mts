@@ -12,6 +12,10 @@ const env = await forkEnv<{
   RoomsList: unknown;
   SidebarFooter: unknown;
   SidebarBrand: unknown;
+  RailBrand: unknown;
+  RailScroll: unknown;
+  NewBotRail: unknown;
+  RoomsRail: unknown;
   WorkRows: { Provider: unknown };
   roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
   useApp: Store;
@@ -21,7 +25,10 @@ const env = await forkEnv<{
              export { SidebarNav } from ${path("components/fork/SidebarNav.tsx")};
              export { RoomsSection as RoomsList, roomOrder } from ${path("components/fork/SidebarRooms.tsx")};
              export { SidebarFooter } from ${path("components/fork/SidebarFooter.tsx")};
-             export { SidebarBrand } from ${path("components/fork/SidebarBrand.tsx")};
+             export { SidebarBrand, RailBrand } from ${path("components/fork/SidebarBrand.tsx")};
+             export { RailScroll } from ${path("components/fork/RailScroll.tsx")};
+             export { NewBotRail } from ${path("components/fork/SidebarBots.tsx")};
+             export { RoomsRail } from ${path("components/fork/SidebarRooms.tsx")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
@@ -427,4 +434,98 @@ test("the brand row names the product and holds what is put in it", async () => 
   await env.mount(h(mod.SidebarBrand, null, h("button", { "aria-label": "Collapse sidebar" })));
   assert.ok(document.querySelector(".kin-brand")!.textContent!.includes("Kinbot"));
   assert.ok(document.querySelector('button[aria-label="Collapse sidebar"]'));
+});
+
+// ---- the rail ----
+
+test("the rail's ball is the Expand button, and a click expands", async () => {
+  let expanded = 0;
+  await env.mount(h(mod.RailBrand, { onExpand: () => (expanded += 1) }));
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')!;
+  assert.ok(button.querySelector(".kin-brand-ball"), "the ball");
+  assert.ok(button.querySelector(".kin-brand-expand svg"), "the Expand icon it turns into on hover");
+  assert.equal(button.getAttribute("aria-keyshortcuts"), "Meta+B");
+  await env.click(button);
+  assert.equal(expanded, 1);
+});
+
+/** happy-dom has no layout: say how tall the column and its viewport are. */
+function sized(client: number, scroll: number) {
+  const proto = window.HTMLElement.prototype;
+  Object.defineProperty(proto, "clientHeight", { configurable: true, get: () => client });
+  Object.defineProperty(proto, "scrollHeight", { configurable: true, get: () => scroll });
+  return () => {
+    delete (proto as unknown as Record<string, unknown>).clientHeight;
+    delete (proto as unknown as Record<string, unknown>).scrollHeight;
+  };
+}
+const scrollTo = (el: HTMLElement, top: number) =>
+  env.act(async () => {
+    el.scrollTop = top;
+    el.dispatchEvent(new window.Event("scroll"));
+    await env.flush();
+  });
+
+test("a rail taller than the screen scrolls, with a fade on the side that has more", async () => {
+  const restore = sized(300, 900);
+  try {
+    await env.mount(h(mod.RailScroll, null, h("div", null, "faces")));
+    const area = document.querySelector<HTMLElement>(".kin-rail-scroll")!;
+    const list = area.querySelector<HTMLElement>(".kin-rail-list")!;
+    assert.ok(list.classList.contains("overflow-y-auto"), "a scroll container");
+    assert.ok(area.querySelector(".kin-rail-fade-top") && area.querySelector(".kin-rail-fade-bottom"), "two fades");
+    assert.equal(area.getAttribute("data-top"), "false", "at the top there is nothing above");
+    assert.equal(area.getAttribute("data-bottom"), "true", "and more below");
+    await scrollTo(list, 200);
+    assert.equal(area.getAttribute("data-top"), "true");
+    assert.equal(area.getAttribute("data-bottom"), "true");
+    await scrollTo(list, 600);
+    assert.equal(area.getAttribute("data-top"), "true");
+    assert.equal(area.getAttribute("data-bottom"), "false", "at the end there is nothing below");
+  } finally {
+    restore();
+  }
+});
+
+test("a rail that fits has no fades", async () => {
+  const restore = sized(900, 900);
+  try {
+    await env.mount(h(mod.RailScroll, null, h("div", null, "faces")));
+    const area = document.querySelector<HTMLElement>(".kin-rail-scroll")!;
+    assert.equal(area.getAttribute("data-top"), "false");
+    assert.equal(area.getAttribute("data-bottom"), "false");
+  } finally {
+    restore();
+  }
+});
+
+test("the rail's rooms are '#' with the members' faces, and its + starts a bot", async () => {
+  globalThis.fetch = async () => {
+    throw new Error("offline");
+  };
+  await seed(
+    {},
+    {
+      rooms: rooms(
+        room("r1", "infra", { members: [bot("atlas", "Atlas"), bot("dev", "Dev")] }),
+        room("r2", "home", { lastActivityAt: null }),
+      ),
+      roomSeen: {},
+    },
+  );
+  await env.mount(h("div", null, h(mod.RoomsRail), h(mod.NewBotRail)));
+  const tiles = [...document.querySelectorAll<HTMLElement>(".kin-rail-rooms button")];
+  assert.equal(tiles.length, 2);
+  const infra = tiles.find((tile) => tile.title === "infra")!;
+  assert.equal(infra.textContent!.trim().startsWith("#"), true);
+  assert.equal(infra.querySelectorAll(".kin-member-face").length, 2);
+  assert.ok(infra.querySelector(".kin-room-dot"), "unread");
+  assert.ok(!tiles.find((tile) => tile.title === "home")!.querySelector(".kin-room-dot"));
+  await env.click(document.querySelector('button[aria-label="New bot"]'));
+  assert.equal(mod.useApp.getState().dialog, "new-bot");
+});
+
+test("no rooms, no rooms on the rail", async () => {
+  await env.mount(h(mod.RoomsRail));
+  assert.ok(!document.querySelector(".kin-rail-rooms"));
 });

@@ -54,6 +54,9 @@ import { TaskChanges } from "./TaskChanges";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
 import { MentionMenu } from "./MentionMenu";
+import { chatMentionEdit, parseChatRefs, type ChatRef } from "../lib/fork/chatRefs"; // fork
+import { chatRefOptions } from "../lib/fork/chats"; // fork
+import { ComposerChatRefs, ConversationOptions, MessageChatRefs } from "./fork/ChatRefs"; // fork
 import { UserMessageText } from "./UserMessageText";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
 import { useChatScroll } from "../lib/chatScroll";
@@ -341,6 +344,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
         <ChatMessageActions text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} side="user" className="flex w-full flex-col items-end">
+          {entry.chatRefs.length > 0 && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}{/* fork */}
           {entry.replyTo && <ReplyChip quote={entry.replyTo} />}
           {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
           {entry.text && (
@@ -520,8 +524,8 @@ function useMobileChat() {
 
 function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots }: { bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
   const draft = chatDraft(bot, threadId);
-  const { text, attachments: atts, sending, failed, replyTo, fresh } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
-  const { setText, addFiles, setReply, setFresh } = draft;
+  const { text, attachments: atts, sending, failed, replyTo, fresh, refs } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
+  const { setText, addFiles, setReply, setFresh, addRef, removeRef } = draft;
   const specialSend = useWorkCommand(`${threadId}:${text}:${atts.map(item => item.attachment.id).join(",")}`);
   const submitGoal = async () => {
     if (!threadId || sending || atts.some(item => item.state === "uploading")) return;
@@ -558,7 +562,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
   const submit = () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline) return;
-    return !atts.length && isClearCommand(text) ? clearCommand() : side ? void submitSide(side.prompt) : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length ? void submitGoal() : draft.submit();
+    return !atts.length && isClearCommand(text) ? clearCommand() : side ? void submitSide(side.prompt) : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length && !refs.length ? void submitGoal() : draft.submit();
   };
   const [listening, setListening] = useState(false);
   useReportLocalActivity(threadId, listening ? "listening" : atts.some((item) => item.state === "uploading") ? "uploading" : sending ? "sending" : null);
@@ -582,6 +586,11 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
   /** The exact text the menu was dismissed for with Escape; cleared on the next edit. */
   const mentionDismissed = useRef<string | null>(null);
   const suggestions = useMemo(() => (mention ? mentionSuggestions(mention.query, mentionCandidates) : []), [mention, mentionCandidates]);
+  // fork: the bot's other conversations, offered under the bots in its own chat composer (not in a side chat or a room)
+  const refsKey = refs.map((ref) => ref.threadId).join(",");
+  const chatsFor = useCallback((query: string) => embedded || availableBots ? [] : chatRefOptions(bot, useApp.getState().threads, query, [threadId ?? bot.mainThreadId ?? "", ...refsKey.split(",")]), [bot, threadId, embedded, availableBots, refsKey]);
+  const chatSuggestions = useMemo(() => (mention ? chatsFor(mention.query) : []), [mention, chatsFor]);
+  const optionCount = suggestions.length + chatSuggestions.length;
 
   const recomputeMention = useCallback((value: string, cursor: number | null) => {
     if (archived || cursor === null || value === mentionDismissed.current) {
@@ -594,21 +603,21 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
       return;
     }
     setMention((previous) => {
-      const list = mentionSuggestions(active.query, mentionCandidates);
-      const index = previous ? Math.min(previous.index, Math.max(0, list.length - 1)) : 0;
+      const total = mentionSuggestions(active.query, mentionCandidates).length + chatsFor(active.query).length; // fork: conversations count too
+      const index = previous ? Math.min(previous.index, Math.max(0, total - 1)) : 0;
       return { start: active.start, query: active.query, index };
     });
-  }, [archived, mentionCandidates]);
+  }, [archived, mentionCandidates, chatsFor]);
 
   const mentionCursor = (el: HTMLTextAreaElement, composing: boolean) =>
     mentionCaret(el.value, el.selectionStart, el.selectionEnd, composing ? composingData.current : null);
 
-  const pickMention = useCallback((picked: MentionBot) => {
+  const applyMention = useCallback((editFor: (value: string, cursor: number) => { from: number; to: number; insert: string }) => {
     const el = ta.current;
     if (!el) return;
     el.focus({ preventScroll: true });
     const cursor = mentionCursor(el, isComposing.current) ?? el.selectionStart;
-    const edit = mentionEdit(el.value, cursor, picked);
+    const edit = editFor(el.value, cursor);
     if (isComposing.current) {
       // Mobile soft keyboards keep an active IME composition for the word after `@`:
       // execCommand("insertText") can collide with the underlined composition and duplicate it.
@@ -621,6 +630,9 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
     }
     setMention(null);
   }, [setText]);
+  const pickMention = useCallback((picked: MentionBot) => applyMention((value, cursor) => mentionEdit(value, cursor, picked)), [applyMention]);
+  // fork: a conversation becomes a chip; the typed `@query` leaves the text
+  const pickChat = useCallback((picked: ChatRef) => { applyMention(chatMentionEdit); addRef(picked); }, [applyMention, addRef]);
   useEffect(() => {
     focus.onEntry(ta.current);
   }, [draft, focus]);
@@ -812,7 +824,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
         }}
       >
         <div ref={shellRef} className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
-          {mention && !archived && suggestions.length > 0 && (
+          {mention && !archived && optionCount > 0 && (
             <MentionMenu
               id={mentionListId}
               bots={suggestions}
@@ -820,6 +832,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
               activeIndex={mention.index}
               onPick={pickMention}
               onHover={(index) => setMention((current) => current ? { ...current, index } : null)}
+              extra={<ConversationOptions chats={chatSuggestions} offset={suggestions.length} activeIndex={mention.index} id={mentionListId} onPick={pickChat} onHover={(index) => setMention((current) => current ? { ...current, index } : null)} />}
             />
           )}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
@@ -827,15 +840,16 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
           {failed.map((message) => (
             <div key={message.id} role="group" aria-label="Unsent message" className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]">
               <p className="text-danger">Delivery not confirmed</p>
-              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{parseReply(message.text).text}</p>
+              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{parseReply(parseChatRefs(message.text).text).text}</p>
               {message.attachments.map((attachment) => <p key={attachment.id} className="truncate">{attachment.name}</p>)}
               <div className="flex flex-wrap gap-3 pt-1">
                 <button disabled={sending} onClick={() => draft.retry(message.id)} aria-label="Retry failed message" className="hover:underline disabled:opacity-50">Retry</button>
-                <button disabled={sending || !!text || atts.length > 0} onClick={() => draft.restore(message.id)} aria-label="Edit failed message" className="hover:underline disabled:opacity-50">Edit{(text || atts.length > 0) ? " (clear draft first)" : ""}</button>
+                <button disabled={sending || !!text || atts.length > 0 || refs.length > 0} onClick={() => draft.restore(message.id)} aria-label="Edit failed message" className="hover:underline disabled:opacity-50">Edit{(text || atts.length > 0 || refs.length > 0) ? " (clear draft first)" : ""}</button>
                 <button onClick={() => draft.discard(message.id)} aria-label="Discard failed message" className="text-muted hover:underline">Discard</button>
               </div>
             </div>
           ))}
+          <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />{/* fork */}
           <PendingAttachments items={atts} onRemove={draft.removeAttachment} />
           {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>Your next message starts a fresh session. {bot.name} won't see earlier messages, only its memory and files.</span><button type="button" aria-label="Keep the current session" title="Keep the current session" onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
           {replyTo && <div className="composer-reply"><span title={replyTo}>{replyLabel(replyTo)}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
@@ -849,9 +863,9 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
               readOnly={mobile}
               enterKeyHint={mobile ? "enter" : undefined}
               aria-autocomplete="list"
-              aria-controls={mention && suggestions.length > 0 ? mentionListId : undefined}
-              aria-expanded={mention && suggestions.length > 0 ? true : undefined}
-              aria-activedescendant={mention && suggestions.length > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
+              aria-controls={mention && optionCount > 0 ? mentionListId : undefined}
+              aria-expanded={mention && optionCount > 0 ? true : undefined}
+              aria-activedescendant={mention && optionCount > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
               onPointerDown={(e) => focus.onPointerDown(e.currentTarget)}
               onPointerCancel={(e) => focus.onPointerCancel(e.currentTarget)}
               onClick={(e) => focus.onClick(e.currentTarget)}
@@ -899,21 +913,22 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
                   submit();
                   return;
                 }
-                if (mention && suggestions.length > 0) {
+                if (mention && optionCount > 0) {
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
-                    setMention((current) => current ? { ...current, index: (current.index + 1) % suggestions.length } : null);
+                    setMention((current) => current ? { ...current, index: (current.index + 1) % optionCount } : null);
                     return;
                   }
                   if (e.key === "ArrowUp") {
                     e.preventDefault();
-                    setMention((current) => current ? { ...current, index: (current.index - 1 + suggestions.length) % suggestions.length } : null);
+                    setMention((current) => current ? { ...current, index: (current.index - 1 + optionCount) % optionCount } : null);
                     return;
                   }
                   if (e.key === "Enter" || e.key === "Tab") {
                     e.preventDefault();
-                    const picked = suggestions[mention.index];
+                    const picked = suggestions[mention.index], chat = chatSuggestions[mention.index - suggestions.length]; // fork
                     if (picked) pickMention(picked);
+                    else if (chat) pickChat(chat);
                     return;
                   }
                   if (e.key === "Escape") {

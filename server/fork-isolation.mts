@@ -70,7 +70,17 @@ export type IsolationPlan = {
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
    */
   required: string[];
+  /** The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`). */
+  botsRoot: string;
 };
+
+/**
+ * Files in a bot's folder that start a process outside Claude's sandbox when the next session opens: a stdio server in
+ * `.mcp.json` runs as the user, beside Claude, and reaches Kinbot's API on the loopback. Only the gateway writes them.
+ */
+export const BOT_LOCKED_FILES = [".mcp.json"];
+/** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
+export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
 const SHELL_FILES = [
   ".bashrc",
@@ -117,6 +127,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "bus")] : []),
   ];
   const hideDirs = [
+    ...browserProfiles(p.home, configDir),
     path.join(secrets, "bot-secrets"),
     path.join(secrets, "profiles"),
     path.join(appDir, "machines"),
@@ -159,7 +170,53 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const writableDirs = [path.join(userdata, "attachments")];
   // The gateway makes these when it starts (the session secret too); the vault key is made on first use, so it isn't here.
   const required = [p.threebotHome, secrets, p.botsRoot, appDir, path.join(appDir, "session-secret"), userdata];
-  return { hideFiles, hideDirs, hideChildFiles, readOnlyFiles, readOnlyDirs, writableDirs, required };
+  return {
+    hideFiles,
+    hideDirs,
+    hideChildFiles,
+    readOnlyFiles,
+    readOnlyDirs,
+    writableDirs,
+    required,
+    botsRoot: p.botsRoot,
+  };
+}
+
+/**
+ * The usual browser profile folders: Kinbot's session cookie (and every other site's) is in them while the browser is
+ * signed in. Native, Flatpak and Snap installs; another browser, or a profile kept elsewhere, stays readable.
+ */
+function browserProfiles(home: string, configDir: string): string[] {
+  return [
+    ...[".mozilla", ".librewolf", ".waterfox", ".floorp", ".zen"].map((name) => path.join(home, name)),
+    ...[
+      "google-chrome",
+      "google-chrome-beta",
+      "google-chrome-unstable",
+      "chromium",
+      "BraveSoftware",
+      "microsoft-edge",
+      "microsoft-edge-beta",
+      "microsoft-edge-dev",
+      "vivaldi",
+      "opera",
+      "thorium",
+    ].map((name) => path.join(configDir, name)),
+    ...[
+      "org.mozilla.firefox",
+      "io.gitlab.librewolf-community",
+      "one.ablaze.floorp",
+      "app.zen_browser.zen",
+      "com.google.Chrome",
+      "org.chromium.Chromium",
+      "io.github.ungoogled_software.ungoogled_chromium",
+      "com.brave.Browser",
+      "com.microsoft.Edge",
+      "com.vivaldi.Vivaldi",
+      "com.opera.Opera",
+    ].map((id) => path.join(home, ".var", "app", id)),
+    ...["firefox", "chromium", "brave"].map((name) => path.join(home, "snap", name)),
+  ];
 }
 
 // ---- the wrapper ----------------------------------------------------------------------------------------------
@@ -235,6 +292,7 @@ export function renderWrapper({
     readOnlyDirs: real(plan.readOnlyDirs),
     writableDirs: real(plan.writableDirs),
     required: real(plan.required),
+    botsRoot: canonicalPath(plan.botsRoot),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
@@ -255,6 +313,13 @@ export function renderWrapper({
     (dir) =>
       `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
   );
+  // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project): read-only, its bot's folder held
+  // in place so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
+  // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
+  const botFiles = BOT_LOCKED_FILES.flatMap((name) => [
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && for b in "$d"/*/; do b=\${b%/}; f="$b"/${quote(name)}; [ ! -L "$b" ] && [ -f "$f" ] && [ ! -L "$f" ] && set -- --bind "$b" "$b" --ro-bind "$f" "$f" "$@"; done`,
+    `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+  ]);
   const children = c.hideChildFiles.map(
     (dir) =>
       `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
@@ -266,6 +331,7 @@ export function renderWrapper({
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
     ...pins,
+    ...botFiles,
     ...steps.slice(0, readOnly).map(step),
     ...linked,
     ...steps.slice(readOnly).map(step),
@@ -359,9 +425,14 @@ export function resolveClaude({
   return null;
 }
 
-/** The wrapper for one T3 instance: `kinbot-claude` for the default one, `kinbot-claude-<id>` for each other. */
-export const wrapperName = (instanceId: string) =>
-  instanceId === "claudeAgent" ? WRAPPER_NAME : `${WRAPPER_NAME}-${instanceId.replaceAll(/[^\w.-]/g, "_")}`;
+/** The wrapper for one T3 instance: `kinbot-claude` for the default one, `kinbot-claude-<id>` for each other (`<id>+<hash>` when the id had to be cleaned up). */
+export function wrapperName(instanceId: string): string {
+  if (instanceId === "claudeAgent") return WRAPPER_NAME;
+  const safe = instanceId.replaceAll(/[^\w.-]/g, "_");
+  if (safe === instanceId) return `${WRAPPER_NAME}-${safe}`;
+  // `+` never survives the cleanup, so an id that needed it can't name the wrapper of one that didn't (`a b`, `a_b`).
+  return `${WRAPPER_NAME}-${safe}+${createHash("sha256").update(instanceId).digest("hex").slice(0, 12)}`;
+}
 
 /** Writes a wrapper atomically (mode 0755) and returns its path. */
 export function installWrapper({
@@ -469,6 +540,7 @@ export const T3_ESCAPE_TOOLS = [
 const t3Tool = (name: string) => `mcp__t3-code__${name}`;
 
 function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
+  const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
@@ -482,14 +554,22 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
       "sandbox.enabled": true,
       "sandbox.allowUnsandboxedCommands": false,
       "sandbox.autoAllowBashIfSandboxed": true,
+      // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
+      enableAllProjectMcpServers: false,
     },
     lists: {
       "sandbox.filesystem.denyRead": secrets,
       // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
       "sandbox.filesystem.allowWrite": allowWrite,
+      "sandbox.filesystem.denyWrite": botFiles,
+      enabledMcpjsonServers: GATEWAY_MCP_SERVERS,
       "permissions.deny": [
         "Edit(/.claude/**)",
         `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
+        ...BOT_LOCKED_FILES.map((name) => `Edit(/${name})`),
+        ...botFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        // The other bots' too: a bot's Write reaches every folder in the bots' one.
+        ...BOT_LOCKED_FILES.map((name) => `Edit(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),

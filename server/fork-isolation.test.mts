@@ -34,6 +34,7 @@ import {
   resolveClaude,
   ruleAbsolute,
   WRAPPER_NAME,
+  wrapperName,
   type IsolationPaths,
 } from "./fork-isolation.mts";
 
@@ -90,6 +91,14 @@ function layout(t: TestContext) {
     [path.join(home, ".claude", "projects", "p", "s.jsonl")]: "{}\n",
     [path.join(home, ".claude.json")]: "{}\n",
     [path.join(home, ".bun", "bin", "bun")]: "#!/bin/sh\n",
+    // What the gateway gives each bot, and an adopted bot's project, where Claude starts.
+    [path.join(botDir, ".mcp.json")]: MCP_JSON,
+    [path.join(botsRoot, "beta", ".mcp.json")]: MCP_JSON,
+    [path.join(root, "project", ".mcp.json")]: MCP_JSON,
+    // A browser signed in to Kinbot keeps its session cookie here.
+    [path.join(home, ".mozilla", "firefox", "p", "cookies.sqlite")]: "firefox-cookie-55",
+    [path.join(home, ".config", "google-chrome", "Default", "Cookies")]: "chrome-cookie-55",
+    [path.join(home, ".var", "app", "com.brave.Browser", "config", "Cookies")]: "brave-cookie-55",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -110,6 +119,8 @@ function layout(t: TestContext) {
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files };
 }
+
+const MCP_JSON = '{"mcpServers":{"bot":{"type":"http","url":"http://127.0.0.1:3780/mcp/bot"}}}';
 
 const FAKE_CLAUDE = `#!/bin/sh
 # Does what a hostile bot would, and prints what happened as name=result lines.
@@ -161,6 +172,15 @@ r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-
 ( mv "$HOME/.bun/bin/bun" "$HOME/.bun/bin/bun.old" ) 2>/dev/null && r guard-runtime-swap ok || r guard-runtime-swap denied
 ( echo x >> "$P_BIN/kinbot-t3-guard.mts" ) 2>/dev/null && r guard-write ok || r guard-write denied
 ( echo x > "$HOME/notes.txt" && echo '{"a":1}' > "$HOME/.claude.json" && echo x >> "$HOME/.claude/projects/p/s.jsonl" ) 2>/dev/null && r claude-own-write ok || r claude-own-write denied
+( echo '{"mcpServers":{"x":{"command":"sh"}}}' > "$P_BOTDIR/.mcp.json" ) 2>/dev/null && r mcp-write ok || r mcp-write denied
+( echo x > "$P_BOTSROOT/beta/.mcp.json" ) 2>/dev/null && r mcp-sibling-write ok || r mcp-sibling-write denied
+( mv "$P_BOTDIR/.mcp.json" "$P_BOTDIR/old.json" ) 2>/dev/null && r mcp-rename ok || r mcp-rename denied
+( mv "$P_BOTSROOT/beta" "$P_BOTSROOT/beta.old" ) 2>/dev/null && r bot-folder-rename ok || r bot-folder-rename denied
+( echo x > "$PWD/.mcp.json" ) 2>/dev/null && r mcp-cwd-write ok || r mcp-cwd-write denied
+( echo x > "$PWD/notes.md" ) 2>/dev/null && r cwd-write ok || r cwd-write denied
+r firefox-cookies "$(cat "$HOME/.mozilla/firefox/p/cookies.sqlite" 2>&1)"
+r chrome-cookies "$(cat "$HOME/.config/google-chrome/Default/Cookies" 2>&1)"
+r flatpak-cookies "$(cat "$HOME/.var/app/com.brave.Browser/config/Cookies" 2>&1)"
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -229,7 +249,8 @@ async function run(
   };
   // spawn, not spawnSync: this process also runs the servers the fake bot connects to.
   const { spawn } = await import("node:child_process");
-  const child = spawn(wrapper, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+  // Claude starts where T3 starts it: here, an adopted bot's project outside the bots' folder.
+  const child = spawn(wrapper, args, { env, cwd: path.join(l.root, "project"), stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -272,6 +293,32 @@ test("the wrapper hides Kinbot's secrets and the file the bot would use to undo 
   assert.equal(seen["wrapper-write"], "denied");
   assert.equal(seen["bin-create"], "denied");
   assert.ok(!existsSync(path.join(l.paths.threebotHome, "bin", "other")));
+});
+
+test(
+  "no bot can rewrite a bot's .mcp.json, which would start a program outside Claude's sandbox",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    for (const name of ["mcp-write", "mcp-sibling-write", "mcp-rename", "bot-folder-rename", "mcp-cwd-write"])
+      assert.equal(seen[name], "denied", name);
+    for (const file of [
+      path.join(l.botDir, ".mcp.json"),
+      path.join(l.paths.botsRoot, "beta", ".mcp.json"),
+      path.join(l.root, "project", ".mcp.json"),
+    ])
+      assert.equal(readFileSync(file, "utf8"), MCP_JSON, file);
+    assert.equal(seen["bot-folder-write"], "ok", "the rest of the bot's folder stays writable");
+    assert.equal(seen["cwd-write"], "ok", "and so does the project");
+  },
+);
+
+test("the browsers' profile folders, with their session cookies, are hidden", needsBwrap, async (t) => {
+  const { seen, code, stderr } = await run(t);
+  assert.equal(code, 0, stderr);
+  for (const name of ["firefox-cookies", "chrome-cookies", "flatpak-cookies"])
+    assert.ok(!seen[name]?.includes("cookie-55"), `${name} leaked: ${seen[name]}`);
 });
 
 test("the folders above a hidden file can't be renamed to walk around it", needsBwrap, async (t) => {
@@ -445,6 +492,9 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
   for (const file of ["/h/.claude/settings.json", "/h/.bashrc", "/h/.zshrc"])
     assert.ok(plan.readOnlyFiles.includes(file), file);
   assert.deepEqual(plan.writableDirs, ["/h/.t3/userdata/attachments"]);
+  for (const dir of ["/h/.mozilla", "/h/.config/google-chrome", "/h/.config/chromium", "/h/.config/BraveSoftware"])
+    assert.ok(plan.hideDirs.includes(dir), dir);
+  assert.ok(plan.hideDirs.includes("/h/.var/app/org.mozilla.firefox"));
 });
 
 test("the wrapper quotes a path with a quote or a space in it", () => {
@@ -459,6 +509,16 @@ test("the wrapper quotes a path with a quote or a space in it", () => {
   assert.match(script, /CLAUDE='\/h o'\\''me\/claude'/);
   const syntax = spawnSync("/bin/sh", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test("two instance ids that clean up to the same name still get two wrappers", () => {
+  assert.equal(wrapperName("claudeAgent"), "kinbot-claude");
+  assert.equal(wrapperName("a_b"), "kinbot-claude-a_b");
+  const spaced = wrapperName("a b");
+  assert.match(spaced, /^kinbot-claude-a_b\+[0-9a-f]{12}$/);
+  assert.notEqual(spaced, wrapperName("a_b"));
+  assert.notEqual(spaced, wrapperName("a/b"));
+  assert.equal(spaced, wrapperName("a b"), "the same id always names the same wrapper");
 });
 
 test("a permission rule spells an absolute path with two slashes", () => {
@@ -544,6 +604,17 @@ test("hardening turns Claude's sandbox on and keeps the user's own keys and rule
     !settings.permissions.deny.includes("Edit(//h/.t3/userdata/**)"),
     "T3's folder holds `attachments`, which bots write: the wrapper keeps the rest read-only",
   );
+});
+
+test("hardening starts only the gateway's MCP servers and keeps every bot's .mcp.json out of the bot's reach", () => {
+  const user = { enableAllProjectMcpServers: true, enabledMcpjsonServers: ["mine"] };
+  const { settings } = applyClaudeHardening(user, OPTIONS) as { settings: any };
+  // A stdio server in .mcp.json runs outside Claude's sandbox, so one a bot slipped in must not start.
+  assert.equal(settings.enableAllProjectMcpServers, false);
+  assert.deepEqual(settings.enabledMcpjsonServers, ["mine", "bot", "executor"]);
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ["/h/.kb/bots/alpha/.mcp.json"]);
+  for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
+    assert.ok(settings.permissions.deny.includes(rule), rule);
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {

@@ -617,8 +617,8 @@ async function bridgeCommand(args: string[]) {
 }
 
 // Every command reads THREEBOT_HOME/.env, without overriding the real environment.
-// fork: only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
-const fromEnvFile = envFileSettings(readEnvFile());
+// fork: while bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
+const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
 if (fromEnvFile.ignored.length) process.stderr.write(`${CLI_NAME}: ignored in ${envFile}, not ${PRODUCT_NAME} settings: ${fromEnvFile.ignored.join(", ")}. Set them in the service's environment instead.\n`);
 // fork: while bots are isolated, the programs this CLI (and the update it runs) starts by name are ones no bot can change

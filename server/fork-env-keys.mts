@@ -1,4 +1,4 @@
-// fork: what `THREEBOT_HOME/.env` may set. The CLI copies it into its own environment, and `serve` runs the gateway
+// fork: what `THREEBOT_HOME/.env` may set while bots are isolated (with the switch off, every key, as upstream). The CLI copies it into its own environment, and `serve` runs the gateway
 // with it, so a key there that a runtime or the dynamic loader reads (`NODE_OPTIONS`, `LD_PRELOAD`, `PATH`, `BUN_*`) or
 // that names a program to run (`CLOUDFLARED_PATH`, `T3_CLI`) or a release to install would start code of whoever
 // wrote the file. Only Kinbot's own settings are taken; the rest stays in the real environment (the service unit, the
@@ -49,15 +49,18 @@ export const ENV_FILE_KEYS = new Set([
   "EXECUTOR_CLOUD_PUBLIC_URL",
 ]);
 
-/** The entries of a read `.env` that are Kinbot's settings, and the names left out. */
-export function envFileSettings(values: Record<string, string>): {
+/** The entries of a read `.env` the CLI takes, and the names left out: all of them unless bots are isolated. */
+export function envFileSettings(
+  values: Record<string, string>,
+  { isolated }: { isolated: boolean },
+): {
   settings: Record<string, string>;
   ignored: string[];
 } {
   const settings: Record<string, string> = {};
   const ignored: string[] = [];
   for (const [key, value] of Object.entries(values))
-    if (ENV_FILE_KEYS.has(key)) settings[key] = value;
+    if (!isolated || ENV_FILE_KEYS.has(key)) settings[key] = value;
     else ignored.push(key);
   return { settings, ignored };
 }

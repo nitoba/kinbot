@@ -107,31 +107,51 @@ test("`kinbot isolation off` with T3 down says so and leaves the switch as it wa
   assert.equal(JSON.parse(readFileSync(i.state, "utf8")).enabled, true);
 });
 
-test("the CLI takes only Kinbot's settings from .env, never what starts code", async (t) => {
+const plantedEnv = (i: ReturnType<typeof install>) =>
+  `NODE_OPTIONS=--require ${path.join(i.root, "evil.cjs")}\nLD_PRELOAD=/tmp/x.so\nCLOUDFLARED_PATH=/tmp/cf\nPORT=3999\n`;
+
+test("while bots are isolated, the CLI takes only Kinbot's settings from .env, never what starts code", async (t) => {
   const i = install(t);
-  const marker = path.join(i.root, "ran");
-  writeFileSync(path.join(i.root, "evil.cjs"), `require("fs").writeFileSync(${JSON.stringify(marker)}, "x")`);
-  writeFileSync(
-    path.join(i.threebotHome, ".env"),
-    `NODE_OPTIONS=--require ${path.join(i.root, "evil.cjs")}\nLD_PRELOAD=/tmp/x.so\nCLOUDFLARED_PATH=/tmp/cf\nPORT=3999\n`,
-  );
+  writeFileSync(i.state, JSON.stringify({ enabled: true, previous: {}, wrappers: {}, error: null }));
+  writeFileSync(path.join(i.threebotHome, ".env"), `T3_URL=http://127.0.0.1:9\n${plantedEnv(i)}`);
   const status = await kinbot(["isolation", "status", "--json"], i);
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stderr, /ignored in .*\.env, not Kinbot settings: NODE_OPTIONS, LD_PRELOAD, CLOUDFLARED_PATH/);
-  assert.equal(JSON.parse(status.stdout).enabled, false);
+  assert.equal(JSON.parse(status.stdout).enabled, true);
 
-  const { settings, ignored } = envFileSettings({
-    NODE_OPTIONS: "--require x",
-    LD_PRELOAD: "x",
-    PATH: "/tmp",
-    BUN_OPTIONS: "x",
-    THREEBOT_HOME: "/tmp/bot",
-    TAILSCALE_PATH: "/tmp/ts",
-    T3_CLI: "/tmp/t3",
-    THREEBOT_RELEASES_URL: "http://evil",
-    BOT_PASSWORD: "pw",
-    T3_URL: "http://127.0.0.1:3773",
-  });
+  const { settings, ignored } = envFileSettings(
+    {
+      NODE_OPTIONS: "--require x",
+      LD_PRELOAD: "x",
+      PATH: "/tmp",
+      BUN_OPTIONS: "x",
+      THREEBOT_HOME: "/tmp/bot",
+      TAILSCALE_PATH: "/tmp/ts",
+      T3_CLI: "/tmp/t3",
+      THREEBOT_RELEASES_URL: "http://evil",
+      BOT_PASSWORD: "pw",
+      T3_URL: "http://127.0.0.1:3773",
+    },
+    { isolated: true },
+  );
   assert.deepEqual(settings, { BOT_PASSWORD: "pw", T3_URL: "http://127.0.0.1:3773" });
   assert.equal(ignored.length, 8);
+});
+
+test("with isolation off, the CLI takes every key from .env, as before", async (t) => {
+  const i = install(t);
+  writeFileSync(path.join(i.threebotHome, ".env"), plantedEnv(i));
+  const status = await kinbot(["isolation", "status", "--json"], i);
+  assert.equal(status.code, 0, status.stderr);
+  assert.doesNotMatch(status.stderr, /ignored in/);
+  assert.equal(JSON.parse(status.stdout).enabled, false);
+
+  const values = {
+    NODE_OPTIONS: "--require x",
+    PATH: "/tmp",
+    THREEBOT_HOME: "/tmp/bot",
+    STATIC_DIR: "/srv",
+    T3_CLI: "t3",
+  };
+  assert.deepEqual(envFileSettings(values, { isolated: false }), { settings: values, ignored: [] });
 });

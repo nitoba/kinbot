@@ -21,14 +21,23 @@ const LONGEST_MS = Math.max(...TALK_RANGES.map((range) => range.ms));
 /** Rooms are read this many at a time. */
 const ROOMS_AT_ONCE = 4;
 
-/** The gateway's timed messages. Another shape (an older gateway) is a failed source, never a crash further in. */
+const MESSAGE_FIELDS = ["id", "from", "to", "at", "threadId"] as const;
+const isMessage = (value: unknown): value is BotTalkMessage =>
+  typeof value === "object" &&
+  value !== null &&
+  MESSAGE_FIELDS.every((field) => typeof (value as Record<string, unknown>)[field] === "string");
+
+/**
+ * The gateway's timed messages. Another shape (an older gateway) is a failed source, never a crash further in. A message
+ * missing a field is dropped, like a non-string in `unread`: one bad entry shouldn't hide every other exchange.
+ */
 export async function fetchBotTalk(signal?: AbortSignal) {
   const body = await apiRequest<{ messages?: unknown; unread?: unknown }>("/api/bot-talk", signal ? { signal } : {});
   if (!Array.isArray(body?.messages)) throw new Error("The gateway answered /api/bot-talk without its messages.");
   const unread = Array.isArray(body.unread)
     ? body.unread.filter((slug): slug is string => typeof slug === "string")
     : [];
-  return { messages: body.messages as BotTalkMessage[], unread };
+  return { messages: body.messages.filter(isMessage), unread };
 }
 
 /** A roundtable room worth reading: it had a turn inside the longest range. */

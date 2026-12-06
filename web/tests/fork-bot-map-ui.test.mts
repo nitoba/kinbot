@@ -116,7 +116,7 @@ const roster = () => ({
 });
 
 type Gateway = {
-  messages: { id: string; from: string; to: string; at: string; threadId: string }[];
+  messages: unknown[];
   rooms: unknown[];
   views: Record<string, unknown>;
   calls: { method: string; path: string; body: any }[];
@@ -638,6 +638,20 @@ test("an answer without the messages list counts as a failed source, not a crash
     lines().map(([, kind]) => kind),
     Array(5).fill("reports"),
   );
+});
+
+test("an answer with a malformed message drops that message, not the page", async () => {
+  week();
+  const { id, from, to, at } = messageFor("m7", "atlas", "dev", ago(HOUR));
+  gateway.messages = [
+    null,
+    { id, from, to, at },
+    { ...messageFor("m8", "atlas", "dev", ago(HOUR)), at: 7 },
+    ...gateway.messages,
+  ];
+  await render();
+  assert.ok(!host.querySelector('[role="status"]'));
+  assert.deepEqual(chips(), { "atlas|dev": "⇆ 3", "dev|pesquisa": "⇆ 1" });
 });
 
 test("while the gateway is still counting a bot's messages the page says how many", async () => {

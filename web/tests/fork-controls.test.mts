@@ -402,7 +402,7 @@ test("DatePicker: arrows move by day and week, PageDown by month, Enter chooses,
   await mount(h(DatePicker, { value: "2026-12-07", onChange: (v: string) => seen.push(v), "aria-label": "Due" }));
   await click(q('button[aria-label="Due"]'));
   const start = dayButton("2026-12-07");
-  start.focus();
+  assert.ok(focused() === start, "the calendar opens with the focus on the chosen day, where the arrows work");
   await key(start, "ArrowRight");
   assert.ok(focused() === dayButton("2026-12-08"));
   await key(focused(), "ArrowDown");
@@ -469,6 +469,35 @@ test("TimeField: ArrowUp and ArrowDown step a minute (an hour with Shift) and wr
   assert.ok(seen.at(-1) === "23:59");
   await key(timeInput(), "ArrowDown", { shiftKey: true });
   assert.ok(seen.at(-1) === "22:59");
+});
+
+test("DatePicker: Tab keeps the focus inside the calendar, so Today and Clear stay reachable", async () => {
+  await mount(h(DatePicker, { value: "2026-12-07", onChange: () => {}, "aria-label": "Due", clearable: true }));
+  await click(q('button[aria-label="Due"]'));
+  const dialog = q('[role="dialog"][aria-label="Choose a date"]')!;
+  const inside = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (b) => b.tabIndex >= 0 && !b.disabled,
+  );
+  inside.at(-1)!.focus();
+  await key(inside.at(-1)!, "Tab");
+  assert.ok(q('[role="grid"]'), "Tab does not close the calendar");
+  assert.ok(focused() === inside[0], "Tab from the last control wraps to the first");
+  await key(inside[0], "Tab", { shiftKey: true });
+  assert.ok(focused() === inside.at(-1), "Shift+Tab from the first wraps to the last");
+});
+
+test("TimeField: Escape closes the clock and gives the focus back to the button that opened it", async () => {
+  const T = stateful("07:30", (value, set) => h(TimeField, { value, onChange: (v: string) => set(v) }));
+  await mount(h(T));
+  await click(q('button[aria-label="Pick a time"]'));
+  const option = q('[role="listbox"][aria-label="Hours"] [role="option"]')!;
+  (option as HTMLElement).focus();
+  await key(option, "Escape");
+  assert.ok(!q('[role="listbox"][aria-label="Hours"]'));
+  assert.ok(
+    focused() === q('button[aria-label="Pick a time"]'),
+    "the focus is back on the clock button, not lost in <body>",
+  );
 });
 
 test("TimeField: the clock opens an hours and a minutes list that set the value", async () => {

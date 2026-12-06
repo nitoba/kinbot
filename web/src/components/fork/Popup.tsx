@@ -1,6 +1,6 @@
 // fork: the one floating surface under Select, DatePicker and TimeField. It sits in <body> (a dialog or a scroll box
 // never clips it), is placed from its trigger's box, opens below and flips above when there is no room, follows the
-// trigger on resize and scroll, and closes on a press outside, on Escape and on Tab. The trigger keeps the keyboard
+// trigger on resize and scroll, and closes on a press outside, on Escape and on Tab (a dialog popup keeps Tab inside). The trigger keeps the keyboard
 // focus unless the popup asks for it (`autoFocus`), so a dialog's focus trap never sees focus leave its panel.
 import { clsx } from "clsx";
 import {
@@ -19,6 +19,18 @@ type Placement = { left: number; top: number; minWidth: number; maxHeight: numbe
 
 const GAP = 6;
 const MARGIN = 8;
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
+
+/** The trigger, or the first focusable thing in it when the anchor is a wrapper (TimeField's box). */
+function focusAnchor(anchor: RefObject<HTMLElement | null>) {
+  const el = anchor.current;
+  const target = el?.matches(FOCUSABLE) ? el : el?.querySelector<HTMLElement>(FOCUSABLE);
+  target?.focus({ preventScroll: true });
+}
+
+function focusables(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
+}
 
 /** Where the popup goes for a trigger box: under it, or above when the room below is too small for `want` pixels. */
 export function placePopup(
@@ -114,8 +126,10 @@ export function Popup({
   }, [anchor]);
 
   useEffect(() => {
-    if (autoFocus)
-      box.current?.querySelector<HTMLElement>('[tabindex="0"], button:not(:disabled)')?.focus({ preventScroll: true });
+    if (!autoFocus || !box.current) return;
+    // A calendar starts on its roving day, where the arrows work; anything else on its first control.
+    const start = box.current.querySelector<HTMLElement>('[role="grid"] [tabindex="0"]') ?? focusables(box.current)[0];
+    start?.focus({ preventScroll: true });
   }, [autoFocus]);
 
   return createPortal(
@@ -128,6 +142,7 @@ export function Popup({
       className={clsx("kin-popup pop-in fixed z-[70]", className)}
       style={{
         ...style,
+        ["--kin-popup-room" as string]: at ? `${at.maxHeight}px` : undefined,
         left: at?.left ?? 0,
         top: at?.top ?? 0,
         minWidth: at?.minWidth,
@@ -142,12 +157,23 @@ export function Popup({
           event.preventDefault();
           event.stopPropagation();
           close.current();
-          anchor.current?.focus({ preventScroll: true });
+          focusAnchor(anchor);
+          return;
+        }
+        if (event.key === "Tab" && role === "dialog" && box.current) {
+          // A dialog popup keeps Tab inside it (Today, Clear and the days stay reachable); Escape leaves.
+          const all = focusables(box.current);
+          const first = all[0];
+          const last = all.at(-1);
+          if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus({ preventScroll: true });
+          }
           return;
         }
         if (event.key === "Tab") {
           close.current();
-          anchor.current?.focus({ preventScroll: true });
+          focusAnchor(anchor);
           return;
         }
         onKeyDown?.(event);

@@ -151,6 +151,9 @@ input[type="password"]::-ms-clear {
   transform: rotate(180deg);
 }
 .kin-popup {
+  /* On a short screen the calendar or the time lists scroll inside the room the placement left. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -161,7 +164,8 @@ input[type="password"]::-ms-clear {
   padding: 4px;
 }
 .kin-select-list {
-  max-height: inherit;
+  /* The popup's room less its padding and border, so the list scrolls and the popup never does. */
+  max-height: calc(var(--kin-popup-room, 320px) - 10px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

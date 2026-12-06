@@ -39,13 +39,13 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
     <>
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>
-          <h3 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-[var(--text-subtle)]">{group.label}</h3>
+          <h3 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">{group.label}</h3>
           <ul className="flex flex-col gap-0.5">{group.chats.map((chat) => item(chat, renaming === chat.threadId))}</ul>
         </section>
       ))}
       {open.length === 0 &&
         (empty ?? (
-          <p className="px-2 pt-4 text-[12.5px] leading-5 text-[var(--text-subtle)]">
+          <p className="px-2 pt-4 text-[12.5px] leading-5 text-text-subtle">
             Start a new chat for each topic. {bot.name} remembers you in all of them.
           </p>
         ))}
@@ -58,7 +58,7 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
             className="kin-chat-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-muted hover:bg-hover"
           >
             <Archive size={13} aria-hidden="true" /> <span className="flex-1 text-left">Archived</span>{" "}
-            <span className="tabular text-[var(--text-subtle)]">{archived.length}</span>
+            <span className="tabular text-text-subtle">{archived.length}</span>
             {showArchived ? (
               <ChevronDown size={13} aria-hidden="true" />
             ) : (
@@ -109,7 +109,7 @@ function ChatItem({
           onKeyDown={(event) => {
             if (event.key === "Escape") onRename("");
           }}
-          className="min-w-0 flex-1 rounded-md border border-[var(--focus)] bg-chat px-2 py-1 text-[13.5px] text-fg outline-none"
+          className="min-w-0 flex-1 rounded-md border border-focus bg-chat px-2 py-1 text-[13.5px] text-fg outline-none"
         />
       </form>
     );
@@ -122,7 +122,7 @@ function ChatItem({
       <span
         className={clsx(
           "kin-chat-icon mt-0.5 grid size-6 shrink-0 place-items-center rounded-md",
-          selected ? "bg-[var(--bot-bg)] text-[var(--bot-text)]" : "bg-[var(--fill-1)] text-[var(--text-subtle)]",
+          selected ? "bg-bot-bg text-bot-text" : "bg-fill-1 text-text-subtle",
         )}
       >
         <Icon size={13} aria-hidden="true" />
@@ -137,14 +137,10 @@ function ChatItem({
           >
             {chat.title}
           </span>
-          <span className="kin-chat-time tabular shrink-0 text-[11px] text-[var(--text-subtle)]">
-            {timeAgo(chat.at)}
-          </span>
+          <span className="kin-chat-time tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
         </span>
         {chat.preview && (
-          <span className="kin-chat-preview block truncate text-[12.5px] text-[var(--text-subtle)]">
-            {chat.preview}
-          </span>
+          <span className="kin-chat-preview block truncate text-[12.5px] text-text-subtle">{chat.preview}</span>
         )}
       </span>
     </>

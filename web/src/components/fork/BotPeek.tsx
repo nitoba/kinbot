@@ -101,7 +101,7 @@ function PeekCard({
       className="kin-peek fixed z-50 w-[300px] overflow-hidden rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]"
       style={{ ...botTokens(bot.color), left: box.right + 6, top }}
     >
-      <div className="flex items-center gap-3 bg-[var(--bot-bg)] px-3.5 py-3">
+      <div className="flex items-center gap-3 bg-bot-bg px-3.5 py-3">
         <ActivityAvatar
           threadId={bot.mainThreadId}
           status={status}
@@ -113,12 +113,12 @@ function PeekCard({
         />
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[16px] font-semibold text-fg">{bot.name}</div>
-          <div className="truncate text-[12.5px] text-[var(--text-subtle)]">{bot.label || "Bot"}</div>
+          <div className="truncate text-[12.5px] text-text-subtle">{bot.label || "Bot"}</div>
         </div>
       </div>
       <div className="flex flex-col gap-2 px-3.5 py-3">
         {waiting ? (
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[12.5px] font-semibold text-[var(--warn-text)]">
+          <div className="flex items-center gap-2 rounded-xl border border-warn bg-warn-bg px-3 py-2 text-[12.5px] font-semibold text-warn-text">
             <Hand size={14} aria-hidden="true" /> Waiting for you
           </div>
         ) : working ? (
@@ -135,9 +135,9 @@ function PeekCard({
                   onClick={() => go(chat.threadId)}
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
                 >
-                  <MessageSquare size={13} className="shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
+                  <MessageSquare size={13} className="shrink-0 text-text-subtle" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{chat.title}</span>
-                  <span className="tabular shrink-0 text-[11px] text-[var(--text-subtle)]">{timeAgo(chat.at)}</span>
+                  <span className="tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
                 </button>
               </li>
             ))}
@@ -162,7 +162,7 @@ function PeekCard({
           type="button"
           onClick={() => go(bot.mainThreadId ?? "")}
           disabled={!bot.mainThreadId}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--bot)] text-[12.5px] font-semibold text-[var(--on-bot)] disabled:opacity-50"
+          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot text-[12.5px] font-semibold text-on-bot disabled:opacity-50"
         >
           <ArrowUpRight size={14} aria-hidden="true" /> Open {bot.name}
         </button>

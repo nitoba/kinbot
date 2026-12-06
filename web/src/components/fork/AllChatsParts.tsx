@@ -157,7 +157,7 @@ export function FirstTime({ bots, onNewChat, busy }: { bots: number; onNewChat: 
         type="button"
         onClick={onNewChat}
         disabled={busy}
-        className="mt-3 flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--bot)] px-3.5 text-[13px] font-semibold text-[var(--on-bot)] disabled:opacity-50 max-md:min-h-11"
+        className="mt-3 flex min-h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50 max-md:min-h-11"
       >
         <SquarePen size={14} aria-hidden="true" /> New chat
       </button>
@@ -230,7 +230,7 @@ export function FilesGroup({
   return (
     <section aria-label="Files" className="mt-1">
       <h2 className="flex items-baseline gap-2 px-4 pt-3 pb-1 text-[11.5px] font-semibold text-muted">
-        Files <span className="tabular font-normal text-[var(--text-subtle)]">{files.length}</span>
+        Files <span className="tabular font-normal text-text-subtle">{files.length}</span>
       </h2>
       <ul className="flex flex-col gap-0.5 px-2 md:px-3">
         {files.map((file) => {

@@ -114,6 +114,16 @@ function Harness({ bot }) {
 }
 
 const bot = { slug: "atlas", name: "Atlas", projectId: "project-alpha", mainThreadId: "main", color: "green" };
+// The chats are grouped by the local day, so the clock reads noon today: a chat from 90 minutes ago stays in
+// Today at any hour the suite runs. It keeps ticking, for the code that measures time.
+const realNow = Date.now;
+const noon = new Date();
+noon.setHours(12, 0, 0, 0);
+const shift = noon.getTime() - realNow();
+Date.now = () => realNow() + shift;
+after(() => {
+  Date.now = realNow;
+});
 const now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 const thread = (id: string, title: string, extra = {}) => ({

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-shimmer"; /* fork: Kinbot's loading utilities (shimmer, shimmer-bg); see fork.css */
+@import "./fork-theme.css"; /* fork: Kinbot's theme utilities (bg-fill-1, text-warn-text, …) */
 
 @custom-variant dark (&:where(.dark, .dark *));
 

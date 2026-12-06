@@ -94,6 +94,8 @@ export type State = {
   tasks: ScheduledTask[];
   /** fork: T3 has answered about scheduled tasks at least once, so an empty list means none. */
   tasksLoaded: boolean;
+  /** fork: the T3 server's time zone, the one fixed-time routines run on (`scheduledTasks.subscribe`); null until said. */
+  tasksTimeZone: string | null;
   /** Per-routine ownership and alert choices, shared by every device through the gateway. */
   routineAlerts: Record<string, RoutineRecord>;
   /** The newest observed conversation per task, from the gateway's persisted refs. */
@@ -159,6 +161,7 @@ export const useApp = create<State>(() => ({
   providerModelPreferences: {},
   tasks: [],
   tasksLoaded: false, // fork
+  tasksTimeZone: null, // fork
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},

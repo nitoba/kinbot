@@ -743,7 +743,8 @@ test('latest-t3 scenario serves T3 0.1.6–0.1.10 shapes through the real gatewa
     await rpc.connect();
     const { capabilities } = (await rpc.call('server.getConfig')).environment;
     assert.equal(capabilities.threadForceStop, true); assert.equal(capabilities.freshContext, true); assert.equal(capabilities.scheduledTaskThreadModes, true);
-    const { tasks } = await first('scheduledTasks.subscribe', {});
+    const { tasks, timeZone } = await first('scheduledTasks.subscribe', {});
+    assert.equal(timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone, 'the zone its fixed-time routines run on');
     assert.deepEqual(tasks.map((task: Json) => task.threadMode), ['continue', 'continue']);
     assert.deepEqual(tasks.map((task: Json) => task.schedule.type), ['once', 'fixed_time']);
     assert.match(tasks[1].blockedByPolicy, /Example Org/);

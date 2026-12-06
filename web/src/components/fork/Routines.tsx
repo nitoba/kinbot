@@ -19,7 +19,7 @@ type Selection =
   { kind: "routine"; id: string } | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string } | null;
 
 export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
-  const { views, unlinked, now, zone, loaded } = useRoutines();
+  const { views, unlinked, now, zone, zoneNote, loaded } = useRoutines();
   const allBots = useApp((s) => s.bots);
   const connection = useApp((s) => s.connection);
   const offline = connection !== "open";
@@ -82,6 +82,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         bots={bots}
         now={now}
         zone={zone}
+        zoneNote={zoneNote}
         narrow={narrow}
         offline={offline}
         onBack={() => setSelection(null)}
@@ -147,6 +148,11 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         <div className="flex min-h-0 flex-1">
           {(!narrow || !editing) && !empty && (
             <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+              {zoneNote && (
+                <p className="px-1.5 pb-2 text-[12px] text-muted">
+                  Times are in {zoneNote}, the T3 server's time zone.
+                </p>
+              )}
               <RoutineList
                 groups={groups}
                 selectedId={view?.id ?? null}

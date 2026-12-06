@@ -1,9 +1,10 @@
 // fork: the Routines editor's draft (delivery 7). What the form holds while a person edits one routine, as a typed value:
 // built from a task (`draftOf`) or from nothing (`emptyDraft`), checked (`draftErrors`), turned back into the schedule
 // T3 stores (`scheduleOf`) and previewed (`previewText`). Every field maps to something a routine really has: its
-// title, prompt, trigger, model and the "finished" alert. Nothing here reads the store or the clock.
+// title, prompt, trigger, model and the "finished" alert. Nothing here reads the store or the clock. Every time in the
+// form is written on one wall clock, the draft's `zone`: the T3 server's, the one a fixed-time routine runs on.
 import type { ModelSelection, ScheduledTask } from "../types.ts";
-import { clockText, daysOf, everyText, WEEKDAYS, WEEK_ORDER } from "./routines.ts";
+import { clockText, dayText, daysOf, everyText, instantIn, stampIn, wall, WEEKDAYS, WEEK_ORDER } from "./routines.ts";
 
 type Schedule = ScheduledTask["schedule"];
 
@@ -27,11 +28,11 @@ export type RoutineDraft = {
   title: string;
   prompt: string;
   frequency: Frequency;
-  /** "07:30", what a time field holds. Runs on the T3 server's clock. */
+  /** "07:30", what a time field holds, on `zone`'s clock. */
   time: string;
   /** The weekdays a weekly routine runs on, Sunday = 0. */
   days: number[];
-  /** "2026-12-07T08:30", what a date-and-time field holds. */
+  /** "2026-12-07T08:30", what a date-and-time field holds, on `zone`'s clock. */
   onceAt: string;
   /** How many `unit`s between runs, as typed. */
   every: string;
@@ -43,25 +44,23 @@ export type RoutineDraft = {
   notifyFinished: boolean;
   /** The model the routine runs on; null when T3 hasn't said. */
   model: ModelSelection | null;
+  /** The zone every time in the form is written in: the T3 server's. */
+  zone: string;
 };
 
 export const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 
-const pad = (n: number) => String(n).padStart(2, "0");
 /** "7:30" as a time field holds it: "07:30". */
 const padTime = (timeOfDay: string) =>
   timeOfDay
     .split(":")
-    .map((part) => pad(Number(part)))
+    .map((part) => String(Number(part)).padStart(2, "0"))
     .join(":");
-/** What a date-and-time field holds for an instant, on this machine's clock. */
-export const localStamp = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+
+type Opening = { botSlug: string; notifyFinished: boolean; model?: ModelSelection | null; zone: string };
 
 export function emptyDraft(
-  base: { botSlug: string; notifyFinished: boolean; model?: ModelSelection | null },
+  base: Opening,
   idea: Partial<Pick<RoutineDraft, "title" | "prompt" | "frequency" | "time" | "days">> = {},
 ): RoutineDraft {
   return {
@@ -78,15 +77,13 @@ export function emptyDraft(
     kept: null,
     notifyFinished: base.notifyFinished,
     model: base.model ?? null,
+    zone: base.zone,
     ...idea,
   };
 }
 
 /** The form for a task. A trigger the form can't draw (an interval that isn't whole minutes) is kept as it is. */
-export function draftOf(
-  task: ScheduledTask,
-  base: { botSlug: string; notifyFinished: boolean; model: ModelSelection | null },
-): RoutineDraft {
+export function draftOf(task: ScheduledTask, base: Opening & { model: ModelSelection | null }): RoutineDraft {
   const draft: RoutineDraft = {
     ...emptyDraft(base),
     taskId: task.id,
@@ -111,7 +108,7 @@ export function draftOf(
   }
   if (s.type === "once") {
     const at = Date.parse(s.runAt);
-    return { ...draft, frequency: "once", onceAt: Number.isNaN(at) ? "" : localStamp(at) };
+    return { ...draft, frequency: "once", onceAt: Number.isNaN(at) ? "" : stampIn(at, base.zone) };
   }
   return { ...draft, frequency: "webhook" };
 }
@@ -200,11 +197,10 @@ export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
     if (draft.frequency === "weekly" && !draft.days.length) errors.days = "Pick at least one day";
   }
   if (draft.frequency === "once") {
-    const at = Date.parse(draft.onceAt);
-    if (!draft.onceAt || Number.isNaN(at)) errors.onceAt = "Choose a date and time";
+    const at = instantIn(draft.onceAt, draft.zone);
+    if (Number.isNaN(at)) errors.onceAt = "Choose a date and time";
     // A run time that hasn't changed stays as it was, even when it has passed: the routine already ran or is overdue.
-    else if (at <= now && !(draft.kept?.type === "once" && localStamp(Date.parse(draft.kept.runAt)) === draft.onceAt))
-      errors.onceAt = "Choose a time in the future";
+    else if (at <= now && !keptOnce(draft)) errors.onceAt = "Choose a time in the future";
   }
   if (draft.frequency === "interval" && !(draft.kept?.type === "interval" && !everyEditable(draft.kept))) {
     if (!/^\d+$/.test(draft.every.trim()) || Number(draft.every) < 1 || Number(draft.every) > 100_000)
@@ -212,6 +208,10 @@ export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
   }
   return errors;
 }
+
+/** Whether the form still says the one-time run it was opened with. */
+const keptOnce = (draft: RoutineDraft) =>
+  draft.kept?.type === "once" && stampIn(Date.parse(draft.kept.runAt), draft.zone) === draft.onceAt;
 
 /** Whether the form can draw this interval (whole minutes, hours or days). */
 export const everyEditable = (schedule: Extract<Schedule, { type: "interval" }>) =>
@@ -227,12 +227,10 @@ export function scheduleOf(draft: RoutineDraft, now: number): Schedule | null {
   switch (draft.frequency) {
     case "webhook":
       return kept?.type === "webhook" ? kept : { type: "webhook", signature: null };
-    case "once": {
-      const runAt = new Date(draft.onceAt).toISOString();
-      return kept?.type === "once" && localStamp(Date.parse(kept.runAt)) === draft.onceAt
+    case "once":
+      return kept?.type === "once" && keptOnce(draft)
         ? kept
-        : { type: "once", runAt };
-    }
+        : { type: "once", runAt: new Date(instantIn(draft.onceAt, draft.zone)).toISOString() };
     case "interval": {
       if (kept?.type === "interval" && !everyEditable(kept)) return kept;
       return { type: "interval", everyMs: Number(draft.every) * UNIT_MS[draft.unit] };
@@ -250,19 +248,18 @@ export function scheduleOf(draft: RoutineDraft, now: number): Schedule | null {
 
 // ---- Previewing ----
 
-const dayLabel = (d: Date) => `${WEEKDAYS[d.getDay()]} ${d.toLocaleString("en-US", { month: "short" })} ${d.getDate()}`;
-
-/** The next days a daily or weekly routine runs on, by the clock of the machine the form is on. */
-export function nextRuns(draft: Pick<RoutineDraft, "frequency" | "days" | "time">, now: number, count = 3) {
+/** The next instants a daily or weekly routine runs at, on the draft's zone's clock, as T3 runs it. */
+export function nextRuns(draft: Pick<RoutineDraft, "frequency" | "days" | "time" | "zone">, now: number, count = 3) {
   if ((draft.frequency !== "daily" && draft.frequency !== "weekly") || !TIME.test(draft.time)) return [];
   const days = draft.frequency === "daily" ? [0, 1, 2, 3, 4, 5, 6] : draft.days;
   if (!days.length) return [];
-  const [h, m] = draft.time.split(":").map(Number);
-  const out: Date[] = [];
-  const start = new Date(now);
+  const today = wall(now, draft.zone);
+  const out: number[] = [];
   for (let offset = 0; offset < 14 && out.length < count; offset++) {
-    const at = new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset, h, m);
-    if (at.getTime() > now && days.includes(at.getDay())) out.push(at);
+    const day = new Date(Date.UTC(today.year, today.month, today.day + offset));
+    const stamp = `${day.toISOString().slice(0, 10)}T${draft.time}`;
+    const at = instantIn(stamp, draft.zone);
+    if (at > now && days.includes(day.getUTCDay())) out.push(at);
   }
   return out;
 }
@@ -273,11 +270,11 @@ export function previewText(draft: RoutineDraft, now: number): string | null {
     case "daily":
     case "weekly": {
       const runs = nextRuns(draft, now);
-      return runs.length ? `Next: ${runs.map(dayLabel).join(" · ")}` : null;
+      return runs.length ? `Next: ${runs.map((at) => dayText(at, draft.zone)).join(" · ")}` : null;
     }
     case "once": {
-      const at = Date.parse(draft.onceAt);
-      return Number.isNaN(at) ? null : `Runs ${dayLabel(new Date(at))} at ${clockText(draft.onceAt.slice(11, 16))}`;
+      const at = instantIn(draft.onceAt, draft.zone);
+      return Number.isNaN(at) ? null : `Runs ${dayText(at, draft.zone)} at ${clockText(draft.onceAt.slice(11, 16))}`;
     }
     case "interval": {
       const schedule = scheduleOf(draft, now);

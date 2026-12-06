@@ -7,7 +7,6 @@ import {
   draftOf,
   emptyDraft,
   isDirty,
-  localStamp,
   nextRuns,
   ROUTINE_IDEAS,
   previewText,
@@ -15,14 +14,18 @@ import {
   toggleDay,
   type RoutineDraft,
 } from "../src/lib/fork/routineDraft.ts";
+import { instantIn, stampIn } from "../src/lib/fork/routines.ts";
 import type { ScheduledTask } from "../src/lib/types.ts";
 
-// Local clock throughout: the form reads this machine's, so the tests build their dates the same way.
+// This machine's clock throughout, given as the form's zone, so the tests build their dates the same way. The test
+// on the server's clock names its own zones.
 const at = (month: number, day: number, hour = 12, minute = 0) =>
   new Date(2026, month - 1, day, hour, minute).getTime();
 const NOW = at(12, 6, 14); // Sunday Dec 6, 2:00 PM
 const MODEL = { instanceId: "claude", model: "opus" };
-const base = { botSlug: "atlas", notifyFinished: true, model: MODEL };
+const LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const base = { botSlug: "atlas", notifyFinished: true, model: MODEL, zone: LOCAL };
+const localStamp = (ms: number) => stampIn(ms, LOCAL);
 
 const task = (schedule: ScheduledTask["schedule"], over: Partial<ScheduledTask> = {}): ScheduledTask => ({
   id: "t1",
@@ -153,7 +156,7 @@ test("a trigger nobody changed is saved exactly as T3 stored it", () => {
 
 test("the preview names the next days, by the day toggles", () => {
   const days = (over: Partial<RoutineDraft>) =>
-    nextRuns({ ...valid(), ...over }, NOW).map((d) => `${d.getMonth() + 1}/${d.getDate()}`);
+    nextRuns({ ...valid(), ...over }, NOW).map((ms) => `${new Date(ms).getMonth() + 1}/${new Date(ms).getDate()}`);
   assert.deepEqual(days({ frequency: "daily", time: "07:30" }), ["12/7", "12/8", "12/9"], "7:30 has passed today");
   assert.deepEqual(days({ frequency: "daily", time: "18:00" }), ["12/6", "12/7", "12/8"], "6 PM hasn't");
   assert.deepEqual(days({ frequency: "weekly", time: "07:30", days: [1, 3] }), ["12/7", "12/9", "12/14"]);
@@ -168,6 +171,31 @@ test("the preview names the next days, by the day toggles", () => {
   assert.equal(previewText(valid({ frequency: "interval", every: "3", unit: "hours" }), NOW), "Every 3 hours");
   assert.equal(previewText(valid({ frequency: "weekly", days: [] }), NOW), null);
   assert.equal(previewText(valid({ frequency: "webhook" }), NOW), "Runs each time its sender calls the private URL");
+});
+
+test("every time in the form is on the server's clock, whatever clock this machine keeps", () => {
+  const now = Date.parse("2026-12-06T12:00:00.000Z"); // Sunday: 9:00 AM in Fortaleza, 2:00 AM in Honolulu
+  const fortaleza = { ...base, zone: "America/Fortaleza" };
+  const once = draftOf(task({ type: "once", runAt: "2026-12-07T11:30:00.000Z" }), fortaleza);
+  assert.equal(once.onceAt, "2026-12-07T08:30", "the field shows the server's wall clock");
+  assert.equal(previewText(once, now), "Runs Mon Dec 7 at 8:30 AM");
+  assert.deepEqual(scheduleOf({ ...once, onceAt: "2026-12-07T09:00" }, now), {
+    type: "once",
+    runAt: "2026-12-07T12:00:00.000Z",
+  });
+  const weekdays = draftOf(fixed("07:30", [1, 2, 3, 4, 5]), fortaleza);
+  assert.deepEqual(
+    nextRuns(weekdays, now).map((ms) => new Date(ms).toISOString()),
+    ["2026-12-07T10:30:00.000Z", "2026-12-08T10:30:00.000Z", "2026-12-09T10:30:00.000Z"],
+    "7:30 AM in Fortaleza, as T3 runs it",
+  );
+  // 7:30 AM hasn't come yet in Honolulu, though it has passed here and in Fortaleza.
+  const honolulu = draftOf(fixed("07:30"), { ...base, zone: "Pacific/Honolulu" });
+  assert.equal(previewText(honolulu, now), "Next: Sun Dec 6 · Mon Dec 7 · Tue Dec 8");
+  // Across a clock change: New York is on daylight time from March 8.
+  assert.equal(new Date(instantIn("2026-03-09T07:30", "America/New_York")).toISOString(), "2026-03-09T11:30:00.000Z");
+  assert.equal(new Date(instantIn("2026-03-07T07:30", "America/New_York")).toISOString(), "2026-03-07T12:30:00.000Z");
+  assert.ok(Number.isNaN(instantIn("", "America/New_York")));
 });
 
 test("day toggles run Monday first, and toggling keeps the days in order", () => {

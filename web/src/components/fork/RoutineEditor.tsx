@@ -50,6 +50,7 @@ export function RoutineEditor({
   bots,
   now,
   zone,
+  zoneNote,
   narrow,
   offline,
   onBack,
@@ -61,7 +62,10 @@ export function RoutineEditor({
   creating: NewRoutine | null;
   bots: Bot[];
   now: number;
+  /** The T3 server's zone: every time in the form is on its clock. */
   zone: string;
+  /** That zone, named, when it reads differently from the person's own. */
+  zoneNote: string | null;
   narrow: boolean;
   offline: boolean;
   onBack: () => void;
@@ -80,9 +84,9 @@ export function RoutineEditor({
   // What the form opens with. It follows T3 (a save, another device) until the person has changed something.
   const initial = useMemo<RoutineDraft | null>(() => {
     if (!bot) return null;
-    const open = { botSlug: bot.slug, notifyFinished: notify, model };
+    const open = { botSlug: bot.slug, notifyFinished: notify, model, zone };
     return task ? draftOf(task, open) : emptyDraft(open, creating?.idea);
-  }, [task, bot, notify, model, creating]);
+  }, [task, bot, notify, model, zone, creating]);
   const [draft, setDraft] = useState(initial);
   const [base, setBase] = useState(initial);
   // T3 moved on (a save, another device): the form follows it, unless the person has begun to change it.
@@ -283,6 +287,7 @@ export function RoutineEditor({
                 setDraft({ ...draft, botSlug: next });
               }}
               now={now}
+              zoneNote={zoneNote}
               where={where}
               model={{ own: !!task && place !== "chat", note: modelNote, shown: model }}
               webhook={webhook}

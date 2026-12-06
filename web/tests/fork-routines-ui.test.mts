@@ -67,6 +67,7 @@ const bundle = await buildOnce({
              export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -91,6 +92,7 @@ const {
   Sidebar,
   WorkRows,
   useApp,
+  subscribeTasks,
   t3,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
@@ -283,6 +285,7 @@ beforeEach(() => {
     bots,
     tasks,
     tasksLoaded: true,
+    tasksTimeZone: null,
     threads: {},
     threadData: {},
     projects: {},
@@ -445,6 +448,43 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
   assert.match(editor().textContent, /Atlas's chat/);
   assert.match(editor().textContent, /Tell me/);
   assert.match(editor().textContent, /When it finishes/);
+});
+
+test("with T3 in another zone, a schedule, its next run and the editor read on T3's clock, which is named", async () => {
+  // The person reads UTC; T3 runs in Fortaleza, 3 h behind, so its "7:30 AM" is 10:30 UTC.
+  tasks = [
+    task("brief", "Daily brief", atlas, { threadId: "atlas-main", nextRunAt: "2026-12-07T10:30:00.000Z" }),
+    task("trip", "Pack for the trip", atlas, {
+      schedule: { type: "once", runAt: "2026-12-07T11:30:00.000Z" },
+      nextRunAt: "2026-12-07T11:30:00.000Z",
+    }),
+  ];
+  let onItem;
+  const stream = t3.stream;
+  t3.stream = (tag, _payload, listener) => {
+    if (tag === "scheduledTasks.subscribe") onItem = listener;
+    return { cancel() {} };
+  };
+  subscribeTasks();
+  t3.stream = stream;
+  await act(async () => onItem({ tasks, timeZone: "America/Fortaleza" }));
+  assert.equal(useApp.getState().tasksTimeZone, "America/Fortaleza", "the zone T3 says it runs on is kept");
+  await render();
+  assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM.*Tomorrow 7:30 AM/);
+  assert.match(listRow("trip").textContent, /Once · Dec 7 8:30 AM.*Tomorrow 8:30 AM/);
+  assert.match(host.textContent, /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  await pick("brief");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
+  assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
+  assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  await pick("trip");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[type="datetime-local"]').value, "2026-12-07T08:30");
+  assert.match(editor().textContent, /Runs Mon Dec 7 at 8:30 AM/);
+  // A zone whose clock reads the same as the person's isn't named.
+  await act(async () => onItem({ tasks, timeZone: "UTC" }));
+  await render();
+  assert.doesNotMatch(host.textContent, /Times are in/);
+  assert.match(listRow("brief").textContent, /Weekdays at 7:30 AM/);
 });
 
 test("Save sends what the form says to T3, keeps the rest as stored, and says when it runs next", async () => {

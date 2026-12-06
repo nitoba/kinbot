@@ -62,6 +62,8 @@ function sampleZip(files: [string, string][]) {
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
 }
+// Like T3, fixed-time routines run on this machine's clock (`nextRunFor`), and the task stream says which zone that is.
+const SERVER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const OFFICE_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const officeTypes = (main: string, type: string) => `${OFFICE_XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/${main}" ContentType="application/vnd.openxmlformats-officedocument.${type}"/></Types>`;
 const officeRels = (rels: [string, string][]) => `${OFFICE_XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.map(([type, target], i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('')}</Relationships>`;
@@ -284,7 +286,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     for (const [ws, subs] of subscriptions) for (const [id, sub] of subs) {
       if (sub.tag === 'orchestration.subscribeShell') chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(sub.omitIdleSubagents) });
       if (sub.tag === 'orchestration.subscribeThread') chunk(ws, id, { kind: 'snapshot', snapshotSequence: sequence, projection: projection(sub.threadId!) });
-      if (sub.tag === 'scheduledTasks.subscribe' && (latest ?? routines)) chunk(ws, id, { tasks: (latest ?? routines)!.tasks });
+      if (sub.tag === 'scheduledTasks.subscribe' && (latest ?? routines)) chunk(ws, id, { tasks: (latest ?? routines)!.tasks, timeZone: SERVER_ZONE });
     }
   };
   const stopActivity = activity?.start(publish);
@@ -470,7 +472,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           subs.set(id, { tag, omitIdleSubagents: payload.omitIdleSubagents === true });
           return chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(payload.omitIdleSubagents) });
         }
-        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? home?.tasks ?? routines?.tasks ?? [] }); }
+        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? home?.tasks ?? routines?.tasks ?? [], timeZone: SERVER_ZONE }); }
         if (tag === 'orchestration.getThreadProjection') {
           // fork: T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread', 'ProjectionStoreThreadNotFoundError');

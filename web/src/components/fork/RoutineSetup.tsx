@@ -63,6 +63,8 @@ export type SetupProps = {
   choices: Bot[] | null;
   onBot: (slug: string) => void;
   now: number;
+  /** The T3 server's zone, named, when it reads differently from the person's own. */
+  zoneNote: string | null;
   /** Where it answers, in words, and whether it can be opened. */
   where: { text: string; open: (() => void) | null };
   /** The model control: `own` lets a pick through; otherwise the model is the chat's, shown and not changed here. */
@@ -85,6 +87,7 @@ export function RoutineSetup({
   choices,
   onBot,
   now,
+  zoneNote,
   where,
   model,
   webhook,
@@ -95,6 +98,9 @@ export function RoutineSetup({
   const set = (patch: Partial<RoutineDraft>) => onChange({ ...draft, ...patch });
   const preview = previewText(draft, now);
   const kept = draft.kept?.type === "interval" && !everyEditable(draft.kept) ? draft.kept : null;
+  const clock = zoneNote
+    ? `In ${zoneNote}, the T3 server's time zone.`
+    : "On the T3 server's clock, which keeps its own daylight saving.";
   return (
     <div className="flex flex-col gap-4">
       {choices && (
@@ -197,7 +203,7 @@ export function RoutineSetup({
                 {errors.time}
               </p>
             )}
-            <p className="text-[12px] text-muted">On the T3 server's clock, which keeps its own daylight saving.</p>
+            <p className="text-[12px] text-muted">{clock}</p>
           </div>
         )}
         {draft.frequency === "once" && (
@@ -210,10 +216,12 @@ export function RoutineSetup({
               aria-invalid={errors.onceAt ? true : undefined}
               className={clsx(field, "h-[38px] w-[230px]", caret(errors.onceAt))}
             />
-            {errors.onceAt && (
+            {errors.onceAt ? (
               <p role="alert" className="text-[12px] text-danger-text">
                 {errors.onceAt}
               </p>
+            ) : (
+              <p className="text-[12px] text-muted">{clock}</p>
             )}
           </div>
         )}

@@ -48,7 +48,7 @@ export function clockText(timeOfDay: string) {
 type Wall = { day: number; month: number; year: number; weekday: number; hour: number; minute: number };
 
 /** The wall clock of an instant in a zone. */
-function wall(ms: number, zone: string): Wall {
+export function wall(ms: number, zone: string): Wall {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
     year: "numeric",
@@ -70,9 +70,45 @@ function wall(ms: number, zone: string): Wall {
   };
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "2026-12-07T08:30": the wall clock of an instant in a zone, as a date-and-time field holds it. */
+export function stampIn(ms: number, zone: string) {
+  const w = wall(ms, zone);
+  return `${w.year}-${pad(w.month + 1)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}`;
+}
+
+/** The instant a wall-clock stamp ("2026-12-07T08:30") names in a zone; NaN when it isn't one. */
+export function instantIn(stamp: string, zone: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(stamp);
+  if (!m) return NaN;
+  const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  const offset = (ms: number) => {
+    const w = wall(ms, zone);
+    return Date.UTC(w.year, w.month, w.day, w.hour, w.minute) - Math.floor(ms / MIN) * MIN;
+  };
+  // The second pass lands on the offset of the day itself when a clock change sits between the guess and the answer.
+  return asUtc - offset(asUtc - offset(asUtc));
+}
+
+/** "America/Fortaleza (GMT-3)": a zone as a person can tell it apart. */
+export function zoneText(zone: string, now: number) {
+  const offset =
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
+      .formatToParts(now)
+      .find((part) => part.type === "timeZoneName")?.value ?? "";
+  return `${zone.replaceAll("_", " ")}${offset ? ` (${offset})` : ""}`;
+}
+
 const dayNumber = (w: Wall) => Math.round(Date.UTC(w.year, w.month, w.day) / DAY);
 const wallClock = (w: Wall) => clockText(`${w.hour}:${w.minute}`);
 const dateText = (w: Wall) => `${MONTHS[w.month]} ${w.day}`;
+
+/** "Mon Dec 7": the day of an instant in a zone. */
+export function dayText(ms: number, zone: string) {
+  const w = wall(ms, zone);
+  return `${WEEKDAYS[w.weekday]} ${dateText(w)}`;
+}
 
 /** "Tomorrow 7:30 AM", "Mon 7:30 AM", "Jan 5 7:30 AM": when it runs next. */
 export function nextText(iso: string, now: number, zone: string) {

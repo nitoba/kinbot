@@ -125,7 +125,10 @@ export async function previewForThread(thread: ThreadShell): Promise<ThreadPrevi
 let taskSub: StreamHandle | null = null;
 export function subscribeTasks() {
   taskSub?.cancel();
-  taskSub = t3.stream("scheduledTasks.subscribe", {}, (it) => set({ tasks: it.tasks ?? [], tasksLoaded: true })); // fork: tasksLoaded
+  // fork: tasksLoaded, tasksTimeZone
+  taskSub = t3.stream("scheduledTasks.subscribe", {}, (it) =>
+    set({ tasks: it.tasks ?? [], tasksLoaded: true, tasksTimeZone: typeof it.timeZone === "string" ? it.timeZone : null }),
+  );
 }
 
 export async function setTaskEnabled(id: string, enabled: boolean) {

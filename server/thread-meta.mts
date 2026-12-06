@@ -2,6 +2,7 @@
 // projection always nulls, plus reactions and the voice call log.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { withoutRoomPreamble } from "./fork-room-preamble.mts"; // fork
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -58,7 +59,7 @@ function parsed(value: unknown): any {
 
 /** One line of Markdown as it reads, without its syntax or T3's hidden context. */
 export function previewText(value: unknown): string {
-  return String(value ?? "")
+  return withoutRoomPreamble(String(value ?? "")) // fork: a room member's prompt shows the person's words
     .replace(/^Ultrathink:\s*/i, "")
     .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // fork: @conversation chips
     .replace(/^<reply-context>[\s\S]*?<\/reply-context>\s*/, "")

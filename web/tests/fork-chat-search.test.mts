@@ -92,6 +92,13 @@ test("a message snippet that falls inside an @conversation block shows no markup
   assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
 });
 
+test("a message snippet cut out of a room member's prompt shows the person's words, not the room frame", async () => {
+  const snippet =
+    "one message the room sees; keep it short. If the user addresses you directly, answer briefly even if it is a single line; reply exactly \"(pass)\" only when the message is for the room in general and you have nothing to add.\n\nTeammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.\n\nThe user's message:\nCompare the pool sizes\n\nIt's your tu";
+  const found = await searchMessages(async () => ({ matches: [{ threadId: "t", projectId: "p", snippet }] }), "pool");
+  assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
+});
+
 const bot = (slug: string) => ({ slug, name: slug, workspaceRoot: `/bots/${slug}` });
 
 const mergedCall: SearchCall = async (tag, payload) => {

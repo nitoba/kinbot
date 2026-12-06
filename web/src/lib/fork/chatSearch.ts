@@ -4,6 +4,7 @@
 // fails is reported and never hides the others. FORK.md ("Chat search") records why there is no gateway endpoint.
 
 import { withoutChatRefMarkup } from "./chatRefs.ts";
+import { withoutRoomPreamble } from "../../../../server/fork-room-preamble.mts";
 
 /** What T3 answers for a message hit. */
 export type MessageMatch = { threadId: string; projectId: string; snippet: string; messageId?: string };
@@ -161,9 +162,12 @@ export async function searchMessages(call: SearchCall, query: string) {
         typeof row.projectId === "string" &&
         typeof row.snippet === "string",
     );
-    // A snippet can land inside an @conversation block: show the person's words, never its markup.
+    // A snippet can land inside a room member's framed prompt or an @conversation block: show the person's words.
     return {
-      matches: matches.map((match) => ({ ...match, snippet: withoutChatRefMarkup(match.snippet) })),
+      matches: matches.map((match) => ({
+        ...match,
+        snippet: withoutChatRefMarkup(withoutRoomPreamble(match.snippet)),
+      })),
       failures: [] as SearchFailure[],
     };
   } catch (error) {

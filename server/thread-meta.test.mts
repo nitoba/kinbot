@@ -12,6 +12,7 @@ test("preview text reads as prose and hides reply context and attachment referen
   assert.equal(previewText('<chat-reference thread="t1" title="Choose a monitor">\nOpen it.\n</chat-reference>\n\nCompare these'), "Compare these"); // fork
   assert.equal(previewText("![a.csv](t3-context://1)\n# Title\n- item"), "Title item");
   assert.equal(previewText("Ultrathink: go"), "go");
+  assert.equal(previewText("[Room \"#infra\" · with Beta]\n\nYou are Alpha, in a room with the user and Beta. This is a shared conversation, not your private chat: keep private details from your one-to-one chats out of it. Your final reply of this turn is the one message the room sees; keep it short. If the user addresses you directly, answer briefly even if it is a single line; reply exactly \"(pass)\" only when the message is for the room in general and you have nothing to add.\n\nTeammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.\n\nThe user's message:\nCheck the **backup** pool\n\nIt's your turn, Alpha."), "Check the backup pool"); // fork: a room member's prompt shows the words
   assert.equal(previewText("Sent it to <t3-thread://v2/env/thread>."), "Sent it to.");
 });
 

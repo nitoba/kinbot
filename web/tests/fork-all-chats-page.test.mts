@@ -466,6 +466,58 @@ test("⌘K groups its results, shows a chat once with its match count and lights
   useApp.setState({ dialog: null });
 });
 
+test("⌘K with nothing found says what was asked and searched, and offers to clear it", async () => {
+  searchAnswer = { matches: [] };
+  const dialog = await openSearch("zzzqq");
+  assert.equal(options(dialog).length, 0);
+  assert.ok(dialog.textContent!.includes("Nothing matches “zzzqq”"), "the words asked");
+  assert.ok(dialog.textContent!.includes("Searched chat titles and messages, files, bots, rooms, routines and apps."));
+  const clear = [...dialog.querySelectorAll<HTMLElement>("button")].find((el) => el.textContent === "Clear search")!;
+  assert.ok(clear, "Clear search");
+  assert.ok(
+    ![...dialog.querySelectorAll("button")].some((el) => el.textContent === "Search everything"),
+    "not narrowed",
+  );
+  await act(async () => clear.click());
+  assert.equal(document.querySelector<HTMLInputElement>(".search-dialog input")!.value, "", "the words are gone");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K narrowed to one kind says so when empty, and Search everything widens it", async () => {
+  searchAnswer = { matches: [] };
+  const dialog = await openSearch("zzzqq");
+  const chip = [...dialog.querySelectorAll<HTMLElement>('[role="group"] button')].find(
+    (el) => el.textContent === "Rooms",
+  )!;
+  await act(async () => chip.click());
+  assert.ok(dialog.textContent!.includes("Only rooms were searched."));
+  const widen = [...dialog.querySelectorAll<HTMLElement>("button")].find(
+    (el) => el.textContent === "Search everything",
+  )!;
+  assert.ok(widen, "Search everything");
+  await act(async () => widen.click());
+  const all = [...dialog.querySelectorAll('[role="group"] button')].find((el) => el.textContent === "All")!;
+  assert.equal(all.getAttribute("aria-pressed"), "true");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K's empty state sits outside the results listbox, and ↓ from the field reaches its buttons, ↑ goes back", async () => {
+  searchAnswer = { matches: [] };
+  const dialog = await openSearch("zzzqq");
+  const listbox = dialog.querySelector('[role="listbox"]')!;
+  assert.ok(!listbox.querySelector("button"), "a listbox holds options, not buttons");
+  const clear = [...dialog.querySelectorAll<HTMLElement>("button")].find((el) => el.textContent === "Clear search")!;
+  assert.ok(clear && !clear.closest('[role="listbox"]'), "Clear search is outside it");
+  const input = dialog.querySelector<HTMLInputElement>("input")!;
+  input.focus();
+  const down = await key(input, "ArrowDown");
+  assert.ok(down.defaultPrevented);
+  assert.ok(document.activeElement === clear, "↓ goes to Clear search");
+  await key(clear, "ArrowUp");
+  assert.ok(document.activeElement === input, "↑ goes back to the words");
+  useApp.setState({ dialog: null });
+});
+
 // ---- Round 6b: ⌘K to its frame (07 · Search) ----
 
 const openSearch = async (query = "") => {

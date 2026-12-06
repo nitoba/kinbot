@@ -1,7 +1,7 @@
 // fork: switching between a bot's chats on the phone (delivery 2, "02 · Switch chat" in docs/design). Below 760 px the
 // chat column isn't there, so the title in the chat's header opens the same list as a bottom sheet: pick a chat to go
 // to it, or start a new one. The data and rows are ChatList's (useBotChats, ChatItems, useChatMenu).
-import { MessagesSquare, SquarePen } from "lucide-react";
+import { MessagesSquare, Search, SquarePen } from "lucide-react";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { selectThread } from "../../store";
@@ -31,7 +31,8 @@ export function ChatSwitcher({
   returnFocus: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
-  const chats = useBotChats(bot);
+  const [query, setQuery] = useState("");
+  const chats = useBotChats(bot, query);
   const menu = useChatMenu(bot);
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -53,7 +54,7 @@ export function ChatSwitcher({
     const onKey = (event: KeyboardEvent) => {
       // A menu or the delete dialog on top handles its own Esc and Tab, and so does the name being typed.
       if (hasOpenOverlay(document, OVERLAY)) return;
-      const typing = event.target instanceof HTMLInputElement;
+      const typing = event.target instanceof HTMLInputElement && event.target.type !== "search"; // the search box is not a name being typed: Esc closes
       if (event.key === "Escape" && !typing) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -77,6 +78,10 @@ export function ChatSwitcher({
       });
     };
   }, [returnFocus]);
+
+  // The search box is there only while the bot has chats of its own; words left from before don't count without it.
+  const searching = !!query.trim() && chats.chatCount > 0;
+  const noMatch = searching && chats.noMatch;
 
   const open = (threadId: string) => {
     selectThread(bot, threadId);
@@ -152,30 +157,53 @@ export function ChatSwitcher({
             <h2 id={titleId} className="font-display min-w-0 flex-1 truncate text-[16px] font-semibold text-fg">
               {bot.name}&rsquo;s chats
             </h2>
-            {chats.open.length > 0 && newChat("h-11 text-[14px] font-semibold")}
+            {chats.chatCount > 0 && newChat("h-11 text-[14px] font-semibold")}
           </div>
+          {chats.chatCount > 0 && (
+            <label className="kin-sheet-search mx-4 mb-2 flex h-10 items-center gap-2 rounded-xl border border-line bg-fill-1 px-3 text-muted focus-within:border-bot">
+              <Search size={15} aria-hidden="true" className="shrink-0" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={`Search ${bot.name} chats`}
+                aria-label={`Search ${bot.name}'s chats`}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
+                className="min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-faint"
+              />
+            </label>
+          )}
         </div>
         <nav
           aria-label={`${bot.name}'s chats`}
           className="kin-sheet-list scroll-thin min-h-0 flex-1 overflow-y-auto px-3"
         >
+          {/* Always here, filled when the words find nothing anywhere, so a screen reader hears it. */}
+          <p role="status" className={noMatch ? "fade-up px-2 pt-4 text-[13px] leading-5 text-muted" : undefined}>
+            {noMatch ? `No chats match “${query.trim()}”.` : ""}
+          </p>
           <ChatItems
             bot={bot}
             chats={chats}
             onOpen={open}
             {...menu.rows}
             empty={
-              <div className="kin-sheet-invite">
-                <span className="kin-sheet-invite-icon" aria-hidden="true">
-                  <MessagesSquare size={20} />
-                </span>
-                <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
-                <p className="text-[13px] leading-5 text-muted">
-                  Start a new chat for each topic. {bot.name} remembers you in all of them, and you can come back to
-                  Main anytime.
-                </p>
-                {newChat("h-10 text-[14px] font-semibold")}
-              </div>
+              searching ? null : (
+                <div className="kin-sheet-invite">
+                  <span className="kin-sheet-invite-icon" aria-hidden="true">
+                    <MessagesSquare size={20} />
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
+                  <p className="text-[13px] leading-5 text-muted">
+                    Start a new chat for each topic. {bot.name} remembers you in all of them, and you can come back to
+                    Main anytime.
+                  </p>
+                  {newChat("h-10 text-[14px] font-semibold")}
+                </div>
+              )
             }
           />
         </nav>

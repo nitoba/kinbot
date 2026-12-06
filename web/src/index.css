@@ -479,6 +479,8 @@ button {
   .search-dialog { position: fixed; inset: 0; display: flex; flex-direction: column; width: 100% !important; max-width: none !important; height: 100dvh; max-height: none !important; margin: 0 !important; border: 0; border-radius: 0; background: var(--bg-chat); }
   .search-results { order: 1; flex: 1; max-height: none; padding: max(16px, env(safe-area-inset-top)) 8px 8px; }
   .search-results > button { min-height: 72px; gap: 14px; background: transparent; }
+  .search-results:empty { flex: none; padding: 0; } /* fork: nothing found: the empty state below takes the room */
+  .search-empty-slot { flex: 1; } /* fork */
   .search-results > button > span:nth-child(2) > span:first-child { font-size: 17px; }
   .search-results > button > span:nth-child(2) > span:last-child { font-size: 15px; }
   .search-filters { order: 2; flex: none; gap: 8px; padding: 8px 16px; scrollbar-width: none; }

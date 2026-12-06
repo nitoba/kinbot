@@ -104,7 +104,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
           )}
         >
           <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
-          <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted">Esc</kbd>
+          <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
         </button>
       )}
     </div>

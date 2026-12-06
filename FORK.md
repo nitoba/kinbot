@@ -182,6 +182,19 @@ Needs you, All chats, Home, Routines and Work against their frames of the visual
 - **Work**: chips carry icons, every card ends in the open mark, and the three columns are one full-height row. A test draws the board with a prompt-less routine and a title-less item and asserts the console stays silent.
 - Fixtures: `--scenario needs-you` (six things waiting; clear them for the all-clear page), `all-chats`, `home` / `home-first-time`, `routines`, `work`. Nothing new was needed.
 
+## States audit, round 7 (web)
+
+The states nobody had checked, run in the fixture against their frames (conversation empty / loading / couldn't load / offline / archived, Needs you sub-states, All chats search / select / delete, rooms, Home and Routines first time, Settings sections, the phone frames). What changed:
+
+- **The offline strip says only what is true.** The conversation's Send is off while offline (the draft stays in the composer, upstream's rule), so the strip no longer promises "messages you send will go out": it counts what the outbox really holds for the thread ("1 message will go out when it's back", from Needs you's reply box or Home) and otherwise says "your draft stays here until it's back".
+- **An archived chat is where you are**: its bar sits on the bot's colour tokens (Reopen was neutral) and the chat column opens its Archived part once for the chat on screen (`useBotChats`). Not drawn: "archived Nov 14" on the day chip (it would need the first day divider inside `Chat.tsx`'s timeline to know).
+- **⌘K with nothing found** (`SearchEmpty`) says what was asked and what was searched, with Clear search, and Search everything when a filter narrowed it. No count of chats searched: T3 gives none.
+- **Give <bot> full access?** wears the bot's face and an amber confirm (it stops asking), as the frame has it.
+- **Phone**: the chat sheet has the frame's search box (`useBotChats(bot, query)`, title match, accent and case blind); the Stop chip drops "Esc"; Work's tabs and range chips are 44 px.
+- **Needs you all-clear** names each working bot in its colour with how long it has been at it.
+- Fixture: in `needs-you`, a message to the failed chat is the retry and finishes it (the all-clear page is reachable); in any scenario, a message to a channel or chat (not a discussion thread) that says "busy" keeps its run open for 45 s, so in `room-discussions` every mentioned bot stays at work (the composer's one-row-each strip).
+- Left out, for lack of a source or a product call: the question card's radio + Send answer (it sends on the click, upstream's rule), "Allow commands like this", an approval's expiry and "approved on another device", the phone's docked approve bar, "Resolved today", hiding All chats / Routines / Work / Bot map from the sidebar before the first bot (no "bots loaded" signal, it would flash on every start), the Settings state sheet's "Remove machine".
+
 ## Bot map (web)
 
 The Bot map is an org chart: leads on top, each team in a dashed section box, bots with no section in a strip, a line per pair that talked (weight by amount, a "⇆ n" count) and a side panel for the selected bot. It replaces Threebot's `components/BotMap.tsx` (left untouched and unused; `App.tsx` imports `BotMapPage` from `components/fork/`). Three pure modules hold the rules: `web/src/lib/fork/botMap.ts` (structure: leads by `botRole`, teams by `settings.sections` and `bot.section`), `botTalk.ts` (exchanges to per-pair edges over 24 h / 7 days / 30 days) and `botMapLayout.ts` (which lines to draw, so 3 and 20 bots both read).

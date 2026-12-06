@@ -20,6 +20,7 @@ import { archiveChat, createChat } from "../../lib/fork/chatActions";
 import { chatDraft } from "../../lib/chatDrafts";
 import { t3AppLink } from "../../lib/botThreads";
 import { useOfflineSince, useOutbox } from "../../lib/fork/offline";
+import { botTokens } from "../../lib/fork/botTokens";
 import { clockTime } from "../../lib/messageTime";
 import { queuedSender, queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
 import { useBotsByThread } from "../Cards";
@@ -122,8 +123,9 @@ export function LoadFailedChat({
 }
 
 /** Frame "Offline": an amber strip over the conversation. Retry now asks every connection to check itself again. */
-export function OfflineBanner({ onRetry }: { onRetry: () => void }) {
+export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; threadId?: string | null }) {
   const since = useOfflineSince();
+  const waiting = useOutbox(threadId).length;
   return (
     <div
       role="status"
@@ -134,7 +136,13 @@ export function OfflineBanner({ onRetry }: { onRetry: () => void }) {
         <strong className="font-semibold">
           Can't reach T3 Code{since !== null ? ` since ${clockTime(new Date(since))}` : ""}
         </strong>
-        <span className="max-sm:hidden"> · messages you send will go out when it's back</span>
+        <span className="max-sm:hidden">
+          {" "}
+          ·{" "}
+          {waiting > 0
+            ? `${waiting === 1 ? "1 message" : `${waiting} messages`} will go out when it's back`
+            : "your draft stays here until it's back"}
+        </span>
       </p>
       <button
         type="button"
@@ -237,7 +245,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
     }
   };
   return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
+    <div className="chat-composer shrink-0 px-5 pb-5" style={botTokens(bot.color)}>
       <div
         role="region"
         aria-label="This chat is archived"

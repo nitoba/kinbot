@@ -4,15 +4,31 @@ import { useEffect, useMemo, useState } from "react";
 import { loadArchivedThreads, toast, useApp } from "../../store";
 import type { Bot } from "../types";
 import { createChat } from "./chatActions";
-import { botChats, groupChats } from "./chats";
+import { fold } from "./chatSearch";
+import { botChats, groupChats, type ChatRow } from "./chats";
 import { chatLive, type ChatLive } from "./chatStatus";
 
-export function useBotChats(bot: Bot) {
+/**
+ * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
+ * accent blind, like every search in the app. `chatCount` stays the bot's own count, so "New chat" and the empty
+ * invite don't depend on what the words left.
+ */
+export function useBotChats(bot: Bot, query = "") {
   const threads = useApp((state) => state.threads);
   const archivedThreads = useApp((state) => state.archivedThreads);
   const selected = useApp((state) => state.selectedThreadId ?? bot.mainThreadId);
   const all = useMemo(() => ({ ...archivedThreads, ...threads }), [threads, archivedThreads]);
-  const { main, open, archived } = useMemo(() => botChats(bot, all), [bot, all]);
+  const everything = useMemo(() => botChats(bot, all), [bot, all]);
+  const needle = fold(query.trim()).text;
+  const { main, open, archived } = useMemo(() => {
+    if (!needle) return everything;
+    const matches = (chat: ChatRow) => fold(chat.title).text.includes(needle);
+    return {
+      main: everything.main && matches(everything.main) ? everything.main : null,
+      open: everything.open.filter(matches),
+      archived: everything.archived.filter(matches),
+    };
+  }, [everything, needle]);
   const groups = useMemo(() => groupChats(main, open), [main, open]);
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
   const lives = useMemo(() => {
@@ -31,6 +47,21 @@ export function useBotChats(bot: Bot) {
   useEffect(() => {
     if (showArchived) void loadArchivedThreads();
   }, [showArchived]);
+  // A chat that is archived and open sits inside the archived part, so the part opens to show where you are (once per
+  // chat: closing it afterwards is the person's choice). Worked out while drawing, not in an effect.
+  const selectedArchived = archived.some((chat) => chat.threadId === selected);
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  if (selectedArchived && shownFor !== selected) {
+    setShownFor(selected);
+    setShowArchived(true);
+  }
+  // Words that match an archived chat open the part too, so the match is in view (once per search: closing it is kept
+  // until the words change).
+  const [searchedFor, setSearchedFor] = useState("");
+  if (needle && archived.length > 0 && searchedFor !== needle) {
+    setSearchedFor(needle);
+    setShowArchived(true);
+  }
 
   /** Starts a chat and opens it. Resolves false when none was made (already starting one, or T3 refused). */
   const startChat = async () => {
@@ -51,6 +82,9 @@ export function useBotChats(bot: Bot) {
     groups,
     open,
     archived,
+    chatCount: everything.open.length,
+    /** Words were typed and no chat matches them anywhere: not Main, not the open chats, not the archived ones. */
+    noMatch: !!needle && !main && open.length === 0 && archived.length === 0,
     selected,
     lives,
     creating,

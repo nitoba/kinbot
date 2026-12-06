@@ -934,6 +934,12 @@ export function seedNeedsYou({ threads, items, runs, model }: {
   return {
     requests, inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
     respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }): FixtureResponse | null {
+      // A message to the failed conversation is the person's retry: the fixture's run then finishes, so the all-clear page can be reached.
+      if (tag === 'orchestration.dispatchCommand' && payload.type === 'message.dispatch') {
+        const failed = threads.find((entry) => entry.id === payload.threadId && entry.status === 'failed');
+        if (failed) present(failed, failed.title, 'completed', 0);
+        return null;
+      }
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
       const thread = threads.find((entry) => entry.id === payload.threadId);
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);

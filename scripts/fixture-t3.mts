@@ -629,7 +629,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
                 Object.assign(answered, { status: 'completed', completedAt: done });
                 Object.assign(thread, { status: 'idle', activityRunStatus: null, activeRunId: null, latestRunCompletedAt: done, updatedAt: done });
                 publish();
-              }, /The user.s message:\n[^\n]*long job/i.test(payload.text) && !thread.title.includes(' › ') ? 2500 : 1200); // fork: "long job" keeps a channel run open long enough for a Bot to hand it to a discussion
+              }, /The user.s message:\n[^\n]*long job/i.test(payload.text) && !thread.title.includes(' › ') ? 2500 : /The user.s message:\n[^\n]*busy/i.test(payload.text) && !thread.title.includes(' › ') ? 45000 : 1200); // fork: "long job" keeps a channel run open long enough for a Bot to hand it to a discussion; "busy" keeps every mentioned Bot at work for 45 s (the composer's one-row-each activity strip)
             }
           } else {
             for (const run of threadRuns) if (run.status === 'running') Object.assign(run, { status: 'interrupted', completedAt: now });

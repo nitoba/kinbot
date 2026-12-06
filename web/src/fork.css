@@ -230,6 +230,10 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* The search box lights in the bot's colour while you type in it. */
+.kin-sheet-search:focus-within {
+  box-shadow: 0 0 0 3px var(--bot-ring);
+}
 @media (prefers-reduced-motion: no-preference) {
   .kin-sheet-backdrop {
     animation: kin-sheet-fade 160ms var(--ease-kin);
@@ -240,6 +244,11 @@
   }
   .kin-sheet[data-dragging] {
     transition: none;
+  }
+  .kin-sheet-search {
+    transition:
+      border-color 140ms var(--ease-kin),
+      box-shadow 140ms var(--ease-kin);
   }
 }
 

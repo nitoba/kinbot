@@ -22,5 +22,6 @@
   --color-bot-text: var(--bot-text);
   --color-bot-ring: var(--bot-ring);
   --color-on-bot: var(--on-bot);
+  --color-on-warn: var(--on-warn);
   --color-focus: var(--focus);
 }

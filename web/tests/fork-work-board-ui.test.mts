@@ -497,6 +497,14 @@ test("on a phone one column shows at a time behind three tabs, opening on what n
   assert.deepEqual(ids(host), ["debian", "ci", "price", "backup"]);
   const range = host.querySelector('[role="group"][aria-label="Time range"]');
   assert.ok(range, "Done carries the range switch on a phone");
+  assert.ok(
+    tabs.every((tab) => tab.className.includes("min-h-11")),
+    "the tabs are a finger wide: 44 px",
+  );
+  assert.ok(
+    [...range.querySelectorAll("button")].every((chip) => chip.className.includes("max-sm:min-h-11")),
+    "and so are the range chips",
+  );
   await click(host.querySelector('button[aria-label="Back"]'));
   assert.equal(back, 1);
 });

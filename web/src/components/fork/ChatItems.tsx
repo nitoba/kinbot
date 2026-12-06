@@ -22,7 +22,7 @@ export type ChatItemsProps = {
   onMenu?: (point: MenuPoint, chat: ChatRow) => void;
   renaming?: string | null;
   onRename?: (chat: ChatRow, title: string) => void;
-  /** What shows when the bot has only its main conversation. The column's one-line hint by default. */
+  /** What shows when the bot has only its main conversation. The column's one-line hint by default; null for nothing. */
   empty?: ReactNode;
 };
 
@@ -50,10 +50,12 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
         </section>
       ))}
       {open.length === 0 &&
-        (empty ?? (
+        (empty === undefined ? (
           <p className="px-2 pt-4 text-[12.5px] leading-5 text-text-subtle">
             Start a new chat for each topic. {bot.name} remembers you in all of them.
           </p>
+        ) : (
+          empty
         ))}
       {archived.length > 0 && (
         <section aria-label="Archived chats" className="mt-3 border-t border-line pt-2">

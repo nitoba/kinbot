@@ -1,41 +1,25 @@
 ﻿// The gateway as a background service, like T3 Code's: a launchd agent on macOS and a systemd user
 // unit on Linux. It runs `threebot serve` from the `current` runtime link (or a source checkout),
 // so an update only swaps the link and restarts the service.
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { run } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
 export const SYSTEMD_UNIT = "threebot.service";
 
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/**
- * The node to run: the PATH entry that is this same node (/opt/homebrew/bin/node), not the
- * versioned folder it resolves to, which disappears when Homebrew or nvm upgrades Node.
- */
-export function stableNode(execPath: string = process.execPath, pathEnv: string = process.env.PATH ?? ""): string {
-  const real = (p: string) => { try { return realpathSync(p); } catch { return null; } };
-  const target = real(execPath);
-  const names = process.platform === "win32" ? ["node.exe", "node"] : ["node", "node.exe"];
-  for (const dir of pathEnv.split(path.delimiter).filter(Boolean)) {
-    for (const nodeName of names) {
-      const candidate = path.join(dir, nodeName);
-      if (existsSync(candidate) && real(candidate) === target) return candidate;
-    }
-  }
-  return execPath;
-}
-
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ node = stableNode(), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT }: { node?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string }) {
+export function serviceSpec({ runtime = "node", bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string }) { // fork: `runtime` (Node unless asked) and `bin`, the runtime's path, replace `node`
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   const baseDirs = process.platform === "win32" ? [] : ["/usr/local/bin", "/usr/bin", "/bin"];
-  const dirs = [...new Set([path.dirname(node), ...pathEnv.split(path.delimiter).filter(Boolean), ...baseDirs])];
-  return { node, cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
+  const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter(Boolean), ...baseDirs])];
+  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
 }
 
 export type ServiceSpec = ReturnType<typeof serviceSpec>;
@@ -50,9 +34,7 @@ export function launchdPlist(spec: ServiceSpec): string {
     <key>Label</key><string>${xml(spec.label)}</string>
     <key>ProgramArguments</key>
     <array>
-      <string>${xml(spec.node)}</string>
-      <string>${xml(spec.cli)}</string>
-      <string>serve</string>
+${[spec.bin, ...spec.args, spec.cli, "serve"].map((arg) => `      <string>${xml(arg)}</string>`).join("\n")}
     </array>
     <key>EnvironmentVariables</key>
     <dict>
@@ -77,7 +59,7 @@ Description=${PRODUCT_NAME}
 After=network-online.target
 
 [Service]
-ExecStart=${[spec.node, spec.cli, "serve"].map(quoteUnit).join(" ")}
+ExecStart=${[spec.bin, ...spec.args, spec.cli, "serve"].map(quoteUnit).join(" ")}
 WorkingDirectory=${quoteUnit(spec.home)}
 ${Object.entries(spec.env).map(([k, v]) => `Environment=${quoteUnit(`${k}=${v}`)}`).join("\n")}
 Restart=always
@@ -114,7 +96,7 @@ export function windowsRunnerPath(spec: ServiceSpec): string {
 export function windowsRunnerScript(spec: ServiceSpec): string {
   const env = Object.entries(spec.env).map(([k, v]) => `set "${k}=${v}"`);
   return ["@echo off", "setlocal", ...env,
-    `"${spec.node}" "${spec.cli}" serve >> "${spec.log}" 2>&1`,
+    `"${spec.bin}"${spec.args.map((arg) => ` "${arg}"`).join("")} "${spec.cli}" serve >> "${spec.log}" 2>&1`,
     "endlocal", ""].join("\r\n");
 }
 

@@ -14,6 +14,7 @@ import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profi
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { currentRuntime, requestedRuntime, RUNTIME_ENV, stableRuntime } from "./fork-runtime.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -25,6 +26,7 @@ Usage: ${CLI_NAME} <command> [options]
                        --t3-url <url>   T3 Code server (default http://127.0.0.1:3773)
                        --no-service     Write the settings only; start it yourself with \`${CLI_NAME} serve\`
                        --tailscale      Also reach it from your devices over Tailscale
+                       --runtime <r>    Run it on node (default) or bun. Same as ${RUNTIME_ENV}=<r>.
   serve              Run the gateway in this terminal.
   profile list       List local profiles and their app URLs.
   profile add <id> --name <name> --port <n> --t3-url <url> --t3-token-file <file>
@@ -43,6 +45,7 @@ Usage: ${CLI_NAME} <command> [options]
                        --yes            Don't ask before restarting
   rollback           Go back to the version before the last update.
   service <install|uninstall|restart|status>
+                       install --runtime <node|bun> writes the service for that runtime (node is the way back).
   tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
   tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs a password.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
@@ -65,7 +68,7 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir"].includes(k)) flags[k] = argv[++i];
+      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime"].includes(k)) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -107,7 +110,11 @@ const accessStore = () => createAccessStore(path.join(appDirOf(), "access.json")
 function serviceCli() {
   return installedRuntime() ? path.join(runtimePaths(home).current, "server", "cli.mjs") : path.join(here, "cli.mjs");
 }
-const spec = () => serviceSpec({ cli: serviceCli(), home });
+const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() }); // fork: only looks the service up, so it never needs a runtime other than the one running
+/** The runtime asked for by --runtime, then KINBOT_RUNTIME; undefined when neither is. Refuses an unknown or empty one. */ // fork
+const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
+/** The spec to write: Node unless a runtime is asked for. */ // fork
+const installSpec = () => serviceSpec({ cli: serviceCli(), home, runtime: askedRuntime() }); // fork
 
 /** The fields of the gateway's /api/health answer this file reads. */
 type Health = { ok?: boolean; version?: string };
@@ -166,6 +173,7 @@ async function confirm(question: string, yes?: string | boolean) {
 // ---------- commands ----------
 
 async function up(flags: Flags) {
+  const service = flags.service === false ? null : installSpec(); // fork: a bad --runtime stops here, before anything is written
   await fs.mkdir(home, { recursive: true });
   const port = Number(flags.port || settings().PORT || 3780);
   const t3Url = String(flags["t3-url"] || settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");
@@ -210,7 +218,7 @@ PORT=${port}
     return;
   }
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
-  const file = await installService(spec());
+  const file = await installService(service!); // fork
   say(`Installed the background service (${file})`);
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
@@ -400,7 +408,7 @@ async function rollbackCommand() {
 
 async function serviceCommand([action = "status"]: string[]) {
   const s = spec();
-  if (action === "install") return say(`Installed ${await installService(s)}`);
+  if (action === "install") return say(`Installed ${await installService(installSpec())}`); // fork: --runtime / KINBOT_RUNTIME
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
   if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
@@ -484,7 +492,8 @@ async function bridgeCommand(args: string[]) {
   if (!["install", "uninstall", "status"].includes(action)) fail(`Unknown bridge action: ${action}`);
   const bridgePath = path.join(here, "threebot-mcp-bridge.mts");
   if (action !== "status" && !existsSync(bridgePath)) fail(`The bridge is missing: ${bridgePath}`);
-  const options = { bridgePath };
+  const runtime = action === "install" ? askedRuntime() : undefined; // fork
+  const options = { bridgePath, ...(runtime ? { command: stableRuntime(runtime) } : {}) }; // fork: the runtime asked for, else the bridge's own default
   const result = action === "install" ? await installAntigravityBridge(options)
     : action === "uninstall" ? await uninstallAntigravityBridge(options)
       : { changed: false, status: await antigravityBridgeStatus(options), backup: null };

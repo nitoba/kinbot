@@ -3,9 +3,10 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { launchdPlist, serviceSpec, stableNode, stopWindowsGateway, systemdUnit } from "./service.mts";
+import { stableRuntime } from "./fork-runtime.mts"; // fork: stableNode moved here
+import { launchdPlist, serviceSpec, stopWindowsGateway, systemdUnit } from "./service.mts";
 
-const spec = serviceSpec({ node: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin" });
+const spec = serviceSpec({ bin: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin" });
 
 test("the launchd agent runs `serve` from the current link and keeps the user's PATH", () => {
   const plist = launchdPlist(spec);
@@ -17,7 +18,7 @@ test("the launchd agent runs `serve` from the current link and keeps the user's 
 });
 
 test("values are escaped in the plist and quoted in the systemd unit", () => {
-  const odd = serviceSpec({ node: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.threebot", pathEnv: "" });
+  const odd = serviceSpec({ bin: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.threebot", pathEnv: "" });
   assert.match(launchdPlist(odd), /A &amp; B/);
   const unit = systemdUnit(odd);
   assert.match(unit, /^ExecStart=\/usr\/bin\/node "\/Users\/A & B\/cli\.mjs" serve$/m);
@@ -33,14 +34,14 @@ test("the service uses the PATH entry for node, not the versioned folder it poin
   chmodSync(path.join(cellar, "node"), 0o755);
   mkdirSync(path.join(dir, "bin"));
   symlinkSync(path.join(cellar, "node"), path.join(dir, "bin", "node"));
-  assert.equal(stableNode(path.join(cellar, "node"), `/nowhere${path.delimiter}${path.join(dir, "bin")}`), path.join(dir, "bin", "node"));
-  assert.equal(stableNode(path.join(cellar, "node"), "/nowhere"), path.join(cellar, "node"));
+  assert.equal(stableRuntime("node", { execPath: path.join(cellar, "node"), pathEnv: `/nowhere${path.delimiter}${path.join(dir, "bin")}`, current: "node" }), path.join(dir, "bin", "node"));
+  assert.equal(stableRuntime("node", { execPath: path.join(cellar, "node"), pathEnv: "/nowhere", current: "node" }), path.join(cellar, "node"));
 });
 
 
 test("Windows restart stops only the gateway, preserving its updater child", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
-  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  const service = serviceSpec({ bin: process.execPath, cli: path.join(home, "cli.mjs"), home });
   writeFileSync(path.join(home, "gateway.pid"), "12345");
   const calls: { command: string; args: string[] }[] = [];
   await stopWindowsGateway(service, async (command, args) => { calls.push({ command, args }); return ""; });

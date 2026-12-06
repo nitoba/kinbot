@@ -56,11 +56,15 @@ function setup(t: TestContext) {
     vaultKeyFile: path.join(threebotHome, ".vault-key"),
   };
   const wrapper = path.join(threebotHome, "bin", "kinbot-claude");
-  const make = (t3: ReturnType<typeof fakeT3>, options: { ok?: boolean; onChange?: () => Promise<void> } = {}) =>
+  const make = (
+    t3: ReturnType<typeof fakeT3>,
+    options: { ok?: boolean; onChange?: () => Promise<void>; beforeOn?: () => Promise<void> } = {},
+  ) =>
     createIsolation({
       paths,
       rpc: t3.rpc,
       onChange: options.onChange,
+      beforeOn: options.beforeOn,
       platform: "linux",
       claudeSearchPath: path.join(home, ".local", "bin"),
       checkBwrap: () =>
@@ -355,17 +359,23 @@ test("with isolation on, the Tailscale header alone opens nothing: any process h
 
 /** The route with a fake gateway around it: what it answered, and how often the session was renewed. */
 function routeSetup(t: TestContext, { password }: { password: boolean }) {
-  const { make } = setup(t);
-  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }));
+  const { make, paths } = setup(t);
   let renewed = 0;
+  // The gateway rotates the session secret here; the saved state must not say on yet.
+  const beforeOn = async () => {
+    assert.equal(isolationEnabled(paths.threebotHome), false, "the secret changes before the state says on");
+    renewed++;
+  };
+  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { beforeOn });
+  const passwordState = { set: password };
   const routes = createIsolationRoutes({
     isolation,
     send: (res, status, body, headers = {}) => Object.assign(res, { status, body, headers }),
     readBody: async (req) => (req as unknown as { body: unknown }).body,
     requireJson: () => {},
     checkOrigin: () => true,
-    passwordSet: async () => password,
-    freshSession: async () => (renewed++, { "set-cookie": "bot_session=new" }),
+    passwordSet: async () => passwordState.set,
+    freshSession: async () => ({ "set-cookie": "bot_session=new" }),
   });
   const call = async (method: string, body?: unknown) => {
     const res = {} as { status: number; body: any; headers: Record<string, string> };
@@ -373,7 +383,7 @@ function routeSetup(t: TestContext, { password }: { password: boolean }) {
     assert.equal(await routes.handle(req as never, res as never, new URL("http://x/api/isolation")), true);
     return res;
   };
-  return { call, isolation, renewed: () => renewed };
+  return { call, isolation, passwordState, renewed: () => renewed, threebotHome: paths.threebotHome };
 }
 
 test("turning isolation on without a password is refused with a sentence that says where to set one", async (t) => {
@@ -402,4 +412,32 @@ test("turning isolation on with a password signs everyone out and hands this bro
   const off = await call("PUT", { enabled: false });
   assert.equal(off.headers["set-cookie"], undefined, "turning it off keeps everyone signed in");
   assert.equal(renewed(), 1);
+});
+
+test("a password removed while isolation is being turned on wins: the switch stays off", async (t) => {
+  const { call, isolation, passwordState, renewed, threebotHome } = routeSetup(t, { password: true });
+  // The gateway's password change runs in the switch's queue; this one is queued first and takes the password away.
+  const removal = isolation.exclusive(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (!isolationEnabled(threebotHome)) passwordState.set = false;
+    return !passwordState.set;
+  });
+  const [removed, on] = await Promise.all([removal, call("PUT", { enabled: true })]);
+  assert.equal(removed, true);
+  assert.equal(on.status, 409);
+  assert.equal(on.body.code, "needs-password");
+  assert.equal(isolationEnabled(threebotHome), false);
+  assert.equal(renewed(), 0);
+});
+
+test("a password removal queued after turning on sees the switch on and keeps the password", async (t) => {
+  const { isolation, passwordState, threebotHome } = routeSetup(t, { password: true });
+  const on = isolation.enableIf(async () => passwordState.set);
+  const removal = isolation.exclusive(async () => {
+    if (!isolationEnabled(threebotHome)) passwordState.set = false;
+    return !passwordState.set;
+  });
+  assert.equal((await on)?.enabled, true);
+  assert.equal(await removal, false);
+  assert.equal(passwordState.set, true);
 });

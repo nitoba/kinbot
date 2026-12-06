@@ -163,9 +163,16 @@ export function createIsolation({
   checkBwrap = bwrapStatus,
   claudeSearchPath,
   onChange,
+  beforeOn,
 }: {
   paths: IsolationPaths;
   rpc: () => Promise<Rpc>;
+  /**
+   * Runs once T3 launches the wrapper, before the saved state says on: the gateway signs everyone out there. While the
+   * switch was off a bot could read the session secret, and a gateway stopped right after the state went on would
+   * otherwise come back on with that secret.
+   */
+  beforeOn?: () => Promise<void>;
   /** Runs after the switch went on or off: the gateway brings every bot's Claude settings in line with it. */
   onChange?: () => Promise<void>;
   platform?: NodeJS.Platform;
@@ -249,6 +256,7 @@ export function createIsolation({
         await upsert(client, id, withBinaryPath(instance, wrappers[id].wrapper));
         done.push(id);
       }
+      await beforeOn?.();
       writeState({ enabled: true, previous, wrappers, error: null });
     } catch (error) {
       // Put back what was already pointed at the wrapper, so a half-done change never leaves T3 on a half-installed one.
@@ -300,7 +308,8 @@ export function createIsolation({
 
   // One change at a time: an "off" sent while "on" is still running would read the old state and leave T3 on the wrapper.
   let queue: Promise<unknown> = Promise.resolve();
-  const serial = (change: () => Promise<IsolationStatus>) => {
+  // The gateway's password change runs in it too (`exclusive`), so the switch never goes on as the password goes away.
+  const serial = <T,>(change: () => Promise<T>): Promise<T> => {
     const run = queue.then(change, change);
     queue = run.catch(() => {});
     return run;
@@ -326,7 +335,15 @@ export function createIsolation({
     return { ...(await status()), error: message };
   }
 
-  return { status, enable: () => serial(enable), disable: () => serial(disable), refresh };
+  return {
+    status,
+    enable: () => serial(enable),
+    /** Turns it on if `allowed`, asked in turn (after any change queued before) says so; `null` when it didn't. */
+    enableIf: (allowed: () => Promise<boolean>) => serial(async () => ((await allowed()) ? enable() : null)),
+    disable: () => serial(disable),
+    refresh,
+    exclusive: serial,
+  };
 }
 
 export type Isolation = ReturnType<typeof createIsolation>;
@@ -347,8 +364,8 @@ export function createIsolationRoutes({
   checkOrigin: (req: IncomingMessage) => boolean;
   passwordSet: () => Promise<boolean>;
   /**
-   * After the switch went on: signs everyone out and hands this browser a new session (its `set-cookie` header). While
-   * it was off a bot could read the session secret, and a session made with it must not outlive the switch.
+   * After the switch went on, which signed everyone out (`beforeOn`): this browser's new session, as its `set-cookie`
+   * header.
    */
   freshSession: (req: IncomingMessage) => Promise<Record<string, string | string[]>>;
 }) {
@@ -365,10 +382,10 @@ export function createIsolationRoutes({
       if (!body || typeof body !== "object" || typeof body.enabled !== "boolean") {
         return (send(res, 400, { error: "enabled must be true or false" }), true);
       }
-      if (body.enabled && !(await passwordSet())) {
+      // Asked in the switch's queue, so a password removed meanwhile is seen.
+      const result = await (body.enabled ? isolation.enableIf(passwordSet) : isolation.disable());
+      if (!result)
         return (send(res, 409, { ...(await state()), error: NEEDS_PASSWORD, code: "needs-password" }, noStore), true);
-      }
-      const result = await (body.enabled ? isolation.enable() : isolation.disable());
       if (result.error) return (send(res, 502, { ...result, passwordSet: await passwordSet() }, noStore), true);
       const session = body.enabled && result.enabled ? await freshSession(req) : {};
       return (send(res, 200, { ...result, passwordSet: await passwordSet() }, { ...noStore, ...session }), true);

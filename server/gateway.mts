@@ -1444,13 +1444,14 @@ const accessRoutes = createAccessRoutes({
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
-const isolation = createIsolation({ paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd });
+const isolation = createIsolation({
+  paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
+  beforeOn: async () => { await rotateSessionSecret(); dropUpgraded(); },
+});
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => {
-    await rotateSessionSecret();
-    dropUpgraded();
     return { "set-cookie": `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}` };
   },
 });
@@ -1871,8 +1872,13 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/access" && req.method === "GET") return send(res, 200, await accessStatus());
     if (p === "/api/access/password" && req.method === "PUT") {
       const { password } = await readBody(req, 4096);
-      if ((password ?? null) === null && isolationEnabled(dataRoot)) return send(res, 409, { error: PASSWORD_KEEPS_ISOLATION, code: "isolation-on" }); // fork: the password keeps bots out of the API
-      await remoteAccess.setPassword(password ?? null);
+      // fork: the password keeps bots out of the API; checked in the switch's queue, so it can't go on meanwhile
+      const kept = await isolation.exclusive(async () => {
+        if ((password ?? null) === null && isolationEnabled(dataRoot)) return false;
+        await remoteAccess.setPassword(password ?? null);
+        return true;
+      });
+      if (!kept) return send(res, 409, { error: PASSWORD_KEEPS_ISOLATION, code: "isolation-on" });
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSessionSecret();
       dropUpgraded();

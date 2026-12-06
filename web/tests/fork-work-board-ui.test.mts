@@ -1,0 +1,462 @@
+// fork: the Work board (delivery 7), driven the way a person does: the page mounted for real in happy-dom, the Work
+// overview's rows handed in, and T3 answered by the test. Columns, the range switch, paging, a card that opens its
+// target, the empty and loading states and the phone's tabs.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, mock, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { DONE_PAGE, type BoardKind, type RowFacts } from "../src/lib/fork/workBoard.ts";
+import type { WorkRow } from "../src/lib/workOverview.ts";
+
+// React act's browser fallback creates Node message ports in this bundled test; close them after the suite.
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://work-board.test", width: 1440, height: 900 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "HTMLInputElement",
+  "FormData",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-work-board-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-work-board") ? "\0fork-work-board" : undefined),
+      load: (id) =>
+        id === "\0fork-work-board"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { WorkBoardPage } from ${JSON.stringify(`${src}components/fork/WorkBoard.tsx`)};
+             export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-work-board", write: false },
+});
+const entry = entryChunk(bundle);
+const testDir = await mkdtemp(join(tmpdir(), "fork-work-board-"));
+const testEntry = join(testDir, "components.mjs");
+await writeFile(testEntry, entry.code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  WorkBoardPage,
+  WorkRows,
+  useApp,
+  t3,
+} = await import(pathToFileURL(testEntry).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(testDir, { recursive: true });
+});
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+// Noon: today has hours on both sides of it, whatever time the suite runs. The clock stands there, so ages are exact.
+const now = new Date().setHours(12, 0, 0, 0);
+const ago = (ms: number) => new Date(now - ms).toISOString();
+const botOf = (slug: string, name: string, color: string) => ({
+  slug,
+  name,
+  projectId: `p-${slug}`,
+  mainThreadId: `${slug}-main`,
+  color,
+  shape: "ball",
+  workspaceRoot: `/bots/${slug}`,
+});
+const atlas = botOf("atlas", "Atlas", "green");
+const dev = botOf("dev", "Dev", "blue");
+
+const facts = (kind: BoardKind, over: Partial<RowFacts> = {}): RowFacts => ({
+  kind,
+  model: null,
+  branch: null,
+  progress: null,
+  machine: null,
+  room: null,
+  startedAt: null,
+  error: null,
+  ...over,
+});
+const row = (id: string, title: string, over: Record<string, unknown>): WorkRow =>
+  ({ id, title, bot: atlas, inApp: true, ...over }) as WorkRow;
+const needs = (id: string, title: string, requestKind: "approval" | "question", bot = atlas, at = ago(2 * MIN)) =>
+  row(id, title, {
+    bot,
+    group: "needs",
+    status: "Needs you",
+    request: { kind: "inline", id: `req-${id}` },
+    requestKind,
+    at,
+    facts: facts("chat"),
+  });
+const working = (id: string, title: string, over: Partial<RowFacts> = {}, extra: Record<string, unknown> = {}) =>
+  row(id, title, {
+    group: "working",
+    status: "Working",
+    at: ago(41_000),
+    facts: facts(over.kind ?? "subagent", over),
+    ...extra,
+  });
+const done = (
+  id: string,
+  title: string,
+  status: "Completed" | "Failed",
+  at: string,
+  over: Partial<RowFacts> = {},
+  bot = atlas,
+) => row(id, title, { bot, group: "done", status, at, facts: facts(over.kind ?? "subagent", over) });
+
+/** The board of the design's frame: two things waiting, three moving, four finished. */
+const frame = (): WorkRow[] => [
+  needs("prod", "Production server", "approval"),
+  needs("login", "Login refactor", "question", dev, ago(HOUR)),
+  working("p95", "Measure p95 per route", { model: "GPT-5 mini", progress: "6 of ~10 routes" }),
+  working(
+    "tests",
+    "Run login test suite",
+    {
+      kind: "worktree",
+      branch: "feat/iron-session",
+      machine: { id: "mac", label: "mac-studio" },
+    },
+    { at: ago(192_000) },
+  ),
+  working(
+    "papers",
+    "Read 12 RAG eval papers",
+    {
+      kind: "delegated",
+      model: "Claude Sonnet",
+      progress: "Reading paper 7 of 12",
+    },
+    { at: ago(8 * MIN) },
+  ),
+  done("debian", "Upgrade Debian on server", "Completed", ago(3 * HOUR), {
+    kind: "room",
+    room: "#infra",
+    startedAt: ago(3 * HOUR + 17 * MIN),
+  }),
+  done("ci", "Fix flaky CI", "Completed", ago(4 * HOUR), { kind: "worktree", branch: "fix/ci" }, dev),
+  done("price", "Price watch: Dell S2722QC", "Completed", ago(5 * HOUR), { kind: "routine" }),
+  done("backup", "Check backups", "Failed", ago(6 * HOUR), { kind: "routine", error: "disk full" }, dev),
+];
+
+let root, selected;
+let host: HTMLElement;
+beforeEach(() => {
+  mock.timers.enable({ apis: ["Date"], now });
+  selected = [];
+  t3.call = async () => ({});
+  t3.dispatch = async (command) => {
+    selected.push(command);
+    return { sequence: 1 };
+  };
+  globalThis.fetch = async () => Response.json([]);
+  useApp.setState({
+    bots: { atlas, dev },
+    threads: {},
+    threadData: {},
+    selected: null,
+    selectedThreadId: null,
+    page: "work",
+    connection: "open",
+    machines: [],
+    toast: null,
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  mock.timers.reset();
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const render = (rows: WorkRow[], props: Record<string, unknown> = {}) =>
+  act(async () => {
+    root.render(h(WorkRows.Provider, { value: rows }, h(WorkBoardPage, props)));
+    await flush();
+  });
+const click = async (el: Element | null | undefined) => {
+  assert.ok(el, "the control exists");
+  await act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+  });
+};
+const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
+const byText = (text: string, scope: ParentNode = document) =>
+  buttons(scope).find((el) => el.textContent.trim() === text || el.textContent.trim().startsWith(`${text} `));
+const column = (name: string) => host.querySelector<HTMLElement>(`section[aria-labelledby="work-${name}"]`);
+const cards = (scope: ParentNode) => [...scope.querySelectorAll<HTMLElement>("[data-board-card]")];
+const ids = (scope: ParentNode) => cards(scope).map((card) => card.dataset.boardCard);
+const heading = (name: string) => column(name)?.querySelector("h2")?.textContent;
+const tabEls = () => [...host.querySelectorAll('[role="tab"]')];
+const card = (id: string) => host.querySelector<HTMLElement>(`[data-board-card="${id}"]`);
+
+test("the board has three columns, each with its dot, name and count, and the cards of what the bots opened", async () => {
+  await render(frame());
+  assert.deepEqual([heading("needs"), heading("working"), heading("done")], ["Needs you2", "Working3", "Done4"]);
+  assert.deepEqual(ids(column("needs")), ["prod", "login"], "newest first");
+  assert.deepEqual(ids(column("working")), ["p95", "tests", "papers"]);
+  assert.deepEqual(ids(column("done")), ["debian", "ci", "price", "backup"]);
+  assert.match(host.textContent, /What your bots opened: subagents, delegated threads and worktrees/);
+
+  const prod = card("prod");
+  assert.ok(prod.className.includes("border-warn"), "a card that needs you has the amber border");
+  assert.match(prod.textContent, /Wants your approval/);
+  assert.match(prod.textContent, /Atlas· Production server/, "the bot, then where it was asked");
+  assert.match(prod.textContent, /Approval/);
+  assert.match(prod.textContent, /2 min/);
+  assert.match(card("login").textContent, /Question/);
+});
+
+test("a working card shows only the progress its item reported: its words and a bar from a count", async () => {
+  await render(frame());
+  const p95 = card("p95");
+  assert.match(p95.textContent, /Atlas· Subagent · GPT-5 mini/);
+  assert.match(p95.textContent, /6 of ~10 routes/);
+  assert.match(p95.textContent, /41 s/);
+  const bar = p95.querySelector('[role="progressbar"]');
+  assert.equal(bar.getAttribute("aria-valuenow"), "60");
+  assert.match(bar.firstElementChild.getAttribute("style"), /width:\s*60%/);
+
+  const papers = card("papers");
+  assert.match(papers.textContent, /Reading paper 7 of 12/);
+  assert.equal(papers.querySelector('[role="progressbar"]').getAttribute("aria-valuenow"), "58");
+});
+
+test("an item with no progress shows its live status, shimmering, with no bar and no invented count", async () => {
+  await render(frame());
+  const tests = card("tests");
+  assert.match(tests.textContent, /Dev|Atlas/);
+  assert.match(tests.textContent, /Worktree · feat\/iron-session/);
+  assert.equal(tests.querySelector('[role="progressbar"]'), null);
+  assert.doesNotMatch(tests.textContent, /\bof\b/);
+  assert.ok(tests.querySelector(".shimmer"), "the status line shimmers like the fork's other live text");
+  assert.match(tests.textContent, /Working…/);
+  assert.match(tests.textContent, /mac-studio/, "a machine chip when it runs elsewhere");
+  assert.doesNotMatch(card("p95").textContent, /mac-studio/);
+});
+
+test("a machine that went away keeps its card: a badge says why and the clock stops", async () => {
+  useApp.setState({
+    machines: [
+      {
+        environmentId: "mac",
+        label: "mac-studio",
+        local: false,
+        status: "asleep",
+        lastSeenAt: ago(12 * MIN),
+        route: "direct",
+      },
+    ],
+  });
+  await render(frame());
+  const tests = card("tests");
+  assert.match(tests.textContent, /mac-studio offline/);
+  assert.match(tests.textContent, /Last seen 12 min ago on mac-studio/);
+  assert.equal(tests.querySelector(".shimmer"), null, "frozen work doesn't shimmer");
+});
+
+test("finished cards say where they ran and when; a failed one is red and says why", async () => {
+  await render(frame());
+  assert.match(card("debian").textContent, /Atlas· #infra · 17 min/);
+  assert.match(card("price").textContent, /Routine/);
+  assert.ok(card("debian").querySelector("time"), "when it finished");
+  const failed = card("backup");
+  assert.ok(failed.className.includes("border-danger"));
+  assert.match(failed.textContent, /Dev· Routine failed · disk full/);
+  assert.match(failed.textContent, /Open to see why/);
+  assert.ok(!card("ci").className.includes("border-danger"));
+});
+
+test("a card opens where the work lives: its thread in the app, or T3 Code when it only exists on another machine", async () => {
+  await render([...frame(), working("far", "Far away", { kind: "delegated" }, { inApp: false })]);
+  const link = card("p95");
+  assert.equal(link.tagName, "A");
+  assert.match(link.getAttribute("href"), /^\?bot=atlas&thread=p95$/);
+  await click(link);
+  assert.equal(useApp.getState().selected, "atlas");
+  assert.equal(useApp.getState().selectedThreadId, "p95");
+  assert.equal(useApp.getState().page, null, "the page makes room for the thread");
+
+  useApp.setState({ selected: null, selectedThreadId: null, page: "work" });
+  const far = card("far");
+  assert.equal(far.getAttribute("target"), "_blank");
+  assert.match(far.getAttribute("href"), /^\/api\/thread-link\?environmentId=.*&threadId=far$/);
+  assert.equal(useApp.getState().selectedThreadId, null);
+});
+
+test("the range switch bounds Done by when it finished, and what is live stays", async () => {
+  const rows = [
+    ...frame().filter((r) => r.group !== "done"),
+    done("minutes", "Just finished", "Completed", ago(5 * MIN)),
+    done("yesterday", "Yesterday's", "Completed", ago(DAY + HOUR)),
+    done("last-week", "Last week's", "Completed", ago(5 * DAY)),
+    done("last-month", "Last month's", "Completed", ago(20 * DAY)),
+    done("ancient", "Too old", "Completed", ago(45 * DAY)),
+  ];
+  await render(rows);
+  const range = host.querySelector('[role="group"][aria-label="Time range"]');
+  assert.deepEqual(
+    buttons(range).map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+    [
+      ["Today", "true"],
+      ["7 days", "false"],
+      ["30 days", "false"],
+    ],
+  );
+  assert.deepEqual(ids(column("done")), ["minutes"]);
+  await click(byText("7 days", range));
+  assert.deepEqual(ids(column("done")), ["minutes", "yesterday", "last-week"]);
+  assert.equal(heading("done"), "Done3");
+  await click(byText("30 days", range));
+  assert.deepEqual(ids(column("done")), ["minutes", "yesterday", "last-week", "last-month"]);
+  assert.deepEqual([ids(column("needs")).length, ids(column("working")).length], [2, 3], "the live columns don't move");
+});
+
+test("Done shows a page and 'Show N more' brings the next, inside the chosen range", async () => {
+  const many = Array.from({ length: DONE_PAGE + 4 }, (_, index) =>
+    done(`d${index}`, `Done ${index}`, "Completed", ago((index + 1) * MIN)),
+  );
+  const older = done("older", "From last week", "Completed", ago(3 * DAY));
+  await render([...many, older]);
+  assert.equal(cards(column("done")).length, DONE_PAGE);
+  assert.equal(heading("done"), `Done${DONE_PAGE + 4}`, "the count is the range's, not the page's");
+  const more = byText("Show 4 more", column("done"));
+  assert.equal(more.textContent, "Show 4 more from today");
+  await click(more);
+  assert.equal(cards(column("done")).length, DONE_PAGE + 4);
+  assert.equal(byText("Show", column("done")), undefined, "nothing left to page");
+
+  const range = host.querySelector('[role="group"][aria-label="Time range"]');
+  await click(byText("7 days", range));
+  assert.equal(cards(column("done")).length, DONE_PAGE, "a new range starts at its first page");
+  assert.equal(byText("Show 5 more", column("done")).textContent, "Show 5 more from the last 7 days");
+});
+
+test("an empty column says so, and an empty board says nothing is running", async () => {
+  await render([done("only", "Only this", "Completed", ago(HOUR))]);
+  assert.match(column("needs").textContent, /Nothing is waiting on you\./);
+  assert.match(column("working").textContent, /Nothing is running\./);
+  assert.deepEqual(ids(column("done")), ["only"]);
+
+  await render([]);
+  const empty = host.querySelector('[role="status"]');
+  assert.match(empty.textContent, /Nothing running/);
+  assert.match(empty.textContent, /When a bot starts a subagent, delegates or opens a worktree, it shows up here\./);
+  assert.equal(column("needs"), null);
+});
+
+test("while T3 hasn't answered the board shows placeholders in the cards' layout, not an empty board", async () => {
+  useApp.setState({ connection: "connecting" });
+  await render([]);
+  assert.ok(host.querySelector('[role="status"][aria-label="Loading work"]'));
+  assert.doesNotMatch(host.textContent, /Nothing running/);
+  assert.equal(host.querySelectorAll("section[aria-label]").length, 3, "one placeholder column each");
+});
+
+test("a failure that stops a bot's own conversation waits in Needs you; a routine's failure is a red card in Done", async () => {
+  const stopped = row("chat", "Backups", {
+    group: "done",
+    status: "Failed",
+    at: ago(HOUR),
+    facts: facts("chat"),
+  });
+  await render([
+    stopped,
+    done("routine", "Weekly check", "Failed", ago(2 * HOUR), { kind: "routine", error: "disk full" }),
+  ]);
+  assert.deepEqual(ids(column("needs")), ["chat"]);
+  assert.match(card("chat").textContent, /Failed/);
+  assert.match(card("chat").textContent, /Run failed/);
+  assert.deepEqual(ids(column("done")), ["routine"]);
+});
+
+test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {
+  let back = 0;
+  await render(frame(), { onBack: () => (back += 1) });
+  const tabs = [...host.querySelectorAll('[role="tab"]')];
+  assert.deepEqual(
+    tabs.map((tab) => tab.textContent),
+    ["Needs you 2", "Working 3", "Done 4"],
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.getAttribute("aria-selected")),
+    ["true", "false", "false"],
+  );
+  assert.deepEqual(ids(host), ["prod", "login"]);
+  assert.equal(host.querySelector('[role="group"][aria-label="Time range"]'), null, "the range belongs to Done");
+
+  await click(tabs[1]);
+  assert.deepEqual(ids(host), ["p95", "tests", "papers"]);
+  await click(tabs[2]);
+  assert.deepEqual(ids(host), ["debian", "ci", "price", "backup"]);
+  const range = host.querySelector('[role="group"][aria-label="Time range"]');
+  assert.ok(range, "Done carries the range switch on a phone");
+  await click(host.querySelector('button[aria-label="Back"]'));
+  assert.equal(back, 1);
+});
+
+test("on a phone with nothing waiting the board opens on Working, and a tab the person picked stays", async () => {
+  const rows = frame().filter((r) => r.group !== "needs");
+  await render(rows, { onBack: () => {} });
+  assert.equal(tabEls().find((tab) => tab.getAttribute("aria-selected") === "true").textContent, "Working 3");
+  await click(tabEls()[2]);
+  await render([needs("late", "Late ask", "approval"), ...rows], { onBack: () => {} });
+  assert.equal(
+    tabEls().find((tab) => tab.getAttribute("aria-selected") === "true").textContent,
+    "Done 4",
+    "a new ask doesn't pull the person away",
+  );
+  assert.equal(tabEls()[0].textContent, "Needs you 1");
+});

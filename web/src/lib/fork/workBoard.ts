@@ -207,6 +207,12 @@ export function ageText(at: string, now: number) {
   return `${Math.floor(ms / DAY)} d`;
 }
 
+/** "Last seen 12 min ago on mac-studio". */
+export function lastSeenText(at: string, label: string, now: number) {
+  const age = ageText(at, now);
+  return age === "just now" ? `Last seen just now on ${label}` : `Last seen ${age} ago on ${label}`;
+}
+
 /** A running clock: "41 s", "3m 12s", "1h 4m". */
 export function elapsedText(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));

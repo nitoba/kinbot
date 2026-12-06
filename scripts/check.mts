@@ -13,20 +13,22 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // No single test takes more than a few seconds, so one that runs for 2 minutes is hung: fail it.
-const TEST_TIMEOUT = '--test-timeout=120000';
+const TEST_TIMEOUT_MS = 120000; // fork
+const TEST_TIMEOUT = `--test-timeout=${TEST_TIMEOUT_MS}`;
 const run = (command: string, args: string[], cwd = root) => {
   // fork: Bun runs the package scripts; it ships a real executable on every platform, so no shim.
   const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' });
   if (status !== 0) process.exit(status ?? 1);
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
-//   node scripts/check.mts [web-tests[:<index>/<total>] | fixture | rest]
+//   node scripts/check.mts [web-tests[:<index>/<total>] | fixture | rest | bun]
+// fork: `bun` is the server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3). It is not part of `all` yet.
 const [part = 'all', shard] = (process.argv[2] ?? 'all').split(':');
-if (!['all', 'web-tests', 'fixture', 'rest'].includes(part) || (shard && !/^\d+\/\d+$/.test(shard))) {
-  console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], fixture or rest.`);
+if (!['all', 'web-tests', 'fixture', 'rest', 'bun'].includes(part) || (shard && !/^\d+\/\d+$/.test(shard))) {
+  console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], fixture, rest or bun.`);
   process.exit(2);
 }
-const runs = (name: string) => part === 'all' || part === name;
+const runs = (name: string) => (part === 'all' && name !== 'bun') || part === name; // fork: `bun` only when asked for
 
 if (runs('web-tests')) {
   const files = readdirSync(path.join(root, 'web', 'tests')).filter((name) => name.endsWith('.test.mts')).map((name) => `tests/${name}`);
@@ -44,6 +46,14 @@ if (runs('rest')) {
   run('bun', ['check', '--no-script', '-p', 'telemetry/tsconfig.json', '--no-pretty']);
   run('node', ['--test', TEST_TIMEOUT, 'telemetry/test/worker.test.ts']);
   run('node', ['--test', TEST_TIMEOUT, 'scripts/verify-assets.test.mts', 'scripts/release-notes.test.mts']);
+}
+// fork: the same tests under Bun. `bun test` stops a test at 5 s unless told otherwise, and a few take most of that on
+// Bun (the profile CLI test runs 4.8 s alone), so it gets the limit Node's run has. The fixture's permission proof is
+// skipped there until slice 4 gives Bun an OS sandbox.
+if (runs('bun')) {
+  const bunTest = ['test', `--timeout=${TEST_TIMEOUT_MS}`];
+  run('bun', [...bunTest, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts')).map((name) => `./${name}`)], path.join(root, 'server'));
+  run('bun', [...bunTest, './scripts/fixture.test.mts']);
 }
 // fork: Kinbot's own code is linted and formatted; Threebot's files keep their style.
 if (runs('rest')) {

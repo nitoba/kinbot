@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env server/gateway.mjs",
     "dev": "bun run --cwd web dev",
     "check": "node scripts/check.mts",
+    "check:bun": "node scripts/check.mts bun",
     "lint": "bun tools/fork-quality.mts lint",
     "fmt": "bun tools/fork-quality.mts fmt",
     "fmt:check": "bun tools/fork-quality.mts fmt:check",

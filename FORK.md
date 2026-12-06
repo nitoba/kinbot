@@ -16,6 +16,7 @@ Bun manages everything: installs, scripts, type checks, lint, format, CI, the in
 ```sh
 bun run setup       # install web, server and tools dependencies, build the web app
 bun run check       # the full gate: tests, type checks, lint, format
+bun run check:bun   # the server and fixture tests again under `bun test` (not part of check yet)
 bun run dev         # web app on :5180, proxies to a gateway on :3780
 bun run lint        # oxlint on Kinbot's own code
 bun run fmt         # bun fmt on Kinbot's own code (fmt:check in CI)

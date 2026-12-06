@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { currentRuntime, requestedRuntime, runtimeArgs, stableRuntime } from "./fork-runtime.mts";
+import { currentRuntime, requestedRuntime, runtimeArgs, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 
 const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
@@ -237,6 +237,23 @@ test("a path with spaces is quoted for bun the same way as for node", () => {
   );
 });
 
+test("an installed service file says which runtime it runs, so a reinstall without --runtime keeps it", () => {
+  const where = "/home/me/My Home/.threebot";
+  for (const [runtime, bin] of [
+    ["bun", bun],
+    ["node", "/home/me/.bun/bin/node"],
+    ["node", "/usr/bin/node"],
+    ["bun", "C:\\Users\\Me\\.bun\\bin\\bun.exe"],
+    ["node", "C:\\Program Files\\nodejs\\node.exe"],
+  ] as const) {
+    const spec = serviceSpec({ runtime, bin, cli: path.join(where, "cli.mjs"), home: where, pathEnv });
+    for (const text of [systemdUnit(spec), launchdPlist(spec), windowsRunnerScript(spec)]) {
+      assert.equal(runtimeInServiceFile(text), runtime, `${bin} in ${text.slice(0, 40)}`);
+    }
+  }
+  assert.equal(runtimeInServiceFile("[Unit]\nDescription=x\n"), undefined);
+});
+
 test("`service install --runtime node` writes Node again over a Bun unit", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "kb-way-back-"));
   const config = process.env.XDG_CONFIG_HOME;
@@ -294,6 +311,7 @@ test("an unknown runtime is refused by the CLI, and nothing is written", async (
     [["service", "install", "--no-runtime"], {}, /--runtime needs a value/],
     [["service", "install"], { KINBOT_RUNTIME: "deno" }, /Unknown runtime "deno" in KINBOT_RUNTIME/],
     [["up", "--runtime", "deno", "--port", "3999"], {}, /Unknown runtime "deno"/],
+    [["up", "--no-service", "--runtime", "deno", "--port", "3999"], {}, /Unknown runtime "deno"/],
   ] as const) {
     const result = await kinbot([...args], { ...extra });
     assert.equal(result.code, 1, args.join(" "));

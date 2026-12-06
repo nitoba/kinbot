@@ -35,6 +35,23 @@ function parseRuntime(value: string, source: string): RuntimeName {
   throw new Error(`Unknown runtime "${value}" in ${source}. Use ${RUNTIMES.join(" or ")}.`);
 }
 
+/**
+ * The runtime an installed service file runs (systemd unit, launchd plist or Windows .cmd), or undefined when the
+ * text names neither. Only the executable counts: a path like `~/.bun/bin/node` is Node.
+ */
+export function runtimeInServiceFile(text: string): RuntimeName | undefined {
+  const exec =
+    /^ExecStart=("(?:[^"\\]|\\.)*"|\S+)/m.exec(text)?.[1] ??
+    /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(text)?.[1] ??
+    /^"([^"]+)"[^\r\n]* serve >> /m.exec(text)?.[1];
+  if (!exec) return undefined;
+  const name = path
+    .basename(exec.replace(/^"|"$/g, "").replace(/\\/g, "/"))
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  return isRuntime(name) ? name : undefined;
+}
+
 /** The runtime this process runs on. */
 export const currentRuntime = (versions: Record<string, string | undefined> = process.versions): RuntimeName =>
   versions.bun ? "bun" : "node";

@@ -8,13 +8,13 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { activate, compareVersions, currentVersion, findRelease, homeDir, installRelease, installedRuntime, prune, rollback, run, runtimePaths, updateLogger } from "./release.mts";
-import { installService, restartService, serviceInstalled, serviceSpec, serviceSupported, uninstallService } from "./service.mts";
+import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { currentRuntime, requestedRuntime, RUNTIME_ENV, stableRuntime } from "./fork-runtime.mts"; // fork
+import { currentRuntime, DEFAULT_RUNTIME, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -113,8 +113,14 @@ function serviceCli() {
 const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() }); // fork: only looks the service up, so it never needs a runtime other than the one running
 /** The runtime asked for by --runtime, then KINBOT_RUNTIME; undefined when neither is. Refuses an unknown or empty one. */ // fork
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
-/** The spec to write: Node unless a runtime is asked for. */ // fork
-const installSpec = () => serviceSpec({ cli: serviceCli(), home, runtime: askedRuntime() }); // fork
+/** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork
+function installedServiceRuntime() { // fork
+  const current = spec();
+  const file = process.platform === "win32" ? windowsRunnerPath(current) : serviceFile(current);
+  try { return file ? runtimeInServiceFile(readFileSync(file, "utf8")) : undefined; } catch { return undefined; }
+}
+/** The spec to write: the runtime asked for, else the installed service's, else Node. */ // fork
+const installSpec = () => serviceSpec({ cli: serviceCli(), home, runtime: askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME }); // fork
 
 /** The fields of the gateway's /api/health answer this file reads. */
 type Health = { ok?: boolean; version?: string };
@@ -173,7 +179,8 @@ async function confirm(question: string, yes?: string | boolean) {
 // ---------- commands ----------
 
 async function up(flags: Flags) {
-  const service = flags.service === false ? null : installSpec(); // fork: a bad --runtime stops here, before anything is written
+  askedRuntime(); // fork: a bad --runtime stops here, before anything is written, even with --no-service
+  const service = flags.service === false ? null : installSpec(); // fork
   await fs.mkdir(home, { recursive: true });
   const port = Number(flags.port || settings().PORT || 3780);
   const t3Url = String(flags["t3-url"] || settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");

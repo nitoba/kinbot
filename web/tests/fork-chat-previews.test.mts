@@ -116,7 +116,7 @@ test("a chat the gateway left out is asked again next time, unless it has nothin
   const asked: string[][] = [];
   // The gateway answers only "quick": "slow" timed out, "blank" has no messages.
   const fetch = async (stamps: Stamps) => {
-    asked.push(Object.keys(stamps).sort());
+    asked.push(Object.keys(stamps).toSorted());
     return stamps.quick ? { quick: { kind: "text", role: "assistant", text: "ok", at: null } } : {};
   };
   await refreshChatPreviews(fetch);

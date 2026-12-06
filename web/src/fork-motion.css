@@ -187,3 +187,89 @@
     flex: none;
   }
 }
+
+/* ---- 7. Overlays: dialogs, sheets, the ⌘K palette, menus, popovers, the hover card and toasts. ----
+ * In: a quick fade with a small scale and rise, 180 ms (`.pop-in` is the class they already carry, so every Threebot
+ * overlay gets it without a markup edit). Out: about two thirds as long, 120 ms, and a phone sheet slides away over
+ * 180 ms. Leaving needs the node to outlive React's removal of it; that is one observer, lib/fork/overlayExit.ts,
+ * which turns the removed overlay into a ghost with `.kin-exit`. Only transform and opacity move.
+ * Reduced motion: none of it runs. The ghost is never made, and the entrance is dropped. */
+@keyframes kin-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+}
+@keyframes kin-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kin-peek-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+@keyframes kin-exit-pop {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes kin-exit-fade {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes kin-exit-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pop-in {
+    animation: kin-pop-in var(--motion-in) var(--ease-kin);
+  }
+  .bot-modal-backdrop {
+    animation: kin-fade-in var(--motion-in) ease-out;
+  }
+  .kin-peek {
+    animation: kin-peek-in var(--motion-in) var(--ease-kin);
+  }
+
+  /* A ghost: the overlay as it was, fading out where it stood. `!important` because Threebot's own animation rules
+   * (a sheet rising, `.pop-in`) are more specific and would replay their entrance on the node. */
+  .kin-exit {
+    pointer-events: none;
+    animation: kin-exit-pop var(--motion-out) ease-in forwards !important;
+  }
+  .kin-exit[data-exiting="backdrop"] {
+    animation-name: kin-exit-fade !important;
+  }
+  .kin-exit * {
+    animation: none !important;
+  }
+  .kin-exit[data-exiting="backdrop"] > [data-bot-modal],
+  .kin-exit[data-exiting="backdrop"] > .kin-sheet {
+    animation: kin-exit-pop var(--motion-out) ease-in forwards !important;
+  }
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+    .kin-exit[data-exiting="backdrop"] {
+      animation-duration: var(--motion-panel-out) !important;
+    }
+    .kin-exit[data-exiting="backdrop"] > .kin-modal-sheet,
+    .kin-exit[data-exiting="backdrop"] > .kin-sheet {
+      animation: kin-exit-down var(--motion-panel-out) ease-in forwards !important;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-in,
+  .bot-modal-backdrop,
+  .kin-peek {
+    animation: none;
+  }
+}

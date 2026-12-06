@@ -8,10 +8,16 @@ type Motion = { className?: string; style: Record<string, string>; onAnimationEn
 const env = await forkEnv<{
   useSidebarMotion: (compact: boolean, enabled: boolean, width: number) => Motion;
   Pill: unknown;
+  Modal: unknown;
+  Menu: unknown;
+  installOverlayExit: (win: unknown) => () => void;
+  modalPanels: () => Element[];
+  GHOST_MS: number;
 }>(
   "motion",
   (path) => `export { useSidebarMotion } from ${path("lib/fork/sidebarMotion.ts")};
-             export { Pill } from ${path("components/ui.tsx")};`,
+             export { installOverlayExit, modalPanels, GHOST_MS } from ${path("lib/fork/overlayExit.ts")};
+             export { Pill, Modal, Menu } from ${path("components/ui.tsx")};`,
 );
 const { h, mod } = env;
 after(() => env.close());
@@ -56,4 +62,94 @@ test("a sidebar that is a full-screen list has no rail motion", async () => {
   await env.mount(h(Rail, { compact: true, enabled: false }));
   await env.render(h(Rail, { compact: false, enabled: false }));
   assert.ok(!rail().className);
+});
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const ghosts = () => [...document.querySelectorAll<HTMLElement>(".kin-exit")];
+
+test("a closed dialog leaves as an inert ghost that fades, is not a dialog any more, and then goes", async () => {
+  const stop = mod.installOverlayExit(env.window);
+  try {
+    await env.mount(h(mod.Modal, { title: "Rename", onClose() {} }, h("button", null, "Save")));
+    assert.equal(mod.modalPanels().length, 1);
+    await env.render(null);
+    await wait(20);
+    const [ghost] = ghosts();
+    assert.ok(ghost, "the backdrop stays for its exit");
+    assert.equal(ghost.parentElement, document.body);
+    assert.equal(ghost.dataset.exiting, "backdrop");
+    assert.ok(
+      ghost.hasAttribute("inert") && ghost.getAttribute("aria-hidden") === "true",
+      "not reachable while it fades",
+    );
+    assert.ok(
+      ghost.querySelector("[data-bot-modal]"),
+      "it keeps the shell's classes and attributes, so it looks the same",
+    );
+    assert.equal(mod.modalPanels().length, 0, "a ghost is not an open dialog");
+    await wait(mod.GHOST_MS + 40);
+    assert.equal(ghosts().length, 0, "it is gone once the exit is over");
+  } finally {
+    stop();
+  }
+});
+
+test("a dialog that opens while another fades out is the top dialog and takes the focus", async () => {
+  const stop = mod.installOverlayExit(env.window);
+  try {
+    await env.mount(h(mod.Modal, { title: "First", onClose() {} }, h("button", null, "One")));
+    await env.render(null);
+    await wait(20);
+    assert.equal(ghosts().length, 1);
+    await env.render(h(mod.Modal, { title: "Second", onClose() {} }, h("button", { id: "second" }, "Two")));
+    const open = mod.modalPanels();
+    assert.equal(open.length, 1);
+    assert.ok(open[0].contains(document.activeElement), "the focus moved into the new dialog, not nowhere");
+  } finally {
+    stop();
+  }
+});
+
+test("a menu leaves the same way, and reduced motion skips the ghost", async () => {
+  const stop = mod.installOverlayExit(env.window);
+  try {
+    const menu = h(mod.Menu, { items: [{ label: "Rename" }], onClose() {}, x: 10, y: 10 });
+    await env.mount(menu);
+    await env.render(null);
+    await wait(20);
+    assert.equal(ghosts()[0]?.dataset.exiting, "popover");
+    document.body.replaceChildren();
+
+    const original = env.window.matchMedia;
+    env.window.matchMedia = (() => ({ matches: true })) as unknown as typeof env.window.matchMedia;
+    await env.mount(menu);
+    await env.render(null);
+    await wait(20);
+    assert.equal(ghosts().length, 0, "reduced motion: it leaves at once");
+    env.window.matchMedia = original;
+  } finally {
+    stop();
+  }
+});
+
+test("Pill: loading keeps it a busy, quiet button that ignores clicks, and a disabled one has no hover", async () => {
+  let clicks = 0;
+  const pill = (props: Record<string, unknown>) =>
+    h(mod.Pill, { onClick: () => clicks++, ...props }, props.loading ? "Saving…" : "Save");
+  await env.mount(pill({}));
+  const button = () => document.querySelector("button")!;
+  assert.ok(button().className.includes("hover:opacity-90"), "an idle primary pill hovers");
+  await env.click(button());
+  assert.equal(clicks, 1);
+
+  await env.render(pill({ loading: true }));
+  assert.equal(button().getAttribute("aria-busy"), "true");
+  assert.ok(!button().className.includes("hover:"), "no hover while it loads");
+  await env.click(button());
+  assert.equal(clicks, 1, "a click while loading does nothing");
+
+  await env.render(pill({ disabled: true }));
+  assert.ok(button().disabled);
+  assert.ok(!button().className.includes("hover:"), "no hover while disabled");
+  assert.ok(!button().hasAttribute("aria-busy"));
 });

@@ -133,3 +133,39 @@ test("the sidebar's keyframes only run when motion is allowed", () => {
   assert.ok(!stripped.slice(open, at).includes("@media (prefers-reduced-motion: reduce)"), "...and in no other block");
   assert.doesNotMatch(fork, /kin-sidebar-reveal|kin-sidebar-enter/, "the old clip-path reveal is gone from fork.css");
 });
+
+test("overlays arrive in ~180 ms with a small scale and rise, leave in two thirds of that, and reduced motion drops both", () => {
+  const tokens = (name: string) => Number(new RegExp(`--${name}: (\\d+)ms`).exec(motion)?.[1]);
+  assert.ok(tokens("motion-in") >= 160 && tokens("motion-in") <= 200, "in: 160-200 ms");
+  assert.ok(tokens("motion-out") <= (tokens("motion-in") * 2) / 3 + 1, "out: about two thirds of in");
+  assert.match(
+    motion,
+    /@keyframes kin-pop-in \{\s*from \{\s*opacity: 0;\s*transform: scale\(0\.97\) translateY\(4px\);/,
+  );
+  // Every dialog, menu and popover already carries `pop-in`; the backdrop and the hover card get their own fade.
+  assert.match(rule(motion, /^\.pop-in$/), /animation: kin-pop-in var\(--motion-in\) var\(--ease-kin\)/);
+  assert.match(rule(motion, /^\.bot-modal-backdrop$/), /animation: kin-fade-in var\(--motion-in\)/);
+  assert.match(rule(motion, /^\.kin-peek$/), /animation: kin-peek-in var\(--motion-in\)/);
+  assert.match(rule(motion, /^\.kin-exit$/), /animation: kin-exit-pop var\(--motion-out\) ease-in forwards !important/);
+  assert.match(rule(motion, /^\.kin-exit \*$/), /animation: none !important/, "a ghost never replays an entrance");
+  assert.match(
+    motion,
+    /@keyframes kin-exit-down \{\s*to \{\s*transform: translateY\(100%\)/,
+    "a phone sheet slides away",
+  );
+  for (const name of ["kin-pop-in", "kin-peek-in", "kin-exit-pop"]) {
+    const body = new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(motion)?.[1] ?? "";
+    assert.doesNotMatch(body, /\b(width|height|top|left|margin)\b/, `${name} only moves transform and opacity`);
+  }
+  const reduced =
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.pop-in,\s*\.bot-modal-backdrop,\s*\.kin-peek \{\s*animation: none;/;
+  assert.match(motion, reduced);
+  assert.doesNotMatch(fork, /@keyframes kin-peek-in/, "the hover card's keyframe lives in one place");
+});
+
+test("the observer that makes overlay ghosts is installed once, in main, and the shared Modal asks it who is on top", () => {
+  assert.match(read("main.tsx"), /installOverlayExit\(\); \/\/ fork/);
+  assert.match(read("components/ui.tsx"), /modalPanels\(\)\.at\(-1\) === panel\.current/);
+  assert.doesNotMatch(read("components/ui.tsx"), /querySelectorAll\("\[data-bot-modal\]"\)/);
+  assert.match(read("components/ImageViewer.tsx"), /modalPanels\(\)\.at\(-1\) === panel\.current/);
+});

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import "../mobile-settings.css";
 import { modalShape } from "../lib/fork/modalShape"; // fork: a phone shows most modals as a bottom sheet
+import { modalPanels } from "../lib/fork/overlayExit"; // fork: a dialog fading out is not the top dialog
 
 export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return (
@@ -97,9 +98,9 @@ export function Modal({ onClose, onBack, children, className, title, label = "Di
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
-    if (Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus();
+    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (Array.from(document.querySelectorAll("[data-bot-modal]")).at(-1) !== panel.current) return;
+      if (modalPanels().at(-1) !== panel.current) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close.current(); }
       if (e.key !== "Tab") return;
       const list = elements();

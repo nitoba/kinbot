@@ -10,6 +10,8 @@
 #   THREEBOT_HOME              data and installs (default: ~/.threebot)
 #   THREEBOT_INSTALL_BIN_DIR   where the `threebot` command goes (default: ~/.local/bin)
 #   THREEBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
+#   KINBOT_RUNTIME             node (default) or bun: what runs Kinbot. Or pass it to the script:
+#                              curl -fsSL <this file's url> | sh -s -- --runtime bun
 set -eu
 
 REPO="nitoba/kinbot"
@@ -31,10 +33,32 @@ sha256() {
   else die "needs sha256sum or shasum"; fi
 }
 
+# fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install left in the
+# wrapper (so running this again keeps it), else node (docs/design/BUN.md, slice 5).
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+RUNTIME=""; RUNTIME_SOURCE=""
+if [ -n "$(trim "${KINBOT_RUNTIME:-}")" ]; then RUNTIME="$KINBOT_RUNTIME"; RUNTIME_SOURCE="KINBOT_RUNTIME"; fi
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --runtime=*) RUNTIME="${1#--runtime=}"; RUNTIME_SOURCE="--runtime"; shift ;;
+    --runtime) [ $# -ge 2 ] || die "--runtime needs a value: node or bun"; RUNTIME="$2"; RUNTIME_SOURCE="--runtime"; shift 2 ;;
+    *) die "Unknown argument \"$1\"" ;;
+  esac
+done
+if [ -n "$RUNTIME_SOURCE" ]; then
+  RUNTIME_NAME="$(trim "$RUNTIME" | tr 'A-Z' 'a-z')"
+  case "$RUNTIME_NAME" in node|bun) ;; *) die "Unknown runtime \"$RUNTIME\" in $RUNTIME_SOURCE. Use node or bun." ;; esac
+elif grep -qF 'KINBOT_RUNTIME:-bun}' "$BIN_DIR/kinbot" 2>/dev/null; then RUNTIME_NAME=bun
+else RUNTIME_NAME=node; fi
+
 # Threebot runs on Node next to T3 Code; Bun installs its dependencies.
-command -v node >/dev/null 2>&1 || die "Node.js 22.18 or newer is required: https://nodejs.org"
+# fork: with Bun as the runtime, Node isn't needed at all, and Bun has to be one Kinbot was measured on.
+[ "$RUNTIME_NAME" != bun ] || command -v bun >/dev/null 2>&1 || die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh"
+[ "$RUNTIME_NAME" != bun ] || bun -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' \
+  || die "Bun 1.4.4 or newer is required to run Kinbot; this is $(bun --version)"
+[ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Node.js 22.18 or newer is required: https://nodejs.org"
 command -v bun >/dev/null 2>&1 || die "Bun is required to install the server dependencies: https://bun.sh"
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
+[ "$RUNTIME_NAME" = bun ] || node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
   || die "Node.js 22.18 or newer is required; this is $(node --version)"
 command -v tar >/dev/null 2>&1 || die "needs tar"
 
@@ -78,14 +102,26 @@ fi
 ln -sfn "$TARGET" "$RUNTIME/current"
 
 mkdir -p "$BIN_DIR"
-NODE="$(command -v node)"
+# fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
+if [ "$RUNTIME_NAME" = bun ]; then BUN="$(command -v bun)"; else NODE="$(command -v node)"; fi
 # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
 for CMD in kinbot threebot; do
+if [ "$RUNTIME_NAME" = bun ]; then
+# fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did)
+# and KINBOT_RUNTIME, so `kinbot up`, `kinbot service install` and `kinbot bridge install` pick Bun too, unless the
+# shell sets it.
+cat > "$BIN_DIR/$CMD" <<EOF
+#!/bin/sh
+# Written by the Kinbot installer: runs the installed version.
+THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" KINBOT_RUNTIME="\${KINBOT_RUNTIME:-bun}" exec "$BUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
+EOF
+else
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
 # Written by the Kinbot installer: runs the installed version.
 THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$NODE" "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
+fi
 chmod 755 "$BIN_DIR/$CMD"
 done
 

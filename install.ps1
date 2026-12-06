@@ -10,11 +10,30 @@ $BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL 
 function Say($msg) { Write-Host $msg }
 function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
 
+# fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "bun"; irm <url> | iex`), then the one an
+# earlier install left in the launcher (so running this again keeps it), else node (docs/design/BUN.md, slice 5).
+$Runtime = "$env:KINBOT_RUNTIME".Trim().ToLower()
+if ($Runtime -and $Runtime -ne "node" -and $Runtime -ne "bun") { Die "Unknown runtime `"$env:KINBOT_RUNTIME`" in KINBOT_RUNTIME. Use node or bun." }
+if (-not $Runtime) {
+  $earlier = Join-Path $BinDir "kinbot.cmd"
+  $Runtime = if ((Test-Path $earlier) -and (Select-String -Path $earlier -Pattern "KINBOT_RUNTIME=bun" -SimpleMatch -Quiet)) { "bun" } else { "node" }
+}
+# fork: with Bun as the runtime Node isn't needed at all, and Bun has to be one Kinbot was measured on.
+if ($Runtime -eq "bun") {
+  if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh" }
+  $bunVer = (bun --version).Trim()
+  # fork: a prerelease of 1.4.4 (1.4.4-canary) comes before 1.4.4, as install.sh counts it.
+  $bunBase = [version]($bunVer -replace '[-+].*$', '')
+  if ($bunBase -lt [version]"1.4.4" -or ($bunBase -eq [version]"1.4.4" -and $bunVer -match '^[^+]*-')) { Die "Bun 1.4.4 or newer is required to run Kinbot; this is $bunVer" }
+}
+
 # Node check
+if ($Runtime -eq "node") {
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 or newer is required: https://nodejs.org" }
 $nodeVer = (node -e "process.stdout.write(process.versions.node)").Trim()
 $parts = $nodeVer.Split(".")
 if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)) { Die "Node.js 22.18 or newer is required; this is v$nodeVer" }
+}
 if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun is required to install the server dependencies: https://bun.sh" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }
 
@@ -70,15 +89,27 @@ try {
   cmd /c "mklink /J `"$current`" `"$target`"" | Out-Null
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-  $nodeExe = (Get-Command node).Source
+  # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
+  if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
   # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
   foreach ($cmd in @("kinbot", "threebot")) {
     $launcher = Join-Path $BinDir "$cmd.cmd"
+    # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did)
+    # and KINBOT_RUNTIME, so `kinbot up` and `kinbot service install` pick Bun too, unless the shell sets it.
+    if ($Runtime -eq "bun") {
+      @"
+@echo off
+set THREEBOT_HOME=$HomeDir
+if not defined KINBOT_RUNTIME set KINBOT_RUNTIME=bun
+"$bunExe" --no-env-file "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
+"@ | Out-File -Encoding ASCII $launcher
+    } else {
     @"
 @echo off
 set THREEBOT_HOME=$HomeDir
 "$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
+    }
   }
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   if (($userPath -split ';') -notcontains $BinDir) {

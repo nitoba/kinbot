@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { updaterCommand } from "./fork-updater.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // fork: Kinbot releases come from its own repository, never Threebot's.
@@ -239,9 +240,7 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
  * on what the updater needs.
  */
 export function startUpdater(version: string, { preview = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
-  const args = [process.execPath, cli, "update", "--yes", ...(preview ? ["--preview"] : []), version];
-  const keep = ["PATH", "HOME", "THREEBOT_HOME", "THREEBOT_RELEASES_URL", "THREEBOT_RELEASE_BASE_URL"].filter((k) => env[k]).map((k) => `--setenv=${k}=${env[k]}`);
-  const command = platform === "linux" ? ["systemd-run", "--user", "--collect", "--quiet", ...keep, ...args] : args;
+  const command = updaterCommand(version, { cli, preview, env, platform }); // fork: on the runtime that runs the gateway, with its flags
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", env });
   child.unref();
   return child;

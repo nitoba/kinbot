@@ -466,8 +466,11 @@ test("a first message that fails to send keeps the words and files on Home, and 
   globalThis.fetch = async (url: string, init: RequestInit = {}) =>
     url === "/uploads/a1" ? new Response(null, { status: 204 }) : upload(url, init);
   let failures = 1;
+  const attempts: { messageId: string; commandId: string }[] = [];
   const dispatch = t3.dispatch;
-  t3.dispatch = async (command: { type: string }) => {
+  t3.dispatch = async (command: { type: string; messageId: string; commandId: string }) => {
+    if (command.type === "message.dispatch") attempts.push(command);
+    // T3 may have taken the message; only its answer was lost.
     if (command.type === "message.dispatch" && failures-- > 0) throw new Error("T3 did not answer message.dispatch");
     return dispatch(command);
   };
@@ -488,6 +491,12 @@ test("a first message that fails to send keeps the words and files on Home, and 
   assert.match(useApp.getState().toast, /T3 did not answer message\.dispatch/);
   assert.equal(creations.length, 1);
 
+  await update({ page: "work" });
+  assert.equal(home(), null, "Home is gone");
+  await update({ page: "home" });
+  assert.equal(box().value, "Plan the trip", "the words outlived Home");
+  assert.match(page().querySelector('[aria-label="Attachments"]')?.textContent ?? "", /notes\.txt/);
+
   await click(page().querySelector('button[aria-label="Send"]'));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.equal(creations.length, 1, "the retry made no second chat");
@@ -499,6 +508,37 @@ test("a first message that fails to send keeps the words and files on Home, and 
     ["a1"],
   );
   assert.deepEqual([useApp.getState().selectedThreadId, useApp.getState().page], [creations[0].threadId, null]);
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1]!.messageId, attempts[0]!.messageId, "the retry is the same message, so T3 keeps one");
+  assert.equal(attempts[1]!.commandId, attempts[0]!.commandId);
+});
+
+test("a send that lands after the user left Home leaves them there and offers the chat", async () => {
+  let land: (() => void) | undefined;
+  const dispatch = t3.dispatch;
+  t3.dispatch = async (command: { type: string }) => {
+    if (command.type === "message.dispatch") await new Promise<void>((resolve) => (land = resolve));
+    return dispatch(command);
+  };
+  await render();
+  await typeInto(box(), "Plan the trip");
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await update({ page: "work" });
+  await act(async () => {
+    land!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.ok(
+    dispatched.some((command) => command.type === "message.dispatch"),
+    "the message went out",
+  );
+  assert.deepEqual([useApp.getState().page, useApp.getState().selectedThreadId], ["work", null], "still on Work");
+  const link = useApp.getState().toastLink;
+  assert.match(useApp.getState().toast, /Atlas/);
+  assert.equal(link?.label, "Open");
+  await act(async () => link.open());
+  assert.deepEqual([useApp.getState().selected, useApp.getState().selectedThreadId], ["atlas", creations[0].threadId]);
 });
 
 test("all calm: nothing waits and nothing runs", async () => {

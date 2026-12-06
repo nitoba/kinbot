@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
-import { askBot, type Draft } from "../../lib/fork/homeActions";
+import { askBot, useHeldAsk } from "../../lib/fork/homeActions";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
 import { toast, uploadAttachment, type Attachment } from "../../store";
@@ -14,14 +14,16 @@ import { Face } from "./HomeParts";
 type Chip = { key: string; name: string; file?: Attachment };
 
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
+  // A message that didn't go out, or is still going, outlives Home: coming back shows it.
+  const held = useHeldAsk();
+  const [text, setText] = useState(() => held?.text ?? "");
+  const [picked, setPicked] = useState<string | null>(() => held?.slug ?? null);
   const [menu, setMenu] = useState<"bots" | null>(null);
   const [mention, setMention] = useState(0);
-  const [chips, setChips] = useState<Chip[]>([]);
-  const [busy, setBusy] = useState(false);
-  // The chat the last failed send made: the retry goes there, so one draft never makes two chats.
-  const made = useRef<Draft | null>(null);
+  const [chips, setChips] = useState<Chip[]>(
+    () => held?.attachments.map((file) => ({ key: file.id, name: file.name, file })) ?? [],
+  );
+  const busy = !!held?.sending;
   const input = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -35,6 +37,16 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   const uploading = chips.some((chip) => !chip.file);
   const ready = chips.flatMap((chip) => (chip.file ? [chip.file] : []));
   const canSend = !!bot && !busy && !uploading && (parsed.message.length > 0 || ready.length > 0);
+
+  // A send this Home came back to while it was going landed: what it sent is gone from the box.
+  const sending = useRef(busy);
+  useEffect(() => {
+    if (sending.current && !held) {
+      setText("");
+      setChips([]);
+    }
+    sending.current = busy;
+  }, [busy, held]);
 
   useEffect(() => {
     if (!menu) return;
@@ -80,14 +92,11 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
 
   const send = async () => {
     if (!canSend || !bot) return;
-    setBusy(true);
     try {
-      await askBot(bot, parsed.message, ready, { made: made.current, onMade: (draft) => (made.current = draft) });
-      made.current = null;
+      await askBot(bot, parsed.message, ready);
     } catch (error) {
-      // Nothing was sent that the user can't see: the words and files stay here for another try.
+      // Nothing was sent that the user can't see: the words and files stay held for another try.
       toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
-      setBusy(false);
     }
   };
 

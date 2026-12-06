@@ -54,7 +54,7 @@ function release(attachment: Attachment) {
   if (attachment.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(attachment.previewUrl);
 }
 
-function previouslyRejected(cause: unknown): boolean {
+export function previouslyRejected(cause: unknown): boolean {
   if (Array.isArray(cause)) return cause.some(previouslyRejected);
   if (!cause || typeof cause !== "object" || !("_tag" in cause)) return false;
   return cause._tag === "OrchestratorCommandPreviouslyRejectedError" || (cause._tag === "Fail" && "error" in cause && previouslyRejected(cause.error));

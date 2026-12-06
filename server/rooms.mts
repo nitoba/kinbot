@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ThreebotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -334,9 +335,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
       return;
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-    await fs.rename(tmp, file);
+    await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600); // fork
     cache = next;
     onChange?.();
   }

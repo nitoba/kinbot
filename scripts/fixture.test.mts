@@ -174,9 +174,82 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     const mcpFile = path.join(fixture.root, 'bots', 'alpha', '.mcp.json');
     for (let tries = 0; tries < 50 && !existsSync(mcpFile); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers.bot.url, `${url}/mcp/bot`);
+    assert.equal(existsSync(path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json')), false); // fork: isolation is off, so Claude's settings are left as Threebot leaves them
     await fixture.restart();
     assert.equal(fixture.url, url);
     assert.equal((await fixture.request('/api/health')).status, 200);
+  } finally { await fixture.close(); }
+});
+
+// fork: "Isolate bots from Kinbot's secrets" (docs/design/ISOLATION.md): Claude's sandbox settings come with the switch and go with it.
+test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s settings, and with it off takes exactly that out again', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const local = path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json');
+    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    const until = async (done: () => boolean) => { for (let tries = 0; tries < 50 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); };
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, JSON.stringify({ enabled: true }));
+    await fixture.restart();
+    await until(() => existsSync(local));
+    const hardened = JSON.parse(await readFile(local, 'utf8'));
+    assert.equal(hardened.sandbox.enabled, true);
+    assert.ok(hardened.permissions.deny.includes('Edit(/.claude/**)'));
+    await writeFile(state, JSON.stringify({ enabled: false }));
+    await fixture.restart();
+    await until(() => !existsSync(local));
+    assert.equal(existsSync(local), false, 'the file Kinbot made is gone with what it held');
+  } finally { await fixture.close(); }
+});
+
+// fork: a bot's MCP server or hook runs outside Claude's sandbox and reaches the loopback, so while bots are isolated
+// Kinbot's API wants the password's session there too (docs/design/ISOLATION.md).
+test('with isolation on, the API on this computer needs a signed-in session, and the password stays while it is on', { timeout: 30000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const call = async (route: string, { method = 'GET', body, cookie }: { method?: string; body?: unknown; cookie?: string } = {}) => {
+      const response = await fetch(fixture.url + route, { method, signal: AbortSignal.timeout(5000),
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0],
+        device: response.headers.getSetCookie().map((line) => line.split(';')[0]).find((pair) => pair.startsWith('bot_device=')) };
+    };
+    // Off and no password: the open local setup, as before.
+    assert.equal((await call('/api/vault/export.csv')).status, 200);
+    const set = await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-1' } });
+    assert.equal(set.status, 200, set.body);
+    const cookie = set.cookie!;
+    // fork: the browser that set the password is a known device from now on (routes/auth.mts).
+    const device = set.device!;
+    assert.ok(device, 'setting the password hands out a device cookie with the session');
+    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, JSON.stringify({ enabled: true }));
+    await fixture.restart();
+    // What a program a bot starts would send: no cookie, no Origin.
+    assert.equal((await call('/api/vault/export.csv')).status, 401);
+    assert.equal((await call('/api/isolation', { method: 'PUT', body: { enabled: false } })).status, 401);
+    assert.equal((await call('/api/vault/export.csv', { cookie })).status, 200);
+    // What the sign-in page needs still answers.
+    assert.equal((await call('/api/health')).status, 200);
+    assert.equal(JSON.parse((await call('/api/session')).body).authenticated, false);
+    const login = await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' } });
+    assert.equal(login.status, 200);
+    assert.equal((await call('/api/vault/export.csv', { cookie: login.cookie })).status, 200);
+    const removal = await call('/api/access/password', { method: 'PUT', body: { password: null }, cookie });
+    assert.equal(removal.status, 409);
+    assert.equal(JSON.parse(removal.body).code, 'isolation-on');
+    assert.equal(JSON.parse((await call('/api/access', { cookie })).body).password.set, true);
+    // fork: a program on this computer spends the loopback's five tries; the known device still signs in. A new password
+    // retires every device cookie minted with the old one and hands the browser that changed it a fresh one.
+    for (let i = 0; i < 5; i++) assert.equal((await call('/api/login', { method: 'POST', body: { password: 'wrong' } })).status, 401);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' } })).status, 429);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' }, cookie: device })).status, 200);
+    const change = await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-2' }, cookie });
+    assert.equal(change.status, 200, change.body);
+    assert.ok(change.device, 'changing the password hands out a new device cookie');
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' } })).status, 429);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: device })).status, 429);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: change.device })).status, 200);
   } finally { await fixture.close(); }
 });
 
@@ -962,6 +1035,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.match(await read('.bot/memory/MEMORY.md'), /App Keeper memory/);
     assert.ok(JSON.parse(await read('.mcp.json')).mcpServers.bot.url.endsWith('/mcp/bot'));
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
+    assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox, undefined); // fork: isolation is off, so no sandbox settings
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
     assert.match(await read('.git/info/exclude'), /# threebot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
     assert.equal(await read('CLAUDE.md'), before.claude);

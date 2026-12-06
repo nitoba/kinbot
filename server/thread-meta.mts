@@ -3,6 +3,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { roomMessageWords } from "./fork-room-preamble.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -174,8 +175,7 @@ export function createThreadMeta({ file, now = () => new Date().toISOString() }:
     const text = JSON.stringify(state, null, 2) + "\n";
     writes = writes.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file + ".tmp", text);
-      await fs.rename(file + ".tmp", file);
+      await replaceFile(file, text); // fork
     });
     return writes;
   };

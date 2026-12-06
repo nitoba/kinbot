@@ -5,9 +5,10 @@
 // - "direct": with a session on that machine, from T3_ENVIRONMENTS_FILE or a pairing code entered
 //   here. That one carries everything the app does locally: live threads, files and images.
 // An older T3 without links leaves only the direct routes, as before.
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type MachineStatus = "online" | "asleep" | "unreachable" | "expired";
 export type MachineRoute = "local" | "direct" | "linked" | "none";
@@ -59,7 +60,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
   let last: { at: number; value: Promise<{ machines: Machine[]; linksSupported: boolean; links: PeerLink[] }> } | null = null;
 
   const loadCache = async (): Promise<Record<string, Cached>> => cache ??= await readFile(cacheFile, "utf8").then((text) => JSON.parse(text) as Record<string, Cached>).catch((): Record<string, Cached> => ({}));
-  const saveCache = async () => { await mkdir(path.dirname(cacheFile), { recursive: true }); await writeFile(cacheFile, JSON.stringify(cache) + "\n", { mode: 0o600 }); };
+  const saveCache = async () => { await mkdir(path.dirname(cacheFile), { recursive: true }); await replaceFile(cacheFile, JSON.stringify(cache) + "\n", 0o600); }; // fork
   const get = async (url: string, ms: number) => {
     const response = await fetcher(url, { redirect: "error", signal: AbortSignal.timeout(ms) }).catch(() => null);
     return response?.ok ? response.json().catch(() => null) : null;
@@ -169,10 +170,10 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       }
       const tokenFile = path.join(path.dirname(routesFile), `${environmentId}.token`);
       await mkdir(path.dirname(routesFile), { recursive: true, mode: 0o700 });
-      await writeFile(tokenFile, issued.access_token + "\n", { mode: 0o600 });
+      await replaceFile(tokenFile, issued.access_token + "\n", 0o600); // fork
       const routes = await readRoutes(routesFile).catch((): Routes => ({}));
       routes[environmentId] = { baseUrl: origin, tokenFile };
-      await writeFile(routesFile, JSON.stringify(routes, null, 2) + "\n", { mode: 0o600 });
+      await replaceFile(routesFile, JSON.stringify(routes, null, 2) + "\n", 0o600); // fork
       last = null;
       return { environmentId, baseUrl: origin };
     }
@@ -185,7 +186,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
     const route = routes[environmentId];
     if (!route) return { environmentId, paired: false };
     delete routes[environmentId];
-    await writeFile(routesFile, JSON.stringify(routes, null, 2) + "\n", { mode: 0o600 });
+    await replaceFile(routesFile, JSON.stringify(routes, null, 2) + "\n", 0o600); // fork
     await rm(path.join(path.dirname(routesFile), `${environmentId}.token`), { force: true });
     last = null;
     return { environmentId, paired: false };

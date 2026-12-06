@@ -70,6 +70,19 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+## Isolating bots from Kinbot's secrets
+
+**Experimental:** the switch stays off by default and is tagged Experimental in Settings; `docs/design/ISOLATION.md` ("Status: experimental") lists the known gaps, and hardening continues in later PRs.
+
+Bots run as the user, so they can read the vault and the tokens. Two layers (`docs/design/ISOLATION.md` has the threat model, the exact bwrap contract and what isn't covered):
+
+- **Claude's own sandbox, only while the switch below is on.** `syncClaudeHardening` (`server/fork-isolation.mts`) puts `sandbox` and `permissions` entries into each bot's `.claude/settings.local.json` (`hardenClaude` in `writeMcpConfig` and `writeAdoptedMcpConfig`), and takes out exactly those when the switch goes off, from a per-bot record in `$THREEBOT_HOME/bin/claude-hardening/`. Off and never on, the file is what Threebot writes. The switch re-runs every bot's config writer (`onChange`), and releasing an adopted bot takes it out first.
+- **A bubblewrap wrapper around the `claude` T3 launches (Linux), off by default**: Settings → Permissions → "Isolate bots from Kinbot's secrets", `GET`/`PUT /api/isolation` (`server/fork-isolation-control.mts`). Turning it on writes `$THREEBOT_HOME/bin/kinbot-claude` (`kinbot-claude-<id>` for each other `claudeAgent` instance) and the T3 tool guard (`server/fork-isolation-guard.mts`, copied as `kinbot-t3-guard.mts`), and points each instance's `config.binaryPath` at its wrapper with T3's `server.updateSettings` RPC; turning it off puts the previous path back. Never edit `~/.t3/userdata/settings.json` by hand for this.
+
+While the switch is on, Kinbot's API needs the password's session on every listener, loopback and tailnet included: a bot's MCP servers and hooks run outside Claude's sandbox and reach the loopback. Turning it on needs a password (409 `needs-password`) and rotates the session secret; removing the password while it's on is refused (409 `isolation-on`). The rule is `requestAuthed` in `server/fork-isolation-control.mts`, which the gateway's `authed()` calls; with the switch off it is Threebot's rule unchanged. Bots' `.mcp.json` files are read-only in the wrapper and only the gateway's servers start.
+
+`isolationPlan` is the only list of paths hidden or locked; the wrapper and Claude's settings both read it. Threebot files with fork edits: `server/gateway.mts` (the plan's paths, `hardenClaude` in the two writers and in release, the route, `isolated` for the bot instructions, the isolated instances for the provisioner, `authed()` through `requestAuthed`, the password removal refusal), `server/bot-template.mts` (the `isolated` text: no T3 tools that reach other threads), `server/provisioner.mts` (Bots start on an isolated Claude instance while the switch is on) and `scripts/fixture.test.mts` (asserts that with the switch off the settings are Threebot's).
+
 ## Rooms with discussions (web)
 
 A discussion is a child room (`Room.parentId`); the gateway nests each channel's `discussions` and undoable `joins` in `GET /api/rooms`, so one list feeds everything the app shows. `web/src/lib/fork/roomDiscussions.ts` is the data shape (grouping, follow levels, card and row text, the activity strip, the @ picker's "Not in #room" section), `roomDiscussionsApi.ts` the calls, `useDiscussion.ts` the hook that loads one discussion room and watches its threads with the channel's own line and card functions. The room is three columns (`components/fork/RoomWorkspace.tsx`: room panel, Threebot's `RoomView`, discussion panel). Rules worth keeping:

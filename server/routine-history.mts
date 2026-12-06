@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ThreebotDb } from './db.mts';
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 /** A scheduled task from T3's `scheduledTasks.subscribe`, as far as this file reads it. */
 export type RoutineTask = { id: string; projectId?: string | null; threadId?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null; runCount?: number };
@@ -82,8 +83,7 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
       return;
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file + '.tmp', JSON.stringify(state) + '\n', { mode: 0o600 });
-    await fs.rename(file + '.tmp', file);
+    await replaceFile(file, JSON.stringify(state) + '\n', 0o600); // fork
   };
   const serial = <T,>(work: () => T | Promise<T>): Promise<T> => { const result = queue.catch(() => {}).then(async () => { await load(); return work(); }); queue = result; return result; };
   const merge = (rows: RoutineHistoryRow[]) => {

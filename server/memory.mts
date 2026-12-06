@@ -4,10 +4,11 @@
 //
 // The gateway copies a bounded snapshot of both files into the Bot's `AGENTS.md`, so a fresh
 // session starts knowing what is in them without reading anything.
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { writeInside } from "./fork-safe-write.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -146,14 +147,7 @@ export async function readMemoryFiles({ botDir, sharedFile, botPath = "memory/ME
 export async function writeTextAtomic(file: string, content: string, mode?: number): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const existing = await fs.stat(file).catch(() => null);
-  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    await fs.writeFile(temp, content, { mode: mode ?? (existing ? existing.mode & 0o777 : 0o644) });
-    await fs.rename(temp, file);
-  } catch (error) {
-    await fs.rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
+  await replaceFile(file, content, mode ?? (existing ? existing.mode & 0o777 : 0o644)); // fork: never through a link
 }
 
 const writers = new Map<string, Promise<void>>();

@@ -8,6 +8,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Bot } from "./main-bot.mts";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type RoutineAlertKind = "finished" | "failed" | "waiting";
 export type RoutineAlerts = Record<RoutineAlertKind, boolean>;
@@ -136,8 +137,7 @@ export function createRoutinePrefs({ file, log = (line: string) => console.error
   function save(): Promise<void> {
     writes = writes.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(`${file}.tmp`, file);
+      await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600); // fork
     });
     return writes;
   }

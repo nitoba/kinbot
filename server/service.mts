@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { run } from "./release.mts";
+import { binary } from "./fork-binaries.mts"; // fork: never a systemctl a bot planted on PATH
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { DEFAULT_RUNTIME, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
@@ -167,8 +168,8 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
     await loadLaunchAgent({ domain: domain(), label: spec.label, file, exec }); // fork: bootout, wait until it's gone, bootstrap with retries
   } else if (platform === "linux") {
     await fs.writeFile(file, systemdUnit(spec));
-    await exec("systemctl", ["--user", "daemon-reload"]);
-    await exec("systemctl", ["--user", "enable", "--now", spec.unit]);
+    await exec(binary("systemctl") /* fork */, ["--user", "daemon-reload"]);
+    await exec(binary("systemctl") /* fork */, ["--user", "enable", "--now", spec.unit]);
   } else if (platform === "win32") {
     await fs.writeFile(windowsRunnerPath(spec), windowsRunnerScript(spec));
     await exec("schtasks", ["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"]).catch(() => {});
@@ -190,7 +191,7 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
 export async function uninstallService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<void> {
   const file = serviceFile(spec, platform);
   if (platform === "darwin") await exec("launchctl", ["bootout", `${domain()}/${spec.label}`]).catch(() => {});
-  if (platform === "linux") await exec("systemctl", ["--user", "disable", "--now", spec.unit]).catch(() => {});
+  if (platform === "linux") await exec(binary("systemctl") /* fork */, ["--user", "disable", "--now", spec.unit]).catch(() => {});
   if (platform === "win32") {
     await stopWindowsGateway(spec, exec);
     await exec("schtasks", ["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"]).catch(() => {});
@@ -198,12 +199,12 @@ export async function uninstallService(spec: ServiceSpec, { platform = process.p
     await fs.rm(windowsRunnerPath(spec), { force: true });
   }
   if (file) await fs.rm(file, { force: true });
-  if (platform === "linux") await exec("systemctl", ["--user", "daemon-reload"]).catch(() => {});
+  if (platform === "linux") await exec(binary("systemctl") /* fork */, ["--user", "daemon-reload"]).catch(() => {});
 }
 
 export async function restartService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<string> {
   if (platform === "darwin") return exec("launchctl", ["kickstart", "-k", `${domain()}/${spec.label}`]);
-  if (platform === "linux") return exec("systemctl", ["--user", "restart", spec.unit]);
+  if (platform === "linux") return exec(binary("systemctl") /* fork */, ["--user", "restart", spec.unit]);
   if (platform === "win32") {
     await stopWindowsGateway(spec, exec);
     await new Promise((r) => setTimeout(r, 500));

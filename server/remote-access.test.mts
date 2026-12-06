@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, lstatSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -138,6 +138,19 @@ test("a public Cloudflare link needs a password, and its address is left for `th
   assert.equal(stopped(), 1);
   assert.equal((await access.status()).tunnel.error, null, "turning it off isn't reported as a failure");
   assert.equal(existsSync(path.join(dir, "tunnel-url")), false);
+});
+
+// fork: `.botapp` is the bots' to write; a link at tunnel-url once wrote the address into the session key.
+test("the tunnel's address replaces a link at its file, never writes through it", async () => {
+  const { dir, access } = setup();
+  const key = path.join(dir, "session-secret");
+  writeFileSync(key, "a".repeat(64));
+  symlinkSync(key, path.join(dir, "tunnel-url"));
+  await access.setPassword("long enough");
+  await access.tunnelOn();
+  assert.equal(readFileSync(key, "utf8"), "a".repeat(64));
+  assert.ok(!lstatSync(path.join(dir, "tunnel-url")).isSymbolicLink());
+  assert.equal(readFileSync(path.join(dir, "tunnel-url"), "utf8").trim(), "https://abc-def.trycloudflare.com");
 });
 
 test("what was on comes back when the gateway starts", async () => {

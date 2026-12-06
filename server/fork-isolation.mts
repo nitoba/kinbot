@@ -1,0 +1,873 @@
+// fork: keeps a bot's agent away from Kinbot's own secrets (docs/design/ISOLATION.md).
+// Two layers, both written by the gateway:
+//   1. An OS wrapper (Linux, bubblewrap) around the `claude` binary T3 launches: the whole filesystem as it is, but
+//      Kinbot's secrets are hidden and the files that would let a bot undo the wrapper are read-only.
+//   2. Claude Code's own sandbox, switched on in each bot's `.claude/settings.local.json` while the switch is on, and
+//      taken out again, exactly, when it goes off.
+// `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import fs from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { keysRootOf } from "./fork-app-keys.mts";
+import { findBinary } from "./fork-binaries.mts";
+import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
+import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
+
+export const WRAPPER_NAME = "kinbot-claude";
+export const GUARD_NAME = "kinbot-t3-guard.mts";
+
+/** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
+export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
+  const xdg = env.XDG_CONFIG_HOME;
+  return xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config");
+}
+
+export type IsolationPaths = {
+  /** The user's home folder. */
+  home: string;
+  /** Kinbot's data folder (THREEBOT_HOME), where the vault and the tokens live. */
+  threebotHome: string;
+  /** The folder that holds the bots and the `.botapp` data folder. */
+  botsRoot: string;
+  vaultFile: string;
+  vaultKeyFile: string;
+  /** The T3 token file the gateway reads, when it isn't `<threebotHome>/t3-token`. */
+  t3TokenFile?: string;
+  /** T3's `userdata` folder. */
+  t3Userdata?: string;
+  /** The per-user runtime folder (`/run/user/<uid>`), where the session bus sockets are. */
+  runtimeDir?: string;
+  /** Claude's own folder, `~/.claude`. */
+  claudeDir?: string;
+  /** `$XDG_CONFIG_HOME` or `~/.config`, where the user's tools keep their settings (`configHome`). */
+  configDir?: string;
+  /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
+  runtime?: string;
+  /** The projects bots were made from, outside `botsRoot`: each one's `.claude` is locked like another bot's. */
+  adoptedProjects?: string[];
+};
+
+export type IsolationPlan = {
+  /** Files that read as empty (`/dev/null` bound over them): Kinbot's keys and tokens, and the sockets that start a process outside the wrapper. */
+  hideFiles: string[];
+  /** Folders that read as empty. */
+  hideDirs: string[];
+  /** Folders whose regular files (not their subfolders) read as empty: T3's secret store keeps `files/` for the bots. */
+  hideChildFiles: string[];
+  /** Read-only files. A file held read-only stays so only until something outside renames a new one over it. */
+  readOnlyFiles: string[];
+  /**
+   * Read-only folders: robust, a rename inside them from outside does not undo the mount. What a link directly inside
+   * one points to is read-only too.
+   */
+  readOnlyDirs: string[];
+  /** Folders made writable again inside a read-only one. */
+  writableDirs: string[];
+  /**
+   * Files Claude writes itself, so the wrapper leaves them writable, but a bot's tools may not: `~/.claude.json` holds
+   * the user's MCP servers, which start outside Claude's sandbox (and in the user's own `claude`).
+   */
+  toolLockedFiles: string[];
+  /**
+   * Folders of app data (`~/.config`): in each app folder that looks like a Chromium or Electron profile, the cookies
+   * and site storage read as empty when the wrapper starts (`APP_PROFILE_STORES`).
+   */
+  appDataDirs: string[];
+  /**
+   * Paths as the gateway reads them (THREEBOT_HOME, the keys' folder), not resolved: the wrapper refuses to start when a
+   * part of one is a link (or not a folder) in a folder the user can write, which a bot could swap for its own.
+   */
+  noSwappableLinks: string[];
+  /**
+   * Hidden files the gateway or the CLI read, as they read them: the wrapper hides one by binding `/dev/null` over what
+   * it points to, so a link among them, in a folder a bot writes, is not held itself and a bot could swap it for a file
+   * of its own (`.env` with `BOT_PASSWORD`). The wrapper refuses to start while one is a link there.
+   */
+  noLinkFiles: string[];
+  /**
+   * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
+   * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
+   */
+  required: string[];
+  /**
+   * The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`), and
+   * every other bot's `.claude` folder (its hooks and its hardening).
+   */
+  botsRoot: string;
+  /** The projects bots were made from: every one's `.claude` but the session's own is read-only, as in `botsRoot`. */
+  adoptedProjects: string[];
+};
+
+/**
+ * Files in a bot's folder that start a process outside Claude's sandbox when the next session opens: a stdio server in
+ * `.mcp.json` runs as the user, beside Claude, and reaches Kinbot's API on the loopback. Only the gateway writes them.
+ */
+export const BOT_LOCKED_FILES = [".mcp.json"];
+/** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
+export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
+
+const SHELL_FILES = [
+  ".bashrc",
+  ".bash_profile",
+  ".bash_login",
+  ".bash_logout",
+  ".profile",
+  ".zshrc",
+  ".zshenv",
+  ".zprofile",
+  ".zlogin",
+];
+
+/**
+ * The paths the wrapper hides or locks, and the paths Claude's sandbox denies. Plain strings: the wrapper tests for
+ * each one when it runs, so a file made later (the vault key of a fresh install) is still covered once it exists.
+ */
+export function isolationPlan(p: IsolationPaths): IsolationPlan {
+  const secrets = path.dirname(p.vaultKeyFile);
+  // THREEBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
+  const secretDirs = [...new Set([secrets, p.threebotHome])];
+  const appDir = path.join(p.botsRoot, ".botapp");
+  const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
+  const configDir = p.configDir ?? path.join(p.home, ".config");
+  // Every install's keys, always in `~/.config` (made read-only below with the tools' config folder): nothing in it can
+  // be swapped from inside.
+  const keysRoot = keysRootOf(p.home);
+  const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
+  const kinbotFiles = [
+    p.vaultFile,
+    p.vaultKeyFile,
+    ...[
+      ".bot-mcp-token",
+      ".env",
+      "t3-token",
+      "executor-cloud-token",
+      "transcription.json",
+      "profiles.json",
+      "personal-profile.json",
+    ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
+    ...(p.t3TokenFile ? [p.t3TokenFile] : []),
+  ];
+  const hideFiles = [
+    ...kinbotFiles,
+    // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
+    // it takes to point T3 back at the real `claude`.
+    ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(
+      (name) => path.join(userdata, name),
+    ),
+    // The user bus starts units outside the wrapper (`systemd-run --user`), so a bot that reaches it leaves.
+    ...(p.runtimeDir ? [path.join(p.runtimeDir, "bus")] : []),
+  ];
+  const hideDirs = [
+    ...browserProfiles(p.home, configDir),
+    ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
+    path.join(appDir, "machines"),
+    // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
+    keysRoot,
+    path.join(userdata, "clerk"),
+    path.join(userdata, "relay-clients"),
+    ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
+  ];
+  // `secrets/files` stays as it is: it is where `request_secret` leaves what the user typed, for the bot to read.
+  const hideChildFiles = [path.join(userdata, "secrets")];
+  const local = path.join(p.home, ".local");
+  // Whole folders, not the files in them: a file that isn't there yet can't be made in a read-only folder, and a link
+  // in it (`~/.config/fish` into a dotfiles repo) can't be swapped. The wrapper also locks what each link in these
+  // folders points to.
+  const readOnlyDirs = [
+    path.join(p.threebotHome, "bin"),
+    path.join(p.threebotHome, "runtime"),
+    userdata,
+    // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
+    path.join(p.home, ".t3", "bin"),
+    ...["hooks", "skills", "agents", "commands", "plugins"].map((name) => path.join(claudeDir, name)),
+    // Shell and session start-up (fish, systemd user units, autostart, environment.d) and every other tool's config.
+    ...new Set([configDir, path.dirname(path.dirname(keysRoot))]),
+    // On PATH ahead of the system, and `~/.local/bin/claude` is a link into `~/.local/share/claude/versions`.
+    path.join(local, "bin"),
+    path.join(local, "share", "claude"),
+    path.join(local, "share", "systemd"),
+    // Codex runs outside the wrapper and reads its config, hooks and AGENTS.md from here.
+    path.join(p.home, ".codex"),
+  ];
+  const readOnlyFiles = [
+    path.join(p.threebotHome, "bin", WRAPPER_NAME),
+    path.join(claudeDir, "settings.json"),
+    // Every Claude session the user starts reads it.
+    path.join(claudeDir, "CLAUDE.md"),
+    ...SHELL_FILES.map((name) => path.join(p.home, name)),
+    path.join(p.home, ".ssh", "authorized_keys"),
+    ...(p.runtime ? [p.runtime] : []),
+  ];
+  // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
+  const writableDirs = [path.join(userdata, "attachments")];
+  // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
+  const required = [p.threebotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
+  return {
+    hideFiles,
+    hideDirs,
+    hideChildFiles,
+    readOnlyFiles,
+    readOnlyDirs,
+    writableDirs,
+    toolLockedFiles: [path.join(p.home, ".claude.json")],
+    appDataDirs: [configDir],
+    noSwappableLinks: [p.threebotHome, keysRoot],
+    noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
+    required,
+    botsRoot: p.botsRoot,
+    adoptedProjects: p.adoptedProjects ?? [],
+  };
+}
+
+/**
+ * The usual browser profile folders: Kinbot's session cookie (and every other site's) is in them while the browser is
+ * signed in. Native, Flatpak and Snap installs. Any other Chromium or Electron app in `~/.config` loses its cookies and
+ * site storage too (`APP_PROFILE_STORES`); a Firefox-style browser not named here, or a profile kept elsewhere, stays
+ * readable.
+ */
+function browserProfiles(home: string, configDir: string): string[] {
+  return [
+    ...[".mozilla", ".librewolf", ".waterfox", ".floorp", ".zen"].map((name) => path.join(home, name)),
+    ...[
+      "google-chrome",
+      "google-chrome-beta",
+      "google-chrome-unstable",
+      "chromium",
+      "BraveSoftware",
+      "microsoft-edge",
+      "microsoft-edge-beta",
+      "microsoft-edge-dev",
+      "vivaldi",
+      "opera",
+      "thorium",
+      "net.imput.helium",
+    ].map((name) => path.join(configDir, name)),
+    ...[
+      "org.mozilla.firefox",
+      "io.gitlab.librewolf-community",
+      "one.ablaze.floorp",
+      "app.zen_browser.zen",
+      "com.google.Chrome",
+      "org.chromium.Chromium",
+      "io.github.ungoogled_software.ungoogled_chromium",
+      "com.brave.Browser",
+      "com.microsoft.Edge",
+      "com.vivaldi.Vivaldi",
+      "com.opera.Opera",
+    ].map((id) => path.join(home, ".var", "app", id)),
+    ...["firefox", "chromium", "brave"].map((name) => path.join(home, "snap", name)),
+  ];
+}
+
+// ---- the wrapper ----------------------------------------------------------------------------------------------
+
+/** What marks an app folder as a Chromium or Electron profile: its `Local State`, or its cookie store. */
+const APP_PROFILE_MARKS = ["Local State", "Cookies", "Network/Cookies", "Partitions"];
+/** In such a folder, what holds cookies and sites' stored tokens: files read as empty, folders as empty folders. */
+export const APP_PROFILE_STORES = {
+  files: ["Cookies", "Cookies-journal"],
+  dirs: ["Network", "Partitions", "Local Storage", "Session Storage", "IndexedDB", "Default", "Profile *"],
+};
+
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** The path with every link in it resolved; a part that isn't there yet is kept as written. */
+export function canonicalPath(file: string): string {
+  const rest: string[] = [];
+  let dir = path.resolve(file);
+  for (;;) {
+    try {
+      return path.join(realpathSync(dir), ...rest.toReversed());
+    } catch {
+      if (dir === path.dirname(dir)) return path.resolve(file);
+      rest.push(path.basename(dir));
+      dir = path.dirname(dir);
+    }
+  }
+}
+
+const real = (list: string[]) => list.map(canonicalPath);
+
+/** Every name in a folder, for a shell `for`: `.[!.]*` alone misses `..x`, so `..?*` takes those. */
+const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
+
+const canWrite = (dir: string) => {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The folders above `targets` that something could rename: those whose own folder is writable. The wrapper binds each
+ * onto itself, which makes it a mount point inside the sandbox, and a mount point can't be renamed (EBUSY). Without
+ * that, `mv .botapp .botapp.old` moves the hidden file out from under its mount. Shallowest first: a bind covers what
+ * was mounted below it before, so the parents go in before anything inside them.
+ */
+export function parentsToPin(targets: string[], writable: (dir: string) => boolean = canWrite): string[] {
+  const found = new Set<string>();
+  for (const target of targets)
+    for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir))
+      if (writable(path.dirname(dir))) found.add(dir);
+  return [...found].toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b));
+}
+
+/**
+ * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
+ * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
+ * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
+ * mount wins over an earlier one). Paths are resolved when the wrapper is written (`canonicalPath`) and again when it
+ * runs, since bubblewrap can't mount onto a link.
+ */
+export function renderWrapper({
+  bwrap,
+  claude,
+  plan,
+  writable,
+}: {
+  bwrap: string;
+  claude: string;
+  plan: IsolationPlan;
+  writable?: (dir: string) => boolean;
+}): string {
+  const c: IsolationPlan = {
+    hideFiles: real(plan.hideFiles),
+    hideDirs: real(plan.hideDirs),
+    hideChildFiles: real(plan.hideChildFiles),
+    readOnlyFiles: real(plan.readOnlyFiles),
+    readOnlyDirs: real(plan.readOnlyDirs),
+    writableDirs: real(plan.writableDirs),
+    toolLockedFiles: real(plan.toolLockedFiles),
+    appDataDirs: real(plan.appDataDirs),
+    noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
+    noLinkFiles: plan.noLinkFiles.map((file) => path.resolve(file)),
+    required: real(plan.required),
+    botsRoot: canonicalPath(plan.botsRoot),
+    adoptedProjects: real(plan.adoptedProjects),
+  };
+  const TARGET = "\0target";
+  const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
+    ...c.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.readOnlyFiles.map((target) => ({ target, test: "-e" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.writableDirs.map((target) => ({ target, test: "-d" as const, flags: ["--bind", TARGET, TARGET] })),
+    ...c.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
+    ...c.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
+  ];
+  const pinned = parentsToPin([...steps.map((step) => step.target), ...c.hideChildFiles, ...c.required], writable);
+  const pins = pinned.map(
+    (dir) =>
+      `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
+  );
+  // A link in a locked folder still writes through to its target (`~/.config/fish` into a dotfiles repo, a tool in
+  // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
+  const linked = c.readOnlyDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
+  );
+  // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project), and every other bot's `.claude`
+  // (hooks run outside Claude's sandbox; its hardening is there): read-only, the bot's folder held in place (bound once,
+  // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
+  // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
+  const botFiles = [
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
+    ...BOT_LOCKED_FILES.map(
+      (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+    // A bot made from a project keeps its `.claude` (hooks, hardening) in the project, outside the bots' folder.
+    ...c.adoptedProjects.map(
+      (dir) =>
+        `w=$(readlink -f -- "$PWD"); b=$(readlink -f -- ${quote(dir)}) && [ "$b" != "$w" ] && f="$b"/.claude && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+  ];
+  // Chromium and Electron apps keep cookies (often unencrypted for Electron) and sites' tokens in their app folder.
+  const inAppFolder = (names: string[]) =>
+    names.map((name) => `"$a"/${name.endsWith(" *") ? `${quote(name.slice(0, -1))}*` : quote(name)}`).join(" ");
+  const appProfiles = c.appDataDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for a in "$d"/*/; do a=\${a%/}; [ -d "$a" ] && [ ! -L "$a" ] || continue; { ${APP_PROFILE_MARKS.map((mark) => `[ -e "$a"/${quote(mark)} ]`).join(" || ")}; } || continue; for f in ${inAppFolder(APP_PROFILE_STORES.files)}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; for f in ${inAppFolder(APP_PROFILE_STORES.dirs)}; do [ -d "$f" ] && [ ! -L "$f" ] && set -- --tmpfs "$f" "$@"; done; done`,
+  );
+  const children = c.hideChildFiles.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+  );
+  const step = ({ target, test, flags }: (typeof steps)[number]) => {
+    const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
+    return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
+  };
+  const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
+  const lines = [
+    ...pins,
+    ...botFiles,
+    ...steps.slice(0, readOnly).map(step),
+    ...linked,
+    // After `~/.config` goes read-only, before the browsers' whole folders are hidden over them.
+    ...appProfiles,
+    ...steps.slice(readOnly).map(step),
+    ...children,
+  ].toReversed();
+  // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
+  // swap, which would hand the gateway a THREEBOT_HOME or a keys' folder of the bot's own after its next start.
+  const parts = new Map<string, string>();
+  for (const file of c.noSwappableLinks)
+    for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
+  const swappable = [...parts]
+    .toSorted(([a], [b]) => a.length - b.length)
+    .map(
+      ([dir, parent]) =>
+        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings (or \`kinbot isolation off\`).`)}`,
+    );
+  const links = c.noLinkFiles.map(
+    (file) =>
+      `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
+  );
+  const checks = c.required.map(
+    (file) =>
+      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+  );
+  return `#!/bin/sh
+# Written by Kinbot (server/fork-isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
+# Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
+BWRAP=${quote(bwrap)}
+CLAUDE=${quote(claude)}
+fail() { echo "kinbot-claude: $1" >&2; exit 126; }
+[ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+[ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
+command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
+${swappable.join("\n")}
+${links.join("\n")}
+${checks.join("\n")}
+"$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
+  || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+set -- -- "$CLAUDE" "$@"
+${lines.join("\n")}
+set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 "$@"
+exec "$BWRAP" "$@"
+`;
+}
+
+const linkedSecretMessage = (file: string) =>
+  `${file} is a link, and a bot could swap it for a file of its own. Replace the link with the file it points to, or turn off "Isolate bots from Kinbot's secrets" (\`kinbot isolation off\`).`;
+
+/** A hidden file the gateway reads that is a link a bot could swap (`noLinkFiles`), as a sentence, or null. */
+export function linkedSecret(plan: IsolationPlan, writable: (dir: string) => boolean = canWrite): string | null {
+  for (const file of plan.noLinkFiles) {
+    let link = false;
+    try {
+      link = lstatSync(file).isSymbolicLink();
+    } catch {}
+    if (link && writable(path.dirname(file))) return linkedSecretMessage(file);
+  }
+  return null;
+}
+
+/**
+ * What a hidden file holds when the gateway makes it, read by its reader as "nothing set". The wrapper hides only what
+ * exists, so one that isn't there yet would be the bot's to make (a `profiles.json` naming a gateway of its own).
+ */
+const HIDDEN_PLACEHOLDERS: Record<string, string> = {
+  ".env": "# Kinbot settings (docs/self-hosting.md)\n",
+  "profiles.json": "[]\n",
+  "personal-profile.json": '{"name":"Personal"}\n',
+};
+
+/**
+ * Makes each hidden file and folder the gateway reads that a bot could otherwise create first: before the switch goes
+ * on, and when the gateway starts with it on, so every wrapped session finds them there and hides them. Never replaces
+ * what is there, a link included.
+ */
+export async function makeHiddenPaths(p: IsolationPaths) {
+  const dirs = [path.join(p.threebotHome, "profiles"), path.join(path.dirname(p.vaultKeyFile), "bot-secrets")];
+  for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
+    await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
+}
+
+/**
+ * The first `bwrap` on `searchPath`, then /usr/bin, that no bot can change: the wrapper runs it on every session, so one
+ * in a PATH folder a bot writes (`~/.bun/bin`) would be the bot's sandbox (`findBinary`, strict).
+ */
+export function findBwrap(searchPath: string = process.env.PATH ?? ""): string | null {
+  return findBinary("bwrap", { pathEnv: searchPath, strict: true });
+}
+
+export type BwrapStatus = { ok: true; bwrap: string } | { ok: false; reason: string };
+const BWRAP_HELP =
+  "Install bubblewrap (Fedora: `sudo dnf install bubblewrap`, Debian and Ubuntu: `sudo apt install bubblewrap`, " +
+  "Arch: `sudo pacman -S bubblewrap`). Where it is installed but cannot start (`bwrap: setting up uid map: " +
+  "Permission denied`), unprivileged user namespaces are off: Ubuntu 24.04 needs " +
+  "`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.";
+
+/** Whether this machine can run the wrapper: Linux, `bwrap` there, and it starts with the wrapper's own flags. */
+export function bwrapStatus(platform: NodeJS.Platform = process.platform, searchPath?: string): BwrapStatus {
+  if (platform !== "linux") return { ok: false, reason: "The wrapper needs bubblewrap, which is Linux only." };
+  const bwrap = findBwrap(searchPath);
+  if (!bwrap) return { ok: false, reason: `bwrap is not installed. ${BWRAP_HELP}` };
+  let run: ReturnType<typeof spawnSync>;
+  try {
+    run = spawnSync(
+      bwrap,
+      ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--", "true"],
+      { encoding: "utf8" },
+    );
+  } catch (error) {
+    // A process that may not start another one (Node's permission model) can't run the wrapper either.
+    return { ok: false, reason: `${bwrap} could not be started (${(error as Error).message}).` };
+  }
+  if (run.status === 0) return { ok: true, bwrap };
+  const said = String(run.stderr || run.error?.message || `exit ${run.status}`).trim();
+  return { ok: false, reason: `${bwrap} cannot start a sandbox (${said}). ${BWRAP_HELP}` };
+}
+
+/**
+ * The `claude` T3 would launch, as an absolute path that survives updates: the binary path set in T3 if any, else the
+ * first `claude` on PATH or in the usual folders. The link is kept (never the versioned folder it points into).
+ */
+export function resolveClaude({
+  configured,
+  searchPath = process.env.PATH ?? "",
+  home,
+}: {
+  configured?: string | null;
+  searchPath?: string;
+  home: string;
+}): string | null {
+  if (configured && path.isAbsolute(configured) && existsSync(configured)) return configured;
+  const dirs = [
+    ...searchPath.split(path.delimiter),
+    path.join(home, ".local", "bin"),
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+  ];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, "claude");
+    if (dir && path.isAbsolute(dir) && existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** The wrapper for one T3 instance: `kinbot-claude` for the default one, `kinbot-claude-<id>` for each other (`<id>+<hash>` when the id had to be cleaned up). */
+export function wrapperName(instanceId: string): string {
+  if (instanceId === "claudeAgent") return WRAPPER_NAME;
+  const safe = instanceId.replaceAll(/[^\w.-]/g, "_");
+  if (safe === instanceId) return `${WRAPPER_NAME}-${safe}`;
+  // `+` never survives the cleanup, so an id that needed it can't name the wrapper of one that didn't (`a b`, `a_b`).
+  return `${WRAPPER_NAME}-${safe}+${createHash("sha256").update(instanceId).digest("hex").slice(0, 12)}`;
+}
+
+/** Writes a wrapper atomically (mode 0755) and returns its path. */
+export function installWrapper({
+  binDir,
+  script,
+  name = WRAPPER_NAME,
+}: {
+  binDir: string;
+  script: string;
+  name?: string;
+}): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, name);
+  replaceFileSync(target, script, 0o755);
+  chmodSync(target, 0o755);
+  return target;
+}
+
+/** Copies the T3 tool guard next to the wrapper, where bots can't change it. */
+export function installGuard(binDir: string): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, GUARD_NAME);
+  replaceFileSync(target, readFileSync(new URL("./fork-isolation-guard.mts", import.meta.url)));
+  return target;
+}
+
+/** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
+export const guardCommand = (runtime: string, threebotHome: string) =>
+  `${quote(runtime)} ${quote(path.join(threebotHome, "bin", GUARD_NAME))} || exit 2`;
+
+// ---- Claude's own sandbox -------------------------------------------------------------------------------------
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
+/** Lists hold strings and, for hooks, objects: an entry is the same when it reads the same. */
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isEmpty = (value: unknown) =>
+  Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0;
+
+/** A path in Claude's permission rules: `//` and then the path from the filesystem root, as the rules spell an absolute one. */
+export const ruleAbsolute = (file: string) => {
+  const slashed = file.replaceAll("\\", "/");
+  return slashed.startsWith("/") ? `/${slashed}` : `//${slashed}`;
+};
+
+export type HardeningOptions = {
+  plan: IsolationPlan;
+  botDir: string;
+  /** Folders a sandboxed command may write besides the bot's own (the bots' folder). */
+  allowWrite?: string[];
+  /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
+  guard?: string;
+};
+
+/** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
+type Slot = { had: boolean; before?: unknown };
+
+/**
+ * Exactly what Kinbot put in one bot's `.claude/settings.local.json`, so turning isolation off takes that out and
+ * nothing else. Keys are dotted paths (`sandbox.filesystem.denyRead`). The gateway keeps it outside the bot's folder.
+ */
+export type HardeningRecord = {
+  /** Kinbot made the file, so it goes once nothing else is left in it. */
+  createdFile: boolean;
+  /** The settings Kinbot set, with what the user had there. */
+  values: Record<string, Slot & { value: unknown }>;
+  /** The entries Kinbot added to each list; an entry the user already had is not here. */
+  added: Record<string, unknown[]>;
+  /** The objects and lists Kinbot made where there was none (or something else), with what was there. */
+  made: Record<string, Slot>;
+};
+
+/**
+ * The hardening as data: Claude's sandbox on with no way out of it, and the secrets and the bot's own settings denied
+ * to its tools. Network is left as Claude has it (open through its proxy). The folder the bot works in sits inside
+ * THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
+ * would take the bot's own files with it.
+ */
+/**
+ * T3's tools that make another agent act or change what runs outside this sandbox: start, message, move or reconfigure
+ * a thread (which may run Codex, or on another machine), add an MCP server or a project script (T3 runs both itself),
+ * link a machine. A bot calls them as `mcp__t3-code__<name>`.
+ */
+export const T3_ESCAPE_TOOLS = [
+  "delegate_task",
+  "create_threads",
+  "t3_thread_launch",
+  "t3_thread_send",
+  "t3_thread_send_attachments",
+  "t3_thread_configure",
+  "t3_thread_transfer",
+  "t3_thread_handoff",
+  "t3_worktree_handoff",
+  "t3_project_create",
+  "t3_project_update",
+  "t3_project_clone",
+  "t3_mcp_server_update",
+  "t3_environment_link",
+  "t3_environment_preferences_update",
+];
+const t3Tool = (name: string) => `mcp__t3-code__${name}`;
+
+function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
+  const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
+  const secrets = [...plan.hideFiles, ...plan.hideDirs];
+  // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
+  // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
+  // the wrapper, since a deny can't be undone for a subfolder.
+  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles, ...plan.toolLockedFiles];
+  const lockedDirs = [...plan.readOnlyDirs, ...plan.hideDirs].filter(
+    (dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)),
+  );
+  return {
+    values: {
+      "sandbox.enabled": true,
+      "sandbox.allowUnsandboxedCommands": false,
+      "sandbox.autoAllowBashIfSandboxed": true,
+      // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
+      enableAllProjectMcpServers: false,
+    },
+    lists: {
+      "sandbox.filesystem.denyRead": secrets,
+      // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
+      "sandbox.filesystem.allowWrite": allowWrite,
+      // Exact paths: the sandbox on Linux ignores globs here.
+      "sandbox.filesystem.denyWrite": [...botFiles, ...plan.toolLockedFiles],
+      enabledMcpjsonServers: GATEWAY_MCP_SERVERS,
+      "permissions.deny": [
+        "Edit(/.claude/**)",
+        `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
+        ...BOT_LOCKED_FILES.map((name) => `Edit(/${name})`),
+        ...botFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        // The other bots' too: a bot's Write reaches every folder in the bots' one.
+        ...BOT_LOCKED_FILES.map((name) => `Edit(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
+        // Another bot's hooks run as that bot, and its hardening is there.
+        `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
+        ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
+        ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
+        ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
+        ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
+      ],
+      "hooks.PreToolUse": guard
+        ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
+        : [],
+    } as Record<string, unknown[]>,
+  };
+}
+
+const slotOf = (node: Json, name: string): Slot => (name in node ? { had: true, before: node[name] } : { had: false });
+
+/** The object that holds `key`'s last part, or null where a part on the way is missing or isn't an object. */
+function find(settings: Json, key: string): [Json, string] | null {
+  const parts = key.split(".");
+  let node = settings;
+  for (const name of parts.slice(0, -1)) {
+    if (!isRecord(node[name])) return null;
+    node = node[name];
+  }
+  return [node, parts.at(-1)!];
+}
+
+/** The same, making each missing part on the way (and recording it in `made`). */
+function make(settings: Json, key: string, made: Record<string, Slot>): [Json, string] {
+  const parts = key.split(".");
+  let node = settings;
+  parts.slice(0, -1).forEach((name, index) => {
+    if (!isRecord(node[name])) {
+      made[parts.slice(0, index + 1).join(".")] ??= slotOf(node, name);
+      node[name] = {};
+    }
+    node = node[name] as Json;
+  });
+  return [node, parts.at(-1)!];
+}
+
+/** `current` with the hardening in, and the record of what went in. The user's keys stay; their lists keep their entries. */
+export function applyClaudeHardening(
+  current: Json,
+  options: HardeningOptions,
+): { settings: Json; record: HardeningRecord } {
+  const settings = structuredClone(current);
+  const record: HardeningRecord = { createdFile: false, values: {}, added: {}, made: {} };
+  const { values, lists } = hardening(options);
+  for (const [key, value] of Object.entries(values)) {
+    const [node, name] = make(settings, key, record.made);
+    record.values[key] = { ...slotOf(node, name), value };
+    node[name] = value;
+  }
+  for (const [key, entries] of Object.entries(lists)) {
+    if (!entries.length) continue;
+    const [node, name] = make(settings, key, record.made);
+    if (!Array.isArray(node[name])) {
+      record.made[key] = slotOf(node, name);
+      node[name] = [];
+    }
+    const list = node[name] as unknown[];
+    const added = entries.filter(
+      (entry, index) =>
+        !list.some((had) => same(had, entry)) && entries.findIndex((other) => same(other, entry)) === index,
+    );
+    list.push(...added);
+    if (added.length) record.added[key] = added;
+  }
+  return { settings, record };
+}
+
+/**
+ * `current` without what `record` says Kinbot put in. What the user changed since stays theirs: a setting no longer
+ * holding Kinbot's value is kept, and an object or list Kinbot made is removed only when nothing else is in it.
+ */
+export function removeClaudeHardening(current: Json, record: HardeningRecord): Json {
+  const settings = structuredClone(current);
+  for (const [key, added] of Object.entries(record.added)) {
+    const found = find(settings, key);
+    if (!found || !Array.isArray(found[0][found[1]])) continue;
+    const [node, name] = found;
+    node[name] = (node[name] as unknown[]).filter((entry) => !added.some((ours) => same(ours, entry)));
+  }
+  const putBack = (node: Json, name: string, slot: Slot) => {
+    if (slot.had) node[name] = slot.before;
+    else delete node[name];
+  };
+  for (const [key, slot] of Object.entries(record.values)) {
+    const found = find(settings, key);
+    if (found && JSON.stringify(found[0][found[1]]) === JSON.stringify(slot.value)) putBack(...found, slot);
+  }
+  // Deepest first, so an object Kinbot made inside another it made is gone before the outer one is checked.
+  const made = Object.entries(record.made).toSorted(([a], [b]) => b.split(".").length - a.split(".").length);
+  for (const [key, slot] of made) {
+    const found = find(settings, key);
+    if (found && isEmpty(found[0][found[1]])) putBack(...found, slot);
+  }
+  return settings;
+}
+
+/** Where the gateway keeps a bot's record: outside every bot's folder, in the folder the wrapper makes read-only. */
+export const hardeningRecordFile = (threebotHome: string, botDir: string) =>
+  path.join(
+    threebotHome,
+    "bin",
+    "claude-hardening",
+    `${createHash("sha256").update(path.resolve(botDir)).digest("hex").slice(0, 32)}.json`,
+  );
+
+const absent = (error: NodeJS.ErrnoException) => {
+  if (error.code === "ENOENT") return null;
+  throw error;
+};
+
+/**
+ * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or takes out exactly what Kinbot put there
+ * and forgets the record. Converges: run again, nothing changes; run after the plan or the user's file changed, the
+ * old hardening comes out and the new goes in. With isolation off and no record, the file is not even read. A file
+ * that isn't a JSON object is left alone (the wrapper still holds), and the answer says so.
+ */
+export async function syncClaudeHardening({
+  enabled,
+  recordFile,
+  fresh = false,
+  ...options
+}: HardeningOptions & {
+  enabled: boolean;
+  recordFile: string;
+  /**
+   * The gateway just made this bot, so nothing in its `settings.local.json` is the user's: a session that started
+   * before the folder existed could write there (hooks, a status line, an `env`), and hardening keeps what it doesn't
+   * own. The file starts over.
+   */
+  fresh?: boolean;
+}): Promise<"done" | "not an object"> {
+  const prior: HardeningRecord | null = await fs
+    .readFile(recordFile, "utf8")
+    .then((text) => JSON.parse(text) as HardeningRecord, absent);
+  if (!enabled && !prior) return "done";
+  const file = path.join(options.botDir, ".claude", "settings.local.json");
+  const text = await fs.readFile(file, "utf8").catch(absent);
+  let current: unknown = {};
+  try {
+    if (text !== null && !(enabled && fresh)) current = JSON.parse(text);
+  } catch {
+    current = null;
+  }
+  if (!isRecord(current)) return "not an object";
+  const base = prior ? removeClaudeHardening(current, prior) : current;
+  const write = async (settings: Json) => {
+    const next = JSON.stringify(settings, null, 2) + "\n";
+    if (next !== text) await writeInside(options.botDir, file, next, 0o600);
+  };
+  if (enabled) {
+    const { settings, record } = applyClaudeHardening(base, options);
+    record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
+    // The record goes first, so a crash between the two still knows what to take out.
+    await fs.mkdir(path.dirname(recordFile), { recursive: true });
+    await replaceFile(recordFile, JSON.stringify(record, null, 2) + "\n", 0o600);
+    await write(settings);
+    return "done";
+  }
+  if (prior!.createdFile && isEmpty(base)) await removeInside(options.botDir, file);
+  else if (text !== null) await write(base);
+  await fs.rm(recordFile, { force: true });
+  return "done";
+}

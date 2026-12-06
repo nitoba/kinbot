@@ -16,6 +16,13 @@ import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravity
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
+import { appKeysDir, assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { createIsolation, isolationEnabled } from "./fork-isolation-control.mts"; // fork
+import { isolationPlan, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
+import { envFileSettings } from "./fork-env-keys.mts"; // fork
+import { T3Client } from "./t3rpc.mts"; // fork
+import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +60,8 @@ Usage: ${CLI_NAME} <command> [options]
   tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs a password.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
   password           Set the password the app asks for (reads it from the terminal or stdin).
+  isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
+                       (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
   version            Print the version.
 
 Data, settings and installed versions live in THREEBOT_HOME (default ~/.threebot).
@@ -102,12 +111,22 @@ async function setEnv(values: Record<string, string | number>) {
     text = pattern.test(text) ? text.replace(pattern, line) : `${text}${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
     process.env[key] = String(value);
   }
-  await fs.writeFile(envFile, text, { mode: 0o600 });
+  await writeUserFile(envFile, text, { isolated: isolationEnabled(home), warn: say }); // fork: a bot's link is never followed
 }
 const settings = () => ({ ...readEnvFile(), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|T3_URL|T3_TOKEN|T3_TOKEN_FILE|HOST)$/.test(k))) });
 const portOf = () => Number(settings().PORT || 3780);
 const appDirOf = () => path.join(settings().BOTS_ROOT || path.join(home, "bots"), ".botapp");
-const accessStore = () => createAccessStore(path.join(appDirOf(), "access.json"));
+// fork: in the keys' folder outside the bots' one, made (and an older version's keys moved in, once) first: the gateway
+// and the CLI find the same folder (fork-app-keys.mts). `status` only reads, so it makes nothing.
+const keysDirOf = async ({ read = false } = {}) => {
+  const where = { home: homedir(), threebotHome: home, appDir: appDirOf(), isolated: isolationEnabled(home) };
+  return read ? appKeysDir(where.home, where.threebotHome) : await prepareAppKeys(where);
+};
+const checkKeys = (keys: string) => assertAppKeys(keys, { isolated: isolationEnabled(home) }); // fork
+const accessStore = async ({ read = false } = {}) => {
+  const keys = await keysDirOf({ read });
+  return createAccessStore(path.join(keys, "access.json"), { beforeWrite: () => checkKeys(keys) });
+};
 
 /** The CLI the service runs: the `current` link when installed, so an update is only a link swap. */
 function serviceCli() {
@@ -194,12 +213,12 @@ async function up(flags: Flags) {
   const t3Url = String(flags["t3-url"] || settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");
 
   if (!existsSync(envFile)) {
-    await fs.writeFile(envFile, `# ${PRODUCT_NAME} settings. See .env.example in the release for every option.
+    await writeUserFile(envFile, `# ${PRODUCT_NAME} settings. See .env.example in the release for every option.
 T3_URL=${t3Url}
 T3_TOKEN_FILE=${tokenFile}
 HOST=127.0.0.1
 PORT=${port}
-`, { mode: 0o600 });
+`, { isolated: isolationEnabled(home), warn: say }); // fork: a bot's link is never followed
     say(`Wrote ${envFile}`);
   } else {
     // Options given on this run win over what an earlier `up` saved.
@@ -215,7 +234,7 @@ PORT=${port}
     say("Asking T3 Code for a token");
     const token = (await run(t3, ["auth", "session", "issue", "--ttl", "365d", "--label", "threebot", "--token-only"])).trim();
     if (!token) fail("t3 didn't print a token.");
-    await fs.writeFile(tokenFile, token + "\n", { mode: 0o600 });
+    await writeUserFile(tokenFile, token + "\n", { isolated: isolationEnabled(home), warn: say }); // fork
     say(`Saved the T3 token to ${tokenFile} (valid for a year)`);
   }
 
@@ -265,7 +284,7 @@ function notifyGatewayProfileReload(): boolean {
   // A gateway that crashed leaves its PID behind, and the system may have reused it: SIGHUP ends most
   // programs, so only signal a process that is running Threebot's gateway.
   try {
-    const command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const command = execFileSync(binary("ps") /* fork */, ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     if (!/server[\\/](?:gateway|cli)\.m[jt]s\b/.test(command)) return false;
   } catch { return false; }
   try {
@@ -353,7 +372,7 @@ async function profilesCommand(args: string[], flags: Flags) {
 
 async function status(flags: Flags) {
   const h = await health();
-  const saved = await accessStore().read();
+  const saved = await (await accessStore({ read: true })).read();
   const out = {
     version: currentVersion(), home, installed: installedRuntime(),
     service: { supported: serviceSupported(), installed: serviceSupported() && serviceInstalled(spec()) },
@@ -460,7 +479,7 @@ async function restartIfManaged() {
 }
 
 async function tailscaleCommand([action = "status"]: string[], { restart = true }: { restart?: boolean } = {}) {
-  const store = accessStore();
+  const store = await accessStore();
   const ts = createTailscale();
   const state = await ts.status();
   const saved = (await store.read()).tailscale;
@@ -492,7 +511,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
 }
 
 async function tunnelCommand([action = "status"]: string[]) {
-  const store = accessStore();
+  const store = await accessStore();
   const saved = await store.read();
   if (action === "status") {
     const url = await fs.readFile(path.join(appDirOf(), "tunnel-url"), "utf8").catch(() => "");
@@ -517,12 +536,64 @@ async function passwordCommand() {
   const first = await ask("New password: ", { secret: true });
   if (first.length < MIN_PASSWORD) fail(`Use at least ${MIN_PASSWORD} characters.`);
   if (process.stdin.isTTY && (await ask("Again: ", { secret: true })) !== first) fail("The passwords don't match.");
-  await accessStore().update({ password: await hashPassword(first) });
-  // A new session secret signs out every device that signed in before.
-  await fs.mkdir(appDirOf(), { recursive: true });
-  await fs.writeFile(path.join(appDirOf(), "session-secret"), randomBytes(32).toString("hex"), { mode: 0o600 });
+  const keys = await keysDirOf(); // fork: the keys' folder first, so the password goes in it
+  await (await accessStore()).update({ password: await hashPassword(first) });
+  // A new session secret signs out every device that signed in before. fork: a new device-cookie key too
+  for (const name of ["session-secret", "device-secret"]) {
+    checkKeys(keys);
+    await replaceFile(path.join(keys, name), randomBytes(32).toString("hex"), 0o600);
+  }
   say("Password set. Every device signs in again with it.");
   await restartIfManaged();
+}
+
+// fork: the paths the isolation plan needs, as the gateway works them out (gateway.mts)
+function isolationPathsOf(): IsolationPaths {
+  const env = { ...readEnvFile(), ...process.env };
+  return {
+    home: homedir(), threebotHome: home, botsRoot: env.BOTS_ROOT || path.join(home, "bots"),
+    vaultFile: env.VAULT_FILE || path.join(home, "vault.enc"), vaultKeyFile: env.VAULT_KEY_FILE || path.join(home, ".vault-key"),
+    t3Userdata: env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+    runtime: (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })(),
+  };
+}
+
+/**
+ * fork: the way out when the app can't be reached: a link that appeared on the way to THREEBOT_HOME or the keys makes the
+ * gateway answer 503 to everything, the screen with the switch included. `off` does what the switch does: T3 Code's
+ * Claude goes back to the binary it had, the saved state says off, and the service restarts (taking the bots' Claude
+ * settings back out as it starts).
+ */
+async function isolationCommand([action = "status"]: string[]) {
+  if (!["status", "off"].includes(action)) fail(`Unknown isolation action: ${action}. Use \`${CLI_NAME} isolation status\` or \`${CLI_NAME} isolation off\`.`);
+  const token = primaryToken();
+  const t3Url = String(settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");
+  let client: T3Client | undefined;
+  const isolation = createIsolation({
+    paths: isolationPathsOf(),
+    rpc: async () => {
+      if (client) return client;
+      if (!token) throw new Error(`No T3 token: run \`${CLI_NAME} up\` first.`);
+      const opened = new T3Client({ baseUrl: t3Url, token, clientLabel: "kinbot-cli", timeoutMs: 15_000 });
+      await opened.connect();
+      opened.timeoutMs = undefined;
+      return (client = opened);
+    },
+  });
+  const done = <T,>(value: T) => (client?.close(), value);
+  if (action === "off") {
+    const result = done(await isolation.disable());
+    if (result.error) fail(`Couldn't turn it off: ${result.error} Is T3 Code running at ${t3Url}?`);
+    say("Bots are no longer isolated: T3 Code runs Claude as it did before.");
+    await restartIfManaged();
+    return;
+  }
+  const state = done(await isolation.status());
+  if (flags.json) return say(JSON.stringify(state, null, 2));
+  say(`Isolation: ${state.enabled ? "on" : "off"}${state.enabled ? (state.active === null ? " (T3 Code didn't answer)" : state.active ? ", T3 Code runs the wrapper" : ", but T3 Code doesn't run the wrapper") : ""}`);
+  if (!state.supported && state.reason) say(`Not available here: ${state.reason}`);
+  if (state.error) say(`Last error: ${state.error}`);
+  if (state.enabled) say(`Turn it off from here with \`${CLI_NAME} isolation off\`.`);
 }
 
 async function bridgeCommand(args: string[]) {
@@ -546,7 +617,12 @@ async function bridgeCommand(args: string[]) {
 }
 
 // Every command reads THREEBOT_HOME/.env, without overriding the real environment.
-for (const [k, v] of Object.entries(readEnvFile())) if (process.env[k] === undefined) process.env[k] = v;
+// fork: while bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
+const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
+for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
+if (fromEnvFile.ignored.length) process.stderr.write(`${CLI_NAME}: ignored in ${envFile}, not ${PRODUCT_NAME} settings: ${fromEnvFile.ignored.join(", ")}. Set them in the service's environment instead.\n`);
+// fork: while bots are isolated, the programs this CLI (and the update it runs) starts by name are ones no bot can change
+guardBinaries({ isolated: () => isolationEnabled(home), locked: () => lockedOf(isolationPlan(isolationPathsOf())) });
 if (!process.env[RUNTIME_ENV]?.trim()) { const chosen = readRuntimeChoice(home); if (chosen) process.env[RUNTIME_ENV] = chosen; } // fork: a runtime chosen on purpose (THREEBOT_HOME/runtime-choice) counts as KINBOT_RUNTIME
 const { flags, rest } = parseArgs(process.argv.slice(2));
 const [command, ...args] = rest;
@@ -564,6 +640,7 @@ try {
   else if (command === "tunnel") await tunnelCommand(args);
   else if (command === "bridge") await bridgeCommand(args);
   else if (command === "password") await passwordCommand();
+  else if (command === "isolation") await isolationCommand(args); // fork
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

@@ -3,13 +3,14 @@
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { updaterCommand } from "./fork-updater.mts"; // fork
+import { binary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // fork: Kinbot releases come from its own repository, never Threebot's.
@@ -200,13 +201,13 @@ export async function installRelease(release: Pick<Release, "version" | "archive
   try {
     const file = path.join(staging, assetName(release.version));
     await fs.writeFile(file, archive);
-    await run("tar", ["-xzf", file, "-C", staging, "--strip-components=1"]);
+    await run(binary("tar"), ["-xzf", file, "-C", staging, "--strip-components=1"]); // fork: binary
     await fs.rm(file);
     const unpacked = currentVersion(staging);
     if (unpacked !== release.version) throw new Error(`The archive holds version ${unpacked}, not ${release.version}`);
     log("Installing server dependencies");
     // fork: Bun installs the server dependencies from server/bun.lock.
-    await run(bun, ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") });
+    await run(binary(bun), ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") }); // fork: binary
     await fs.writeFile(path.join(staging, ".install-complete"), new Date().toISOString() + "\n");
     await fs.rm(target, { recursive: true, force: true });
     await fs.rename(staging, target);
@@ -222,13 +223,15 @@ export async function installRelease(release: Pick<Release, "version" | "archive
  * `threebot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
  * line (the terminal); pass null to only write it down.
  */
+// fork: THREEBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
+const APPEND_NO_LINK = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0);
 export const updateLogFile = (home: string = homeDir()) => path.join(home, "logs", "update.log");
 export function updateLogger(home: string = homeDir(), { print = (line: string) => void process.stdout.write(line + "\n"), now = () => new Date() }: { print?: ((line: string) => void) | null; now?: () => Date } = {}) {
   const file = updateLogFile(home);
   return (line: string) => {
     print?.(line);
     // Written at once, so a line is down even when the process exits right after.
-    try { mkdirSync(path.dirname(file), { recursive: true }); appendFileSync(file, `${now().toISOString()} ${line}\n`); } catch {}
+    try { mkdirSync(path.dirname(file), { recursive: true }); const fd = openSync(file, APPEND_NO_LINK, 0o644); try { appendFileSync(fd, `${now().toISOString()} ${line}\n`); } finally { closeSync(fd); } } catch {}
   };
 }
 

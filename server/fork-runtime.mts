@@ -1,9 +1,10 @@
 // The runtime the gateway runs on, chosen in one place (docs/design/BUN.md, slices 2 and 7). Bun is the default;
 // `--runtime` and KINBOT_RUNTIME pick Node (the way back) for what is written to disk (the systemd unit, the
 // launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { replaceFileSync } from "./fork-safe-write.mts";
 
 export const RUNTIMES = ["node", "bun"] as const;
 export type RuntimeName = (typeof RUNTIMES)[number];
@@ -51,7 +52,7 @@ export function readRuntimeChoice(home: string): RuntimeName | undefined {
 /** Record a runtime chosen on purpose (`--runtime`, KINBOT_RUNTIME, `install.sh --runtime`), so an automatic move to the default never undoes it. */
 export function writeRuntimeChoice(home: string, name: RuntimeName): void {
   mkdirSync(home, { recursive: true });
-  writeFileSync(runtimeChoiceFile(home), `${name}\n`);
+  replaceFileSync(runtimeChoiceFile(home), `${name}\n`);
 }
 
 /**

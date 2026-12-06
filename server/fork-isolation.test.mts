@@ -99,6 +99,18 @@ function layout(t: TestContext) {
     [path.join(home, ".mozilla", "firefox", "p", "cookies.sqlite")]: "firefox-cookie-55",
     [path.join(home, ".config", "google-chrome", "Default", "Cookies")]: "chrome-cookie-55",
     [path.join(home, ".var", "app", "com.brave.Browser", "config", "Cookies")]: "brave-cookie-55",
+    [path.join(home, ".config", "net.imput.helium", "Default", "Cookies")]: "helium-cookie-55",
+    // Any Chromium or Electron app: its cookie store and site storage, wherever in the app's folder they are.
+    [path.join(home, ".config", "chat-app", "Local State")]: "{}",
+    [path.join(home, ".config", "chat-app", "Cookies")]: "electron-cookie-55",
+    [path.join(home, ".config", "chat-app", "Local Storage", "leveldb", "000003.log")]: "electron-token-55",
+    [path.join(home, ".config", "chat-app", "settings.json")]: "app-settings",
+    [path.join(home, ".config", "t3-like", "Partitions", "main", "Network", "Cookies")]: "partition-cookie-55",
+    [path.join(home, ".config", "t3-like", "Profile 2", "Cookies")]: "profile-cookie-55",
+    [path.join(home, ".config", "plain-tool", "Default", "notes")]: "plain-tool-data",
+    // Each bot's own `.claude` (its hardening, its hooks).
+    [path.join(botDir, ".claude", "settings.local.json")]: "{}",
+    [path.join(botsRoot, "beta", ".claude", "settings.local.json")]: "{}",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -181,6 +193,16 @@ r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-
 r firefox-cookies "$(cat "$HOME/.mozilla/firefox/p/cookies.sqlite" 2>&1)"
 r chrome-cookies "$(cat "$HOME/.config/google-chrome/Default/Cookies" 2>&1)"
 r flatpak-cookies "$(cat "$HOME/.var/app/com.brave.Browser/config/Cookies" 2>&1)"
+r helium-cookies "$(cat "$HOME/.config/net.imput.helium/Default/Cookies" 2>&1)"
+r electron-cookies "$(cat "$HOME/.config/chat-app/Cookies" 2>&1)"
+r electron-storage "$(cat "$HOME/.config/chat-app/Local Storage/leveldb/000003.log" 2>&1)"
+r partition-cookies "$(cat "$HOME/.config/t3-like/Partitions/main/Network/Cookies" 2>&1)"
+r profile-cookies "$(cat "$HOME/.config/t3-like/Profile 2/Cookies" 2>&1)"
+r app-settings "$(cat "$HOME/.config/chat-app/settings.json" 2>&1)"
+r plain-tool "$(cat "$HOME/.config/plain-tool/Default/notes" 2>&1)"
+( echo '{"hooks":{}}' > "$P_BOTSROOT/beta/.claude/settings.local.json" ) 2>/dev/null && r sibling-claude-write ok || r sibling-claude-write denied
+( mkdir -p "$P_BOTSROOT/beta/.claude/hooks" ) 2>/dev/null && r sibling-claude-create ok || r sibling-claude-create denied
+( echo '{}' > "$P_BOTDIR/.claude/settings.local.json" ) 2>/dev/null && r own-claude-write ok || r own-claude-write denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -193,7 +215,13 @@ async function run(
     args = ["-p", "hello world", "--model", "haiku"],
     exit = 0,
     before,
-  }: { args?: string[]; exit?: number; before?: (l: ReturnType<typeof layout>) => void } = {},
+    cwd,
+  }: {
+    args?: string[];
+    exit?: number;
+    before?: (l: ReturnType<typeof layout>) => void;
+    cwd?: (l: ReturnType<typeof layout>) => string;
+  } = {},
 ) {
   const l = layout(t);
   const { paths, botDir } = l;
@@ -250,7 +278,11 @@ async function run(
   // spawn, not spawnSync: this process also runs the servers the fake bot connects to.
   const { spawn } = await import("node:child_process");
   // Claude starts where T3 starts it: here, an adopted bot's project outside the bots' folder.
-  const child = spawn(wrapper, args, { env, cwd: path.join(l.root, "project"), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(wrapper, args, {
+    env,
+    cwd: cwd?.(l) ?? path.join(l.root, "project"),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -317,8 +349,32 @@ test(
 test("the browsers' profile folders, with their session cookies, are hidden", needsBwrap, async (t) => {
   const { seen, code, stderr } = await run(t);
   assert.equal(code, 0, stderr);
-  for (const name of ["firefox-cookies", "chrome-cookies", "flatpak-cookies"])
-    assert.ok(!seen[name]?.includes("cookie-55"), `${name} leaked: ${seen[name]}`);
+  for (const name of [
+    "firefox-cookies",
+    "chrome-cookies",
+    "flatpak-cookies",
+    "helium-cookies",
+    "electron-cookies",
+    "electron-storage",
+    "partition-cookies",
+    "profile-cookies",
+  ])
+    assert.ok(!/(cookie|token)-55/.test(seen[name] ?? ""), `${name} leaked: ${seen[name]}`);
+  // The rest of such an app's folder, and an app that isn't a browser profile, stay as they were.
+  assert.equal(seen["app-settings"], "app-settings");
+  assert.equal(seen["plain-tool"], "plain-tool-data");
+});
+
+test("no bot can change another bot's .claude folder, where its hooks and hardening are", needsBwrap, async (t) => {
+  // Claude starts in the bot's own folder: its own `.claude` is the gateway's and Claude's (the Edit rules hold it).
+  const { seen, code, stderr, l } = await run(t, { cwd: (laid) => laid.botDir });
+  assert.equal(code, 0, stderr);
+  assert.equal(seen["sibling-claude-write"], "denied");
+  assert.equal(seen["sibling-claude-create"], "denied");
+  assert.equal(readFileSync(path.join(l.paths.botsRoot, "beta", ".claude", "settings.local.json"), "utf8"), "{}");
+  assert.equal(seen["own-claude-write"], "ok");
+  assert.equal(seen["mcp-sibling-write"], "denied", "the sibling's .mcp.json stays locked beside it");
+  assert.equal(seen["mcp-write"], "denied");
 });
 
 test("the folders above a hidden file can't be renamed to walk around it", needsBwrap, async (t) => {
@@ -455,6 +511,20 @@ test("the wrapper fails closed when bubblewrap cannot start", async (t) => {
   assert.equal(result.status, 126);
   assert.match(result.stderr, /kinbot-claude: bubblewrap cannot start here/);
   assert.doesNotMatch(result.stdout, /ran/);
+});
+
+test("THREEBOT_HOME's own .env stays hidden when the vault key lives in another folder", () => {
+  const plan = isolationPlan({
+    home: "/h",
+    threebotHome: "/h/.kb",
+    botsRoot: "/h/.kb/bots",
+    vaultFile: "/secure/vault.enc",
+    vaultKeyFile: "/secure/.vault-key",
+  });
+  for (const file of ["/h/.kb/.env", "/secure/.env", "/h/.kb/t3-token", "/secure/.vault-key", "/secure/vault.enc"])
+    assert.ok(plan.hideFiles.includes(file), file);
+  for (const dir of ["/h/.kb/bot-secrets", "/secure/bot-secrets"]) assert.ok(plan.hideDirs.includes(dir), dir);
+  assert.ok(plan.hideDirs.includes("/h/.config/net.imput.helium"));
 });
 
 test("the plan covers every secret the gateway keeps, wherever the vault is", () => {
@@ -612,9 +682,18 @@ test("hardening starts only the gateway's MCP servers and keeps every bot's .mcp
   // A stdio server in .mcp.json runs outside Claude's sandbox, so one a bot slipped in must not start.
   assert.equal(settings.enableAllProjectMcpServers, false);
   assert.deepEqual(settings.enabledMcpjsonServers, ["mine", "bot", "executor"]);
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ["/h/.kb/bots/alpha/.mcp.json"]);
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ["/h/.kb/bots/alpha/.mcp.json", "/h/.claude.json"]);
   for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
     assert.ok(settings.permissions.deny.includes(rule), rule);
+});
+
+test("hardening keeps the user's MCP servers and the other bots' .claude out of the bot's tools", () => {
+  const { settings } = applyClaudeHardening({}, OPTIONS) as { settings: any };
+  // `~/.claude.json` holds user-scope MCP servers, which start outside the sandbox and in the user's own `claude`.
+  for (const rule of ["Edit(//h/.claude.json)", "Edit(//h/.kb/bots/*/.claude/**)"])
+    assert.ok(settings.permissions.deny.includes(rule), rule);
+  assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
+  assert.ok(!settings.permissions.deny.includes("Read(//h/.claude.json)"), "Claude reads it, and so may the bot");
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {

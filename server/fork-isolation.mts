@@ -66,11 +66,24 @@ export type IsolationPlan = {
   /** Folders made writable again inside a read-only one. */
   writableDirs: string[];
   /**
+   * Files Claude writes itself, so the wrapper leaves them writable, but a bot's tools may not: `~/.claude.json` holds
+   * the user's MCP servers, which start outside Claude's sandbox (and in the user's own `claude`).
+   */
+  toolLockedFiles: string[];
+  /**
+   * Folders of app data (`~/.config`): in each app folder that looks like a Chromium or Electron profile, the cookies
+   * and site storage read as empty when the wrapper starts (`APP_PROFILE_STORES`).
+   */
+  appDataDirs: string[];
+  /**
    * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
    */
   required: string[];
-  /** The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`). */
+  /**
+   * The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`), and
+   * every other bot's `.claude` folder (its hooks and its hardening).
+   */
   botsRoot: string;
 };
 
@@ -100,6 +113,8 @@ const SHELL_FILES = [
  */
 export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const secrets = path.dirname(p.vaultKeyFile);
+  // THREEBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
+  const secretDirs = [...new Set([secrets, p.threebotHome])];
   const appDir = path.join(p.botsRoot, ".botapp");
   const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
   const configDir = p.configDir ?? path.join(p.home, ".config");
@@ -115,7 +130,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "transcription.json",
       "profiles.json",
       "personal-profile.json",
-    ].map((name) => path.join(secrets, name)),
+    ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
     ...["session-secret", "push.json", "access.json"].map((name) => path.join(appDir, name)),
     // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
@@ -128,8 +143,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   const hideDirs = [
     ...browserProfiles(p.home, configDir),
-    path.join(secrets, "bot-secrets"),
-    path.join(secrets, "profiles"),
+    ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     path.join(appDir, "machines"),
     path.join(userdata, "clerk"),
     path.join(userdata, "relay-clients"),
@@ -177,6 +191,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     readOnlyFiles,
     readOnlyDirs,
     writableDirs,
+    toolLockedFiles: [path.join(p.home, ".claude.json")],
+    appDataDirs: [configDir],
     required,
     botsRoot: p.botsRoot,
   };
@@ -184,7 +200,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
 
 /**
  * The usual browser profile folders: Kinbot's session cookie (and every other site's) is in them while the browser is
- * signed in. Native, Flatpak and Snap installs; another browser, or a profile kept elsewhere, stays readable.
+ * signed in. Native, Flatpak and Snap installs. Any other Chromium or Electron app in `~/.config` loses its cookies and
+ * site storage too (`APP_PROFILE_STORES`); a Firefox-style browser not named here, or a profile kept elsewhere, stays
+ * readable.
  */
 function browserProfiles(home: string, configDir: string): string[] {
   return [
@@ -201,6 +219,7 @@ function browserProfiles(home: string, configDir: string): string[] {
       "vivaldi",
       "opera",
       "thorium",
+      "net.imput.helium",
     ].map((name) => path.join(configDir, name)),
     ...[
       "org.mozilla.firefox",
@@ -220,6 +239,14 @@ function browserProfiles(home: string, configDir: string): string[] {
 }
 
 // ---- the wrapper ----------------------------------------------------------------------------------------------
+
+/** What marks an app folder as a Chromium or Electron profile: its `Local State`, or its cookie store. */
+const APP_PROFILE_MARKS = ["Local State", "Cookies", "Network/Cookies", "Partitions"];
+/** In such a folder, what holds cookies and sites' stored tokens: files read as empty, folders as empty folders. */
+export const APP_PROFILE_STORES = {
+  files: ["Cookies", "Cookies-journal"],
+  dirs: ["Network", "Partitions", "Local Storage", "Session Storage", "IndexedDB", "Default", "Profile *"],
+};
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -291,6 +318,8 @@ export function renderWrapper({
     readOnlyFiles: real(plan.readOnlyFiles),
     readOnlyDirs: real(plan.readOnlyDirs),
     writableDirs: real(plan.writableDirs),
+    toolLockedFiles: real(plan.toolLockedFiles),
+    appDataDirs: real(plan.appDataDirs),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
   };
@@ -313,13 +342,23 @@ export function renderWrapper({
     (dir) =>
       `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
   );
-  // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project): read-only, its bot's folder held
-  // in place so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
+  // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project), and every other bot's `.claude`
+  // (hooks run outside Claude's sandbox; its hardening is there): read-only, the bot's folder held in place (bound once,
+  // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
-  const botFiles = BOT_LOCKED_FILES.flatMap((name) => [
-    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && for b in "$d"/*/; do b=\${b%/}; f="$b"/${quote(name)}; [ ! -L "$b" ] && [ -f "$f" ] && [ ! -L "$f" ] && set -- --bind "$b" "$b" --ro-bind "$f" "$f" "$@"; done`,
-    `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
-  ]);
+  const botFiles = [
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
+    ...BOT_LOCKED_FILES.map(
+      (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+  ];
+  // Chromium and Electron apps keep cookies (often unencrypted for Electron) and sites' tokens in their app folder.
+  const inAppFolder = (names: string[]) =>
+    names.map((name) => `"$a"/${name.endsWith(" *") ? `${quote(name.slice(0, -1))}*` : quote(name)}`).join(" ");
+  const appProfiles = c.appDataDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for a in "$d"/*/; do a=\${a%/}; [ -d "$a" ] && [ ! -L "$a" ] || continue; { ${APP_PROFILE_MARKS.map((mark) => `[ -e "$a"/${quote(mark)} ]`).join(" || ")}; } || continue; for f in ${inAppFolder(APP_PROFILE_STORES.files)}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; for f in ${inAppFolder(APP_PROFILE_STORES.dirs)}; do [ -d "$f" ] && [ ! -L "$f" ] && set -- --tmpfs "$f" "$@"; done; done`,
+  );
   const children = c.hideChildFiles.map(
     (dir) =>
       `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
@@ -334,6 +373,8 @@ export function renderWrapper({
     ...botFiles,
     ...steps.slice(0, readOnly).map(step),
     ...linked,
+    // After `~/.config` goes read-only, before the browsers' whole folders are hidden over them.
+    ...appProfiles,
     ...steps.slice(readOnly).map(step),
     ...children,
   ].toReversed();
@@ -545,7 +586,7 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
   // the wrapper, since a deny can't be undone for a subfolder.
-  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles];
+  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles, ...plan.toolLockedFiles];
   const lockedDirs = [...plan.readOnlyDirs, ...plan.hideDirs].filter(
     (dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)),
   );
@@ -561,7 +602,8 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
       "sandbox.filesystem.denyRead": secrets,
       // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
       "sandbox.filesystem.allowWrite": allowWrite,
-      "sandbox.filesystem.denyWrite": botFiles,
+      // Exact paths: the sandbox on Linux ignores globs here.
+      "sandbox.filesystem.denyWrite": [...botFiles, ...plan.toolLockedFiles],
       enabledMcpjsonServers: GATEWAY_MCP_SERVERS,
       "permissions.deny": [
         "Edit(/.claude/**)",
@@ -570,6 +612,8 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
         ...botFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         // The other bots' too: a bot's Write reaches every folder in the bots' one.
         ...BOT_LOCKED_FILES.map((name) => `Edit(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
+        // Another bot's hooks run as that bot, and its hardening is there.
+        `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),

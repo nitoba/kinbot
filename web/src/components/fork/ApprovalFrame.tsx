@@ -1,0 +1,119 @@
+// fork: the look of an approval card (frame 01 · Conversation; on a phone, frame 02): amber while it waits on you, the
+// bot's face and "Atlas wants to run a command", the command in a mono band, then the decisions. This file only draws;
+// Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
+import { clsx } from "clsx";
+import { ShieldAlert } from "lucide-react";
+import type { ReactNode } from "react";
+import { approvalTitle, optionLabel, optionRole } from "../../lib/fork/approvalCard";
+import { botOfProject } from "../../lib/fork/access";
+import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
+import { useApp } from "../../store";
+import { StatusFace } from "./StatusFace";
+
+export function ApprovalFrame({
+  threadId,
+  requestKind,
+  title,
+  reason,
+  command,
+  wrapAnywhere,
+  pending,
+  statusLabel,
+  options,
+  disabled,
+  onAct,
+  always,
+  feedback,
+}: {
+  threadId: string;
+  requestKind: string | undefined;
+  /** What T3 titled the request ("Run `git revert`"): shown when the card has nothing else to say. */
+  title: string | undefined;
+  reason: string | undefined;
+  command: string | undefined;
+  /** A command an agent sends unbroken (Antigravity) wraps at any character. */
+  wrapAnywhere?: boolean;
+  pending: boolean;
+  statusLabel: string;
+  options: ApprovalOption[];
+  disabled: boolean;
+  onAct: (decision: ApprovalDecision) => void;
+  /** The "Always for <bot>" control. */
+  always: ReactNode;
+  feedback: ReactNode;
+}) {
+  const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
+  const headline = approvalTitle(bot?.name, requestKind);
+  const subtitle = reason || (command ? "" : title);
+  const yes = options.filter((option, index) => optionRole(option, index) === "yes");
+  const no = options.filter((option, index) => optionRole(option, index) === "no");
+  const other = options.filter((option, index) => optionRole(option, index) === "other");
+  const button = (option: ApprovalOption, index: number) => {
+    const role = optionRole(option, options.indexOf(option));
+    return (
+      <div key={`${option.decision}:${index}`} className={clsx("min-w-0", role !== "other" && "max-sm:flex-1")}>
+        <button
+          type="button"
+          disabled={disabled}
+          data-decision={option.decision}
+          data-role={role}
+          onClick={() => onAct(option.decision)}
+          className={clsx(
+            "kin-approval-btn inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50",
+            role === "yes" && "bg-warn text-on-warn max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
+            role === "no" && "border border-line-strong bg-fill-1 text-fg max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
+            role === "other" && "bg-fill-1 font-medium text-muted hover:text-fg",
+          )}
+        >
+          {optionLabel(option, options.indexOf(option), requestKind)}
+        </button>
+        {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
+      </div>
+    );
+  };
+  return (
+    <section
+      aria-label={headline}
+      data-state={pending ? "pending" : "resolved"}
+      className={clsx(
+        "kin-approval fade-up my-2 w-full max-w-[560px] overflow-hidden rounded-[14px] border",
+        pending ? "border-warn bg-card" : "border-line bg-card",
+      )}
+    >
+      <header className={clsx("flex items-center gap-3 px-3.5 py-2.5", pending && "bg-warn-bg")}>
+        {bot ? (
+          <StatusFace bot={bot} status={pending ? "waiting" : "idle"} size={28} badge={false} />
+        ) : (
+          <ShieldAlert size={18} className="text-warn" aria-hidden="true" />
+        )}
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[14px] font-semibold text-fg">{headline}</h3>
+          {subtitle && <p className="truncate text-[12.5px] text-muted">{subtitle}</p>}
+        </div>
+        {!pending && <span className="shrink-0 text-[12.5px] text-muted">{statusLabel}</span>}
+      </header>
+      {command && (
+        <pre
+          style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined}
+          className="kin-approval-command max-h-48 overflow-auto border-y border-line bg-fill-1 px-3.5 py-2 font-mono text-[12.5px] whitespace-pre-wrap"
+        >
+          {requestKind === "command" && <span className="text-muted">$ </span>}
+          {command}
+        </pre>
+      )}
+      {pending && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-3 max-sm:gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:w-full max-sm:flex-nowrap">
+            {yes.map(button)}
+            {no.map(button)}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {other.map(button)}
+            {always}
+          </div>
+        </div>
+      )}
+      {feedback}
+    </section>
+  );
+}

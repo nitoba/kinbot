@@ -7,7 +7,9 @@ import { botTokens } from "../../lib/fork/botTokens";
 import { botRole } from "../../lib/botRoles";
 import { timeAgo } from "../../lib/projects";
 import type { Bot } from "../../lib/types";
-import { select, setDetailsOpen, useApp } from "../../store";
+import { botStatus, select, setDetailsOpen, useApp } from "../../store";
+import { faceStatusOf } from "../../lib/fork/faceBadge";
+import { StatusFace } from "./StatusFace";
 import { Avatar } from "../Avatar";
 import { modelDisplayName } from "../ModelPicker";
 
@@ -36,6 +38,7 @@ export function BotMapPanel({
   onMove: (slug: string, section: string | null) => void;
 }) {
   const providers = useApp((state) => state.providers);
+  const status = useApp(() => botStatus(bot));
   const lead = botRole(bot);
   const phrase = rangeOf(range).phrase;
   const facts = [bot.label, lead ? "Lead" : null, bot.model ? modelDisplayName(bot.model, providers) : null].filter(
@@ -45,7 +48,7 @@ export function BotMapPanel({
   return (
     <aside aria-label={`${bot.name}, selected`} className="flex min-h-0 flex-col" style={botTokens(bot.color)}>
       <div className="flex flex-col items-center gap-3 border-b border-line px-5 pt-6 pb-4 text-center">
-        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={72} still />
+        <StatusFace bot={bot} status={faceStatusOf(status)} size={72} threadId={bot.mainThreadId} still />
         <h2 className="font-display text-[20px] leading-6 font-semibold">{bot.name}</h2>
         {facts.length > 0 && <p className="text-[12.5px] text-muted">{facts.join(" · ")}</p>}
         <div className="flex items-center gap-2">

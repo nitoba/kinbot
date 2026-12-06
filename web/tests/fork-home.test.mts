@@ -227,6 +227,13 @@ test("a bot's card says what it waits for, else what it does, else how many chat
   );
 });
 
+test("a bot whose run failed acts out the failure its line names, not a wait", () => {
+  const model = homeModel(input({ threads: busy(), needs: [need(dev, "failed")] }));
+  const card = model.bots.find((c) => c.bot.slug === "dev")!;
+  assert.deepEqual([card.mood, card.line, card.tone], ["failed", "A run failed", "warn"]);
+  assert.deepEqual(model.crew[0], { bot: card.bot, mood: "failed" }, "it still leads the crew, with what needs you");
+});
+
 test("the bots are listed with the main bot first, then by name", () => {
   const model = homeModel(input({ bots: [financas, dev, atlas] }));
   assert.deepEqual(

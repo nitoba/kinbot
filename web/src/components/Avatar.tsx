@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import clsx from "clsx";
 import { WandSparkles } from "lucide-react";
 import type { BotRole } from "../lib/botRoles";
@@ -8,6 +8,9 @@ import { isObjectShape, objectDefinition, safeDefinition } from "../lib/objectAv
 import { useApp } from "../store";
 import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import { FaceBadge, type FaceSurface } from "./fork/FaceBadge"; // fork: status badge
+import { badgeDiameter, badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
+import { engineState, useFaceReady, useShake } from "../lib/fork/faceMotion"; // fork: state motion
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -27,6 +30,10 @@ export function Avatar({
   picture,
   definition,
   still = false,
+  badge,
+  badgeSurface,
+  badgeSilent = false,
+  glow = true,
 }: {
   shape?: string;
   color?: string;
@@ -39,13 +46,27 @@ export function Avatar({
   /** A look that isn't saved on a Bot yet, such as an import being previewed. */
   definition?: unknown;
   still?: boolean;
+  /** fork: the status badge. `true` derives it from `state`; a kind or null says it. Left out, the face wears none. */
+  badge?: boolean | FaceBadgeKind | null;
+  /** fork: what the page behind the face is, for the badge's ring. */
+  badgeSurface?: FaceSurface;
+  /** fork: the text beside the face already says the status, so assistive tech does not hear the badge too. */
+  badgeSilent?: boolean;
+  /** fork: the halo and inner shading (faces of 24 px and up). */
+  glow?: boolean;
 }) {
   const object = useObjectDefinition({ shape, picture, definition });
   const svg = useRef<SVGSVGElement>(null);
   const player = useRef<AvatarPlayer | null>(null);
   // An object nobody can resolve, such as one a Bot wrote badly, falls back to the ball.
   const engineShape = isObjectShape(shape) ? "ball" : shape;
-  const props = { shape: engineShape, fill: botColor(color), size, state };
+  const pose = engineState(state); // fork: waiting glances, failed sits sad
+  const ready = useFaceReady(); // fork: what the page shows before T3's snapshot is not a change
+  const shaking = useShake(state, ready); // fork: one shake as a face fails
+  const props = { shape: engineShape, fill: botColor(color), size, state: pose };
+  const wearing = badge === true ? badgeForState(state) : badge || null; // fork
+  const star = Math.max(12, size * 0.32); // fork: the role mark's size, to lift it when a badge owns the corner
+  const raised = !!wearing && badgeDiameter(size) > 0; // fork
   const latest = useRef(props);
   latest.current = props;
 
@@ -60,23 +81,25 @@ export function Avatar({
   }, [picture, !object]);
 
   useLayoutEffect(() => {
-    player.current?.update({ shape: engineShape, fill: botColor(color), size, state });
-  }, [engineShape, color, size, state, picture]);
+    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose });
+  }, [engineShape, color, size, pose, picture]);
 
   return (
-    <span className={clsx("relative inline-block shrink-0", className)} style={{ width: size, height: size }} data-avatar-state={state}>
+    <span className={clsx("kin-face relative inline-block shrink-0", className)} style={{ width: size, height: size, "--face-fill": botColor(color) } as CSSProperties} data-avatar-state={state} data-avatar-pose={pose} data-face-shake={shaking ? "" : undefined} data-lit={glow && size >= GLOW_MIN_SIZE ? "" : undefined}>{/* fork: halo and shading */}
       {picture ? <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" /> : object ? <ObjectAvatar key={object.id} definition={object} color={color} size={size} state={state} material={material} still={still} /> : <svg ref={svg} width={size} height={size} className="overflow-visible" aria-hidden="true" />}
       {role && (
         <span
           role="img"
           title={role}
           aria-label={role}
-          className="absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]"
-          style={{ width: Math.max(12, size * 0.32), height: Math.max(12, size * 0.32), fontSize: Math.max(7, size * 0.2) }}
+          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* fork: the star slides up while a status badge owns the bottom-right */
+          data-raised={raised ? "" : undefined}
+          style={{ width: star, height: star, fontSize: Math.max(7, size * 0.2), transform: raised ? `translateY(${star - size - 4}px)` : undefined }}
         >
           {role === "Main Bot" ? "★" : <WandSparkles aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}
+      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} ready={ready} silent={badgeSilent} />}{/* fork */}
     </span>
   );
 }

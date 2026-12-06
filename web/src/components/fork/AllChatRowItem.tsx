@@ -7,7 +7,8 @@ import { rowTime, type AllChatRow, type ChatState } from "../../lib/fork/allChat
 import { botTokens } from "../../lib/fork/botTokens";
 import { excerpt } from "../../lib/fork/chatSearch";
 import type { Bot } from "../../lib/types";
-import { Avatar } from "../Avatar";
+import { faceStatusOf } from "../../lib/fork/faceBadge";
+import { StatusFace } from "./StatusFace";
 import { HoldButton, type MenuPoint } from "../ui";
 import { Highlight } from "./Highlight";
 import { enterOnce } from "../../lib/fork/enter";
@@ -58,7 +59,15 @@ export function AllChatRowItem(props: RowProps) {
   const pill = row.archived ? "archived" : row.state;
   const time = rowTime(row.at, now);
   const preview = row.empty ? "No messages yet" : row.preview;
-  const face = <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} />;
+  const face = (
+    <StatusFace
+      bot={bot}
+      status={row.archived ? "idle" : faceStatusOf(row.state)}
+      size={28}
+      threadId={row.threadId}
+      badgeSilent
+    />
+  );
   const box = (
     <button
       type="button"

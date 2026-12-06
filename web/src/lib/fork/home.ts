@@ -27,7 +27,8 @@ export type HomeInput = {
   viewerZone: string;
 };
 
-export type Mood = "waiting" | "working" | "idle";
+/** What a face on Home acts out: the same need, run or rest that picks the line beside it. */
+export type Mood = "waiting" | "failed" | "working" | "idle";
 /** Where a stat card goes. `null`: there is no page for it yet. */
 export type StatTarget = "needs" | "work" | "chats" | "routines" | null;
 
@@ -214,11 +215,13 @@ function chatLine(row: AllChatRow): Pick<HomeChat, "line" | "tone"> {
 }
 
 const moodOf = (state: AllChatRow["state"]): Mood =>
-  state === "approval" || state === "question" || state === "failed"
+  state === "approval" || state === "question"
     ? "waiting"
-    : state === "running"
-      ? "working"
-      : "idle";
+    : state === "failed"
+      ? "failed"
+      : state === "running"
+        ? "working"
+        : "idle";
 
 /** The bots in the order the sidebar's keys count them: the main bot first, then by name. */
 const orderBots = (bots: readonly Bot[]) =>
@@ -252,7 +255,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const cards = bots.map<HomeBot>((bot) => {
     const kind = waiting.get(bot.slug);
     const base = { bot, ready: !!bot.projectId };
-    if (kind) return { ...base, mood: "waiting", line: botLine(kind), tone: "warn" };
+    if (kind) return { ...base, mood: kind === "failed" ? "failed" : "waiting", line: botLine(kind), tone: "warn" };
     if (running.has(bot.slug)) {
       const doing = running.get(bot.slug);
       return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "muted" };
@@ -341,7 +344,7 @@ export function homeModel(input: HomeInput): HomeModel {
 
   const today = todaysRoutines(tasks, bots, now, zone);
   const crewBots = [
-    ...cards.filter((card) => card.mood === "waiting"),
+    ...cards.filter((card) => card.mood === "waiting" || card.mood === "failed"),
     ...cards.filter((card) => card.mood === "working"),
     ...cards.filter((card) => card.mood === "idle"),
   ].slice(0, CREW_LIMIT);

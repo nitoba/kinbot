@@ -286,7 +286,7 @@ for (const status of ["expired", "cancelled", "resolved"] as const) test(`questi
 });
 
 for (const kind of ["approval", "question"]) test(`${kind} guards same-tick clicks and awaits authoritative state after RPC acknowledgment`, async () => {
-  const pending = deferred(); await render(kind); const action = button(kind === "approval" ? "Allow once" : "First");
+  const pending = deferred(); await render(kind); const action = button(kind === "approval" ? "Approve and run" : "First");
   await act(async () => { action.click(); action.click(); }); assert.equal(calls.length, 1);
   await act(async () => pending.resolve());
   assert.match(document.body.textContent, /Waiting for confirmation/); assert.ok([...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled));

@@ -82,7 +82,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'mcp', 'bot-map'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, mcp or bot-map.'); // fork: room-discussions, home, routines, bot-map
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'mcp', 'bot-map', 'conversation'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, mcp, bot-map or conversation.'); // fork: room-discussions, home, routines, bot-map, conversation
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;

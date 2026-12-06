@@ -23,6 +23,8 @@ export type ThreadData = {
   /** Bounded snapshots hold only recent rows; older ones load page by page from this cursor. */
   historyCursor?: string | null;
   hasMoreHistory?: boolean;
+  /** fork: T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
+  loadError?: string;
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };
@@ -84,6 +86,8 @@ export type State = {
   historicalBots: Record<string, Bot>;
   projects: Record<string, ProjectShell>;
   threads: Record<string, ThreadShell>;
+  /** fork: the app is open but T3's first shell snapshot has not landed: what a face shows says nothing about now yet. */
+  shellPending: boolean;
   /** Roster lines from the gateway, cached here so home paints before it answers. */
   previews: Record<string, ThreadPreview>;
   threadMeta: Record<string, ThreadMeta>;
@@ -159,6 +163,7 @@ export const useApp = create<State>(() => ({
   historicalBots: {},
   projects: {},
   threads: {},
+  shellPending: false, // fork
   previews: loadPreviews(),
   threadMeta: {},
   providers: [],
@@ -173,7 +178,7 @@ export const useApp = create<State>(() => ({
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,
   exchangeBotSlug: null,
-  detailsOpen: localStorage.getItem("bot.details") !== "0",
+  detailsOpen: localStorage.getItem("bot.details") === "1", // fork: closed until the user opens it (frame 01)
   sidebarCompact: localStorage.getItem("bot.sidebar.compact") === "1",
   sidebarWidth: columnWidth("sidebar", localStorage.getItem("bot.sidebar.width")),
   detailsWidth: columnWidth("details", localStorage.getItem("bot.details.width")),

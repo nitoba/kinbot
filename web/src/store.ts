@@ -106,6 +106,7 @@ export {
   bringBackSideChat,
   deleteSideChat,
   navigateSearchHit,
+  retryThread, // fork
 } from "./store/threadsSlice";
 
 export {

@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import clsx from "clsx";
-import { Check, Clock, ExternalLink, Eye, EyeOff, FileText, KeyRound, Lock, Maximize2, Monitor, Pencil, Send, ShieldAlert, Square, Sparkles, X } from "lucide-react";
+import { Check, Clock, ExternalLink, Eye, EyeOff, FileText, KeyRound, Lock, Maximize2, Monitor, Pencil, Send, Square, Sparkles, X } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { SubagentRow } from "./ThreadFamily";
 import { sameTaskBot } from "../lib/threadFamily";
 import { Pill, Spinner } from "./ui";
 import { AlwaysForBot } from "./fork/AccessLevel"; // fork
+import { ApprovalFrame } from "./fork/ApprovalFrame"; // fork
 import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, selectThread, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
 import { clockTime, dayLabel, fullDay, fullTime } from "../lib/messageTime";
@@ -168,27 +169,22 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const kindLabel: Record<string, string> = { command: "Run a command", "file-change": "Change files", "file-read": "Read files", permission: "Use a tool", "mcp-elicitation": "Use a connected app" };
   const statusLabel = pending ? "Waiting for you" : status === "expired" ? "Expired" : status === "cancelled" || decided === "cancel" ? "Cancelled" : status === "unavailable" ? "Unavailable" : decided === "decline" ? "Denied" : decided ? "Allowed" : "Resolved";
   const act = (decision: ApprovalDecision) => response.send(() => respondRequest(threadId, request?.id ?? item.requestId, decision));
-  return (
-    <CardShell>
-      <CardHeader icon={<ShieldAlert size={14} />} title="Review an action" status={statusLabel} />
-      <div className="rounded-[13px] bg-card-inner px-3.5 py-3">
-        <div className="text-[14px]">{item.title || kindLabel[item.requestKind] || "Approve this action?"}</div>
-        {item.reason && <div className="mt-1 text-[13px] text-muted">{item.reason}</div>}
-        {item.prompt && <pre className="mt-2.5 max-h-48 overflow-auto rounded-lg bg-active px-3 py-2 font-mono text-[12px] whitespace-pre-wrap" style={item.requestKind === "command" && item.nativeItemRef?.driver === "antigravity" ? { overflowWrap: "anywhere" } : undefined}>{item.prompt}</pre>}
-      </div>
-      {pending && (
-        <div className="flex flex-wrap gap-2 px-1.5 pt-2 pb-1">
-          {options.map((option, index) => <div key={option.decision} className={clsx("min-w-0", option.decision === "decline" && "ml-auto")}>
-            <Pill onClick={() => act(option.decision)} disabled={response.disabled} variant={index === 0 ? "primary" : option.decision === "decline" || option.decision === "cancel" ? "ghost" : "soft"}>
-              {option.label}
-            </Pill>
-            {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
-          </div>)}
-          <AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />{/* fork: raise the bot's access */}
-        </div>
-      )}
-      <ResponseFeedback pending={pending} state={response.state} />
-    </CardShell>
+  return ( // fork: the card is drawn by ApprovalFrame; the request, its response and what each button sends stay here
+    <ApprovalFrame
+      threadId={threadId}
+      requestKind={item.requestKind}
+      title={item.title || kindLabel[item.requestKind]}
+      reason={item.reason}
+      command={item.prompt}
+      wrapAnywhere={item.requestKind === "command" && item.nativeItemRef?.driver === "antigravity"}
+      pending={pending}
+      statusLabel={statusLabel}
+      options={options}
+      disabled={response.disabled}
+      onAct={act}
+      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />}
+      feedback={<ResponseFeedback pending={pending} state={response.state} />}
+    />
   );
 }
 

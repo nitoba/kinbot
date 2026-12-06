@@ -3,6 +3,7 @@ import { avatarInk, contrast, isCustomColor, isNamedColor, NAMED_COLORS, normali
 import { cutoutEyes } from "../../../server/avatar-eyes.mts";
 import { decorateT3Avatar } from "../../../server/avatar-t3.mts";
 import { Character as Engine } from "../../../server/character.mts";
+import { addFaceShade } from "./fork/faceShade"; // fork: inner shading
 
 export type AppAvatarState = "idle" | "working" | "thinking" | "waiting" | "sleeping" | "happy" | "failed";
 export type AvatarState = keyof typeof config.states;
@@ -115,6 +116,7 @@ export function createCharacter(svg: SVGSVGElement, props: { shape: string; stat
   }
   if (!paintsEyes(props.fill)) cutoutEyes(svg, character.parts());
   applyInk(svg, character, props.fill);
+  addFaceShade(svg, character.parts().body); // fork
   return character;
 }
 

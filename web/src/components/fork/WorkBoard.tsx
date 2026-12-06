@@ -129,7 +129,7 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
                 aria-controls="work-panel"
                 onClick={() => setPicked(column)}
                 className={clsx(
-                  "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[9px] text-[13.5px] font-semibold",
+                  "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] text-[13.5px] font-semibold",
                   tab === column
                     ? "bg-fill-2 text-fg"
                     : column === "needs" && counts.needs
@@ -201,7 +201,7 @@ function RangeSwitch({
           aria-pressed={range === id}
           onClick={() => onPick(id)}
           className={clsx(
-            "min-h-7 rounded-md px-3 text-[12.5px] font-medium max-sm:min-h-9",
+            "min-h-7 rounded-md px-3 text-[12.5px] font-medium max-sm:min-h-11",
             range === id ? "bg-fill-2 text-fg" : "text-muted hover:text-fg",
           )}
         >

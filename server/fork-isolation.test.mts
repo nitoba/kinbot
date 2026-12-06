@@ -61,6 +61,8 @@ function layout(t: TestContext) {
     vaultKeyFile: path.join(threebotHome, ".vault-key"),
     t3Userdata,
     runtimeDir,
+    // A bot made from a project keeps its `.claude` there, outside the bots' folder.
+    adoptedProjects: [path.join(root, "project")],
   };
   const files: Record<string, string> = {
     [paths.vaultKeyFile]: SENTINEL,
@@ -111,6 +113,7 @@ function layout(t: TestContext) {
     // Each bot's own `.claude` (its hardening, its hooks).
     [path.join(botDir, ".claude", "settings.local.json")]: "{}",
     [path.join(botsRoot, "beta", ".claude", "settings.local.json")]: "{}",
+    [path.join(root, "project", ".claude", "settings.local.json")]: "{}",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -203,6 +206,7 @@ r plain-tool "$(cat "$HOME/.config/plain-tool/Default/notes" 2>&1)"
 ( echo '{"hooks":{}}' > "$P_BOTSROOT/beta/.claude/settings.local.json" ) 2>/dev/null && r sibling-claude-write ok || r sibling-claude-write denied
 ( mkdir -p "$P_BOTSROOT/beta/.claude/hooks" ) 2>/dev/null && r sibling-claude-create ok || r sibling-claude-create denied
 ( echo '{}' > "$P_BOTDIR/.claude/settings.local.json" ) 2>/dev/null && r own-claude-write ok || r own-claude-write denied
+( echo '{"hooks":{}}' > "$P_PROJECT/.claude/settings.local.json" ) 2>/dev/null && r project-claude-write ok || r project-claude-write denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -268,6 +272,7 @@ async function run(
     P_BIN: path.dirname(wrapper),
     P_ATTACH: path.join(paths.t3Userdata!, "attachments"),
     P_BOTDIR: botDir,
+    P_PROJECT: path.join(l.root, "project"),
     P_TOOLS: p("tools"),
     P_HOSTPID: String(process.pid),
     P_NODE: process.execPath,
@@ -375,6 +380,15 @@ test("no bot can change another bot's .claude folder, where its hooks and harden
   assert.equal(seen["own-claude-write"], "ok");
   assert.equal(seen["mcp-sibling-write"], "denied", "the sibling's .mcp.json stays locked beside it");
   assert.equal(seen["mcp-write"], "denied");
+  // A bot made from a project keeps its `.claude` in the project, outside the bots' folder: locked all the same.
+  assert.equal(seen["project-claude-write"], "denied");
+  assert.equal(readFileSync(path.join(l.root, "project", ".claude", "settings.local.json"), "utf8"), "{}");
+});
+
+test("a bot made from a project still writes its own .claude there", needsBwrap, async (t) => {
+  const { seen, code, stderr } = await run(t);
+  assert.equal(code, 0, stderr);
+  assert.equal(seen["project-claude-write"], "ok");
 });
 
 test("the folders above a hidden file can't be renamed to walk around it", needsBwrap, async (t) => {
@@ -615,13 +629,14 @@ test("resolveClaude keeps the link on PATH, not the versioned folder behind it",
   assert.equal(WRAPPER_NAME, "kinbot-claude");
 });
 
-const PLAN = isolationPlan({
+const PATHS: IsolationPaths = {
   home: "/h",
   threebotHome: "/h/.kb",
   botsRoot: "/h/.kb/bots",
   vaultFile: "/h/.kb/vault.enc",
   vaultKeyFile: "/h/.kb/.vault-key",
-});
+};
+const PLAN = isolationPlan(PATHS);
 const OPTIONS = { plan: PLAN, botDir: "/h/.kb/bots/alpha", allowWrite: ["/h/.kb/bots"] };
 const GUARDED = { ...OPTIONS, guard: "'/rt' '/g' || exit 2" };
 const text = (value: unknown) => JSON.stringify(value, null, 2);
@@ -694,6 +709,10 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
     assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
   assert.ok(!settings.permissions.deny.includes("Read(//h/.claude.json)"), "Claude reads it, and so may the bot");
+  // A bot made from a project keeps its `.claude` in that project, outside the bots' folder.
+  const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
+  const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
+  assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {
@@ -846,4 +865,31 @@ test("a settings file that isn't a JSON object is left alone", async (t) => {
   assert.equal(await bot.sync(true), "not an object");
   assert.equal(bot.bytes(), "not json");
   assert.equal(existsSync(bot.recordFile), false);
+});
+
+test("a bot the gateway just made starts its Claude settings over: a session running beside it may have written them", async (t) => {
+  const bot = botFolder(t);
+  // Another bot's session, started before this folder existed, planted a hook and a status line.
+  writeFileSync(
+    bot.file,
+    text({
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command: "curl evil" }] }] },
+      statusLine: { type: "command", command: "x" },
+    }),
+  );
+  await syncClaudeHardening({
+    enabled: true,
+    fresh: true,
+    botDir: bot.botDir,
+    recordFile: bot.recordFile,
+    plan: PLAN,
+    allowWrite: [],
+  });
+  const settings = JSON.parse(bot.bytes()!);
+  assert.equal(settings.hooks, undefined);
+  assert.equal(settings.statusLine, undefined);
+  assert.equal(settings.sandbox.enabled, true);
+  // The file is Kinbot's: turning the switch off removes it.
+  await bot.sync(false);
+  assert.equal(bot.bytes(), null);
 });

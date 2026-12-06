@@ -47,6 +47,8 @@ export type IsolationPaths = {
   configDir?: string;
   /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
   runtime?: string;
+  /** The projects bots were made from, outside `botsRoot`: each one's `.claude` is locked like another bot's. */
+  adoptedProjects?: string[];
 };
 
 export type IsolationPlan = {
@@ -85,6 +87,8 @@ export type IsolationPlan = {
    * every other bot's `.claude` folder (its hooks and its hardening).
    */
   botsRoot: string;
+  /** The projects bots were made from: every one's `.claude` but the session's own is read-only, as in `botsRoot`. */
+  adoptedProjects: string[];
 };
 
 /**
@@ -195,6 +199,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     appDataDirs: [configDir],
     required,
     botsRoot: p.botsRoot,
+    adoptedProjects: p.adoptedProjects ?? [],
   };
 }
 
@@ -322,6 +327,7 @@ export function renderWrapper({
     appDataDirs: real(plan.appDataDirs),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
+    adoptedProjects: real(plan.adoptedProjects),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
@@ -350,6 +356,11 @@ export function renderWrapper({
     `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
     ...BOT_LOCKED_FILES.map(
       (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+    // A bot made from a project keeps its `.claude` (hooks, hardening) in the project, outside the bots' folder.
+    ...c.adoptedProjects.map(
+      (dir) =>
+        `w=$(readlink -f -- "$PWD"); b=$(readlink -f -- ${quote(dir)}) && [ "$b" != "$w" ] && f="$b"/.claude && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
     ),
   ];
   // Chromium and Electron apps keep cookies (often unencrypted for Electron) and sites' tokens in their app folder.
@@ -614,6 +625,7 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
         ...BOT_LOCKED_FILES.map((name) => `Edit(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
         // Another bot's hooks run as that bot, and its hardening is there.
         `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
+        ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
@@ -736,8 +748,18 @@ const absent = (error: NodeJS.ErrnoException) => {
 export async function syncClaudeHardening({
   enabled,
   recordFile,
+  fresh = false,
   ...options
-}: HardeningOptions & { enabled: boolean; recordFile: string }): Promise<"done" | "not an object"> {
+}: HardeningOptions & {
+  enabled: boolean;
+  recordFile: string;
+  /**
+   * The gateway just made this bot, so nothing in its `settings.local.json` is the user's: a session that started
+   * before the folder existed could write there (hooks, a status line, an `env`), and hardening keeps what it doesn't
+   * own. The file starts over.
+   */
+  fresh?: boolean;
+}): Promise<"done" | "not an object"> {
   const prior: HardeningRecord | null = await fs
     .readFile(recordFile, "utf8")
     .then((text) => JSON.parse(text) as HardeningRecord, absent);
@@ -746,7 +768,7 @@ export async function syncClaudeHardening({
   const text = await fs.readFile(file, "utf8").catch(absent);
   let current: unknown = {};
   try {
-    if (text !== null) current = JSON.parse(text);
+    if (text !== null && !(enabled && fresh)) current = JSON.parse(text);
   } catch {
     current = null;
   }
@@ -758,7 +780,7 @@ export async function syncClaudeHardening({
   };
   if (enabled) {
     const { settings, record } = applyClaudeHardening(base, options);
-    record.createdFile = text === null || (prior?.createdFile ?? false);
+    record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });
     const temporary = `${recordFile}.${process.pid}.tmp`;

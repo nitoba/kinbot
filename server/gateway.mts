@@ -850,12 +850,15 @@ function syncAntigravityBridge() {
   return antigravityBridge;
 }
 
+/** fork: bots the gateway just made, whose `.claude/settings.local.json` starts over at their first hardening. */
+const freshBotDirs = new Set<string>();
 /**
  * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
  * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
  */
 async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot)) {
-  const result = await syncClaudeHardening({ enabled, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir) });
+  const fresh = freshBotDirs.delete(path.resolve(dir));
+  const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir) });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
 
@@ -1099,6 +1102,7 @@ async function createBot(input: NewBot) {
   if (!existsSync(log)) await fs.writeFile(log, `# Work log\n\n`);
   const shared = path.join(appDir, "shared-memory.md");
   if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
+  freshBotDirs.add(path.resolve(dir)); // fork: a running session may have written its .claude already
   const bot = await mainBots.save(slug, {
     name: input.name,
     label: input.label ?? "",
@@ -1196,6 +1200,7 @@ async function adoptProject(input: AdoptRequest) {
     const shared = path.join(appDir, "shared-memory.md");
     if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
     await registerAdopted(cfg.botsRoot, entry);
+    adoptedProjectsChanged(); // fork
     await mainBots.save(slug, {
       name,
       label: input.label ?? "",
@@ -1229,6 +1234,7 @@ async function undoAdoption(entry: AdoptedBot) {
   await undoAdoptionFiles(entry);
   if (entry.codexTrust) await untrustInCodex(entry.path);
   await unregisterAdopted(cfg.botsRoot, entry.slug);
+  adoptedProjectsChanged(); // fork
 }
 /**
  * "Turn back into a plain project": the project, its T3 project and its threads stay as they are; the
@@ -1247,6 +1253,7 @@ async function releaseAdopted(slug: string) {
         if (entry.codexTrust) await untrustInCodex(entry.path);
         archive = await archiveAdoptedData(cfg.botsRoot, entry);
         await unregisterAdopted(cfg.botsRoot, entry.slug);
+        adoptedProjectsChanged(); // fork
       });
     } finally { releasing.delete(slug); }
   });
@@ -1256,6 +1263,18 @@ async function releaseAdopted(slug: string) {
 
 async function refreshAllAgentsMd() {
   await mainBots.refreshInstructions();
+}
+
+/** fork: the projects bots were made from, whose `.claude` the wrapper and every bot's hardening lock (ISOLATION.md). */
+async function syncAdoptedProjects() {
+  isolationPaths.adoptedProjects = (await readAdopted(cfg.botsRoot)).map((entry) => entry.path);
+}
+/** fork: after a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
+function adoptedProjectsChanged() {
+  void syncAdoptedProjects()
+    .then(() => isolation.exclusive(async () => isolation.refresh()))
+    .then(() => (isolationEnabled(dataRoot) ? refreshAllAgentsMd() : undefined))
+    .catch((error) => console.warn("[isolation] Couldn't lock the projects' .claude:", error instanceof Error ? error.message : error));
 }
 
 // ---------- Executor ----------
@@ -1448,6 +1467,7 @@ const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
   beforeOn: async () => { await rotateSessionSecret(); dropUpgraded(); },
 });
+await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,

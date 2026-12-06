@@ -288,6 +288,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
       </Row>}
       {t3}
     </Group>
+    {info?.runtimeNote && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.runtimeNote}</p> /* fork: why it still runs on Node */}
     {info?.updateAvailable && latest && !canUpdate && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.installed ? <>Run <code>threebot update</code> on the server to install it.</> : <>This copy runs from a git checkout. Update it with <code>git pull &amp;&amp; bun run setup</code>, then restart it.</>}</p>}
     {info?.updateAvailable && latest && <Group title="What's new"><ReleaseNotesView release={latest} className="px-4 py-3.5" /></Group>}
     {info?.current

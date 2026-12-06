@@ -147,7 +147,7 @@ export const api = {
   saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
   bots: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bots", { signal }).then((r) => r.bots),
   botIdentities: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bot-identities", { signal }).then((r) => r.bots),
-  createBot: (input: Partial<Bot> & { label?: string; instructions?: string }) => req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }),
+  createBot: (input: Partial<Bot> & { label?: string; instructions?: string; requestId?: string }) => req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }), // fork: requestId, the form's key: a repeat answers the bot already made
   saveBot: (slug: string, patch: Partial<Bot>) => req<Bot>(`/api/bots/${slug}`, { method: "PUT", body: JSON.stringify(patch) }),
   setBotAccess: (slug: string, level: AccessLevel | null, confirmFullAccess = false) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, { method: "PUT", body: JSON.stringify({ level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) }) }), // fork
   createBotChat: (slug: string, modelSelection: unknown, threadId?: string) => req<{ threadId: string }>(`/api/bots/${encodeURIComponent(slug)}/chats`, { method: "POST", body: JSON.stringify({ modelSelection: modelSelection ?? null, ...(threadId ? { threadId } : {}) }) }), // fork: the gateway creates the chat at the bot's mode; the same threadId on a retry finds the chat instead of creating another

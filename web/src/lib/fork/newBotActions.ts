@@ -8,21 +8,22 @@ import { createInput, type NewBotDraft } from "./newBot";
 /** The bot, and what went wrong after it was made, if anything (T3 didn't start its conversation). */
 export type MadeBot = { bot: Bot; problem?: string };
 
-/** The bot, made. The first bot of a profile is the main one and is pinned, as Threebot's dialog did. */
-export async function createNewBot(draft: NewBotDraft, first: boolean): Promise<MadeBot> {
-  const before = new Set(Object.keys(useApp.getState().bots));
+/**
+ * The bot, made. `requestId` is the form's key, made when it opened and sent with every try: the gateway answers a
+ * repeat with the bot it already made, so a create whose answer was lost is retried without making a second one.
+ * The first bot of a profile is the main one and is pinned, as Threebot's dialog did.
+ */
+export async function createNewBot(draft: NewBotDraft, first: boolean, requestId: string): Promise<MadeBot> {
   let bot: Bot;
   try {
-    bot = await createBot(createInput(draft, first));
+    bot = await createBot({ ...createInput(draft, first), requestId });
   } catch (error) {
-    // `createBot` throws after the gateway made the bot when T3 never started its conversation. The bot is there
-    // (the list was refreshed first), so another try would make a second one: hand it back with the problem instead.
-    const made = Object.values(useApp.getState().bots).find(
-      (candidate) => !before.has(candidate.slug) && candidate.name === draft.name.trim(),
-    );
+    // `createBot` throws after the gateway made the bot when T3 never started its conversation, and hands that
+    // bot back on the error: keep it (by its slug) with the problem instead of trying again.
+    const made = (error as { bot?: Bot } | null)?.bot;
     if (!made) throw error;
     select(made.slug);
-    return { bot: made, problem: error instanceof Error ? error.message : "T3 didn't start its conversation" };
+    return { bot: useApp.getState().bots[made.slug] ?? made, problem: (error as Error).message };
   }
   if (first) await updateBot(bot.slug, { pinned: true }).catch(() => {});
   return { bot };

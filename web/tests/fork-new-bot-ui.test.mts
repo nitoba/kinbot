@@ -116,6 +116,12 @@ let gateway: {
   bots: Record<string, any>;
   failCreate: string | null;
   noConversation: boolean;
+  /** The bot is made, then the answer never reaches the page. */
+  loseAnswer: boolean;
+  /** What the gateway already made for each requestId. */
+  made: Record<string, string>;
+  /** Runs before the gateway makes the bot (another device making one, say). */
+  beforeCreate: (() => void) | null;
   access: { status: number; body: Record<string, unknown> } | null;
 };
 const json = (value: unknown, status = 200) => Response.json(value, { status });
@@ -125,15 +131,22 @@ const answer = async (path: string, init: RequestInit = {}) => {
   gateway.calls.push({ method, path, body });
   if (path === "/api/bots" && method === "POST") {
     if (gateway.failCreate) return json({ error: gateway.failCreate }, 500);
-    const slug = String(body.name).toLowerCase().replace(/\W+/g, "-");
+    const known = gateway.made[body.requestId];
+    if (known) return json(gateway.bots[known]);
+    gateway.beforeCreate?.();
+    const base = String(body.name).toLowerCase().replace(/\W+/g, "-");
+    let slug = base;
+    for (let n = 2; gateway.bots[slug]; n++) slug = `${base}-${n}`;
     gateway.bots[slug] = botOf(slug, body.name, {
       label: body.label,
       shape: body.shape,
       color: body.color,
       primary: body.primary,
     });
+    if (body.requestId) gateway.made[body.requestId] = slug;
     // T3 that never started the bot's conversation: the gateway made the bot, `createBot` throws afterwards.
     if (gateway.noConversation) gateway.bots[slug].mainThreadId = null;
+    if (gateway.loseAnswer) throw new TypeError("Failed to fetch");
     return json(gateway.bots[slug]);
   }
   if (path === "/api/bots") return json({ bots: Object.values(gateway.bots) });
@@ -156,7 +169,16 @@ const accessCalls = () => callsTo("PUT", /\/access$/);
 let root, host;
 const existing = () => ({ atlas: botOf("atlas", "Atlas") });
 beforeEach(() => {
-  gateway = { calls: [], bots: existing(), failCreate: null, noConversation: false, access: null };
+  gateway = {
+    calls: [],
+    bots: existing(),
+    failCreate: null,
+    noConversation: false,
+    loseAnswer: false,
+    made: {},
+    beforeCreate: null,
+    access: null,
+  };
   localStorage.clear();
   t3.call = async () => ({});
   t3.dispatch = async () => ({ sequence: 1 });
@@ -614,6 +636,63 @@ test("a bot made without its conversation isn't made twice: its level is set and
   assert.equal(useApp.getState().dialog, null, "the bot is there, so the form goes");
   assert.equal(useApp.getState().selected, "casa");
   assert.match(useApp.getState().toast!, /The Bot was created but T3 didn't start its conversation/);
+});
+
+test("a create whose answer was lost is retried under the same key, and the gateway's one bot is the form's", async () => {
+  gateway.loseAnswer = true;
+  await render();
+  await goToStepTwo("Casa");
+  await click(accessButton("Ask first"));
+  await clickText(/Create Casa/);
+  assert.equal(useApp.getState().dialog, "new-bot");
+  assert.match(sheet().querySelector('[role="alert"]')!.textContent!, /Failed to fetch/);
+  assert.ok(!byText(/Create Casa/)!.disabled, "the form can be tried again");
+  gateway.loseAnswer = false;
+  await clickText(/Create Casa/);
+  assert.deepEqual(Object.keys(gateway.bots).toSorted(), ["atlas", "casa"], "one bot made");
+  const [first, retry] = created().map((call) => call.body.requestId);
+  assert.ok(first, "the create carries a key");
+  assert.equal(retry, first, "the retry carries the same key");
+  assert.deepEqual(
+    accessCalls().map((call) => [call.path, call.body]),
+    [["/api/bots/casa/access", { level: "ask-first" }]],
+  );
+  assert.equal(useApp.getState().dialog, null);
+  assert.equal(useApp.getState().selected, "casa");
+});
+
+test("a bot made without its conversation is found by its slug, never by a bot of the same name", async () => {
+  gateway.noConversation = true;
+  // Another device makes a "Casa" while this form's create runs: it isn't the form's bot.
+  gateway.beforeCreate = () => {
+    gateway.bots.casa = botOf("casa", "Casa");
+  };
+  await render();
+  await goToStepTwo("Casa");
+  await click(accessButton("Ask first"));
+  await clickText(/Create Casa/);
+  assert.equal(created().length, 1);
+  assert.deepEqual(
+    accessCalls().map((call) => [call.path, call.body]),
+    [["/api/bots/casa-2/access", { level: "ask-first" }]],
+  );
+  assert.equal(useApp.getState().selected, "casa-2");
+  assert.equal(useApp.getState().dialog, null);
+});
+
+test("a new form is a new key", async () => {
+  await render();
+  await goToStepTwo("Casa");
+  await clickText(/Create Casa/);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  useApp.setState({ dialog: "new-bot" });
+  await render();
+  await goToStepTwo("Lar");
+  await clickText(/Create Lar/);
+  const keys = created().map((call) => call.body.requestId);
+  assert.equal(new Set(keys).size, 2);
+  assert.deepEqual(Object.keys(gateway.bots).toSorted(), ["atlas", "casa", "lar"]);
 });
 
 test("the first bot is the main bot and is pinned", async () => {

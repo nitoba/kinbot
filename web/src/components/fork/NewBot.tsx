@@ -12,6 +12,7 @@ import { Modal, Pill, Spinner } from "../ui";
 import { defaultModel, openDialog, toast, useApp } from "../../store";
 import { parseBotBundle } from "../../lib/botTemplates";
 import { sharedObjects } from "../../lib/objectAvatars";
+import { uuid } from "../../lib/t3";
 import { botTokens } from "../../lib/fork/botTokens";
 import { needsConfirmation } from "../../lib/fork/accessActions";
 import { needsFullAccessConfirm } from "../../lib/fork/access";
@@ -45,6 +46,8 @@ export function NewBot() {
   const first = Object.keys(bots).length === 0;
   const [initial] = useState(() => initialDraft(defaultModel()));
   const [draft, setWhole] = useState<NewBotDraft>(initial);
+  // One key per form: every try sends it, so the gateway makes one bot for this form however often it's retried.
+  const [requestId] = useState(uuid);
   const [step, setStep] = useState<1 | 2>(1);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,7 +90,7 @@ export function NewBot() {
     let bot = created;
     try {
       if (!bot) {
-        const made = await createNewBot(current, first);
+        const made = await createNewBot(current, first, requestId);
         bot = made.bot;
         setCreated(bot);
         problem = made.problem ?? "";

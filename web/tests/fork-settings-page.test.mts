@@ -1,0 +1,932 @@
+// fork: the Settings page (delivery 8), driven the way a person does: mounted for real in happy-dom with the gateway
+// answered by the test. How it opens (the old call sites, ⌘,, a deep link, history), every row of every section, search,
+// what each field shows while it saves (saving, saved, error and Try again, writes kept in order), and the phone.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { rowsOf, SECTIONS, type Env } from "../src/lib/fork/settingsModel.ts";
+
+const channels: MessageChannel[] = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://settings.test/", width: 1440, height: 900 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "location",
+  "history",
+  "HTMLElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "HTMLSelectElement",
+  "FormData",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "FocusEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+// A browser that can go full screen, so the row that needs it is on the page.
+Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+document.documentElement.requestFullscreen = () => Promise.resolve();
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-settings-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-settings") ? "\0fork-settings" : undefined),
+      load: (id) =>
+        id === "\0fork-settings"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { SettingsPage } from ${JSON.stringify(`${src}components/fork/SettingsPage.tsx`)};
+             export { SettingsDialog } from ${JSON.stringify(`${src}components/SettingsDialog.tsx`)};
+             export { settingsShortcut } from ${JSON.stringify(`${src}lib/fork/settingsShortcut.ts`)};
+             export { navigationFor, navigationUrl, readNavigation, restoreNavigation } from ${JSON.stringify(`${src}lib/navigation.ts`)};
+             export { openRoute } from ${JSON.stringify(`${src}store/authSlice.ts`)};
+             export { openDialog, openSettings, useApp } from ${JSON.stringify(`${src}store.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-settings", write: false },
+});
+const testDir = await mkdtemp(join(tmpdir(), "fork-settings-"));
+const testEntry = join(testDir, "components.mjs");
+await writeFile(testEntry, entryChunk(bundle).code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  SettingsPage,
+  SettingsDialog,
+  settingsShortcut,
+  navigationFor,
+  navigationUrl,
+  readNavigation,
+  restoreNavigation,
+  openRoute,
+  openDialog,
+  openSettings,
+  useApp,
+} = await import(pathToFileURL(testEntry).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(testDir, { recursive: true });
+});
+
+type Req = { url: string; method: string; body: Record<string, unknown> | undefined };
+type Gate = { promise: Promise<void>; open: () => void };
+const gate = (): Gate => {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => (open = resolve));
+  return { promise, open };
+};
+
+let root: ReturnType<typeof createRoot>;
+let host: HTMLElement;
+let requests: Req[];
+let settings: Record<string, unknown>;
+/** What the gateway does with one request. A test replaces it to hold a save, or to fail it. */
+let handle: (req: Req) => Promise<Response>;
+
+const CLOUD = {
+  provider: "openai",
+  model: "gpt-4o-transcribe",
+  models: { openai: "gpt-4o-transcribe", gemini: "gemini-3-flash" },
+  options: { openai: ["gpt-4o-transcribe", "gpt-live-transcribe"], gemini: ["gemini-3-flash"] },
+  hasKey: { openai: true, gemini: false },
+};
+const defaultHandler = async (req: Req): Promise<Response> => {
+  if (req.url === "/api/settings") {
+    if (req.method === "PUT") settings = { ...settings, ...(req.body as object) };
+    return Response.json(settings);
+  }
+  if (req.url === "/api/voice/cloud") return Response.json(CLOUD);
+  if (req.url === "/t3/.well-known/t3/environment")
+    return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
+  if (req.url === "/api/vault") return Response.json({ items: [] });
+  return Response.json({ error: "Not part of this test" }, { status: 503 });
+};
+const bot = (slug: string, extra = {}) => ({
+  slug,
+  name: slug[0].toUpperCase() + slug.slice(1),
+  label: "Bot",
+  projectId: `p-${slug}`,
+  mainThreadId: `${slug}-main`,
+  color: "#4f9cf9",
+  shape: "ball",
+  createdAt: "2026-01-01T00:00:00Z",
+  workspaceRoot: `/example/bots/${slug}`,
+  section: null,
+  ...extra,
+});
+const BASE_SETTINGS = {
+  userName: "Person",
+  theme: "dark",
+  palette: "amoled",
+  accent: "bot",
+  timezone: "",
+  autoReview: true,
+  chatPermissions: true,
+  rules: { alwaysAsk: ["Ask before buying"], allowWithoutAsking: [] },
+  sections: ["Work"],
+  defaultModel: null,
+  beta: { projects: false },
+  desktop: null,
+};
+
+beforeEach(() => {
+  requests = [];
+  settings = structuredClone(BASE_SETTINGS);
+  handle = defaultHandler;
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    const req = { url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined };
+    requests.push(req);
+    return handle(req);
+  }) as typeof fetch;
+  window.happyDOM.setURL("http://settings.test/");
+  useApp.setState({
+    settings,
+    settingsSection: null,
+    settingsPane: "general",
+    page: null,
+    dialog: null,
+    bots: { atlas: bot("atlas", { primary: true }), dev: bot("dev", { section: "Work", adopted: true }) },
+    providers: [],
+    connection: "open",
+    botsRoot: "/example/bots",
+    machines: [],
+    vault: null,
+    runtimeFeatures: { ...useApp.getState().runtimeFeatures, voiceTranscription: true },
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+const settle = async () => {
+  for (let round = 0; round < 3; round++)
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+};
+const render = async (narrow = false, onBack: () => void = () => {}) => {
+  await act(async () => root.render(h(SettingsPage, { narrow, onBack })));
+  await settle();
+};
+const open = async (section: string | null, narrow = false, onBack?: () => void) => {
+  useApp.setState({ page: "settings", settingsSection: section });
+  await render(narrow, onBack);
+};
+const $ = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) =>
+  scope.querySelector<T>(selector);
+const $$ = (selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>(selector)];
+const row = (id: string) => $(`[data-setting="${id}"]`)!;
+const labeled = <T extends Element = HTMLElement>(label: string, scope: ParentNode = document) =>
+  $<T>(`[aria-label="${label}"]`, scope);
+const click = async (el: Element | null | undefined) => {
+  assert.ok(el, "the control exists");
+  await act(async () => (el as HTMLElement).click());
+};
+const button = (text: string, scope: ParentNode = document) =>
+  $$("button", scope).find((el) => el.textContent?.trim() === text);
+const type = async (el: HTMLElement, value: string) =>
+  act(async () => {
+    const prototype =
+      el.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+const blur = async (el: HTMLElement) => act(async () => el.blur());
+const press = async (el: HTMLElement, key: string) =>
+  act(async () => void el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+const choose = async (label: string, value: string) =>
+  act(async () => {
+    const el = labeled<HTMLSelectElement>(label)!;
+    el.value = value;
+    el.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+const puts = () => requests.filter((req) => req.url === "/api/settings" && req.method === "PUT");
+const searchSummary = () => $("[role=status][aria-live=polite][data-search-summary]");
+const cloudWrites = () => requests.filter((req) => req.url === "/api/voice/cloud" && req.method !== "GET");
+const status = (id: string) =>
+  row(id).querySelector("[role=status], [role=alert]")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+
+// ---------- how it opens ----------
+
+test("every place that opened the modal opens the page, on the section it asked for", () => {
+  openDialog("settings");
+  assert.equal(useApp.getState().page, "settings");
+  assert.equal(useApp.getState().dialog, null, "the modal is not used");
+  assert.equal(useApp.getState().settingsSection, "general", "the pane the store held (General) is the section");
+
+  // What Details, the account menu, the model picker, the mobile dialog and the update notice set before they open it.
+  const asked: [string, string][] = [
+    ["usage", "models"],
+    ["notifications", "notifications"],
+    ["models", "models"],
+    ["access", "remote-access"],
+    ["updates", "updates"],
+    ["mcp", "computer"],
+  ];
+  for (const [pane, section] of asked) {
+    useApp.setState({ page: null, settingsPane: pane });
+    openDialog("settings");
+    assert.equal(useApp.getState().settingsSection, section, pane);
+    assert.equal(useApp.getState().page, "settings");
+  }
+  // The phone's account button asks for the overview: no section, so the list.
+  useApp.setState({ page: null, settingsPane: "overview" });
+  openDialog("settings");
+  assert.equal(useApp.getState().settingsSection, null);
+  // And the page keeps nothing of the request: the next plain open asks for nothing in particular.
+  assert.equal(useApp.getState().settingsPane, "overview");
+});
+
+test("the other dialogs still open as dialogs", () => {
+  openDialog("search");
+  assert.equal(useApp.getState().dialog, "search");
+  assert.equal(useApp.getState().page, null);
+});
+
+test("opening Settings closes what was open over the page and shows no chat", () => {
+  useApp.setState({ dialog: "search", detailsOpen: true, exchangeBotSlug: "dev" });
+  openSettings("vault");
+  const state = useApp.getState();
+  assert.deepEqual(
+    [state.page, state.dialog, state.detailsOpen, state.exchangeBotSlug, state.settingsSection],
+    ["settings", null, false, null, "vault"],
+  );
+});
+
+test("⌘, opens the page from anywhere and, on the page, moves to the search", async () => {
+  settingsShortcut();
+  assert.equal(useApp.getState().page, "settings");
+  await render();
+  assert.notEqual(document.activeElement, labeled("Search settings"));
+  settingsShortcut();
+  assert.equal(document.activeElement, labeled("Search settings"));
+});
+
+const route = (section: string | null, narrow = false) =>
+  navigationFor(
+    {
+      selected: null,
+      selectedThreadId: null,
+      exchangeBotSlug: null,
+      detailsOpen: false,
+      dialog: null,
+      page: "settings",
+      settingsSection: section,
+    },
+    narrow,
+  );
+
+test("the page is a route: its URL, history entries, and the modal's old entries", () => {
+  assert.deepEqual(route("vault"), { view: "settings", section: "vault" });
+  assert.deepEqual(route(null), { view: "settings", section: null });
+  assert.deepEqual(
+    route("access"),
+    { view: "settings", section: "remote-access" },
+    "an old pane id is read as its section",
+  );
+  assert.equal(navigationUrl(route("vault"), "/"), "/?page=settings&section=vault");
+  assert.equal(navigationUrl(route(null), "/"), "/?page=settings");
+  assert.deepEqual(readNavigation({ view: "settings", section: "beta" }), { view: "settings", section: "beta" });
+  assert.deepEqual(readNavigation({ view: "settings", section: "nonsense" }), { view: "settings", section: null });
+  assert.deepEqual(readNavigation({ view: "settings" }), { view: "settings", section: null });
+  assert.deepEqual(restoreNavigation({ view: "settings", section: "models" }, {}), {
+    page: "settings",
+    settingsSection: "models",
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
+  // A history entry saved while Settings was a modal brings the page back.
+  const old = readNavigation({ view: "overlay", slug: null, threadId: null, details: false, dialog: "settings" });
+  assert.equal(restoreNavigation(old, {}).page, "settings");
+  assert.equal(restoreNavigation(old, {}).dialog, null);
+  // On a phone the section is a screen of its own: a section and no section are different history entries.
+  assert.notDeepEqual(route("vault", true), route(null, true));
+});
+
+test("a deep link opens the page on its section", () => {
+  window.happyDOM.setURL("http://settings.test/?page=settings&section=vault");
+  openRoute([], []);
+  assert.equal(useApp.getState().page, "settings");
+  assert.equal(useApp.getState().settingsSection, "vault");
+  useApp.setState({ page: null, settingsSection: null });
+  window.happyDOM.setURL("http://settings.test/?page=settings");
+  openRoute([], []);
+  assert.deepEqual([useApp.getState().page, useApp.getState().settingsSection], ["settings", null]);
+  useApp.setState({ page: null });
+  window.happyDOM.setURL("http://settings.test/?page=settings&section=access");
+  openRoute([], []);
+  assert.equal(useApp.getState().settingsSection, "remote-access", "an old link to a pane works");
+});
+
+// ---------- the page ----------
+
+test("the side navigation: four groups, thirteen sections, the open one marked", async () => {
+  await open("appearance");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  assert.deepEqual(
+    $$("[role=group]", nav).map((group) => [
+      group.getAttribute("aria-label"),
+      $$("button", group).map((b) => b.textContent!.replace("New", "").trim()),
+    ]),
+    [
+      ["You", ["General", "Appearance", "Notifications"]],
+      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Access", ["Vault", "Machines", "Remote access", "Computer"]],
+      ["System", ["Updates", "Usage stats", "Beta"]],
+    ],
+  );
+  assert.equal($("[aria-current=page]", nav)!.textContent, "Appearance");
+  assert.equal($("h1")!.textContent, "Appearance");
+  assert.match(document.body.textContent!, /Changes show right away/);
+  await click($("[data-section=beta]", nav));
+  assert.equal(useApp.getState().settingsSection, "beta", "picking a section is a navigation step");
+  assert.equal($("h1")!.textContent, "Beta");
+});
+
+test("with no section chosen a wide screen shows General", async () => {
+  await open(null);
+  assert.equal($("h1")!.textContent, "General");
+  assert.ok(row("general.name"));
+});
+
+test("Updates says New while a newer version waits", async () => {
+  handle = async (req) =>
+    req.url.startsWith("/api/system")
+      ? Response.json({
+          version: "0.1.29",
+          updateAvailable: true,
+          installed: true,
+          service: true,
+          latest: { version: "0.2.0", notes: "", url: "" },
+        })
+      : defaultHandler(req);
+  await open("general");
+  assert.equal($("[data-section=updates] [data-badge=new]")?.textContent, "New");
+  assert.ok(!$("[data-section=vault] [data-badge=new]"));
+});
+
+test("a page that opens before the settings arrive waits, and one with no connection is read-only", async () => {
+  useApp.setState({ settings: null });
+  await open("general");
+  assert.ok($("[role=status]:not([data-search-summary])"));
+  assert.ok(!row("general.name"));
+  useApp.setState({ settings, connection: "closed" });
+  await render();
+  assert.match(document.body.textContent!, /Offline · settings are read-only/);
+  assert.ok($("fieldset")!.hasAttribute("disabled"), "every control sits in a disabled fieldset");
+});
+
+// ---------- every row is on the page ----------
+
+const EVERYTHING: Env = {
+  fullscreen: true,
+  "t3-transcription": true,
+  "main-profile": true,
+  "cloud-provider": true,
+  "cloud-model": true,
+};
+
+for (const section of SECTIONS) {
+  test(`${section.label} shows every row the model lists for it`, async () => {
+    // Beta's profiles row is not on a profile other than the first; this test runs on the first.
+    await open(section.id);
+    const shown = $$("[data-setting]").map((el) => el.dataset.setting);
+    for (const entry of rowsOf(section, EVERYTHING))
+      assert.ok(shown.includes(entry.id), `${section.id}: ${entry.id} is on the page (${shown.join(", ")})`);
+    for (const id of shown)
+      assert.ok(
+        section.rows.some((entry) => entry.id === id),
+        `${section.id}: ${id} is a row of the model`,
+      );
+    assert.equal($("h1")!.textContent, section.label);
+    assert.ok(document.body.textContent!.includes(section.subtitle));
+    // The words on the page are the model's.
+    for (const entry of rowsOf(section, EVERYTHING))
+      assert.ok(
+        row(entry.id).textContent!.includes(entry.label) ||
+          ["bots.list", "bots.skills"].includes(entry.id) ||
+          row(entry.id).getAttribute("aria-label") === entry.label,
+        entry.id,
+      );
+  });
+}
+
+// ---------- search ----------
+
+test("search filters the nav and lights up the matching rows by label and helper", async () => {
+  await open("general");
+  await type(labeled<HTMLInputElement>("Search settings")!, "theme");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["appearance"],
+  );
+  assert.equal($("h1")!.textContent, "Appearance", "the page follows to what is left");
+  assert.equal(row("appearance.theme").dataset.match, "true");
+  assert.ok(!row("appearance.accent").dataset.match);
+  assert.equal($$("mark", row("appearance.theme")).map((m) => m.textContent!.toLowerCase())[0], "theme");
+
+  // A word that is only in a helper finds the row, and the helper is the lit text.
+  await type(labeled<HTMLInputElement>("Search settings")!, "after a tap");
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["appearance"],
+  );
+  assert.equal(row("appearance.fullscreen").dataset.match, "true");
+  assert.ok($$("mark", row("appearance.fullscreen")).length > 0);
+});
+
+test("a search keeps its words while another section is picked, and Escape or × clears it", async () => {
+  await open("general");
+  await type(labeled<HTMLInputElement>("Search settings")!, "model");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["general", "bots", "models"],
+  );
+  await click($("[data-section=models]", nav));
+  assert.equal(row("models.default").dataset.match, "true");
+  await press(labeled("Search settings")!, "Escape");
+  assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
+  assert.equal($$("[data-section]", nav).length, 13);
+  assert.ok(!row("models.default").dataset.match);
+  await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
+  await click(labeled("Clear search"));
+  assert.equal($$("[data-section]", nav).length, 13);
+});
+
+test("search finds the cloud transcription key and model once the gateway has answered", async () => {
+  await open("appearance");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  await type(labeled<HTMLInputElement>("Search settings")!, "API key");
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["general"],
+  );
+  assert.equal($("h1")!.textContent, "General");
+  assert.equal(row("general.cloud-key").dataset.match, "true");
+  await type(labeled<HTMLInputElement>("Search settings")!, "transcription model");
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["general"],
+  );
+  assert.equal(row("general.cloud-model").dataset.match, "true");
+  assert.ok($$("mark", row("general.cloud-model")).length > 0);
+});
+
+test("a search says politely how much it found, as the words change", async () => {
+  await open("general");
+  assert.ok(searchSummary(), "the live region is there before anything is typed");
+  assert.equal(searchSummary()!.textContent, "");
+  await type(labeled<HTMLInputElement>("Search settings")!, "theme");
+  assert.equal(searchSummary()!.textContent, "1 setting in 1 section");
+  await type(labeled<HTMLInputElement>("Search settings")!, "model");
+  assert.equal(searchSummary()!.textContent, "5 settings in 3 sections");
+  await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
+  assert.equal(searchSummary()!.textContent, "", "no results has its own status");
+});
+
+test("a search with no result says so, and what to do", async () => {
+  await open("general");
+  await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
+  assert.equal($$("[data-section]").length, 0);
+  assert.match(document.body.textContent!, /Nothing matches “dark mode”/);
+  assert.match(document.body.textContent!, /Try fewer words/);
+});
+
+// ---------- every field saves where it stands ----------
+
+test("a text field saves when it loses focus, not on a keystroke: Saving…, then ✓ Saved", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("Your name")!;
+  input.focus();
+  const held = gate();
+  handle = async (req) => {
+    if (req.method === "PUT") await held.promise;
+    return defaultHandler(req);
+  };
+  await type(input, "Ana");
+  await type(input, "Ana María");
+  assert.equal(puts().length, 0, "nothing is sent while typing");
+  assert.equal(status("general.name"), "");
+  await blur(input);
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ userName: "Ana María" }],
+  );
+  assert.equal(status("general.name"), "Saving…");
+  assert.ok(!status("general.timezone"), "only the field that changed shows it");
+  await act(async () => held.open());
+  await settle();
+  assert.equal(status("general.name"), "✓ Saved");
+  assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana María");
+  assert.equal(settings.userName, "Ana María");
+});
+
+test("Enter saves a text field, Escape puts the saved text back, and a value that didn't change sends nothing", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("Your name")!;
+  input.focus();
+  await type(input, "Nova");
+  await press(input, "Escape");
+  assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Person");
+  await blur(input);
+  assert.equal(puts().length, 0);
+  input.focus();
+  await type(input, "Nova");
+  await press(input, "Enter");
+  await settle();
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ userName: "Nova" }],
+  );
+  assert.equal(status("general.name"), "✓ Saved");
+});
+
+test("a save that fails keeps what was typed, says why and offers Try again", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("Your name")!;
+  input.focus();
+  handle = async (req) =>
+    req.url === "/api/settings" && req.method === "PUT"
+      ? Response.json({ error: "T3 didn't answer" }, { status: 502 })
+      : defaultHandler(req);
+  await type(input, "Ana");
+  await blur(input);
+  await settle();
+  assert.equal(status("general.name"), "Couldn't save · T3 didn't answer Try again");
+  assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana", "what was typed stays");
+  assert.ok(!status("general.timezone") && !status("general.voice-language"), "nowhere else");
+  handle = defaultHandler;
+  await click(button("Try again", row("general.name")));
+  await settle();
+  assert.equal(status("general.name"), "✓ Saved");
+  assert.equal(settings.userName, "Ana");
+  assert.equal(puts().length, 2, "the same write, sent again");
+});
+
+test("a switch and a select save on change and show their own state", async () => {
+  await open("permissions");
+  await click(labeled("Chats can give permissions"));
+  await settle();
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ chatPermissions: false }],
+  );
+  assert.equal(status("permissions.chat-permissions"), "✓ Saved");
+  await choose("Approvals", "full");
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { autoReview: false });
+  assert.equal(status("permissions.default"), "✓ Saved");
+  assert.equal(labeled<HTMLSelectElement>("Approvals")!.value, "full");
+});
+
+test("a failed select keeps the choice with Try again, and Try again saves it", async () => {
+  await open("permissions");
+  handle = async (req) =>
+    req.url === "/api/settings" && req.method === "PUT"
+      ? Response.json({ error: "Gateway is restarting" }, { status: 503 })
+      : defaultHandler(req);
+  await choose("Approvals", "full");
+  await settle();
+  assert.equal(status("permissions.default"), "Couldn't save · Gateway is restarting Try again");
+  assert.equal(labeled<HTMLSelectElement>("Approvals")!.value, "full");
+  handle = defaultHandler;
+  await click(button("Try again", row("permissions.default")));
+  await settle();
+  assert.equal(status("permissions.default"), "✓ Saved");
+  assert.equal(settings.autoReview, false);
+});
+
+test("two switches flipped in a row are written in that order, and the second keeps the first", async () => {
+  await open("beta");
+  const held = gate();
+  let first = true;
+  handle = async (req) => {
+    if (req.url === "/api/settings" && req.method === "PUT" && first) {
+      first = false;
+      await held.promise;
+    }
+    return defaultHandler(req);
+  };
+  await click(labeled("Projects board"));
+  await click(labeled("Settle Bot threads in T3 Code"));
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ beta: { projects: true } }],
+    "the second waits for the first",
+  );
+  assert.equal(status("beta.projects"), "Saving…");
+  assert.equal(status("beta.settleBotThreads"), "Saving…");
+  await act(async () => held.open());
+  await settle();
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ beta: { projects: true } }, { beta: { projects: true, settleBotThreads: true } }],
+  );
+  assert.equal(status("beta.projects"), "✓ Saved");
+  assert.equal(status("beta.settleBotThreads"), "✓ Saved");
+  assert.deepEqual(settings.beta, { projects: true, settleBotThreads: true });
+});
+
+test("a failed write doesn't stop the writes behind it", async () => {
+  await open("beta");
+  let calls = 0;
+  handle = async (req) => {
+    if (req.url === "/api/settings" && req.method === "PUT" && ++calls === 1)
+      return Response.json({ error: "Nope" }, { status: 500 });
+    return defaultHandler(req);
+  };
+  await click(labeled("Projects board"));
+  await click(labeled("User profiles"));
+  await settle();
+  assert.equal(status("beta.projects"), "Couldn't save · Nope Try again");
+  assert.equal(status("beta.profiles"), "✓ Saved");
+  assert.deepEqual(settings.beta, { projects: false, profiles: true });
+});
+
+test("the remote desktop address is checked before it is saved", async () => {
+  await open("computer");
+  const input = labeled<HTMLInputElement>("Remote desktop address")!;
+  input.focus();
+  await type(input, "vnc://192.168.0.40:5900");
+  await blur(input);
+  assert.equal(puts().length, 0, "not saved");
+  assert.match(row("computer.desktop").textContent!, /Use an http or https address.*Not saved\./);
+  input.focus();
+  await type(labeled<HTMLInputElement>("Remote desktop address")!, "https://desk.example.ts.net:6080/vnc.html");
+  await blur(labeled("Remote desktop address")!);
+  await settle();
+  assert.deepEqual(
+    puts().map((req) => req.body),
+    [{ desktop: { url: "https://desk.example.ts.net:6080/vnc.html", howTo: "" } }],
+  );
+  assert.equal(status("computer.desktop"), "✓ Saved");
+  // The note is saved with the address it belongs to.
+  const how = labeled<HTMLTextAreaElement>("How Bots drive the remote desktop")!;
+  how.focus();
+  await type(how, "Chrome over CDP at 127.0.0.1:9333");
+  await blur(how);
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, {
+    desktop: { url: "https://desk.example.ts.net:6080/vnc.html", howTo: "Chrome over CDP at 127.0.0.1:9333" },
+  });
+  await click(button("Use T3's browser"));
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { desktop: null });
+});
+
+test("a rule is added, kept in order with other saves, and shows its own state", async () => {
+  await open("permissions");
+  await click(button("Add Rule", row("permissions.allow")));
+  const area = $("textarea")!;
+  await type(area, "Emails to my team");
+  await click(button("Add rule"));
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, {
+    rules: { alwaysAsk: ["Ask before buying"], allowWithoutAsking: ["Emails to my team"] },
+  });
+  assert.equal(row("permissions.allow").textContent!.includes("✓ Saved"), true);
+});
+
+test("the time zone is one row: automatic by default, a zone when it is turned off", async () => {
+  await open("general");
+  assert.equal(labeled<HTMLElement>("Set Time Zone Automatically")!.getAttribute("aria-checked"), "true");
+  assert.ok(!labeled("Time Zone"), "the zone is text while it follows the computer");
+  await click(labeled("Set Time Zone Automatically"));
+  await settle();
+  assert.equal(puts().at(-1)!.body.timezone, new Intl.DateTimeFormat().resolvedOptions().timeZone);
+  assert.ok(labeled("Time Zone"));
+  await choose("Time Zone", "UTC");
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { timezone: "UTC" });
+  await click(labeled("Set Time Zone Automatically"));
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { timezone: "" });
+});
+
+test("Appearance saves each pick at once and shows it before the answer", async () => {
+  await open("appearance");
+  const held = gate();
+  handle = async (req) => {
+    if (req.method === "PUT") await held.promise;
+    return defaultHandler(req);
+  };
+  await click($("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(2)"));
+  assert.equal(
+    $("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(2)")!.getAttribute("aria-checked"),
+    "true",
+    "shown while it saves",
+  );
+  assert.equal(status("appearance.theme"), "Saving…");
+  await act(async () => held.open());
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { theme: "light" });
+  assert.equal(status("appearance.theme"), "✓ Saved");
+});
+
+test("an API key saves only on Save or Enter, never on blur, and is never shown again", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("OpenAI API key")!;
+  input.focus();
+  await type(input, "sk-secret");
+  await blur(input);
+  await settle();
+  assert.equal(cloudWrites().length, 0, "clicking elsewhere sends nothing");
+  assert.equal(input.value, "sk-secret", "what was typed stays until Save");
+
+  await click(button("Save", row("general.cloud-key")));
+  await settle();
+  assert.equal(cloudWrites().length, 1, "Save sends it once");
+  assert.deepEqual(cloudWrites()[0].body, { apiKey: { provider: "openai", value: "sk-secret" }, provider: "openai" });
+  const stored = labeled<HTMLInputElement>("OpenAI API key")!;
+  assert.equal(stored.value, "", "the typed key is gone once saved");
+  assert.equal(stored.placeholder, "Stored");
+  assert.ok(!row("general.cloud-key").outerHTML.includes("sk-secret"), "the key is nowhere on the page");
+
+  await type(stored, "sk-other");
+  await press(stored, "Enter");
+  await settle();
+  assert.equal(cloudWrites().length, 2, "Enter saves too");
+});
+
+test("an API key saved by Try again after a failure is cleared like one saved first time", async () => {
+  await open("general");
+  let writes = 0;
+  handle = async (req) => {
+    if (req.url === "/api/voice/cloud" && req.method !== "GET" && ++writes === 1)
+      return Response.json({ error: "Nope" }, { status: 500 });
+    return defaultHandler(req);
+  };
+  const input = labeled<HTMLInputElement>("OpenAI API key")!;
+  await type(input, "sk-secret");
+  await click(button("Save", row("general.cloud-key")));
+  await settle();
+  assert.match(row("general.cloud-key").textContent!, /Couldn't save/);
+  await click(button("Try again", row("general.cloud-key")));
+  await settle();
+  const stored = labeled<HTMLInputElement>("OpenAI API key")!;
+  assert.equal(stored.value, "", "the typed key is gone once Try again saved it");
+  assert.ok(!row("general.cloud-key").outerHTML.includes("sk-secret"));
+});
+
+// ---------- a phone ----------
+
+test("on a phone Settings is a list of sections first, then the one you pick, with Back", async () => {
+  useApp.setState({ bots: { atlas: bot("atlas", { primary: true, accessLevel: "full-access" }), dev: bot("dev") } });
+  let backs = 0;
+  await open(null, true, () => backs++);
+  assert.equal($("h1")!.textContent, "Settings");
+  assert.deepEqual(
+    $$("section[aria-label] > h3").map((heading) => heading.textContent),
+    ["You", "Bots", "Access", "System"],
+  );
+  assert.equal($$("[data-section]").length, 13);
+  assert.match($("[data-section=appearance]")!.textContent!, /Dark · AMOLED/);
+  assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
+  assert.ok(!row("general.name"), "the list shows no settings");
+
+  await click($("[data-section=vault]"));
+  assert.equal(useApp.getState().settingsSection, "vault");
+  assert.equal($("h1")!.textContent, "Vault");
+  assert.ok(row("vault.items"));
+  assert.equal($$("[data-section]").length, 0, "the detail is a page of its own");
+  assert.ok(!labeled("Search settings"));
+  await click(labeled("Back"));
+  assert.equal(backs, 1, "Back is the page's history step");
+});
+
+test("on a phone a search narrows the list and carries its highlights into the section", async () => {
+  await open(null, true);
+  await type(labeled<HTMLInputElement>("Search settings")!, "time zone");
+  assert.deepEqual(
+    $$("[data-section]").map((b) => b.dataset.section),
+    ["general"],
+  );
+  await click($("[data-section=general]"));
+  assert.equal(row("general.timezone").dataset.match, "true");
+  await act(async () => useApp.setState({ settingsSection: null }));
+  await settle();
+  assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "time zone");
+});
+
+// ---------- nothing the modal had is lost ----------
+
+/** The controls of what is on screen, by the name a person or a screen reader gives them. */
+function controls(scope: ParentNode, skip: (el: HTMLElement) => boolean = () => false): Set<string> {
+  const names = new Set<string>();
+  for (const el of $$("button, input, select, textarea, [role=switch], [role=radio]", scope)) {
+    const name =
+      el.getAttribute("aria-label") ??
+      (el.tagName === "BUTTON" ? el.textContent!.replace(/\s+/g, " ").trim() : (el.getAttribute("placeholder") ?? ""));
+    if (name && !skip(el)) names.add(name);
+  }
+  return names;
+}
+
+/** What the modal had that the page names differently or no longer has, and why. Everything else is on the page as it was. */
+const CHANGED: Record<string, string> = {
+  Close: "the page has no close button",
+  Back: "the page's Back is the history step",
+  Timezone: "General's time zone select is Time Zone, beside the switch that turns it on or off",
+  Save: "the remote desktop address and note save by themselves, like every other field",
+  Skills: "a row of Bots whose name also says what Skills are",
+  "Connect appsSearch plugins": "Connect apps is a row of Computer, and its name also says what it is",
+};
+
+/** The modal's overview is a list of links to panes, which the side navigation replaces; these three are actions. */
+const OVERVIEW_ACTIONS = new Set(["Skills", "Connect appsSearch plugins", "Sign Out"]);
+const isOverviewLink = (el: HTMLElement) =>
+  el.classList.contains("settings-home-row") && !OVERVIEW_ACTIONS.has(el.textContent!.replace(/\s+/g, " ").trim());
+
+test("every control the modal had is on the page, under the same name", async () => {
+  const old = new Set<string>();
+  const panes = [
+    "general",
+    "bots",
+    "appearance",
+    "computer",
+    "machines",
+    "mcp",
+    "permissions",
+    "notifications",
+    "vault",
+    "access",
+    "updates",
+    "beta",
+    "usage-stats",
+    "usage",
+    "models",
+    "account",
+    "timezone",
+  ];
+  for (const pane of panes) {
+    useApp.setState({ settingsPane: pane, dialog: "settings" });
+    await act(async () => root.render(h(SettingsDialog)));
+    await settle();
+    for (const name of controls($(".settings-content") ?? document)) old.add(name);
+  }
+  useApp.setState({ settingsPane: "overview", dialog: "settings" });
+  await act(async () => root.render(h(SettingsDialog)));
+  await settle();
+  for (const name of controls($(".settings-content") ?? document, isOverviewLink)) old.add(name);
+  await act(async () => root.render(null));
+  assert.ok(old.size > 40, `the modal's controls were read (${old.size})`);
+
+  const now = new Set<string>();
+  // The time zone select is there once the switch is off.
+  for (const timezone of ["", "UTC"]) {
+    useApp.setState({ settings: { ...settings, timezone } });
+    for (const section of SECTIONS) {
+      await act(async () => root.render(null));
+      await open(section.id);
+      for (const name of controls(document)) now.add(name);
+    }
+  }
+  const lost = [...old].filter((name) => !now.has(name) && !(name in CHANGED));
+  assert.deepEqual(lost, [], "controls of the modal that the page doesn't have");
+});

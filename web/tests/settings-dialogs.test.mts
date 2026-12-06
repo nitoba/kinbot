@@ -663,8 +663,10 @@ test("Edit Bot's avatar editor offers Draw a new object and names the drawing mo
   assert.ok(labeled("Describe the new object", editor));
   assert.match(editor.querySelector(".avatar-draw-model").textContent, /^Drawn with GPT-6 Luna · Change$/);
   await click(button("Change", editor));
-  assert.equal(useApp.getState().dialog, "settings");
-  assert.equal(useApp.getState().settingsPane, "models");
+  // fork: Settings is a page now; the call site is unchanged and its pane id is the section it opens on.
+  assert.equal(useApp.getState().page, "settings");
+  assert.equal(useApp.getState().settingsSection, "models");
+  assert.equal(useApp.getState().dialog, null);
 });
 
 test("the Settings overview leads to Models, where the avatar drawing model is chosen", async () => {

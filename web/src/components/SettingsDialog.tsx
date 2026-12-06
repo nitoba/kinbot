@@ -213,7 +213,9 @@ function ModelRows({ s }: { s: Settings }) {
   </>;
 }
 
-const MODEL_LABELS: Record<string, string> = {
+// fork: RuleList, NotificationsPane, useEnvironment, EnvironmentError, T3Version, BETA_FEATURES, onOtherProfile and MODEL_LABELS
+// are exported for the Settings page (components/fork/SettingsPage.tsx), which reuses them. Nothing else here changed.
+export const MODEL_LABELS: Record<string, string> = {
   "gpt-live-transcribe": "gpt-live-transcribe (recommended)",
   "gpt-4o-transcribe": "gpt-4o-transcribe (phrase by phrase)",
 };
@@ -320,7 +322,7 @@ function DeviceGroup() {
   </Group>;
 }
 
-function RuleList({ title, desc, rules, onChange }: { title: string; desc: string; rules: string[]; onChange: (r: string[]) => Promise<boolean> }) {
+export function RuleList({ title, desc, rules, onChange }: { title: string; desc: string; rules: string[]; onChange: (r: string[]) => Promise<boolean> }) {
   const [editor, setEditor] = useState<"add" | number | null>(null);
   const [draft, setDraft] = useState("");
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -403,7 +405,7 @@ function pushBlocker(status: PushDeviceStatus): string {
   return "";
 }
 
-function NotificationsPane() {
+export function NotificationsPane() {
   const [status, setStatus] = useState<PushDeviceStatus | null>(null);
   const [devices, setDevices] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -519,13 +521,13 @@ function Permissions({ s }: { s: Settings }) {
 }
 
 /** Experimental features, each with its own switch. Saved on the server: they change what Bots get. */
-const BETA_FEATURES = [
+export const BETA_FEATURES = [
   { key: "projects", title: "Projects board", desc: "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots." },
   { key: "settleBotThreads", title: "Settle Bot threads in T3 Code", desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual. Threebot still shows every Bot." },
   { key: "profiles", title: "User profiles", desc: "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault and its own T3 Code environment. Adds a profile switcher to the sidebar. Profiles open only on this device." },
 ] as const;
 /** The other profiles answer at <id>.threebot.localhost; only the default profile turns profiles on or off. */
-const onOtherProfile = () => location.hostname.endsWith(".threebot.localhost");
+export const onOtherProfile = () => location.hostname.endsWith(".threebot.localhost");
 
 function Beta({ s }: { s: Settings }) {
   const save = useContext(SettingsSave);
@@ -550,7 +552,7 @@ function Beta({ s }: { s: Settings }) {
 type Environment = { label: string; serverVersion: string; protocol: string };
 type EnvironmentState = { kind: "loading" } | { kind: "ready"; value: Environment } | { kind: "error" };
 
-function useEnvironment() {
+export function useEnvironment() {
   const [state, setState] = useState<EnvironmentState>({ kind: "loading" });
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -568,7 +570,7 @@ function useEnvironment() {
   return { state, retry: () => retry((n) => n + 1) };
 }
 
-function EnvironmentError({ retry }: { retry: () => void }) {
+export function EnvironmentError({ retry }: { retry: () => void }) {
   return <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-danger/10 p-3.5 text-[13px] text-danger"><span className="flex-1">Couldn't load computer information.</span><Pill variant="soft" onClick={retry}>Retry</Pill></div>;
 }
 
@@ -642,7 +644,7 @@ function BotsPane() {
   );
 }
 
-function T3Version() {
+export function T3Version() {
   const { state, retry } = useEnvironment();
   return <>
     {state.kind === "error" && <EnvironmentError retry={retry} />}

@@ -407,3 +407,54 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
+
+/* Settings page (delivery 8). Threebot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
+   the modal gave `.settings-row` and the model picker are given again here, scoped to the page. */
+.kin-settings .settings-row {
+  column-gap: 16px;
+  row-gap: 8px;
+  padding-inline: 16px;
+}
+.kin-settings .settings-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.kin-settings .settings-row > :first-child {
+  overflow-wrap: anywhere;
+}
+.kin-settings .model-trigger {
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding-inline: 12px;
+}
+.kin-settings [data-pill] {
+  height: 34px;
+  max-width: 100%;
+  flex-shrink: 0;
+  padding-inline: 16px;
+  font-size: 14px;
+}
+.kin-settings .appearance-themes,
+.kin-settings .appearance-palettes,
+.kin-settings .appearance-accents {
+  margin-bottom: 0;
+}
+.kin-settings .appearance-tile {
+  height: 64px;
+}
+.kin-settings .appearance-swatch {
+  height: 48px;
+}
+.kin-settings .kin-set-row[data-match] .kin-mark {
+  background: var(--warn-bg);
+}
+@media (max-width: 760px) {
+  .kin-settings .kin-set-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-settings .appearance-palettes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

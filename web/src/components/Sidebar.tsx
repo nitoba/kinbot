@@ -43,7 +43,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
-  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" || s.page === "routines" ? null : s.selected); // fork: needs, chats, home, routines
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" || s.page === "routines" || s.page === "settings" ? null : s.selected); // fork: needs, chats, home, routines, settings
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);

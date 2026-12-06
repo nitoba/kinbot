@@ -102,7 +102,7 @@ test('phone back/forward restores the exact child, exchange and overlay',()=>{
  const exchange=navigationFor({...base,exchangeBotSlug:'beta'},true);assert.equal(exchange.view,'exchange');
  assert.equal(restoreNavigation(readNavigation(exchange),bots).exchangeBotSlug,'beta');
  const settings=navigationFor({...base,dialog:'settings'},true);assert.equal(settings.view,'overlay');
- const restored=restoreNavigation(readNavigation(settings),bots);assert.equal(restored.dialog,'settings');assert.equal(restored.detailsOpen,false);assert.equal(restored.selectedThreadId,'child');
+ const restored=restoreNavigation(readNavigation(settings),bots);assert.equal((restored as {page?:string}).page,'settings');assert.equal(restored.dialog,null);assert.equal(restored.detailsOpen,false); // fork: an old Settings overlay entry opens the Settings page, a page of its own
  // A "new room" dialog is transient: it has no id and restoring it reopened a blank form on top of
  // the room that had just been created. An edit dialog (with an id) is still restored.
  const newRoom=restoreNavigation(readNavigation({view:'overlay',slug:'alpha',threadId:null,details:false,dialog:{kind:'room'}}),bots);

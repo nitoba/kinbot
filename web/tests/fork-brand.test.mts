@@ -78,6 +78,22 @@ test("prose says Kinbot; names, keys, paths, URLs and variables stay Threebot's"
   for (const text of kept) assert.equal(brandText(text), text);
 });
 
+test("the release assets keep the names the release workflow gives them; the prose around them says Kinbot", () => {
+  // The names the Windows job uploads, read from the workflow: a page that renamed them points at nothing.
+  const workflow = readFileSync(join(repo, ".github/workflows/release.yml"), "utf8");
+  const assets = [...workflow.matchAll(/\\(Threebot-[^"\\]+)"/g)].map((match) => match[1] ?? "");
+  assert.deepEqual(assets, ["Threebot-$version-win64.zip", "Threebot-Setup-$version.exe"]);
+  for (const version of ["<version>", "&lt;version&gt;", "1.4.0", "$version", "${version}"]) {
+    for (const asset of assets) {
+      const name = asset.replace("$version", version);
+      assert.equal(brandText(`Threebot: download ${name} for Threebot.`), `Kinbot: download ${name} for Kinbot.`);
+    }
+  }
+  const docs = brandText(read("../public/welcome/docs/index.html"));
+  assert.ok(docs.includes("<code>Threebot-Setup-&lt;version&gt;.exe</code>"), "the installer's name in the docs");
+  assert.ok(docs.includes("<code>Threebot-&lt;version&gt;-win64.zip</code>"), "the portable bundle's name in the docs");
+});
+
 test("only text people read is rewritten: imports, keys, comparisons and lookups are not", () => {
   const code = [
     'import css from "./Threebot.css";',

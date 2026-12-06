@@ -7,7 +7,9 @@ import { CLI_NAME, PRODUCT_NAME } from "./brand.mts";
 
 /** A character that makes "Threebot" part of an identifier, a path, a URL or an address: not prose. */
 const BEFORE = String.raw`(?<![\w./@#:$])`;
-const AFTER = String.raw`(?![\w@/#]|\.[A-Za-z])`;
+/** A release asset's file name (`Threebot-Setup-<version>.exe`, `Threebot-<version>-win64.zip`), see release.yml. */
+const ASSET = String.raw`-(?:Setup-|\d|<|&lt;|\$)`;
+const AFTER = String.raw`(?![\w@/#]|\.[A-Za-z]|${ASSET})`;
 /** The capitalized name: "Threebot", "Threebot's", "Threebot." at the end of a sentence. */
 const NAME = new RegExp(`${BEFORE}Threebot${AFTER}`, "g");
 /** The command people type, shown in text (`threebot update`), or its name leading a message (`threebot: …`). */

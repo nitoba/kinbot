@@ -175,3 +175,12 @@ Only what people see says Kinbot; internal names stay Threebot's (`THREEBOT_HOME
 - Changes to Threebot's files stay small (an import, a route, one call) and carry a `// fork:` comment.
 - Internal names stay Threebot's (`THREEBOT_HOME`, package names, file names). Only what people see says Kinbot (see "Branding": the web build rewrites it, the gateway uses `PRODUCT_NAME`).
 - Commits follow Conventional Commits and stay atomic.
+
+## @conversation chips (web)
+
+In a bot's chat composer, `@` lists the bots and, under them, a **Conversations** section: this bot's main conversation and its open chats (`chatRefOptions` in `lib/fork/chats.ts`), searchable by title, never another bot's chat, an archived one or the conversation being typed in. Picking one takes the typed `@query` out of the text and adds a chip in the bot's colour above it (`components/fork/ChatRefs.tsx`), removable like a file chip. A side chat and a room composer don't offer conversations.
+
+- **How the model gets it.** T3 keeps one text per message, so, like the reply quote, the chips travel as leading `<chat-reference thread="…" title="…">` blocks (`lib/fork/chatRefs.ts`). Each holds the thread id, its `t3-thread://v1/<id>` link and a line telling the bot to open it with `t3_thread_read`, the tool the bot template already gives every bot for other threads. No excerpt is copied: the bot reads the conversation as it is when it answers, nothing goes stale or gets cut at a cap, and a long conversation costs nothing until the bot reads it. The cost is that the bot has to make that call (a bot with the T3 tools off can't); the block says so in plain words.
+- **Once.** The block is built once, when the draft is submitted, and is part of the message text: a retry, Edit (`parseChatRefs` puts the chips back in the draft) and the offline outbox resend that same text under the same message id.
+- **Missing targets.** A chip is checked against the app's threads as it is drawn: an archived or deleted conversation turns the chip red ("Archived" / "Deleted"), and the send is held with a toast until the chip is removed. Nothing is dropped silently.
+- **Transcript.** `buildEntries` splits the blocks off the user message (`Entry.chatRefs`) and the chat draws the chips, which open the conversation when it still exists. Chat previews and `previewText` hide the blocks.

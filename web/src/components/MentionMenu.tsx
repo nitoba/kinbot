@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import clsx from "clsx";
 import { Avatar } from "./Avatar";
 import type { MentionBot } from "../lib/mentionMenu";
@@ -12,6 +12,8 @@ export interface MentionMenuProps {
   hint?: string;
   /** The listbox id; each option gets `${id}-opt-${index}` for aria-activedescendant. */
   id?: string;
+  /** fork: the "Conversations" part, drawn after the bots; its options continue the bots' index order. */
+  extra?: ReactNode;
 }
 
 export const MentionMenu = memo(function MentionMenu({
@@ -21,6 +23,7 @@ export const MentionMenu = memo(function MentionMenu({
   onHover,
   hint,
   id,
+  extra,
 }: MentionMenuProps) {
   return (
     <div
@@ -29,7 +32,7 @@ export const MentionMenu = memo(function MentionMenu({
       aria-label="Bot suggestions"
       className="pop-in scroll-thin absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[min(240px,40dvh)] overflow-y-auto rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >
-      {bots.length === 0 ? (
+      {bots.length === 0 && !extra ? (
         <div className="px-3 py-2 text-[13px] text-muted select-none" role="status">
           No Bots match
         </div>
@@ -62,6 +65,7 @@ export const MentionMenu = memo(function MentionMenu({
           );
         })
       )}
+      {extra /* fork */}
       {hint && (
         <div className="mt-1 border-t border-line px-2.5 py-1 text-[11px] text-faint">
           {hint}

@@ -3,6 +3,7 @@
 // bot's own list). This file only filters, sorts, groups and plans bulk actions; it reads no store and calls no RPC.
 import { botChats, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
+import { parseChatRefs } from "./chatRefs.ts";
 import { hasOpenOverlay, type KeyLike } from "./needsYou.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 
@@ -358,7 +359,7 @@ export function previewMessages(
     messages: messages.slice(-limit).map((item): PreviewMessage => ({
       id: item.id,
       role: item.type === "user_message" ? "user" : "assistant",
-      text: String(item.text).trim().slice(0, 600),
+      text: parseChatRefs(String(item.text)).text.trim().slice(0, 600), // the @conversation blocks show as chips, never as text
     })),
   };
 }

@@ -4,6 +4,7 @@ import type { Bot, ModelSelection, Run, RuntimeRequest, ScheduledTask, TurnItem 
 import { botDelivery, shortToolName } from "./botMessages";
 import { findRequest, questionAnswerMessageId, requestStatus } from "./runtimeRequests";
 import { parseReply } from "./reply";
+import { parseChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
 
@@ -12,7 +13,7 @@ import type { McpSignInNotice } from "./mcp";
 
 export type Entry =
   | { kind: "date"; id: string; at: string }
-  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; runId: string | null }
+  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; chatRefs?: ChatRef[]; runId: string | null }
   | { kind: "peer"; id: string; text: string; at: string; fromBot: Bot | null; fromName: string }
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }
@@ -166,11 +167,12 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           break;
         }
         // T3 inlines attachment references as markdown images; the attachments render on their own.
-        const { quote, text } = parseReply((i.text ?? "")
+        const { refs: chatRefs, text: afterRefs } = parseChatRefs((i.text ?? "") // fork: the @conversation chips lead the text
           .replace(/!\[[^\]]*\]\(t3-context:\/\/[^)]*\)/g, "")
           .replace(/^Ultrathink:\s*/i, "")
           .trim());
-        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, runId: i.runId });
+        const { quote, text } = parseReply(afterRefs);
+        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, chatRefs, runId: i.runId });
         break;
       }
       case "assistant_message": {

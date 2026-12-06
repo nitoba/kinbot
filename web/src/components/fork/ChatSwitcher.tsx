@@ -89,7 +89,7 @@ export function ChatSwitcher({
       type="button"
       onClick={() => void startChat()}
       disabled={chats.creating || !chats.canCreate}
-      className={`${className} flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bot)] px-4 text-[var(--on-bot)] disabled:opacity-50`}
+      className={`${className} flex items-center justify-center gap-1.5 rounded-xl bg-bot px-4 text-on-bot disabled:opacity-50`}
     >
       {chats.creating ? <Spinner size={14} /> : <SquarePen size={15} aria-hidden="true" />} New chat
     </button>

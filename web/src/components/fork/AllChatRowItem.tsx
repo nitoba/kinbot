@@ -73,7 +73,7 @@ export function AllChatRowItem(props: RowProps) {
       <span
         className={clsx(
           "grid size-4 place-items-center rounded-[4px] border-[1.5px]",
-          checked ? "border-[var(--focus)] bg-[var(--focus)] text-white" : "border-line-strong",
+          checked ? "border-focus bg-focus text-white" : "border-line-strong",
         )}
       >
         {checked && <Check size={11} strokeWidth={3} aria-hidden="true" />}
@@ -100,7 +100,7 @@ export function AllChatRowItem(props: RowProps) {
           onKeyDown={(event) => {
             if (event.key === "Escape") props.onRename("");
           }}
-          className="min-w-0 flex-1 rounded-md border border-[var(--focus)] bg-chat px-2 py-1 text-[13.5px] text-fg outline-none"
+          className="min-w-0 flex-1 rounded-md border border-focus bg-chat px-2 py-1 text-[13.5px] text-fg outline-none"
         />
       </form>
     );
@@ -152,7 +152,7 @@ export function AllChatRowItem(props: RowProps) {
             {found ? <Highlight text={row.title} query={found.query} /> : row.title}
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
-            <span className="shrink-0 font-display font-semibold text-[var(--bot-text)]">{row.botName}</span>
+            <span className="shrink-0 font-display font-semibold text-bot-text">{row.botName}</span>
             {found && row.archived && <StatePill kind="archived" />}
             <span
               className={clsx(
@@ -179,7 +179,7 @@ export function AllChatRowItem(props: RowProps) {
             ) : pill ? (
               <StatePill kind={pill} />
             ) : row.unread ? (
-              <span role="img" aria-label="Unread" className="size-2 rounded-full bg-[var(--bot)]" />
+              <span role="img" aria-label="Unread" className="size-2 rounded-full bg-bot" />
             ) : null}
           </span>
         )}
@@ -188,7 +188,7 @@ export function AllChatRowItem(props: RowProps) {
             <span
               role="img"
               aria-label="Unread"
-              className="mr-1.5 inline-block size-2 rounded-full bg-[var(--bot)] align-middle"
+              className="mr-1.5 inline-block size-2 rounded-full bg-bot align-middle"
             />
           )}
           {time}

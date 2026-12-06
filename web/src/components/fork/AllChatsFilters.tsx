@@ -54,7 +54,7 @@ function FilterButton({
         {faces}
         <span className="text-muted">{name}</span>
         <span className="font-medium text-fg">{value}</span>
-        <ChevronDown size={12} aria-hidden="true" className="text-[var(--text-subtle)]" />
+        <ChevronDown size={12} aria-hidden="true" className="text-text-subtle" />
       </button>
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
@@ -143,7 +143,7 @@ export function AllChatsFilters({
         name="Sort"
         value={labelOf(SORT_OPTIONS, filters.sort)}
         active={false}
-        faces={<ArrowUpDown size={12} aria-hidden="true" className="text-[var(--text-subtle)]" />}
+        faces={<ArrowUpDown size={12} aria-hidden="true" className="text-text-subtle" />}
         items={choices<SortKey>(SORT_OPTIONS, filters.sort, (sort) => onChange({ ...filters, sort }))}
       />
       <button

@@ -22,7 +22,7 @@ export function ChatDetail({ chat, bot, query }: { chat: ChatResult; bot: string
     <>
       <span className="shrink-0">{bot}</span>
       {snippet && (
-        <span className="min-w-0 truncate text-[var(--text-subtle)]">
+        <span className="min-w-0 truncate text-text-subtle">
           · “<Highlight text={excerpt(snippet, query, 48)} query={query} />”
         </span>
       )}
@@ -79,14 +79,12 @@ export function SearchFooter({ scope }: { scope: string }) {
     >
       {KEYS.map(([key, label]) => (
         <span key={key} className="flex items-center gap-1.5">
-          <kbd className="rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-[var(--text-subtle)]">
-            {key}
-          </kbd>{" "}
+          <kbd className="rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-text-subtle">{key}</kbd>{" "}
           {label}
         </span>
       ))}
       <span className="flex-1" />
-      <span className="truncate text-[var(--text-subtle)]">{scope}</span>
+      <span className="truncate text-text-subtle">{scope}</span>
     </div>
   );
 }

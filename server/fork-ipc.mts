@@ -15,6 +15,16 @@ import type { Readable, Writable } from "node:stream";
 export const CHANNEL_FD = 3;
 /** `spawn`'s `stdio` for a child that gets a channel: stdin closed, output shared, the pipe on fd 3. */
 export const CHANNEL_STDIO: StdioOptions = ["ignore", "inherit", "inherit", "pipe"];
+/**
+ * The launch marker: a child opens fd 3 only when its parent set this to the descriptor. Any socket or FIFO a process
+ * happens to inherit on fd 3 is someone else's, and its closing must not stop a gateway.
+ */
+export const CHANNEL_ENV = "KINBOT_CHANNEL_FD";
+/** The environment for a child spawned with CHANNEL_STDIO: `env` plus the marker. */
+export const withChannelEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  [CHANNEL_ENV]: String(CHANNEL_FD),
+});
 /** A longer line without a newline is dropped, so a peer that never ends one can't grow our buffer forever. */
 export const MAX_LINE_CHARS = 1024 * 1024;
 
@@ -111,8 +121,16 @@ export function openParentChannel(child: ChildProcess): Channel | undefined {
   return new Channel({ input: socket, output: socket, close: () => socket.destroy() });
 }
 
-/** The child's end, or undefined when it wasn't started with a channel (run by hand, for one). */
-export function openChannelToParent(fd: number = CHANNEL_FD): Channel | undefined {
+/**
+ * The child's end, or undefined when it wasn't started with a channel (run by hand, for one): the parent's marker must
+ * name this descriptor. The marker is taken out of the environment, so the processes this one spawns don't claim it.
+ */
+export function openChannelToParent(
+  fd: number = CHANNEL_FD,
+  env: NodeJS.ProcessEnv = process.env,
+): Channel | undefined {
+  if (env[CHANNEL_ENV] !== String(fd)) return undefined;
+  delete env[CHANNEL_ENV];
   try {
     const stat = fstatSync(fd);
     if (!stat.isSocket() && !stat.isFIFO()) return undefined;

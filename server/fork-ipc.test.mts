@@ -9,14 +9,22 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Channel, CHANNEL_STDIO, MAX_LINE_CHARS, openChannelToParent, openParentChannel } from "./fork-ipc.mts";
+import {
+  Channel,
+  CHANNEL_ENV,
+  CHANNEL_STDIO,
+  MAX_LINE_CHARS,
+  openChannelToParent,
+  openParentChannel,
+  withChannelEnv,
+} from "./fork-ipc.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const child = (...args: string[]) => path.join(here, ...args);
 
 /** A child running fork-ipc-child.mts, its channel, and everything it sent so far. */
 async function start(t: TestContext, script = "fork-ipc-child.mts") {
-  const proc = spawn(process.execPath, [child(script)], { stdio: CHANNEL_STDIO });
+  const proc = spawn(process.execPath, [child(script)], { stdio: CHANNEL_STDIO, env: withChannelEnv(process.env) });
   t.after(() => void proc.kill("SIGKILL"));
   const channel = openParentChannel(proc);
   assert.ok(channel, "spawned with a channel pipe");
@@ -111,8 +119,8 @@ test("a child whose parent dies with no goodbye stops by itself", async (t) => {
     [
       "-e",
       `import { spawn } from "node:child_process";
-       import { CHANNEL_STDIO } from ${JSON.stringify(child("fork-ipc.mts"))};
-       const kid = spawn(process.execPath, [${JSON.stringify(child("fork-ipc-child.mts"))}], { stdio: CHANNEL_STDIO });
+       import { CHANNEL_STDIO, withChannelEnv } from ${JSON.stringify(child("fork-ipc.mts"))};
+       const kid = spawn(process.execPath, [${JSON.stringify(child("fork-ipc-child.mts"))}], { stdio: CHANNEL_STDIO, env: withChannelEnv(process.env) });
        console.log(kid.pid);
        setInterval(() => {}, 1000);`,
       "--input-type=module",
@@ -161,16 +169,32 @@ test("a line that isn't JSON is reported and skipped, and the channel stays open
 test("without a channel the child says so, and a descriptor that isn't a pipe is no channel", async () => {
   const bare = spawn(process.execPath, [child("fork-ipc-child.mts")], { stdio: "ignore" });
   assert.equal((await once(bare, "exit"))[0], 7);
-  assert.equal(openChannelToParent(99), undefined);
+  assert.equal(openChannelToParent(99, { [CHANNEL_ENV]: "99" }), undefined);
   const file = openSync(path.join(tmpdir(), `fork-ipc-${process.pid}`), "w");
   try {
-    assert.equal(openChannelToParent(file), undefined);
+    assert.equal(openChannelToParent(file, { [CHANNEL_ENV]: String(file) }), undefined);
   } finally {
     closeSync(file);
   }
   const noPipe = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
   assert.equal(openParentChannel(noPipe as ChildProcess), undefined);
   await once(noPipe, "exit");
+});
+
+test("a socket on fd 3 without the parent's marker is someone else's: no channel, nothing to stop for", async () => {
+  // A launch that happens to hand down a socket on fd 3 (here, a pipe the spawner never marked).
+  const stranger = spawn(process.execPath, [child("fork-ipc-child.mts")], {
+    stdio: CHANNEL_STDIO,
+    env: { ...process.env, [CHANNEL_ENV]: undefined },
+  });
+  assert.equal((await once(stranger, "exit"))[0], 7, "the child found no channel");
+});
+
+test("the marker leaves the environment once the channel is open, so grandchildren don't claim fd 3", () => {
+  const env: NodeJS.ProcessEnv = { [CHANNEL_ENV]: "99" };
+  assert.equal(openChannelToParent(99, env), undefined, "fd 99 isn't open");
+  assert.ok(!(CHANNEL_ENV in env));
+  assert.equal(withChannelEnv({ A: "1" })[CHANNEL_ENV], "3");
 });
 
 /** Two channels joined end to end by in-memory pipes. */

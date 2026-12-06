@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { withFileLock } from "./file-lock.mts";
 import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { CHANNEL_STDIO, openParentChannel, type Channel } from "./fork-ipc.mts"; // fork
+import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -763,12 +763,12 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      const child = spawn(process.execPath, [gateway], { stdio: CHANNEL_STDIO /* fork */, env: {
+      const child = spawn(process.execPath, [gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
         ...inherited, THREEBOT_HOME: dir, THREEBOT_PROFILE_ROOT: home, THREEBOT_PROFILE_ID: profile.id,
         THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
         ...t3, STATIC_DIR: staticDir,
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
-      } });
+      }) });
       entry.child = child;
       entry.channel = openParentChannel(child); // fork
       entry.healthyTimer = setTimeout(() => {

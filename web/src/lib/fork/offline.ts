@@ -21,20 +21,38 @@ export function useOfflineSince(): number | null {
   );
 }
 
-const cache = new Map<string, { key: string; entries: OutboxEntry[] }>();
+// The queue is read again only after it changed (here, or in another tab), never on a render.
+let version = 0;
+const bump = () => void (version += 1);
+onOutboxChange(bump);
+const cache = new Map<string, { version: number; key: string; entries: readonly OutboxEntry[] }>();
+
+function subscribe(listener: () => void) {
+  const off = onOutboxChange(listener);
+  const fromOtherTab = () => {
+    bump();
+    listener();
+  };
+  window.addEventListener("storage", fromOtherTab);
+  return () => {
+    off();
+    window.removeEventListener("storage", fromOtherTab);
+  };
+}
 
 /** The messages of this conversation waiting for the connection. The same array until the queue changes. */
 export function useOutbox(threadId: string | null | undefined): readonly OutboxEntry[] {
   const read = () => {
     if (!threadId) return NONE;
+    const held = cache.get(threadId);
+    if (held?.version === version) return held.entries;
     const entries = outboxFor(threadId);
     const key = entries.map((entry) => entry.id).join(",");
-    const held = cache.get(threadId);
-    if (held && held.key === key) return held.entries;
-    cache.set(threadId, { key, entries });
-    return entries;
+    const kept = held && held.key === key ? held.entries : entries;
+    cache.set(threadId, { version, key, entries: kept });
+    return kept;
   };
-  return useSyncExternalStore(onOutboxChange, read, read);
+  return useSyncExternalStore(subscribe, read, read);
 }
 const NONE: readonly OutboxEntry[] = [];
 

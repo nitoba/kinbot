@@ -2,7 +2,7 @@
 // column and the phone's bottom sheet. The column adds the long-press menu and renaming; the sheet only opens a chat.
 import { clsx } from "clsx";
 import { Archive, ChevronDown, ChevronRight, MessageSquare, Pin } from "lucide-react";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { BotChats } from "../../lib/fork/useBotChats";
 import type { ChatRow } from "../../lib/fork/chats";
 import { timeAgo } from "../../lib/projects";
@@ -10,7 +10,7 @@ import { useApp } from "../../store";
 import { isActiveRun, workingPhrases } from "../../lib/transcript";
 import type { ChatLive } from "../../lib/fork/chatStatus";
 import { ShimmerText } from "./Shimmer";
-import type { Bot } from "../../lib/types";
+import type { Bot, Run } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
 import { enterOnce } from "../../lib/fork/enter";
 
@@ -83,21 +83,27 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
 
 /** What the working chat's latest step says ("Searching the web"), read from the thread if the app holds it. */
 function useWorkingPhrase(threadId: string, on: boolean) {
-  return useApp((state) => {
-    if (!on) return null;
-    const data = state.threadData[threadId];
-    if (!data?.loaded) return null;
-    const run = Object.values(data.runs ?? {})
-      .filter((candidate) => isActiveRun(candidate) && candidate.status !== "queued")
-      .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-    return workingPhrases(Object.values(data.items ?? {}), run?.id ?? null)[0] ?? null;
-  });
+  // Two narrow reads: the row works the phrase out again only when this chat's own runs or items change.
+  const runs = useApp((state) =>
+    on && state.threadData[threadId]?.loaded ? state.threadData[threadId]!.runs : undefined,
+  );
+  const items = useApp((state) =>
+    on && state.threadData[threadId]?.loaded ? state.threadData[threadId]!.items : undefined,
+  );
+  return useMemo(() => {
+    if (!runs || !items) return null;
+    let run: Run | undefined;
+    for (const candidate of Object.values(runs))
+      if (isActiveRun(candidate) && candidate.status !== "queued" && (!run || candidate.ordinal > run.ordinal))
+        run = candidate;
+    return workingPhrases(Object.values(items), run?.id ?? null)[0] ?? null;
+  }, [runs, items]);
 }
 
 const BADGE: Record<string, string> = { approval: "Approval", question: "Question" };
 
 /** The second line of a row: what the chat is doing right now, else its last words. A change cross-fades. */
-function ChatSub({ chat, live }: { chat: ChatRow; live: ChatLive | undefined }) {
+function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLive | undefined; selected: boolean }) {
   const working = live?.kind === "working" && !chat.archived;
   const phrase = useWorkingPhrase(chat.threadId, working);
   const kind = chat.archived ? null : (live?.kind ?? null);
@@ -127,7 +133,7 @@ function ChatSub({ chat, live }: { chat: ChatRow; live: ChatLive | undefined }) 
           {BADGE[kind]}
         </span>
       )}
-      {!kind && live?.unread && !chat.archived && (
+      {!kind && live?.unread && !chat.archived && !selected && (
         <span role="img" aria-label="Unread" className="kin-count size-2 shrink-0 rounded-full bg-bot" />
       )}
     </span>
@@ -203,7 +209,7 @@ function ChatItem({
             <span className="kin-chat-time tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
           )}
         </span>
-        <ChatSub chat={chat} live={live} />
+        <ChatSub chat={chat} live={live} selected={selected} />
       </span>
     </>
   );

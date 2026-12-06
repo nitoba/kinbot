@@ -71,8 +71,9 @@ import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./ex
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
-import { createRoomRoutes } from "./rooms-routes.mts";
+import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // fork: the Bot view type
 import { createRoomDiscussions, roomHasPending } from "./fork-room-discussions.mts"; // fork
+import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
@@ -236,6 +237,16 @@ const roomEngine = createRoomEngine({
   },
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+});
+// fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
+const roomDiscussionFlow = createRoomDiscussionFlow({
+  rooms,
+  discussions: roomDiscussions,
+  engine: roomEngine,
+  rpc: roomRpc,
+  bots: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
+  launch: launchDefaults,
+  log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
@@ -1385,6 +1396,17 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+const roomDiscussionRoutes = createRoomDiscussionRoutes({
+  rooms,
+  discussions: roomDiscussions,
+  flow: roomDiscussionFlow,
+  engine: roomEngine,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+}); // fork
 const roomRoutes = createRoomRoutes({
   rooms,
   engine: roomEngine,
@@ -1923,6 +1945,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
+    if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.

@@ -1,0 +1,213 @@
+// fork: the routes of rooms with discussions, and the flow the bot tools share with them.
+//   POST  /api/rooms/:id/discussions               open a discussion ("New discussion")
+//   PATCH /api/rooms/:id/discussions/:did          { follow } and/or { state: "resolved" | "active", summary? }
+// A discussion is a child room, so its messages, stop and reset are the room routes' own.
+import type { IncomingHttpHeaders } from "node:http";
+import { MAX_MEMBERS, RoomsError, validateMembers, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
+import type { RoomBotView } from "./rooms-routes.mts";
+import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
+import type { RoomEngine } from "./room-turn.mts";
+import { summarizeDiscussion, type Actor, type Discussion, type RoomDiscussions } from "./fork-room-discussions.mts";
+
+type Roster = RoomBotView[];
+
+export type StartDiscussionInput = {
+  parentRoomId: string;
+  title: unknown;
+  /** Bot slugs; the opener of a bot-opened discussion is added when missing. */
+  members?: unknown;
+  opener: Actor;
+  anchor?: Discussion["anchor"];
+  plan?: string;
+  /** The first message of the discussion: the user's own words that started it. */
+  text?: string;
+};
+
+/** 1 to 8 distinct Bots, each a Bot that exists and can join a room; names unique so `@Name` is unambiguous. */
+export function discussionMembers(slugs: unknown, roster: Roster): BotIdentity[] {
+  if (!Array.isArray(slugs)) throw new RoomsError("members must be a list of Bot slugs");
+  const unique = [...new Set(slugs.map((slug) => (typeof slug === "string" ? slug.trim() : "")).filter(Boolean))];
+  if (unique.length === 0) throw new RoomsError("a discussion needs at least one member");
+  if (unique.length > MAX_MEMBERS) throw new RoomsError(`a room holds at most ${MAX_MEMBERS} members`);
+  // One Bot cannot be checked against another for a repeated name; validateMembers wants two or more.
+  if (unique.length === 1) {
+    const bot = roster.find((candidate) => candidate.slug === unique[0]);
+    if (!bot) throw new RoomsError(`unknown Bot: ${unique[0]}`);
+    return [{ slug: bot.slug, name: bot.name }];
+  }
+  return validateMembers(unique, roster).map(({ slug, name }) => ({ slug, name }));
+}
+
+export type DiscussionFlowDeps = {
+  rooms: RoomsStore;
+  discussions: RoomDiscussions;
+  engine: Pick<RoomEngine, "send" | "isBusy">;
+  rpc: RoomRpc;
+  /** Every Bot that can be in a room (the adopted ones cannot). */
+  bots: () => Promise<Roster>;
+  launch: () => Promise<LaunchDefaults>;
+  log?: (line: string) => void;
+};
+
+export function createRoomDiscussionFlow({
+  rooms,
+  discussions,
+  engine,
+  rpc,
+  bots,
+  launch,
+  log = () => {},
+}: DiscussionFlowDeps) {
+  /** Each participant gets its own thread, titled like the room; a failure leaves it pending for the first send. */
+  async function launchMembers(room: Room, roster: Roster): Promise<Room> {
+    const defaults = await launch();
+    const results = await Promise.all(
+      room.members.map(async (member) => {
+        const bot = roster.find((candidate) => candidate.slug === member.slug);
+        if (!bot) return null;
+        try {
+          const launched = await launchRoomThread({
+            rpc,
+            room,
+            slug: member.slug,
+            bot: bot as RoomBot,
+            settings: room.settings,
+            defaults,
+          });
+          return {
+            slug: member.slug,
+            patch: {
+              threadId: launched.threadId,
+              status: "ready" as const,
+              model: launched.modelSelection,
+              runtimeMode: launched.runtimeMode,
+            },
+          };
+        } catch (err) {
+          log(`[rooms] could not launch ${member.slug} in ${room.name}: ${(err as Error).message}`);
+          return null;
+        }
+      }),
+    );
+    let latest = room;
+    for (const result of results) if (result) latest = await rooms.setMember(room.id, result.slug, result.patch);
+    return latest;
+  }
+
+  return {
+    /** Opens a discussion: its room and record, a thread per participant, and its first message. */
+    async start(input: StartDiscussionInput): Promise<{ room: Room; discussion: Discussion }> {
+      const roster = await bots();
+      const parent = await rooms.get(input.parentRoomId);
+      if (!parent) throw new RoomsError("no such room", 404);
+      const wanted = Array.isArray(input.members)
+        ? input.members
+        : input.members === undefined
+          ? parent.members.map((member) => member.slug)
+          : input.members;
+      const slugs = Array.isArray(wanted) && input.opener.kind === "bot" ? [input.opener.slug, ...wanted] : wanted;
+      const members = discussionMembers(slugs, roster);
+      const opened = await discussions.open({
+        parentRoomId: parent.id,
+        title: input.title,
+        members,
+        opener: input.opener,
+        anchor: input.anchor,
+        plan: input.plan,
+      });
+      const room = await launchMembers(opened.room, roster);
+      const text = input.text?.trim();
+      if (text) await engine.send(room.id, { text });
+      return { room, discussion: opened.discussion };
+    },
+  };
+}
+
+export type RoomDiscussionFlow = ReturnType<typeof createRoomDiscussionFlow>;
+
+export type DiscussionRequest = { method?: string; headers: IncomingHttpHeaders };
+
+export function createRoomDiscussionRoutes<Req extends DiscussionRequest, Res>({
+  rooms,
+  discussions,
+  flow,
+  engine,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin,
+  log = () => {},
+}: {
+  rooms: RoomsStore;
+  discussions: RoomDiscussions;
+  flow: RoomDiscussionFlow;
+  engine: Pick<RoomEngine, "isBusy">;
+  send: (res: Res, status: number, body: unknown, headers?: Record<string, string>) => void;
+  readBody: (req: Req, limit?: number) => Promise<any>;
+  requireJson: (req: Req) => void;
+  checkOrigin: (req: Req) => boolean;
+  log?: (line: string) => void;
+}) {
+  const view = async (roomId: string) => {
+    const room = await rooms.get(roomId);
+    if (!room) throw new RoomsError("no such room", 404);
+    return summarizeDiscussion(room, await discussions.discussionOf(roomId), engine.isBusy(roomId));
+  };
+
+  return {
+    async handle(req: Req, res: Res, url: URL): Promise<boolean> {
+      const [, api, scope, id, section, did] = url.pathname.split("/");
+      if (api !== "api" || scope !== "rooms" || section !== "discussions" || !id) return false;
+      const method = req.method ?? "GET";
+      if (method !== "POST" && method !== "PATCH") return false;
+      try {
+        requireJson(req);
+        if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        const channel = await rooms.get(id);
+        if (!channel || channel.parentId) return (send(res, 404, { error: "no such room" }), true);
+        const body = ((await readBody(req)) ?? {}) as Record<string, unknown>;
+
+        if (!did && method === "POST") {
+          const started = await flow.start({
+            parentRoomId: id,
+            title: body.title,
+            members: body.members,
+            opener: { kind: "user" },
+            text: typeof body.text === "string" ? body.text : undefined,
+          });
+          return (send(res, 201, { discussion: await view(started.room.id) }, { "cache-control": "no-store" }), true);
+        }
+
+        if (did && method === "PATCH") {
+          const child = await rooms.get(did);
+          if (!child || child.parentId !== id) return (send(res, 404, { error: "no such discussion" }), true);
+          if (body.follow === undefined && body.state === undefined)
+            return (send(res, 400, { error: "nothing to change" }), true);
+          if (body.state !== undefined && body.state !== "resolved" && body.state !== "active")
+            return (send(res, 400, { error: 'state must be "resolved" or "active"' }), true);
+          if (body.follow !== undefined) await discussions.setFollow(did, body.follow);
+          // Asking for the state the discussion is already in is not an error: a double click or a retry is the same request.
+          const current = (await discussions.discussionOf(did)).state.state;
+          if (body.state === "resolved" && current === "active") {
+            await discussions.resolve(
+              did,
+              { kind: "user" },
+              typeof body.summary === "string" && body.summary.trim() ? body.summary : "Marked as resolved.",
+            );
+          } else if (body.state === "active" && current === "resolved") {
+            await discussions.reopen(did);
+          }
+          return (send(res, 200, { discussion: await view(did) }, { "cache-control": "no-store" }), true);
+        }
+        return false;
+      } catch (err) {
+        const status =
+          typeof (err as { status?: unknown }).status === "number" ? (err as { status: number }).status : 500;
+        if (status >= 500) log(`[rooms] ${method} ${url.pathname}: ${(err as Error).message}`);
+        return (send(res, status, { error: (err as Error).message ?? "discussions failed" }), true);
+      }
+    },
+  };
+}
+
+export type RoomDiscussionRoutes = ReturnType<typeof createRoomDiscussionRoutes>;

@@ -8,6 +8,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { createRooms, type Room } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import { createRoomDiscussions } from "./fork-room-discussions.mts";
+import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts";
 import type { RoomEngine } from "./room-turn.mts";
 
 type FakeResponse = { status: number; body: any };
@@ -41,8 +42,11 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const deleted: string[] = [];
   const stopped: string[] = [];
+  const launched: any[] = [];
+  const sent: { roomId: string; message: any }[] = [];
   const rpc = {
-    async call(): Promise<any> {
+    async call(tag: string, payload: any): Promise<any> {
+      if (tag === "orchestration.launchThread") launched.push(payload);
       return { thread: { runtimeMode: "auto", modelSelection: "model-1" } };
     },
     async dispatch(command: any) {
@@ -53,7 +57,10 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   const busy = new Set<string>();
   const engine = {
     isBusy: (id: string) => busy.has(id),
-    send: async () => ({ turn: { id: "t" }, queued: false }),
+    send: async (roomId: string, message: any) => {
+      sent.push({ roomId, message });
+      return { turn: { id: "t" }, queued: false };
+    },
     stop: async (id: string) => {
       stopped.push(id);
       return true;
@@ -77,6 +84,24 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     log: () => {},
     discussions, // fork
   });
+  const flow = createRoomDiscussionFlow({
+    rooms,
+    discussions,
+    engine,
+    rpc,
+    bots: async () => bots,
+    launch: async () => ({ runtimeMode: "auto" }),
+  });
+  const discussionRoutes = createRoomDiscussionRoutes({
+    rooms,
+    discussions,
+    flow,
+    engine,
+    send,
+    readBody: async (req: FakeRequest) => req.body,
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
   /** A channel with threads for both members and one discussion that has threads too. */
   async function channelWithDiscussion() {
     const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
@@ -95,10 +120,13 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   }
   const call = async (method: string, p: string, body?: unknown) => {
     const res: FakeResponse = { status: 0, body: null };
-    await routes.handle(request(method, body), res, new URL(`http://bot.example${p}`));
+    const req = request(method, body);
+    const target = new URL(`http://bot.example${p}`);
+    // The gateway asks the discussion routes first, then the room routes.
+    if (!(await discussionRoutes.handle(req, res, target))) await routes.handle(req, res, target);
     return res;
   };
-  return { rooms, discussions, file, deleted, stopped, busy, call, channelWithDiscussion };
+  return { rooms, discussions, file, deleted, stopped, busy, call, channelWithDiscussion, launched, sent, flow };
 }
 
 const names = (list: Room[]) => list.map((room) => room.name);
@@ -194,4 +222,96 @@ test("deleting a discussion's own room forgets its record", async (t) => {
   assert.deepEqual(names(await rooms.list()), ["infra"]);
   assert.equal((await rooms.get(channel.id))?.members.length, 2);
   assert.deepEqual(Object.keys(JSON.parse(await readFile(file, "utf8")).discussions), []);
+});
+
+test("New discussion opens a child room, launches a thread per participant and sends the first message", async (t) => {
+  const { call, rooms, launched, sent, file } = await setup(t);
+  const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  const opened = await call("POST", `/api/rooms/${channel.id}/discussions`, {
+    title: "Server update",
+    members: ["beta", "gamma"],
+    text: "Plan the upgrade",
+  });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  const summary = opened.body.discussion;
+  assert.deepEqual(
+    [summary.title, summary.state.state, summary.follow, summary.anchor],
+    ["Server update", "active", "following", null],
+  );
+  assert.deepEqual(
+    summary.members.map((member: any) => member.slug),
+    ["beta", "gamma"],
+  );
+  assert.ok(
+    summary.members.every((member: any) => typeof member.threadId === "string"),
+    "a thread each",
+  );
+  assert.deepEqual(
+    launched.map((payload) => payload.title),
+    ["#infra › Server update", "#infra › Server update"],
+  );
+  assert.deepEqual(launched.map((payload) => payload.projectId).toSorted(), ["project-beta", "project-gamma"]);
+  assert.deepEqual(
+    sent.map((entry) => [entry.roomId === summary.id, entry.message.text]),
+    [[true, "Plan the upgrade"]],
+  );
+  const child = await rooms.get(summary.id);
+  assert.deepEqual([child?.parentId, child?.settings.mode, child?.settings.lead], [channel.id, "roundtable", "beta"]);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).discussions[summary.id].openedBy.kind, "user");
+  // With no members named, the channel's own members take part; no text, no first message.
+  const bare = await call("POST", `/api/rooms/${channel.id}/discussions`, { title: "Second" });
+  assert.equal(bare.status, 201, JSON.stringify(bare.body));
+  assert.deepEqual(
+    bare.body.discussion.members.map((member: any) => member.slug),
+    ["alpha", "beta"],
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("New discussion refuses a bad title, an unknown bot, a discussion room and an eleventh open discussion", async (t) => {
+  const { call, rooms, sent, channelWithDiscussion } = await setup(t);
+  const { channel, child } = await channelWithDiscussion();
+  const post = (id: string, body: unknown) => call("POST", `/api/rooms/${id}/discussions`, body);
+  assert.equal((await post(channel.id, { title: " " })).status, 400);
+  assert.equal((await post(channel.id, { title: "x".repeat(61) })).status, 400);
+  assert.match(
+    (await post(channel.id, { title: "Ghost", members: ["nobody", "alpha"] })).body.error,
+    /unknown Bot: nobody/,
+  );
+  assert.equal((await post(channel.id, { title: "Ghost", members: [] })).status, 400);
+  assert.equal((await post("missing", { title: "Lost" })).status, 404);
+  assert.equal((await post(child.id, { title: "Nested" })).status, 404, "a discussion is not a channel");
+  assert.equal((await rooms.list()).length, 2, "nothing was created by the refusals");
+  for (let index = 0; index < 9; index += 1)
+    assert.equal((await post(channel.id, { title: `Job ${index}` })).status, 201);
+  const over = await post(channel.id, { title: "One too many" });
+  assert.equal(over.status, 409);
+  assert.equal(over.body.error, "This room already has 10 open discussions; resolve one first.");
+  assert.equal(sent.length, 0);
+});
+
+test("the user resolves, reopens and mutes a discussion; asking for the state it has is not an error", async (t) => {
+  const { call, channelWithDiscussion } = await setup(t);
+  const { channel, child } = await channelWithDiscussion();
+  const patch = (body: unknown, id = child.id) => call("PATCH", `/api/rooms/${channel.id}/discussions/${id}`, body);
+  const resolved = await patch({ state: "resolved", summary: "All done" });
+  assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+  assert.deepEqual(
+    [resolved.body.discussion.state.state, resolved.body.discussion.state.summary, resolved.body.discussion.state.by],
+    ["resolved", "All done", { kind: "user" }],
+  );
+  const again = await patch({ state: "resolved", summary: "Again" });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.discussion.state.summary, "All done", "the first resolution stands");
+  const reopened = await patch({ state: "active" });
+  assert.equal(reopened.body.discussion.state.state, "active");
+  assert.equal("summary" in reopened.body.discussion.state, false);
+  const muted = await patch({ follow: "muted" });
+  assert.equal(muted.body.discussion.follow, "muted");
+  assert.equal(muted.body.discussion.state.state, "active", "following a discussion does not change its state");
+  assert.equal((await patch({ follow: "loud" })).status, 400);
+  assert.equal((await patch({ state: "done" })).status, 400);
+  assert.equal((await patch({})).status, 400);
+  assert.equal((await patch({ follow: "muted" }, "missing")).status, 404);
+  assert.equal((await call("PATCH", `/api/rooms/other/discussions/${child.id}`, { follow: "muted" })).status, 404);
 });

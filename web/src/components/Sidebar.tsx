@@ -388,7 +388,7 @@ function Dot({ status, className }: { status: BotStatus; className?: string }) {
 function BotRow({ bot, selected, onMenu, large }: { large: boolean; bot: Bot; selected: boolean; onMenu: (e: MenuPoint, b: Bot) => void }) {
   useApp((s) => s.threads[bot.mainThreadId ?? ""]);
   const st = botStatus(bot);
-  const marked = st === "working" || st === "waiting" || st === "unread";
+  const marked = st === "unread"; // fork: working and waiting are the face's badge; only unread keeps its marker beside the text
   useApp((s) => s.previews[bot.mainThreadId ?? ""]);
   const p = preview(bot, st);
   return (
@@ -404,7 +404,7 @@ function BotRow({ bot, selected, onMenu, large }: { large: boolean; bot: Bot; se
         <span className="flex items-baseline gap-2"><span className="bot-row-name block min-w-0 flex-1 truncate text-[13.5px] leading-5 text-fg">{bot.name}</span><span className="bot-row-time hidden shrink-0 text-[12px] text-faint">{messageDate(p.at ?? undefined)}</span></span>
         <span className={clsx("bot-row-preview flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[18px]", p.tone === "attention" ? "text-attention" : "text-muted")}>{p.icon && <PreviewIcon>{p.icon}</PreviewIcon>}<span className="min-w-0 truncate">{p.text}</span></span>
       </span>
-      {st === "working" ? <span className="working-dots row-status" aria-hidden="true"><i /><i /><i /></span> : marked && <span className={clsx("row-status size-2 shrink-0 rounded-full", st === "waiting" ? "bg-attention" : "bg-accent")} />}
+      {marked && <span className="row-status size-2 shrink-0 rounded-full bg-accent" />}{/* fork: unread only */}
     </RosterButton>
     <button aria-label={`Options for ${bot.name}`} title={`Options for ${bot.name}`} onClick={(event) => onMenu(event, bot)} className="row-options absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-hover"><Ellipsis size={16} /></button>
     </div>

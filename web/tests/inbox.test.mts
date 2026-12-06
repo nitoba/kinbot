@@ -182,7 +182,7 @@ for (const wide of [false, true]) test(`archived and snoozed main Bots stay in t
 test('a Bot row shows dots while it works, and Move to opens beside its menu on hover',async()=>{
  useApp.setState({settings:{sections:['Work','Home']},threads:{main:{...original,status:'running',activityRunStatus:'running'}}});
  await act(async()=>root.render(h(Sidebar,{wide:false})));
- assert.ok(host.querySelector('.working-dots'));
+ assert.ok(host.querySelector('.kin-face-badge[data-kind="working"]')); // fork: the dots are the face's badge
  await click('Options for Sample');
  const item=(name)=>[...document.querySelectorAll('.app-menu-item')].find(el=>el.textContent===name);
  const hover=(name)=>act(async()=>{item(name).dispatchEvent(Object.assign(new Event('pointerover',{bubbles:true}),{pointerType:'mouse'}));await new Promise(r=>setTimeout(r,150));});

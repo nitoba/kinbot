@@ -1997,10 +1997,3 @@ button.kin-draw-card:hover {
     animation: kin-face-shake 480ms var(--ease-kin) 1;
   }
 }
-
-/* The sidebar's row says working and waiting on the face now (the badge); Threebot's own marker beside the text would
- * say it twice. It stays in the markup (and for unread, which has no badge). */
-.bot-sidebar .roster-row[data-status="working"] .row-status,
-.bot-sidebar .roster-row[data-status="waiting"] .row-status {
-  display: none;
-}

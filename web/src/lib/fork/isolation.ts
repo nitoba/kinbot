@@ -38,6 +38,6 @@ export function isolationNote(status: IsolationStatus | null, loadError: string 
     return { tone: "warn", text: "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it." };
   return {
     tone: "ok",
-    text: "On. Claude Code sessions that start now run in the sandbox; a session already running keeps going without it until it restarts. Kinbot asks for your password on this computer too.",
+    text: "On. Claude Code sessions that start now run in the sandbox; a session already running keeps going without it until it restarts. Kinbot asks for your password on this computer too. A bot that ran before could have copied your Kinbot password, the vault key and Kinbot's tokens: change the password, and rotate the key and tokens.",
   };
 }

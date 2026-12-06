@@ -67,6 +67,11 @@ test("without a password the switch can't go on, and the note says where the pas
     isolationNote(status({ enabled: true, active: true, passwordSet: true }), null).text,
     /asks for your password/,
   );
+  // A bot that ran before it could read the password in `.env` (or its hash): the line says to change it.
+  assert.match(
+    isolationNote(status({ enabled: true, active: true, passwordSet: true }), null).text,
+    /change the password/,
+  );
 });
 
 test("turning it on sends PUT /api/isolation with the choice, and a failure rejects with the gateway's sentence", async () => {

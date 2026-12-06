@@ -128,8 +128,28 @@ test("picking a chip takes the typed @query out without leaving a stray space", 
 test("previews and search snippets never show a reference block's markup", () => {
   const sent = withChatRefs("Compare with this one", [{ threadId: "thread-chat-monitor", title: "Choose a monitor" }]);
   assert.equal(withoutChatRefMarkup(sent), "Compare with this one");
-  // A search snippet can start or stop in the middle of a block.
-  const cut = sent.slice(10, 180);
-  assert.ok(!/chat-reference|t3_thread_read|t3-thread:\/\//.test(withoutChatRefMarkup(cut)), withoutChatRefMarkup(cut));
   assert.equal(withoutChatRefMarkup("No references here"), "No references here");
+  // The person's own words stay, even the ones that look a little like a block's pieces.
+  for (const words of ["ok", "Thanks\n\nmore", "Vec<String> and a > b", 'he said "hi"', "monitor\nOpen the door"]) {
+    assert.equal(withoutChatRefMarkup(words), words.replace(/\s+/g, " "));
+  }
+  assert.equal(withoutChatRefMarkup('erence thread="thread-chat-monitor" title="Choose a moni'), "");
+});
+
+test("a search snippet cut anywhere in reference blocks shows no markup and keeps the person's words", () => {
+  const words = "Compare with this one";
+  const sent = withChatRefs(words, [
+    { threadId: "thread-chat-monitor", title: "Choose a monitor" },
+    { threadId: "thread-chat-desk", title: "Desk setup" },
+  ]);
+  const start = sent.indexOf(words);
+  const markup = /[<>"=]|t3[_-]t|threadId|chat-r/;
+  for (let from = 0; from <= start; from++) {
+    for (let to = from + 1; to <= sent.length; to++) {
+      const shown = withoutChatRefMarkup(sent.slice(from, to));
+      assert.ok(!markup.test(shown), `${from}..${to}: ${JSON.stringify(shown)}`);
+      // A snippet that reaches the person's words shows them, and only them.
+      if (to > start) assert.ok(shown === sent.slice(start, to).trim(), `${from}..${to}: ${JSON.stringify(shown)}`);
+    }
+  }
 });

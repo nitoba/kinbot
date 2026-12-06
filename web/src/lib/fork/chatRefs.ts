@@ -54,17 +54,53 @@ export function parseChatRefs(text: string): { refs: ChatRef[]; text: string } {
   return { refs, text: rest };
 }
 
+// A block's lines as steps of one character each; a RegExp step is a slot that repeats (an id, a title).
+const ID = /[\w:.-]/;
+const TITLE = /[^<>"\n]/;
+const BLOCK_LINES: (string | RegExp)[][] = [
+  ['<chat-reference thread="', ID, '" title="', TITLE, '">'],
+  ['The person points you at another conversation of yours, "', TITLE, '": t3-thread://v1/', ID],
+  ["Open it with t3_thread_read (threadId ", ID, ") and use what it says as context for this message."],
+  ["</chat-reference>"],
+].map((line) => line.flatMap<string | RegExp>((piece) => (typeof piece === "string" ? [...piece] : [piece])));
+const CLOSE_LINE = BLOCK_LINES[3]!;
+
+/** Whether `text` is a block line, or a piece of one when it may start or stop mid-line. */
+function fits(text: string, steps: (string | RegExp)[], cutStart: boolean, cutEnd: boolean) {
+  const skipSlots = (at: Set<number>) => {
+    for (const index of at) if (steps[index] instanceof RegExp) at.add(index + 1);
+    return at;
+  };
+  let at = skipSlots(new Set(cutStart ? steps.keys() : [0]));
+  for (const char of text) {
+    const next = new Set<number>();
+    for (const index of at) {
+      const step = steps[index];
+      if (typeof step === "string" ? step === char : step?.test(char))
+        next.add(typeof step === "string" ? index + 1 : index);
+    }
+    at = skipSlots(next);
+    if (!at.size) return false;
+  }
+  return cutEnd ? at.size > 0 : at.has(steps.length);
+}
+
 /**
- * Text without any reference markup, for places that show a message's words (previews, search snippets): whole
- * leading blocks go, and so do the pieces of one a snippet cut in the middle.
+ * Text without any reference markup, for places that show a message's words (previews, search snippets). Blocks only
+ * lead a message, so a snippet cut out of one holds block lines first, then a blank line, then the person's words.
  */
 export function withoutChatRefMarkup(text: string) {
-  return parseChatRefs(text)
-    .text.replace(/^[^\n<]*\b(?:thread|title)="[^"\n]*"[^\n>]*>/, " ")
-    .replace(/<\/?chat-r[\w-]*[^>\n]*(?:>|$)/g, " ")
-    .replace(/[^\n]*(?:t3_thread_read|t3-thread:\/\/|points you at another conversation)[^\n]*/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const lines = parseChatRefs(text).text.split("\n");
+  const last = lines.length - 1;
+  const blockLine = (line: string, index: number) =>
+    line === "" || BLOCK_LINES.some((steps) => fits(line, steps, index === 0, index === last));
+  let words = 0;
+  while (words <= last && blockLine(lines[words]!, words)) words++;
+  const closed = words >= 2 && lines[words - 1] === "" && fits(lines[words - 2]!, CLOSE_LINE, words === 2, false);
+  // One line on its own may be the person's words that happen to fit a title slot: it goes only if it shows markup.
+  const inBlocks = words > last && (last > 0 || /[<>"=]|t3[_-]t|threadId|chat-r/.test(lines[0]!));
+  const kept = inBlocks ? [] : lines.slice(closed ? words : 0);
+  return kept.join(" ").replace(/\s+/g, " ").trim();
 }
 
 /** What a reference points at right now: a live chat, an archived one, or one T3 no longer has. */

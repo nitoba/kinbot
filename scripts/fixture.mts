@@ -330,7 +330,7 @@ export async function smokeFixture(fixture: Fixture) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|mcp] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|routines|mcp] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let port = 0;
@@ -361,6 +361,7 @@ async function main() {
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'node-permissions' ? ' (Vault writes unavailable: Node forbids fsync)' : ' (real durable Vault writes supported)'}`);
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
+  if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');
   if (scenario === 'executor') console.log(`Scenario: executor. Fake Executor: ${fixture.executorUrl}. Synthetic account links only; not Cloud OAuth or MCP authentication.`);
   if (check) {
     try { await smokeFixture(fixture); console.log('PASS: built HTML, real gateway selection/settings persistence, restart, reset, local proxy.'); }

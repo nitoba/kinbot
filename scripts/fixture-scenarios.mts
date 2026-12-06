@@ -40,7 +40,7 @@ export interface FixtureThread {
   pullRequests?: { host: string; repository: string; number: number; url: string; source: string; snapshot: { state: string; title: string }; watch: null }[];
 }
 export type FixtureRun = {
-  id: string; userMessageId?: string; ordinal: number; status: string; requestedAt: string; startedAt: string;
+  id: string; userMessageId?: string; threadId?: string; ordinal: number; status: string; requestedAt: string; startedAt: string;
   completedAt: string | null; modelSelection: FixtureModel;
 };
 export type FixtureProject = {
@@ -82,7 +82,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'mcp'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats or mcp.'); // fork: room-discussions
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'routines', 'mcp'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, routines or mcp.'); // fork: room-discussions, routines
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -1112,4 +1112,171 @@ export function seedAllChats({ threads, items }: { threads: FixtureThread[]; ite
   const side: FixtureThread = { ...byId('thread-alpha'), id: 'thread-ac-side', title: 'Side question', tags: [], lineage: { parentThreadId: 'thread-ac-prod', relationshipToParent: 'side', rootThreadId: 'thread-ac-prod', sideChat: true } };
   threads.push(side);
   say(side, [['user', 'What is a pool?', 50]]);
+}
+
+// fork: the Routines page (delivery 7; "06 · Routines" frames). Atlas, Dev, Finanças, Pesquisa and Saúde, and six routines,
+// one in each state and each group: Daily brief on schedule, the inbox sweep running now, Check backups failed with
+// "disk full", the weekly health summary waiting for an approval, Pay the bills on schedule and the paper summary (a
+// webhook) paused. Times follow this machine's clock, so "Tomorrow 7:30 AM" is always tomorrow. The task calls the
+// editor makes (save, Run now, the switch, delete) change the tasks, as T3 does, and `/fixture/interactions` lists them.
+export const ROUTINES_SAMPLES: FixtureSample[] = [
+  { slug: 'alpha', name: 'Atlas', shape: 'sphere', color: 'green', primary: true },
+  { slug: 'dev', name: 'Dev', shape: 'clover', color: 'blue', primary: false },
+  { slug: 'financas', name: 'Finanças', shape: 'squircle', color: 'orange', primary: false },
+  { slug: 'pesquisa', name: 'Pesquisa', shape: 'hex', color: 'violet', primary: false },
+  { slug: 'saude', name: 'Saúde', shape: 'sparkle', color: 'pink', primary: false },
+];
+
+type FixtureTask = Record<string, any>;
+const HOUR_MS = 3_600_000;
+/** A day on this machine's clock, `days` from today, at a time. */
+const atLocal = (days: number, timeOfDay: string) => {
+  const [hour, minute] = timeOfDay.split(':').map(Number);
+  const at = new Date();
+  at.setDate(at.getDate() + days);
+  at.setHours(hour, minute, 0, 0);
+  return at;
+};
+/** The next time a daily or weekly routine fires (`direction` 1) or last did (-1), by this machine's clock. */
+const fireAt = (timeOfDay: string, weekdays: number[] | undefined, direction: 1 | -1) => {
+  for (let day = 0; day < 9; day++) {
+    const at = atLocal(day * direction, timeOfDay);
+    if ((direction === 1 ? at.getTime() > Date.now() : at.getTime() <= Date.now()) && (!weekdays?.length || weekdays.includes(at.getDay()))) return at.toISOString();
+  }
+  return null;
+};
+const nextRunFor = (schedule: FixtureTask): string | null => schedule.type === 'fixed_time' ? fireAt(schedule.timeOfDay, schedule.weekdays, 1)
+  : schedule.type === 'interval' ? new Date(Date.now() + schedule.everyMs).toISOString()
+  : schedule.type === 'once' ? (Date.parse(schedule.runAt) > Date.now() ? schedule.runAt : null) : null;
+
+export function seedRoutines({ threads, items, runs, model }: {
+  threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+}) {
+  const byId = (id: string) => threads.find((thread) => thread.id === id)!;
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const calls: Record<string, unknown>[] = [];
+  const requests = new Map<string, FixtureRequest[]>();
+  // A conversation of its own for a routine. It is a thread of the bot's project, with a run in the state the frame needs.
+  const conversation = (id: string, bot: FixtureThread, title: string) => {
+    const thread: FixtureThread = { ...bot, id, title, pendingRuntimeRequest: null, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } };
+    threads.push(thread);
+    items.set(id, []);
+    runs.set(id, []);
+    return thread;
+  };
+  /** One run of a routine in a thread: the dispatched message names the task, as T3 does. */
+  const run = (thread: FixtureThread, taskId: string, prompt: string, status: string, startedAt: string, completedAt: string | null, extra: Partial<FixtureThread> = {}) => {
+    const live = status === 'running' || status === 'waiting';
+    const id = `run-${thread.id}-${runs.get(thread.id)!.length + 1}`;
+    const messageId = `${id}-message`;
+    runs.get(thread.id)!.push({ id, userMessageId: messageId, threadId: thread.id, ordinal: runs.get(thread.id)!.length + 1, status, requestedAt: startedAt, startedAt, completedAt, modelSelection: model });
+    items.get(thread.id)!.push({ id: messageId, threadId: thread.id, runId: id, type: 'user_message', ordinal: items.get(thread.id)!.length + 1, status: 'completed', startedAt, completedAt: startedAt,
+      updatedAt: startedAt, text: prompt, messageId, scheduledTaskId: taskId, createdBy: 'user', creationSource: 'web', attachments: [] } as FixtureItem);
+    // The newest run is the thread's: what the Work overview reads.
+    Object.assign(thread, { status, latestRunId: id, activeRunId: live ? id : null, latestRunStartedAt: startedAt, latestRunCompletedAt: completedAt, updatedAt: completedAt ?? startedAt, ...extra });
+    return id;
+  };
+  const task = (id: string, title: string, bot: FixtureThread, schedule: FixtureTask, extra: FixtureTask = {}): FixtureTask => ({
+    id, title, prompt: `${title}.`, enabled: true, schedule, projectId: bot.projectId, threadId: bot.id, threadMode: 'continue', workspaceStrategy: { type: 'root' }, modelSelection: model,
+    runtimeMode: 'approval-required', interactionMode: 'default', nextRunAt: nextRunFor(schedule), lastRunAt: null, lastRunStatus: null, lastRunError: null, runCount: 0, createdBy: 'user', creationSource: 'web', ...extra,
+  });
+
+  const atlas = byId('thread-alpha'), dev = byId('thread-dev'), financas = byId('thread-financas'), pesquisa = byId('thread-pesquisa'), saude = byId('thread-saude');
+  const weekdays = [1, 2, 3, 4, 5];
+  const brief = task('routine-brief', 'Daily brief', atlas, { type: 'fixed_time', timeOfDay: '07:30', weekdays }, { runCount: 42, lastRunAt: fireAt('07:30', weekdays, -1), lastRunStatus: 'succeeded',
+    prompt: 'Read my calendar, unread email and the Florianópolis weather. Send a short brief with what needs action today, most urgent first.' });
+  // Its runs happen in Atlas's chat: three of them for the History tab, the newest two finished and the first one failed.
+  [['completed', 1], ['completed', 2], ['failed', 3]].forEach(([status, back]) => {
+    const at = atLocal(-(back as number), '07:30').toISOString();
+    runs.get(atlas.id)!.unshift({ id: `run-brief-${back}`, userMessageId: `run-brief-${back}-message`, threadId: atlas.id, ordinal: 4 - (back as number), status: status as string, requestedAt: at, startedAt: at, completedAt: at, modelSelection: model });
+    items.get(atlas.id)!.push({ id: `run-brief-${back}-message`, threadId: atlas.id, runId: `run-brief-${back}`, type: 'user_message', ordinal: 100 + (back as number), status: 'completed', startedAt: at, completedAt: at,
+      updatedAt: at, text: brief.prompt, messageId: `run-brief-${back}-message`, scheduledTaskId: brief.id, createdBy: 'user', creationSource: 'web', attachments: [] } as FixtureItem);
+  });
+
+  const sweepThread = conversation('thread-routine-sweep', atlas, 'Afternoon inbox sweep');
+  const sweep = task('routine-sweep', 'Afternoon inbox sweep', atlas, { type: 'fixed_time', timeOfDay: '16:00' }, { threadId: sweepThread.id, runCount: 118, lastRunAt: ago(40_000), lastRunStatus: 'running',
+    prompt: 'Sweep my inbox: archive what is read, and list what needs an answer.' });
+  run(sweepThread, sweep.id, sweep.prompt, 'running', ago(40_000), null);
+
+  const backupsThread = conversation('thread-routine-backups', dev, 'Check backups');
+  const failedAt = fireAt('03:15', undefined, -1)!;
+  const backups = task('routine-backups', 'Check backups', dev, { type: 'fixed_time', timeOfDay: '03:15' }, { threadId: null, threadMode: 'new_thread', runCount: 61, lastRunAt: failedAt, lastRunStatus: 'succeeded',
+    prompt: 'Check that the backup finished and how full the disk is.' });
+  run(backupsThread, backups.id, backups.prompt, 'failed', failedAt, new Date(Date.parse(failedAt) + 60_000).toISOString(), { lastError: 'disk full' });
+
+  const healthThread = conversation('thread-routine-health', saude, 'Weekly health summary');
+  const health = task('routine-health', 'Weekly health summary', saude, { type: 'fixed_time', timeOfDay: '08:00', weekdays: [0] }, { threadId: healthThread.id, runCount: 17, lastRunAt: ago(2 * 60_000), lastRunStatus: 'succeeded',
+    prompt: 'Summarize my week from the Apple Health export: sleep, steps and workouts.' });
+  const healthRun = run(healthThread, health.id, health.prompt, 'waiting', ago(2 * 60_000), null);
+  const request: FixtureRequest = { id: 'request-routine-health', kind: 'command', status: 'pending', responseCapability: { type: 'live', providerSessionId: 'fixture-session' }, createdAt: ago(2 * 60_000), resolvedAt: null };
+  requests.set(healthThread.id, [request]);
+  healthThread.pendingRuntimeRequest = { id: request.id, kind: 'command', blocking: true };
+  items.get(healthThread.id)!.push({ id: 'card-routine-health', threadId: healthThread.id, runId: healthRun, ordinal: 2, type: 'approval_request', status: 'waiting', startedAt: request.createdAt, updatedAt: request.createdAt, completedAt: null,
+    requestId: request.id, requestKind: 'command', title: 'Read your Apple Health export', prompt: 'cat ~/Health/export.xml', options: [{ decision: 'accept', label: 'Allow once' }, { decision: 'decline', label: 'Deny' }] } as FixtureItem);
+
+  const bills = task('routine-bills', 'Pay the bills', financas, { type: 'interval', everyMs: 30 * 24 * HOUR_MS }, { runCount: 11, lastRunAt: ago(18 * 24 * HOUR_MS), lastRunStatus: 'succeeded',
+    nextRunAt: new Date(Date.now() + 12 * 24 * HOUR_MS).toISOString(), prompt: 'Pay the bills that are due and tell me the total.' });
+  const papers = task('routine-papers', 'Summarize new papers', pesquisa, { type: 'webhook', signature: null }, { enabled: false, threadId: null, threadMode: 'new_thread', nextRunAt: null, runCount: 9, lastRunAt: ago(5 * 24 * HOUR_MS),
+    lastRunStatus: 'succeeded', prompt: 'Summarize the paper this request is about in five lines.', webhook: { path: 'hooks/r_7f3a', url: 'https://bot.local/hooks/r_7f3a', hasSecret: true } });
+
+  const tasks: FixtureTask[] = [brief, sweep, backups, health, bills, papers];
+  let created = 0;
+  const known = (id: string) => tasks.find((candidate) => candidate.id === id);
+  return {
+    tasks, requests, armFailure: () => false,
+    inspect: () => ({ tasks, calls }),
+    respond(tag: string, payload: any): FixtureResponse | null {
+      if (tag === 'orchestration.dispatchCommand' && payload.type === 'runtime-request.respond') {
+        const thread = threads.find((entry) => entry.id === payload.threadId);
+        const pending = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
+        if (!thread || !pending || pending.status !== 'pending') return { error: 'Unknown routine request' };
+        pending.status = 'resolved';
+        thread.pendingRuntimeRequest = null;
+        Object.assign(thread, { status: 'completed', activeRunId: null, latestRunCompletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+        const finished = runs.get(thread.id)!.at(-1)!;
+        Object.assign(finished, { status: 'completed', completedAt: thread.updatedAt });
+        calls.push({ tag: payload.type, threadId: thread.id });
+        return { ok: true };
+      }
+      if (tag === 'scheduledTasks.upsert') {
+        const found = payload.id ? known(payload.id) : null;
+        if (payload.id && !found) return { error: 'Unknown fixture routine.' };
+        if (payload.threadMode !== undefined && !['new_thread', 'continue', 'fresh_session'].includes(payload.threadMode)) return { error: 'Unknown thread mode.' };
+        const target = found ?? task(`routine-new-${++created}`, payload.title, atlas, payload.schedule, { projectId: payload.projectId, threadId: payload.threadId });
+        // Like T3: an omitted mode keeps the stored one.
+        Object.assign(target, { title: payload.title, prompt: payload.prompt, enabled: payload.enabled, schedule: payload.schedule, projectId: payload.projectId, threadId: payload.threadId,
+          threadMode: payload.threadMode ?? target.threadMode, modelSelection: payload.modelSelection ?? target.modelSelection, runtimeMode: payload.runtimeMode ?? target.runtimeMode,
+          createdBy: found ? target.createdBy : payload.createdBy, creationSource: payload.creationSource ?? target.creationSource });
+        target.nextRunAt = target.enabled ? nextRunFor(target.schedule) : null;
+        if (target.schedule.type === 'webhook' && !target.webhook) target.webhook = { path: `hooks/${target.id}`, url: `https://bot.local/hooks/${target.id}`, hasSecret: false };
+        if (!found) tasks.push(target);
+        calls.push({ tag, id: target.id, created: !found, title: target.title, prompt: target.prompt, schedule: target.schedule, enabled: target.enabled, threadId: target.threadId, threadMode: target.threadMode });
+        return { ok: true, value: { task: target }, tasks: true };
+      }
+      if (tag === 'scheduledTasks.setEnabled') {
+        const found = known(payload?.id);
+        if (!found || typeof payload.enabled !== 'boolean') return { error: 'Unknown fixture routine.' };
+        found.enabled = payload.enabled;
+        found.nextRunAt = found.enabled ? nextRunFor(found.schedule) : null;
+        calls.push({ tag, id: found.id, enabled: found.enabled });
+        return { ok: true, value: { task: found }, tasks: true };
+      }
+      if (tag === 'scheduledTasks.runNow') {
+        const found = known(payload?.id);
+        if (!found) return { error: 'Unknown fixture routine.' };
+        if (found.schedule.type === 'webhook') return { error: 'Webhook routines run when their sender calls the private URL.' };
+        Object.assign(found, { lastRunAt: new Date().toISOString(), lastRunStatus: 'succeeded', runCount: found.runCount + 1 });
+        calls.push({ tag, id: found.id });
+        return { ok: true, value: { task: found }, tasks: true };
+      }
+      if (tag === 'scheduledTasks.delete') {
+        const index = tasks.findIndex((candidate) => candidate.id === payload?.id);
+        if (index < 0) return { error: 'Unknown fixture routine.' };
+        tasks.splice(index, 1);
+        calls.push({ tag, id: payload.id });
+        return { ok: true, value: { id: payload.id }, tasks: true };
+      }
+      return null;
+    },
+  } satisfies FixtureInteractions & { tasks: FixtureTask[] };
 }

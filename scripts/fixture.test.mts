@@ -1495,6 +1495,86 @@ test('all-chats scenario: chats in every state, a search that finds them, and re
   } finally { rpc.close(); await fixture.close(); }
 });
 
+// fork: the Routines page's frames. Six routines in five groups and states, and the calls its editor makes: save, Run now,
+// the switch, a new routine, delete, the "when it finishes" alert and the history the gateway keeps.
+test('routines scenario: every group and state is seeded, and the editor\'s calls change the routines like T3 does', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'routines' });
+  const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+  const first = (tag: string, payload: unknown) => new Promise<Json>((resolve) => { const handle = rpc.stream(tag, payload, (value) => { handle.cancel(); resolve(value); }); });
+  const inspect = async () => (await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/interactions`)).json()) as Json;
+  const stored = async (id: string) => (await first('scheduledTasks.subscribe', {})).tasks.find((task: Json) => task.id === id) as Json;
+  try {
+    await bounded(rpc.connect());
+    const bots = (await fixture.request('/api/bots')).body.bots as Json[];
+    assert.deepEqual(bots.map((bot) => bot.name).toSorted(), ['Atlas', 'Dev', 'Finanças', 'Pesquisa', 'Saúde']);
+    const { tasks } = await first('scheduledTasks.subscribe', {});
+    const by = (id: string) => tasks.find((task: Json) => task.id === id);
+    assert.deepEqual(tasks.map((task: Json) => task.title), ['Daily brief', 'Afternoon inbox sweep', 'Check backups', 'Weekly health summary', 'Pay the bills', 'Summarize new papers']);
+    assert.deepEqual(tasks.map((task: Json) => task.schedule.type), ['fixed_time', 'fixed_time', 'fixed_time', 'fixed_time', 'interval', 'webhook'], 'daily, weekly, an interval and an event');
+    assert.deepEqual(tasks.map((task: Json) => task.enabled), [true, true, true, true, true, false], 'the paper summary is paused');
+    assert.deepEqual([by('routine-brief').threadId, by('routine-backups').threadId, by('routine-backups').threadMode], ['thread-alpha', null, 'new_thread'], 'one runs in the chat, one starts a thread each run');
+    assert.ok(Date.parse(by('routine-brief').nextRunAt) > Date.now(), 'the next run is ahead of now, on this clock');
+    assert.deepEqual(by('routine-papers').webhook, { path: 'hooks/r_7f3a', url: 'https://bot.local/hooks/r_7f3a', hasSecret: true });
+
+    // What each state is made of: a run going, a failed run that says why, and a run that waits for an approval.
+    const threads = (await first('orchestration.subscribeShell', {})).snapshot.threads as Json[];
+    const thread = (id: string) => threads.find((entry) => entry.id === id)!;
+    assert.equal(thread('thread-routine-sweep').status, 'running');
+    assert.deepEqual([thread('thread-routine-backups').status, thread('thread-routine-backups').lastError], ['failed', 'disk full']);
+    assert.equal(thread('thread-routine-health').pendingRuntimeRequest.kind, 'command');
+    const dispatched = (await rpc.call('orchestration.getThreadProjection', { threadId: 'thread-routine-backups' })).messages.find((message: Json) => message.scheduledTaskId === 'routine-backups');
+    assert.ok(dispatched, 'the run says which routine sent it');
+
+    // History: the gateway reads the chat's projection and keeps the runs the brief sent.
+    let history: Json = { rows: [] };
+    for (let i = 0; i < 40 && history.rows.filter((row: Json) => row.source === 'execution').length < 3; i++) {
+      history = (await fixture.request('/api/routine-history?task=routine-brief')).body;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepEqual(history.rows.filter((row: Json) => row.source === 'execution').map((row: Json) => row.status).toSorted(), ['completed', 'completed', 'failed']);
+
+    // Save: what the editor sends for the daily brief, with the new name and schedule.
+    const payload = { id: 'routine-brief', requireExisting: true, commandId: 'save-1', title: 'Morning brief', prompt: by('routine-brief').prompt, enabled: true,
+      schedule: { type: 'fixed_time', timeOfDay: '08:00', weekdays: [1, 2, 3, 4] }, projectId: 'project-alpha', threadId: 'thread-alpha', threadMode: 'continue',
+      workspaceStrategy: { type: 'root' }, modelSelection: by('routine-brief').modelSelection, runtimeMode: 'approval-required', interactionMode: 'default', createdBy: 'user', creationSource: 'web' };
+    const saved = (await rpc.call('scheduledTasks.upsert', payload)).task;
+    assert.deepEqual([saved.title, saved.schedule.timeOfDay, saved.schedule.weekdays], ['Morning brief', '08:00', [1, 2, 3, 4]]);
+    assert.equal((await stored('routine-brief')).title, 'Morning brief', 'the subscription shows what was saved');
+    await assert.rejects(rpc.call('scheduledTasks.upsert', { ...payload, id: 'nope' }), /Unknown fixture routine/);
+
+    // Run now, and the switch.
+    assert.equal((await rpc.call('scheduledTasks.runNow', { id: 'routine-brief' })).task.runCount, 43);
+    await assert.rejects(rpc.call('scheduledTasks.runNow', { id: 'routine-papers' }), /sender calls the private URL/);
+    assert.equal((await rpc.call('scheduledTasks.setEnabled', { id: 'routine-sweep', enabled: false })).task.nextRunAt, null, 'paused: nothing is scheduled');
+    assert.equal((await stored('routine-sweep')).enabled, false);
+    const resumed = (await rpc.call('scheduledTasks.setEnabled', { id: 'routine-papers', enabled: true })).task;
+    assert.deepEqual([resumed.enabled, resumed.nextRunAt], [true, null], 'a webhook has no next run');
+
+    // A new routine: no id, enabled, in the bot's chat.
+    const created = (await rpc.call('scheduledTasks.upsert', { ...payload, id: undefined, requireExisting: undefined, commandId: 'new-1', title: 'Rotate logs', schedule: { type: 'interval', everyMs: 3_600_000 } })).task;
+    assert.deepEqual([created.id, created.title, created.runCount, created.enabled], ['routine-new-1', 'Rotate logs', 0, true]);
+    assert.ok(Date.parse(created.nextRunAt) > Date.now());
+
+    // The "when it finishes" alert is the gateway's record of the routine, not T3's.
+    const alert = await fixture.request('/api/routine-alerts/routine-brief', 'PUT', { alerts: { finished: false } });
+    assert.deepEqual(alert.body.task.alerts, { finished: false });
+
+    // Delete.
+    assert.deepEqual(await rpc.call('scheduledTasks.delete', { id: 'routine-new-1' }), { id: 'routine-new-1' });
+    assert.equal(await stored('routine-new-1'), undefined);
+    assert.deepEqual((await inspect()).calls.map((call: Json) => [call.tag, call.id]), [
+      ['scheduledTasks.upsert', 'routine-brief'], ['scheduledTasks.runNow', 'routine-brief'], ['scheduledTasks.setEnabled', 'routine-sweep'],
+      ['scheduledTasks.setEnabled', 'routine-papers'], ['scheduledTasks.upsert', 'routine-new-1'], ['scheduledTasks.delete', 'routine-new-1'],
+    ], 'every call the editor made, in order');
+
+    // Answering the approval resolves it, like the Work scenario.
+    await rpc.dispatch({ type: 'runtime-request.respond', threadId: 'thread-routine-health', requestId: 'request-routine-health', decision: 'accept' });
+    const after = (await first('orchestration.subscribeShell', {})).snapshot.threads.find((entry: Json) => entry.id === 'thread-routine-health');
+    assert.equal(after.pendingRuntimeRequest, null);
+  } finally { rpc.close(); await fixture.close(); }
+});
+
+
 // fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a
 // worktree that doesn't, delegates on two machines) and what finished, today, this week and this month.
 test('work scenario: every column of the Work board has its cards, and the linked machines are online and asleep', { timeout: 60000 }, async () => {

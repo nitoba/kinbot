@@ -189,3 +189,48 @@ test("a row fades up once when it appears, not again when the list reorders, and
     proto.animate = original;
   }
 });
+
+test("a ghost sits under a dialog that opens in the same moment, and carries no live media", async () => {
+  const stop = mod.installOverlayExit(env.window);
+  const proto = env.window.HTMLMediaElement.prototype as unknown as { pause: () => void };
+  const pause = proto.pause;
+  let paused = 0;
+  proto.pause = () => {
+    paused++;
+  };
+  try {
+    // A menu item that opens a dialog: the menu leaves and the dialog arrives in one commit.
+    const menu = h(mod.Menu, { items: [{ label: "Rename" }], onClose() {}, x: 10, y: 10 });
+    await env.mount(menu);
+    await env.render(h(mod.Modal, { title: "Rename", onClose() {} }, h("button", null, "Save")));
+    await wait(20);
+    const [ghost] = ghosts();
+    const dialog = document.querySelector(".bot-modal-backdrop:not(.kin-exit)")!;
+    assert.ok(ghost && dialog);
+    assert.ok(
+      ghost.compareDocumentPosition(dialog) & env.window.Node.DOCUMENT_POSITION_FOLLOWING,
+      "the ghost is earlier in <body>, so the new dialog paints over it",
+    );
+    await env.render(null);
+    document.body.replaceChildren();
+
+    // A file preview: re-attaching its iframe would load the signed URL again, and a playing video would keep going.
+    await env.mount(
+      h(
+        mod.Modal,
+        { title: "report.html", onClose() {} },
+        h("iframe", { src: "https://files.test/report.html", title: "report" }),
+        h("video", { src: "https://files.test/clip.mp4" }),
+      ),
+    );
+    await env.render(null);
+    await wait(20);
+    const [preview] = ghosts();
+    assert.ok(preview, "the dialog still fades out");
+    assert.ok(!preview.querySelector("iframe"), "its iframe is dropped, not reloaded");
+    assert.ok(paused >= 1, "its video is paused");
+  } finally {
+    proto.pause = pause;
+    stop();
+  }
+});

@@ -1,7 +1,7 @@
 // fork: overlays fade out instead of vanishing (DESIGN.md "Interface viva": leaving is about two thirds as long as arriving).
 // Threebot's dialogs, menus and popovers are conditional JSX: the parent drops them and React removes the node at once.
 // Instead of teaching each one to unmount late, this one observer catches an overlay that React just removed and puts
-// the same, already-rendered node back at the end of <body> as a ghost: inert, unclickable, fading out, then gone.
+// the same, already-rendered node back at the start of <body> as a ghost: inert, unclickable, fading out, then gone.
 // Overlays are `position: fixed`, so the ghost stays exactly where it was. Nothing else changes: React has let go of
 // the node, and a ghost is invisible to `openOverlays()` so the dialogs under it, and the page, keep their focus and keys.
 // Reduced motion: no ghost, the overlay leaves at once. Not installed in tests, so they never see a ghost.
@@ -60,7 +60,11 @@ export function installOverlayExit(win: Window & typeof globalThis = window): ()
           overlay.setAttribute("inert", "");
           overlay.setAttribute("aria-hidden", "true");
           overlay.classList.add("kin-exit");
-          win.document.body.append(overlay);
+          // Re-attached, an iframe would load its page again (a signed URL, in a file preview) and media would play on.
+          for (const frame of overlay.querySelectorAll("iframe")) frame.remove();
+          for (const media of overlay.querySelectorAll("audio, video")) (media as HTMLMediaElement).pause();
+          // First in <body>: an overlay opened in the same moment (a menu item that opens a dialog) paints over it.
+          win.document.body.prepend(overlay);
           win.setTimeout(() => overlay.remove(), GHOST_MS);
         }
       }

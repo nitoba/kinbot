@@ -1,0 +1,254 @@
+// fork: the switch behind Settings → Permissions → "Isolate bots from Kinbot's secrets" (docs/design/ISOLATION.md).
+// Turning it on writes the wrapper (fork-isolation.mts) and points T3's `claudeAgent` provider instance at it with
+// T3's own settings RPC, never by editing `~/.t3/userdata/settings.json`; turning it off puts the binary path back.
+//   GET /api/isolation                 -> { supported, reason?, enabled, active, wrapper, error }
+//   PUT /api/isolation { enabled }     -> the same, after the change; a failure answers it with `error` set (502)
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import {
+  type BwrapStatus,
+  type IsolationPaths,
+  bwrapStatus,
+  installWrapper,
+  isolationPlan,
+  renderWrapper,
+  resolveClaude,
+  WRAPPER_NAME,
+} from "./fork-isolation.mts";
+
+type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
+type Instance = Record<string, any>;
+
+/** What the control keeps between runs, in `<threebotHome>/bin`, which the wrapper makes read-only for a bot. */
+type State = {
+  enabled: boolean;
+  /** Each claudeAgent instance's `binaryPath` before the wrapper, `null` when it had none. */
+  previous: Record<string, string | null>;
+  wrapper: string | null;
+  claude: string | null;
+  error: string | null;
+};
+
+export type IsolationStatus = {
+  supported: boolean;
+  reason?: string;
+  enabled: boolean;
+  /** Whether T3 launches the wrapper right now; `null` when T3 didn't answer. */
+  active: boolean | null;
+  wrapper: string | null;
+  error: string | null;
+};
+
+const CLAUDE_DRIVER = "claudeAgent";
+const DEFAULT_INSTANCE = "claudeAgent";
+const CALL_TIMEOUT_MS = 15_000;
+
+const failure = (message: string) => Object.assign(new Error(message), { status: 502 });
+
+function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
+  const instance: Instance = { ...existing, driver: existing?.driver ?? CLAUDE_DRIVER };
+  // A value T3 hides can't be sent back: the write replaces the whole instance and would blank it.
+  const hidden = (instance.environment ?? []).some(
+    (variable: Instance) => variable?.valueRedacted === true || variable?.sensitive === true,
+  );
+  if (hidden)
+    throw failure(
+      "T3 keeps secret environment values for its Claude instance, so Kinbot can't rewrite it safely. Set the Binary path in T3 Code's settings by hand.",
+    );
+  const config: Instance = { ...(instance.config as Instance | undefined) };
+  if (binaryPath === null) delete config.binaryPath;
+  else config.binaryPath = binaryPath;
+  if (Object.keys(config).length) instance.config = config;
+  else delete instance.config;
+  return instance;
+}
+
+/** The claudeAgent instances T3 has, by id, plus the default one when T3 has not written it out. */
+async function claudeInstances(client: Rpc): Promise<Record<string, Instance | undefined>> {
+  const settings = await client.call("server.getSettings", {}, { timeoutMs: CALL_TIMEOUT_MS });
+  const all: Record<string, Instance> = settings?.providerInstances ?? {};
+  const found: Record<string, Instance | undefined> = {};
+  for (const [id, instance] of Object.entries(all)) if (instance?.driver === CLAUDE_DRIVER) found[id] = instance;
+  if (!Object.keys(found).length) found[DEFAULT_INSTANCE] = undefined;
+  return found;
+}
+
+const upsert = (client: Rpc, instanceId: string, instance: Instance) =>
+  client.call(
+    "server.updateSettings",
+    { patch: {}, providerInstanceMutation: { operation: "upsert", instanceId, instance } },
+    { timeoutMs: CALL_TIMEOUT_MS },
+  );
+
+export function createIsolation({
+  paths,
+  rpc,
+  platform = process.platform,
+  checkBwrap = bwrapStatus,
+  claudeSearchPath,
+}: {
+  paths: IsolationPaths;
+  rpc: () => Promise<Rpc>;
+  platform?: NodeJS.Platform;
+  checkBwrap?: (platform: NodeJS.Platform) => BwrapStatus;
+  claudeSearchPath?: string;
+}) {
+  const binDir = path.join(paths.threebotHome, "bin");
+  const stateFile = path.join(binDir, "isolation-state.json");
+  const blank: State = { enabled: false, previous: {}, wrapper: null, claude: null, error: null };
+
+  const readState = (): State => {
+    try {
+      return { ...blank, ...JSON.parse(readFileSync(stateFile, "utf8")) };
+    } catch {
+      return { ...blank };
+    }
+  };
+  const writeState = (state: State) => {
+    mkdirSync(binDir, { recursive: true });
+    const temporary = `${stateFile}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
+    renameSync(temporary, stateFile);
+  };
+
+  async function status(): Promise<IsolationStatus> {
+    const supported = checkBwrap(platform);
+    const state = readState();
+    let active: boolean | null = false;
+    if (state.enabled) {
+      try {
+        const found = await claudeInstances(await rpc());
+        active = Object.values(found).every((instance) => instance?.config?.binaryPath === state.wrapper);
+      } catch {
+        active = null;
+      }
+    }
+    return {
+      supported: supported.ok,
+      ...(supported.ok ? {} : { reason: supported.reason }),
+      enabled: state.enabled,
+      active,
+      wrapper: state.wrapper,
+      error: state.error,
+    };
+  }
+
+  async function enable(): Promise<IsolationStatus> {
+    const state = readState();
+    const bwrap = checkBwrap(platform);
+    if (!bwrap.ok) return fail(state, bwrap.reason);
+    const done: string[] = [];
+    const previous: Record<string, string | null> = {};
+    let client: Rpc | undefined;
+    try {
+      client = await rpc();
+      const instances = await claudeInstances(client);
+      const wrapper = path.join(binDir, WRAPPER_NAME);
+      for (const [id, instance] of Object.entries(instances)) {
+        const current: string | null = instance?.config?.binaryPath || null;
+        // Already ours: keep what the first run remembered.
+        previous[id] = current === wrapper ? (state.previous[id] ?? null) : current;
+      }
+      const claude = resolveClaude({
+        configured: Object.values(previous).find(Boolean),
+        searchPath: claudeSearchPath,
+        home: paths.home,
+      });
+      if (!claude)
+        throw failure(
+          "Claude Code was not found, so there is nothing to wrap. Install it or set its Binary path in T3 Code first.",
+        );
+      installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+      for (const [id, instance] of Object.entries(instances)) {
+        await upsert(client, id, withBinaryPath(instance, wrapper));
+        done.push(id);
+      }
+      writeState({ enabled: true, previous, wrapper, claude, error: null });
+    } catch (error) {
+      // Put back what was already pointed at the wrapper, so a half-done change never leaves T3 on a half-installed one.
+      for (const id of done) {
+        try {
+          const current = (await claudeInstances(client!))[id];
+          await upsert(client!, id, withBinaryPath(current, previous[id] ?? null));
+        } catch {}
+      }
+      return fail(state, error instanceof Error ? error.message : String(error));
+    }
+    return status();
+  }
+
+  async function disable(): Promise<IsolationStatus> {
+    const state = readState();
+    if (!state.enabled) return status();
+    try {
+      const client = await rpc();
+      const instances = await claudeInstances(client);
+      for (const [id, instance] of Object.entries(instances)) {
+        // Only an instance that still runs the wrapper goes back; one the user changed since is theirs.
+        if (instance?.config?.binaryPath !== state.wrapper) continue;
+        await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null));
+      }
+      writeState({ ...state, enabled: false, error: null });
+    } catch (error) {
+      return fail(state, error instanceof Error ? error.message : String(error));
+    }
+    return status();
+  }
+
+  /** At startup: keeps the wrapper in step with the plan and the Claude on this machine, without touching T3. */
+  function refresh() {
+    const state = readState();
+    if (!state.enabled || !state.claude) return;
+    const bwrap = checkBwrap(platform);
+    if (!bwrap.ok) return;
+    const claude = resolveClaude({ configured: state.claude, searchPath: claudeSearchPath, home: paths.home });
+    if (claude)
+      installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+  }
+
+  async function fail(state: State, message: string): Promise<IsolationStatus> {
+    try {
+      writeState({ ...state, error: message });
+    } catch {}
+    return { ...(await status()), error: message };
+  }
+
+  return { status, enable, disable, refresh };
+}
+
+export type Isolation = ReturnType<typeof createIsolation>;
+
+export function createIsolationRoutes({
+  isolation,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin,
+}: {
+  isolation: Isolation;
+  send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
+  readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
+  requireJson: (req: IncomingMessage) => void;
+  checkOrigin: (req: IncomingMessage) => boolean;
+}) {
+  const noStore = { "cache-control": "no-store" };
+  return {
+    async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+      if (url.pathname !== "/api/isolation") return false;
+      if (req.method === "GET") return (send(res, 200, await isolation.status(), noStore), true);
+      if (req.method !== "PUT") return false;
+      if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+      requireJson(req);
+      const body = await readBody(req);
+      if (!body || typeof body !== "object" || typeof body.enabled !== "boolean") {
+        return (send(res, 400, { error: "enabled must be true or false" }), true);
+      }
+      const result = await (body.enabled ? isolation.enable() : isolation.disable());
+      return (
+        send(res, result.error ? 502 : 200, result.error ? { ...result, error: result.error } : result, noStore),
+        true
+      );
+    },
+  };
+}

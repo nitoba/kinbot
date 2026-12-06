@@ -14,10 +14,11 @@ const env = await forkEnv<{
   modalPanels: () => Element[];
   GHOST_MS: number;
   enterOnce: (element: HTMLElement | null) => void;
+  hasOpenOverlay: () => boolean;
 }>(
   "motion",
   (path) => `export { useSidebarMotion } from ${path("lib/fork/sidebarMotion.ts")};
-             export { installOverlayExit, modalPanels, GHOST_MS } from ${path("lib/fork/overlayExit.ts")};
+             export { installOverlayExit, modalPanels, hasOpenOverlay, GHOST_MS } from ${path("lib/fork/overlayExit.ts")};
              export { enterOnce } from ${path("lib/fork/enter.ts")};
              export { Pill, Modal, Menu } from ${path("components/ui.tsx")};`,
 );
@@ -121,6 +122,7 @@ test("a menu leaves the same way, and reduced motion skips the ghost", async () 
     await env.render(null);
     await wait(20);
     assert.equal(ghosts()[0]?.dataset.exiting, "popover");
+    assert.ok(!mod.hasOpenOverlay(), "a menu fading out no longer takes the page's keys");
     document.body.replaceChildren();
 
     const original = env.window.matchMedia;

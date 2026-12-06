@@ -11,6 +11,7 @@ import { useBotChats } from "../../lib/fork/useBotChats";
 import type { Bot } from "../../lib/types";
 import { ChatItems } from "./ChatItems";
 import { useChatMenu } from "./ChatMenu";
+import { hasOpenOverlay } from "../../lib/fork/overlayExit";
 import { Spinner } from "./Shimmer";
 
 const FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
@@ -51,7 +52,7 @@ export function ChatSwitcher({
     (focusable()[0] ?? panel.current)?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       // A menu or the delete dialog on top handles its own Esc and Tab, and so does the name being typed.
-      if (document.querySelector(OVERLAY)) return;
+      if (hasOpenOverlay(document, OVERLAY)) return;
       const typing = event.target instanceof HTMLInputElement;
       if (event.key === "Escape" && !typing) {
         event.preventDefault();
@@ -125,7 +126,7 @@ export function ChatSwitcher({
       className="kin-sheet-backdrop"
       onPointerDown={(event) => {
         // With a menu up, this tap only closes the menu.
-        if (event.target === event.currentTarget && !document.querySelector(OVERLAY)) onClose();
+        if (event.target === event.currentTarget && !hasOpenOverlay(document, OVERLAY)) onClose();
       }}
     >
       <div

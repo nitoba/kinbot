@@ -3,7 +3,7 @@
 // Instead of teaching each one to unmount late, this one observer catches an overlay that React just removed and puts
 // the same, already-rendered node back at the end of <body> as a ghost: inert, unclickable, fading out, then gone.
 // Overlays are `position: fixed`, so the ghost stays exactly where it was. Nothing else changes: React has let go of
-// the node, and a ghost is invisible to `modalPanels()` so the dialogs under it keep their focus and keys.
+// the node, and a ghost is invisible to `openOverlays()` so the dialogs under it, and the page, keep their focus and keys.
 // Reduced motion: no ghost, the overlay leaves at once. Not installed in tests, so they never see a ghost.
 
 type Kind = "backdrop" | "popover";
@@ -22,9 +22,19 @@ const ANY = OVERLAYS.map((overlay) => overlay.selector).join(", ");
 /** Longer than the slowest exit (--motion-panel-out, 180 ms), so a sheet finishes sliding before it goes. */
 export const GHOST_MS = 220;
 
-/** The dialogs that are open now: a ghost on its way out is not one. */
-export const modalPanels = (): Element[] =>
-  Array.from(document.querySelectorAll("[data-bot-modal]")).filter((panel) => !panel.closest("[data-exiting]"));
+/** Anything that takes the keyboard from the page while it is open: a modal, a dialog or popover, a menu. */
+export const OVERLAY_SELECTOR =
+  '[data-bot-modal], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]';
+
+/** The overlays open now, in document order: a ghost on its way out is not one. Every overlay query goes through here. */
+export const openOverlays = (selector = OVERLAY_SELECTOR, root: Pick<ParentNode, "querySelectorAll"> = document) =>
+  Array.from(root.querySelectorAll(selector)).filter((element) => !element.closest("[data-exiting]"));
+
+export const hasOpenOverlay = (root?: Pick<ParentNode, "querySelectorAll">, selector?: string) =>
+  openOverlays(selector, root).length > 0;
+
+/** The dialogs that are open now, the top one last. */
+export const modalPanels = (): Element[] => openOverlays("[data-bot-modal]");
 
 const kindOf = (element: Element): Kind =>
   OVERLAYS.find((overlay) => element.matches(overlay.selector))?.kind ?? "popover";

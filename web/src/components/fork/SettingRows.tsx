@@ -113,9 +113,22 @@ export function Setting({
       )}
     >
       <div className="min-w-0 flex-1 basis-[200px]">
-        <div className="text-[13.5px] font-medium">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium">
           <Highlight text={entry.label} query={hit ? query : null} />
+          {entry.tag && (
+            <span
+              data-setting-tag
+              className="kin-tag inline-flex shrink-0 items-center rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text"
+            >
+              <Highlight text={entry.tag} query={hit ? query : null} />
+            </span>
+          )}
         </div>
+        {entry.caution && (
+          <div className="mt-0.5 text-[12.5px] leading-[18px] text-warn-text">
+            <Highlight text={entry.caution} query={hit ? query : null} />
+          </div>
+        )}
         <div className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
           <Highlight text={entry.helper} query={hit ? query : null} />
         </div>

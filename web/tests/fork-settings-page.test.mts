@@ -651,6 +651,9 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   assert.match(row("permissions.isolation").parentElement!.textContent!, /It lowers the risk, it doesn't remove it/);
   assert.match(row("permissions.isolation").parentElement!.textContent!, /bots on Codex aren't isolated/);
   assert.match(row("permissions.isolation").parentElement!.textContent!, /bots can't start or message other threads/);
+  // It ships as experimental: the tag beside the title, and the plain sentence under it.
+  assert.equal(row("permissions.isolation").querySelector("[data-setting-tag]")?.textContent, "Experimental");
+  assert.match(row("permissions.isolation").textContent!, /doesn't remove it: a bot still runs as your user\./);
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
   assert.equal(status("permissions.isolation"), "✓ Saved");

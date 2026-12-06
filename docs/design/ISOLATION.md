@@ -2,6 +2,24 @@
 
 Um bot é uma thread do T3 Code cujo agente é o Claude Code (ou o Codex) na pasta do bot. Esse agente roda como o usuário, então lê o cofre do Kinbot (`~/.threebot/.vault-key`, `vault.enc`), os tokens e o que mais o usuário tiver. Esta fatia põe duas camadas entre o bot e esses arquivos. Elas **diminuem** a exposição; não a tornam impossível (veja "O que não está coberto"). As duas ficam atrás da opção Configurações → Permissões → "Isolate bots from Kinbot's secrets", que vem **desligada**. Desligada, nada muda para o bot: nem o `claude` que o T3 lança, nem o `.claude/settings.local.json` dele. (O limite global de login, abaixo, vale ligada ou não; não mexe com o bot.) A rede continua ligada e o "Acesso total" do Kinbot continua significando o que significava.
 
+## Status: experimental
+
+A opção é experimental: vem desligada, a interface a marca como "Experimental", e o endurecimento continua em PRs seguintes. Ela diminui o risco de um bot ler os segredos do Kinbot; não o elimina. Lacunas conhecidas (detalhes em "O que não está coberto" e nas seções citadas):
+
+- **O bot roda como o mesmo usuário do SO.** Tudo o que segue vem daí.
+- **Servidores MCP e hooks rodam fora do sandbox do Claude:** alcançam a rede e o loopback, inclusive serviços locais sem autenticação.
+- **As pastas do PATH do usuário** (`~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins) continuam graváveis de dentro; o shell do usuário roda o que um bot plantar ali.
+- **Arquivos reescritos por `rename`** (`profiles.json`, `personal-profile.json`) reaparecem sem esconder numa sessão que já rodava; a seguinte os esconde.
+- **Sessões que já rodavam guardam as montagens antigas** (ou nenhuma, se abertas com a opção desligada): depois de ligar a opção ou atualizar o Kinbot, reinicie as threads de bot.
+- **Links são recusados** (`~/.config`, `THREEBOT_HOME`/`~/.threebot`, o `.env` e os outros escondidos): quem mantém dotfiles por link não liga a opção até trocar o link por pasta ou arquivo de verdade.
+- **Se a configuração vira link depois de ligar, a API inteira responde 503**, inclusive a tela que desliga a opção; a saída é `kinbot isolation off` no terminal.
+- **Bots no Codex não são isolados** e seguem o que bots no Claude deixam na pasta dos bots; macOS e Windows não têm camada nenhuma.
+- **O navegador compartilhado e os apps conectados** continuam ao alcance do bot.
+- **Credenciais lidas com a opção desligada** não são trocadas ao ligar (senha, chave do cofre, tokens): troque-as.
+- **Outros pontos de persistência:** `~/.gitconfig` e hooks do git, `~/.ssh` (só `authorized_keys` travado), sockets do Wayland/X11, do ssh-agent e do chaveiro.
+
+A única mudança que fecha a classe inteira é rodar os bots como um usuário dedicado do SO (ainda não planejada).
+
 ## Modelo de ameaça
 
 - **Quem ataca:** o agente do bot, por injeção de prompt ou por erro. Ele roda em `bypassPermissions` (Acesso total) e escolhe os próprios comandos.

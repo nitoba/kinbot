@@ -72,6 +72,8 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 ## Isolating bots from Kinbot's secrets
 
+**Experimental:** the switch stays off by default and is tagged Experimental in Settings; `docs/design/ISOLATION.md` ("Status: experimental") lists the known gaps, and hardening continues in later PRs.
+
 Bots run as the user, so they can read the vault and the tokens. Two layers (`docs/design/ISOLATION.md` has the threat model, the exact bwrap contract and what isn't covered):
 
 - **Claude's own sandbox, only while the switch below is on.** `syncClaudeHardening` (`server/fork-isolation.mts`) puts `sandbox` and `permissions` entries into each bot's `.claude/settings.local.json` (`hardenClaude` in `writeMcpConfig` and `writeAdoptedMcpConfig`), and takes out exactly those when the switch goes off, from a per-bot record in `$THREEBOT_HOME/bin/claude-hardening/`. Off and never on, the file is what Threebot writes. The switch re-runs every bot's config writer (`onChange`), and releasing an adopted bot takes it out first.

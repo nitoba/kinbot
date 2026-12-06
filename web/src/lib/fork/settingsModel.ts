@@ -23,7 +23,8 @@ export type GroupId = "you" | "bots" | "access" | "system";
 /** What a row needs from the device or the server before it exists. A row that needs nothing is always there. */
 export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model";
 
-export type SettingRow = { id: string; label: string; helper: string; need?: Need };
+/** `tag` is a pill beside the label ("Experimental"), and `caution` one sentence under the label, before the helper. */
+export type SettingRow = { id: string; label: string; helper: string; need?: Need; tag?: string; caution?: string };
 
 export type SettingsSection = {
   id: SectionId;
@@ -153,11 +154,16 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Chats can give permissions",
         "Threads your Bots and other chats start or message act on those requests as if you'd typed them, without asking you to confirm again.",
       ),
-      row(
-        "permissions.isolation",
-        "Isolate bots from Kinbot's secrets",
-        "Linux only, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots can't start or message other threads, Bots or machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can't reach servers on this computer (localhost) and can only write inside the bots folder. Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
-      ),
+      {
+        ...row(
+          "permissions.isolation",
+          "Isolate bots from Kinbot's secrets",
+          "Linux only, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots can't start or message other threads, Bots or machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can't reach servers on this computer (localhost) and can only write inside the bots folder. Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
+        ),
+        tag: "Experimental",
+        caution:
+          "It lowers the risk of a bot reading Kinbot's secrets but doesn't remove it: a bot still runs as your user.",
+      },
     ],
   },
   {
@@ -340,7 +346,8 @@ export function rowsOf(section: SettingsSection, env: Env): SettingRow[] {
   return section.rows.filter((entry) => !entry.need || env[entry.need] === true);
 }
 
-export const rowMatches = (entry: SettingRow, query: string) => matches(`${entry.label} ${entry.helper}`, query);
+export const rowMatches = (entry: SettingRow, query: string) =>
+  matches([entry.label, entry.tag, entry.caution, entry.helper].filter(Boolean).join(" "), query);
 
 function matches(text: string, query: string) {
   const folded = fold(text).text;

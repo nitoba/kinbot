@@ -210,13 +210,17 @@ test('with isolation on, the API on this computer needs a signed-in session, and
     const call = async (route: string, { method = 'GET', body, cookie }: { method?: string; body?: unknown; cookie?: string } = {}) => {
       const response = await fetch(fixture.url + route, { method, signal: AbortSignal.timeout(5000),
         headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-      return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+      return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0],
+        device: response.headers.getSetCookie().map((line) => line.split(';')[0]).find((pair) => pair.startsWith('bot_device=')) };
     };
     // Off and no password: the open local setup, as before.
     assert.equal((await call('/api/vault/export.csv')).status, 200);
     const set = await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-1' } });
     assert.equal(set.status, 200, set.body);
     const cookie = set.cookie!;
+    // fork: the browser that set the password is a known device from now on (routes/auth.mts).
+    const device = set.device!;
+    assert.ok(device, 'setting the password hands out a device cookie with the session');
     const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
     await mkdir(path.dirname(state), { recursive: true });
     await writeFile(state, JSON.stringify({ enabled: true }));
@@ -235,6 +239,13 @@ test('with isolation on, the API on this computer needs a signed-in session, and
     assert.equal(removal.status, 409);
     assert.equal(JSON.parse(removal.body).code, 'isolation-on');
     assert.equal(JSON.parse((await call('/api/access', { cookie })).body).password.set, true);
+    // fork: a program on this computer spends the loopback's five tries; the known device still signs in, and a new
+    // password leaves it known.
+    for (let i = 0; i < 5; i++) assert.equal((await call('/api/login', { method: 'POST', body: { password: 'wrong' } })).status, 401);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' } })).status, 429);
+    assert.equal((await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-2' }, cookie })).status, 200);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' } })).status, 429);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: device })).status, 200);
   } finally { await fixture.close(); }
 });
 

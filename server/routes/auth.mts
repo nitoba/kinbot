@@ -28,6 +28,7 @@ export function createAuthRoutes({
 }: {
   cookieName: string;
   makeSession: () => string;
+  /** fork: signs the device cookie; the gateway keys it apart from the sessions, so a new password keeps devices known. */
   sign: (value: string) => string;
   passwordRequired: () => Promise<boolean>;
   passwordMatches: (password: string) => Promise<boolean>;
@@ -97,9 +98,14 @@ export function createAuthRoutes({
     return now - failuresAll.since < ATTEMPT_WINDOW_MS && failuresAll.count >= MAX_FAILURES_ALL;
   }
 
+  /** Counts one failure across clients; the answer takes it back (if its window is still the current one). */
   function allFailed(now = Date.now()) {
     if (now - failuresAll.since >= ATTEMPT_WINDOW_MS) failuresAll = { count: 0, since: now };
-    failuresAll.count++;
+    const counted = failuresAll;
+    counted.count++;
+    return () => {
+      if (failuresAll === counted) counted.count--;
+    };
   }
 
   function loginFailed(ip: string) {
@@ -118,15 +124,18 @@ export function createAuthRoutes({
     const key = device ?? ip;
     if (loginBlocked(key) || (!device && allBlocked())) // fork: allBlocked
       return send(res, 429, { error: "Too many attempts. Try again in 15 minutes." });
+    // fork: counted as a failure before the password is checked, and taken back when it was right, so requests sent
+    // together can't all pass the check before any of them counts.
+    loginFailed(key);
+    const refund = device ? () => {} : allFailed();
     const { password } = await readBody(req, 4096);
     const ok = !(await passwordRequired()) || (await passwordMatches(password));
     if (!ok) {
-      loginFailed(key);
-      if (!device) allFailed(); // fork
       console.warn(`failed login from ${ip}${device ? " (known device)" : ""}`);
       return send(res, 401, { error: "wrong password" });
     }
     attempts.delete(key);
+    refund(); // fork
     const secure = isHttps(req) ? "; Secure" : "";
     const session = `${cookieName}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}`;
     return send(res, 200, { ok: true }, { "set-cookie": device ? session : [session, newDeviceCookie(secure)] });
@@ -145,6 +154,8 @@ export function createAuthRoutes({
 
   return {
     handle: router.handle,
+    /** fork: a new device cookie, for a route that hands out a session (the device then skips the shared cap). */
+    deviceCookie: (req: IncomingMessage) => newDeviceCookie(isHttps(req) ? "; Secure" : ""),
     clearAttempts: () => {
       attempts.clear();
       failuresAll = { count: 0, since: 0 }; // fork

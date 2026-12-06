@@ -136,7 +136,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
-    ...["session-secret", "push.json", "access.json"].map((name) => path.join(appDir, name)),
+    ...["session-secret", "device-secret", "push.json", "access.json"].map((name) => path.join(appDir, name)),
     // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
     // it takes to point T3 back at the real `claude`.
     ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(

@@ -713,6 +713,8 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
   const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
   const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
   assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
+  // The device cookie's key sits beside the session secret, and is hidden the same way.
+  assert.ok(settings.permissions.deny.includes("Read(//h/.kb/bots/.botapp/device-secret)"));
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {

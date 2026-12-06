@@ -197,10 +197,22 @@ const pushStore = createPushStore({ file: path.join(appDir, "push.json") });
 const secretPath = path.join(appDir, "session-secret");
 if (!existsSync(secretPath)) await fs.writeFile(secretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
 let sessionSecret = readFileSync(secretPath, "utf8").trim();
+// fork: the device cookie's own key (routes/auth.mts). A new password keeps every browser known, so the shared login
+// cap holds only new ones; turning isolation on replaces it, since a bot could read it while the switch was off.
+const deviceSecretPath = path.join(appDir, "device-secret");
+if (!existsSync(deviceSecretPath)) await fs.writeFile(deviceSecretPath, randomBytes(32).toString("hex"), { mode: 0o600 });
+let deviceSecret = readFileSync(deviceSecretPath, "utf8").trim();
+/** fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. */
+async function newSecretFile(file: string) {
+  const secret = randomBytes(32).toString("hex");
+  const temporary = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temporary, secret, { mode: 0o600 });
+  await fs.rename(temporary, file);
+  return secret;
+}
 /** A new password signs everyone out: sessions from before it stop working. */
 async function rotateSessionSecret() {
-  sessionSecret = randomBytes(32).toString("hex");
-  await fs.writeFile(secretPath, sessionSecret, { mode: 0o600 });
+  sessionSecret = await newSecretFile(secretPath); // fork: memory changes only once the disk has it
 }
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
@@ -303,6 +315,9 @@ function readIfExists(p: string): string | null {
 const COOKIE = "bot_session";
 function sign(value: string) {
   return createHmac("sha256", sessionSecret).update(value).digest("hex");
+}
+function signDevice(value: string) { // fork
+  return createHmac("sha256", deviceSecret).update(value).digest("hex");
 }
 function makeSession() {
   const exp = Date.now() + 30 * 24 * 3600 * 1000;
@@ -1465,15 +1480,17 @@ const accessRoutes = createAccessRoutes({
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
-  beforeOn: async () => { await rotateSessionSecret(); dropUpgraded(); },
+  beforeOn: async () => {
+    await rotateSessionSecret();
+    dropUpgraded();
+    deviceSecret = await newSecretFile(deviceSecretPath);
+  },
 });
 await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
-  freshSession: async (req) => {
-    return { "set-cookie": `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}` };
-  },
+  freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
 });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
@@ -1627,7 +1644,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
-  sign,
+  sign: signDevice, // fork: device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
   authed,
@@ -1637,6 +1654,10 @@ const authRoutes = createAuthRoutes({
   isHttps,
   isolated: () => isolationEnabled(dataRoot), // fork: a loopback request can't name its client while bots are isolated
 });
+/** fork: this browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
+function freshSessionCookies(req: IncomingMessage) {
+  return [`${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`, authRoutes.deviceCookie(req)];
+}
 // fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
@@ -1902,8 +1923,7 @@ const server = http.createServer(async (req, res) => {
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSessionSecret();
       dropUpgraded();
-      const secure = isHttps(req) ? "; Secure" : "";
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}` } : {});
+      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // fork: with a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);

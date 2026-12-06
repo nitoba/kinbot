@@ -7,7 +7,7 @@ import { createAuthRoutes } from "./routes/auth.mts";
 const PASSWORD = "correct horse";
 const sign = (value: string) => createHmac("sha256", "test-secret").update(value).digest("hex");
 
-function setup({ isolated = false } = {}) {
+function setup({ isolated = false, slowBody = false } = {}) {
   const routes = createAuthRoutes({
     isolated: () => isolated,
     cookieName: "bot_session",
@@ -17,7 +17,11 @@ function setup({ isolated = false } = {}) {
     passwordMatches: async (password) => password === PASSWORD,
     authed: async () => false,
     hasAccess: false,
-    readBody: async (req) => (req as unknown as { body: unknown }).body,
+    readBody: async (req) => {
+      // A body that arrives later, so requests sent together are all past the lockout check before any is answered.
+      if (slowBody) await new Promise((resolve) => setTimeout(resolve, 5));
+      return (req as unknown as { body: unknown }).body;
+    },
     send: (res, status, _body, headers = {}) => {
       Object.assign(res, { status, headers });
     },
@@ -30,7 +34,10 @@ function setup({ isolated = false } = {}) {
     assert.equal(await routes.handle(req, res, new URL("http://gateway/api/login")), true);
     return { status: res.status, cookies: [res.headers["set-cookie"] ?? []].flat() };
   }
-  return { login };
+  /** The device cookie another route (the password change, turning isolation on) hands out with its new session. */
+  const issuedDevice = (peer = "127.0.0.1") =>
+    routes.deviceCookie({ headers: {}, socket: { remoteAddress: peer } } as unknown as IncomingMessage).split(";")[0];
+  return { login, issuedDevice };
 }
 
 async function statuses(n: number, attempt: (i: number) => Promise<{ status: number }>) {
@@ -118,4 +125,44 @@ test("all clients without a device cookie share a cap per window; a known device
   // It isn't permanent: the window ends and a new client signs in.
   t.mock.timers.setTime(1_000_000 + 32 * 60 * 1000);
   assert.equal((await login("198.51.100.9", PASSWORD)).status, 200);
+});
+
+test("wrong passwords sent all at once count before any is checked, for one client and across clients", async () => {
+  const { login } = setup({ slowBody: true });
+  const one = await Promise.all(Array.from({ length: 12 }, () => login("192.0.2.10", "wrong")));
+  assert.deepEqual(one.map((r) => r.status).toSorted(), LOCKED);
+  const many = await Promise.all(Array.from({ length: 40 }, (_, i) => login(`198.51.100.${i}`, "wrong")));
+  assert.equal(many.filter((r) => r.status === 401).length, 30 - 5, "the 5 from the first client count toward 30");
+  assert.equal(many.filter((r) => r.status === 429).length, 15);
+});
+
+test("a right password sent with a burst gets its count back", async () => {
+  const { login } = setup({ slowBody: true });
+  const [right] = await Promise.all([login("192.0.2.20", PASSWORD), ...Array.from({ length: 3 }, () => login("192.0.2.20", "wrong"))]);
+  assert.equal(right.status, 200);
+  // Its own reservation was taken back: 30 more clients, one wrong password each, reach the cap exactly.
+  const { login: fresh } = setup({ slowBody: true });
+  await fresh("192.0.2.30", PASSWORD);
+  const after = await Promise.all(Array.from({ length: 31 }, (_, i) => fresh(`203.0.113.${i}`, "wrong")));
+  assert.equal(after.filter((r) => r.status === 401).length, 30);
+});
+
+test("a device cookie handed out with a new password keeps the browser past the shared cap (isolation off)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { login, issuedDevice } = setup();
+  // The password was just changed in this browser; it got a new session and a device cookie with it.
+  const device = issuedDevice();
+  // Through the tunnel, someone with many addresses spends the shared count.
+  await statuses(31, (i) => login("127.0.0.1", "wrong", { "x-forwarded-for": `192.0.2.${i}` }));
+  assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "198.51.100.1" })).status, 429);
+  assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "198.51.100.1", cookie: device })).status, 200);
+});
+
+test("while bots are isolated, a phone through tailscale serve keeps its device past a bot's loopback failures", async () => {
+  const { login, issuedDevice } = setup({ isolated: true });
+  // Turning isolation on handed the phone a new session and device cookie.
+  const phone = issuedDevice();
+  await statuses(5, () => login("127.0.0.1", "wrong"));
+  assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "100.64.0.5" })).status, 429);
+  assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "100.64.0.5", cookie: phone })).status, 200);
 });

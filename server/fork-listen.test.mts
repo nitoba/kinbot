@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { createServer as createNetServer, type AddressInfo } from "node:net";
+import { connect, createServer as createNetServer, type AddressInfo } from "node:net";
 import { test } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 import { listenOnHeld } from "./fork-listen.mts";
@@ -41,6 +41,28 @@ for (const [name, versions] of runtimes) {
       });
       assert.equal(reply, "echo hi");
       socket.close();
+    } finally {
+      app.close();
+    }
+  });
+
+  // Same as Node's own HTTP server: a client that ends its side right after the request still gets the reply.
+  // (Neither runtime answers one whose reply comes later; Node's http server ends such a socket too.)
+  test(`${name}: a client that ends its side after the request gets the reply, as on Node`, async () => {
+    const app = await serveOnHeld(versions);
+    try {
+      const reply = await new Promise<string>((resolve, reject) => {
+        const socket = connect(app.port, "127.0.0.1", () =>
+          socket.end("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+        );
+        let text = "";
+        socket.on("data", (chunk) => (text += chunk));
+        socket.on("close", () => resolve(text));
+        socket.on("error", reject);
+        setTimeout(() => reject(new Error("no reply to a half-closed request")), 3000).unref();
+      });
+      assert.match(reply, /^HTTP\/1\.1 200/);
+      assert.match(reply, /served$/);
     } finally {
       app.close();
     }

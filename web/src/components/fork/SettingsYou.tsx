@@ -1,7 +1,7 @@
 // fork: the "You" sections of the Settings page: General, Appearance and Notifications. Every control saves where it
 // stands: `saveSettings` is the store's queued writer, so two quick changes land in the order they were made.
 import { Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { DEFAULT_PALETTE, PALETTES } from "../../lib/themes";
 import { setSquareCorners, squareCorners } from "../../lib/corners";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../../lib/fullscreen";
@@ -122,18 +122,32 @@ function SignOutSetting() {
 }
 
 /** Dictation through OpenAI or Gemini. The gateway keeps the key encrypted and never sends it back. */
-function CloudTranscriptionSettings() {
+type CloudLoad = {
+  state: CloudTranscription | null;
+  failed: boolean;
+  setState: (state: CloudTranscription) => void;
+};
+
+/** The gateway's cloud transcription setting, loaded once by the page: its search and General both read it. */
+export const CloudState = createContext<CloudLoad>({ state: null, failed: false, setState: () => {} });
+
+export function useCloudTranscription(): CloudLoad {
   const [state, setState] = useState<CloudTranscription | null>(null);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    cloudTranscription().then(setState, () => setFailed(true));
+  }, []);
+  return useMemo(() => ({ state, failed, setState }), [state, failed]);
+}
+
+function CloudTranscriptionSettings() {
+  const { state, failed, setState } = useContext(CloudState);
   // What the menu shows: a provider can be picked before its key is saved.
   const [picked, setPicked] = useState<CloudProvider | null | undefined>(undefined);
   const [key, setKey] = useState("");
   const provider = useFieldSave();
   const apiKey = useFieldSave();
   const model = useFieldSave();
-  useEffect(() => {
-    cloudTranscription().then(setState, () => setFailed(true));
-  }, []);
   const apply = async (patch: CloudTranscriptionPatch) => setState(await saveCloudTranscription(patch));
   if (failed)
     return (

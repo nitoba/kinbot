@@ -20,17 +20,26 @@ import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
 import { SearchBox, SectionList, SideNav } from "./SettingsNav";
 import { SettingsView } from "./SettingRows";
+import { CloudState, useCloudTranscription } from "./SettingsYou";
+import type { CloudTranscription } from "../../lib/cloudSpeech";
 
 const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
 
 const THEME_LABEL = { system: "System", dark: "Dark", light: "Light" } as const;
 
-function useEnv(): Env {
+function useEnv(cloud: CloudTranscription | null): Env {
   const t3 = useApp((state) => state.runtimeFeatures.voiceTranscription);
-  // The cloud transcription rows depend on what the gateway answers, so a search never offers them before they exist.
+  // The key and model rows show once the gateway names a provider, so a search offers them only then.
+  const provider = !!cloud?.provider;
   return useMemo(
-    () => ({ fullscreen: fullscreenSupported(), "t3-transcription": !!t3, "main-profile": !onOtherProfile() }),
-    [t3],
+    () => ({
+      fullscreen: fullscreenSupported(),
+      "t3-transcription": !!t3,
+      "main-profile": !onOtherProfile(),
+      "cloud-provider": provider,
+      "cloud-model": provider,
+    }),
+    [t3, provider],
   );
 }
 
@@ -57,7 +66,8 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const picked = useApp((state) => state.settingsSection);
   const connection = useApp((state) => state.connection);
   const bots = useApp((state) => state.bots);
-  const env = useEnv();
+  const cloud = useCloudTranscription();
+  const env = useEnv(cloud.state);
   const [query, setQuery] = useState("");
   const result = useMemo(() => searchSettings(query, env), [query, env]);
   const open = sectionOf(picked);
@@ -94,9 +104,11 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     </div>
   ) : shown ? (
     <SettingsView.Provider value={{ query: query.trim(), hits }}>
-      <fieldset disabled={offline} className="m-0 min-w-0 border-0 p-0">
-        <SectionBody id={shown.id} settings={settings} />
-      </fieldset>
+      <CloudState.Provider value={cloud}>
+        <fieldset disabled={offline} className="m-0 min-w-0 border-0 p-0">
+          <SectionBody id={shown.id} settings={settings} />
+        </fieldset>
+      </CloudState.Provider>
     </SettingsView.Provider>
   ) : (
     <Empty query={query} />

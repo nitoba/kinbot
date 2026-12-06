@@ -485,7 +485,7 @@ test("a search keeps its words while another section is picked, and Escape or ×
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     $$("[data-section]", nav).map((b) => b.dataset.section),
-    ["bots", "models"],
+    ["general", "bots", "models"],
   );
   await click($("[data-section=models]", nav));
   assert.equal(row("models.default").dataset.match, "true");
@@ -496,6 +496,25 @@ test("a search keeps its words while another section is picked, and Escape or ×
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
   assert.equal($$("[data-section]", nav).length, 13);
+});
+
+test("search finds the cloud transcription key and model once the gateway has answered", async () => {
+  await open("appearance");
+  const nav = $("nav[aria-label='Settings sections']")!;
+  await type(labeled<HTMLInputElement>("Search settings")!, "API key");
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["general"],
+  );
+  assert.equal($("h1")!.textContent, "General");
+  assert.equal(row("general.cloud-key").dataset.match, "true");
+  await type(labeled<HTMLInputElement>("Search settings")!, "transcription model");
+  assert.deepEqual(
+    $$("[data-section]", nav).map((b) => b.dataset.section),
+    ["general"],
+  );
+  assert.equal(row("general.cloud-model").dataset.match, "true");
+  assert.ok($$("mark", row("general.cloud-model")).length > 0);
 });
 
 test("a search with no result says so, and what to do", async () => {

@@ -329,6 +329,18 @@ test("finished cards say where they ran and when; a failed one is red and says w
   assert.ok(!card("ci").className.includes("border-danger"));
 });
 
+const badgeOf = (el: Element | null) => el?.querySelector(".kin-face-badge")?.getAttribute("data-kind") ?? null;
+
+test("each card's face wears the badge of its column: the hand, the dots, the red cross, and none when it finished", async () => {
+  await render(frame());
+  assert.equal(badgeOf(card("prod")), "waiting");
+  assert.equal(badgeOf(card("login")), "waiting");
+  for (const id of ["p95", "tests", "papers"]) assert.equal(badgeOf(card(id)), "working", id);
+  assert.equal(badgeOf(card("backup")), "failed", "a failed run");
+  for (const id of ["debian", "ci", "price"]) assert.equal(badgeOf(card(id)), null, `${id} finished: no badge`);
+  assert.equal(card("prod").querySelector(".kin-face-badge")?.getAttribute("aria-label"), "Waiting for you");
+});
+
 test("a card opens where the work lives: its thread in the app, or T3 Code when it only exists on another machine", async () => {
   await render([...frame(), working("far", "Far away", { kind: "delegated" }, { inApp: false })]);
   const link = card("p95");
@@ -458,6 +470,13 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   await mount(h(NeedsYouPage, { narrow: false, onBack: () => {} }));
   const listed = host.querySelectorAll('[aria-label="Waiting on you"] [role="option"]');
   assert.equal(listed.length, 4, "the page lists the same four");
+  const kinds = [...listed].map((option) => option.querySelector(".kin-face-badge")?.getAttribute("data-kind"));
+  assert.ok(
+    kinds.every((kind) => kind === "waiting" || kind === "failed"),
+    `Needs you faces say why: ${kinds}`,
+  );
+  assert.ok(kinds.includes("failed"), "the failed run wears the cross");
+  assert.ok(kinds.includes("waiting"), "an approval wears the hand");
 });
 
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {

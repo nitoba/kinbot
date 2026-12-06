@@ -81,6 +81,7 @@ function Top({
         picture={bot.avatarImage}
         size={28}
         state={state}
+        badge
       />
       <span className="min-w-0 flex-1">
         <span className="font-display block break-words text-[13.5px] leading-[18px] font-semibold">{item.title}</span>

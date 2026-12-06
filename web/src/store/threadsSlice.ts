@@ -35,6 +35,7 @@ export function subscribeShell() {
         return;
       }
       set((s) => ({
+        shellPending: false, // fork: the faces' first real reading
         projects: { ...s.projects, ...Object.fromEntries(snap.projects.map((p: ProjectShell) => [p.id, p])) },
         threads: { ...Object.fromEntries(Object.entries(s.threads).filter(([id]) => storeShared.familyThreadIds.has(id) || mainThreadIds(s).has(id))), ...s.archivedThreads, ...Object.fromEntries(listedThreads(snap.threads as ThreadShell[]).map((t) => [t.id, t])) },
       }));

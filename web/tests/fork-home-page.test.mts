@@ -331,6 +331,25 @@ test("every block is drawn from the bots' state", async () => {
   assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
 });
 
+const badgeKind = (row: Element) => row.querySelector(".kin-face-badge")?.getAttribute("data-kind") ?? null;
+test("faces wear the guide's status badge, not a plain dot", async () => {
+  await render();
+  assert.ok(!page().querySelector("[data-mood]"), "the plain dots are gone");
+  const cards = [...page().querySelectorAll("[data-bot]")];
+  assert.ok(cards.length >= 2);
+  for (const card of cards) {
+    const line = card.textContent ?? "";
+    if (/Wants your approval|Waits on your answer/.test(line)) assert.equal(badgeKind(card), "waiting", line);
+    else if (/Working/.test(line)) assert.equal(badgeKind(card), "working", line);
+    else assert.ok(["sleeping", "failed", null].includes(badgeKind(card)), `${line}: nothing it is not`);
+  }
+  assert.equal(badgeKind(page().querySelector('[data-recent="prod"]')!), "waiting", "a chat row that waits on you");
+  assert.equal(
+    page().querySelector('[data-bot="atlas"] .kin-face-badge')?.getAttribute("aria-label"),
+    "Waiting for you",
+  );
+});
+
 test("each bot's name is drawn in that bot's colour, and its card is centred", async () => {
   useApp.setState({
     bots: { atlas: botOf("atlas", "Atlas"), dev: botOf("dev", "Dev", { color: "blue" }) },

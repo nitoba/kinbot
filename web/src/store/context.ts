@@ -84,6 +84,8 @@ export type State = {
   historicalBots: Record<string, Bot>;
   projects: Record<string, ProjectShell>;
   threads: Record<string, ThreadShell>;
+  /** fork: the app is open but T3's first shell snapshot has not landed: what a face shows says nothing about now yet. */
+  shellPending: boolean;
   /** Roster lines from the gateway, cached here so home paints before it answers. */
   previews: Record<string, ThreadPreview>;
   threadMeta: Record<string, ThreadMeta>;
@@ -159,6 +161,7 @@ export const useApp = create<State>(() => ({
   historicalBots: {},
   projects: {},
   threads: {},
+  shellPending: false, // fork
   previews: loadPreviews(),
   threadMeta: {},
   providers: [],

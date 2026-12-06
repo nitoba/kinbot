@@ -110,6 +110,8 @@ function PeekCard({
           material={bot.material}
           picture={bot.avatarImage}
           size={40}
+          badge
+          badgeSurface="elevated"
         />
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[16px] font-semibold text-fg">{bot.name}</div>

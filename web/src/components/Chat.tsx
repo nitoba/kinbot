@@ -4,6 +4,7 @@ import { defaultUrlTransform, type ExtraProps } from "react-markdown";
 import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCircle, Mic, Monitor, PanelRight, Square, X } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
+import { ConversationHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
 import { BotExchange } from "./BotExchange";
@@ -139,6 +140,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const switcher = !!onBack;
+  const wideHeader = !onBack && !isChild && !embedded; // fork: breadcrumb, chips and the details toggle
   const [voiceChat, setVoiceChat] = useState(false);
   const voiceCalls = useApp((s) => (threadId ? s.threadMeta?.[threadId]?.voiceCalls : undefined));
   useEffect(() => {
@@ -215,7 +217,8 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
-      {!embedded && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
+      {wideHeader && <ConversationHeader bot={bot} threadId={threadId} working={working} statusText={offline || data?.stale ? statusText : ""} />}{/* fork */}
+      {!embedded && !wideHeader && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         {(onBack || isChild) && (
           <IconButton onClick={isChild ? () => selectThread(bot, shell?.lineage.parentThreadId ?? bot.mainThreadId ?? threadId) : onBack} className="chat-back pointer-events-auto absolute left-2" aria-label={isChild ? "Back to parent thread" : "Back"}>
             <ChevronLeft size={24} />
@@ -249,7 +252,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
         <WorkspaceFileContext value={workspace}>
-        <div className={clsx("chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pb-4", embedded ? "pt-3" : "pt-16")}>
+        <div className={clsx("chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pb-4", embedded ? "pt-3" : wideHeader ? "pt-4" : "pt-16")}>
           {!data?.loaded && threadId && (data?.copyChecked && offline ? (
             // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
             // Online, an empty spinner is honest: the snapshot is on its way.

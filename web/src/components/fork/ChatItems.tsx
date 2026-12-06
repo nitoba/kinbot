@@ -6,6 +6,10 @@ import type { ReactNode } from "react";
 import type { BotChats } from "../../lib/fork/useBotChats";
 import type { ChatRow } from "../../lib/fork/chats";
 import { timeAgo } from "../../lib/projects";
+import { useApp } from "../../store";
+import { isActiveRun, workingPhrases } from "../../lib/transcript";
+import type { ChatLive } from "../../lib/fork/chatStatus";
+import { ShimmerText } from "./Shimmer";
 import type { Bot } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
 import { enterOnce } from "../../lib/fork/enter";
@@ -23,11 +27,12 @@ export type ChatItemsProps = {
 };
 
 export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRename, empty }: ChatItemsProps) {
-  const { groups, open, archived, selected, showArchived, toggleArchived } = chats;
+  const { groups, open, archived, selected, lives, showArchived, toggleArchived } = chats;
   const item = (chat: ChatRow, isRenaming: boolean) => (
     <li key={chat.threadId}>
       <ChatItem
         chat={chat}
+        live={lives[chat.threadId]}
         selected={chat.threadId === selected}
         renaming={isRenaming}
         onOpen={() => onOpen(chat.threadId)}
@@ -76,8 +81,62 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
   );
 }
 
+/** What the working chat's latest step says ("Searching the web"), read from the thread if the app holds it. */
+function useWorkingPhrase(threadId: string, on: boolean) {
+  return useApp((state) => {
+    if (!on) return null;
+    const data = state.threadData[threadId];
+    if (!data?.loaded) return null;
+    const run = Object.values(data.runs ?? {})
+      .filter((candidate) => isActiveRun(candidate) && candidate.status !== "queued")
+      .toSorted((a, b) => b.ordinal - a.ordinal)[0];
+    return workingPhrases(Object.values(data.items ?? {}), run?.id ?? null)[0] ?? null;
+  });
+}
+
+const BADGE: Record<string, string> = { approval: "Approval", question: "Question" };
+
+/** The second line of a row: what the chat is doing right now, else its last words. A change cross-fades. */
+function ChatSub({ chat, live }: { chat: ChatRow; live: ChatLive | undefined }) {
+  const working = live?.kind === "working" && !chat.archived;
+  const phrase = useWorkingPhrase(chat.threadId, working);
+  const kind = chat.archived ? null : (live?.kind ?? null);
+  const text = working
+    ? phrase
+      ? `${phrase}…`
+      : (live?.line ?? "Working…")
+    : kind
+      ? (live?.line ?? "")
+      : chat.preview;
+  if (!text) return null;
+  const tone =
+    kind === "approval" || kind === "question"
+      ? "text-warn-text"
+      : kind === "failed"
+        ? "text-danger-text"
+        : working
+          ? "text-success-text"
+          : "text-text-subtle";
+  return (
+    <span className="kin-chat-preview flex min-w-0 items-center gap-2 text-[12.5px]" data-live={kind ?? undefined}>
+      <span key={`${kind}:${text}`} className={clsx("kin-swap block min-w-0 flex-1 truncate", tone)}>
+        {working ? <ShimmerText className="kin-chat-live">{text}</ShimmerText> : text}
+      </span>
+      {kind && BADGE[kind] && (
+        <span className="kin-chat-badge shrink-0 rounded-md bg-warn-bg px-1.5 py-px text-[10.5px] font-semibold text-warn-text">
+          {BADGE[kind]}
+        </span>
+      )}
+      {!kind && live?.unread && !chat.archived && (
+        <span role="img" aria-label="Unread" className="kin-count size-2 shrink-0 rounded-full bg-bot" />
+      )}
+    </span>
+  );
+}
+
 function ChatItem({
   chat,
+  live,
   selected,
   renaming,
   onOpen,
@@ -85,6 +144,7 @@ function ChatItem({
   onRename,
 }: {
   chat: ChatRow;
+  live: ChatLive | undefined;
   selected: boolean;
   renaming: boolean;
   onOpen: () => void;
@@ -139,11 +199,11 @@ function ChatItem({
           >
             {chat.title}
           </span>
-          <span className="kin-chat-time tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
+          {!(live?.kind === "working" && !chat.archived) && (
+            <span className="kin-chat-time tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
+          )}
         </span>
-        {chat.preview && (
-          <span className="kin-chat-preview block truncate text-[12.5px] text-text-subtle">{chat.preview}</span>
-        )}
+        <ChatSub chat={chat} live={live} />
       </span>
     </>
   );

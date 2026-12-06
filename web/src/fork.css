@@ -6,6 +6,7 @@
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
+@import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

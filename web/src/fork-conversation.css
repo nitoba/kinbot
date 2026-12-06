@@ -1,0 +1,88 @@
+/* fork: the Conversation screen (frames 01 and 02 of the audit): the chat column's rows and header, the conversation
+ * header's chips, the details panel's slide, the composer's status line, the step timeline. Imported by fork.css after
+ * fork-motion.css, on the same tokens (--motion-*, --ease-kin), so reduced motion (every duration 0 s) stops all of it.
+ * Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, up to 320 ms on panels, opening slower than
+ * closing, ease-out, `transform` and `opacity` only. A leave is the same keyframes reversed, on `data-leaving`. */
+
+/* ---- A word or a line that changes: it cross-fades in place (a status line, a count, a model name). ---- */
+@keyframes kin-swap-in {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
+/* ---- A chip arrives with a small rise and leaves with a quick shrink. ---- */
+@keyframes kin-chip-in {
+  from {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+@keyframes kin-chip-out {
+  to {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+/* ---- The details panel slides in from its edge (240 ms) and leaves faster (180 ms). ---- */
+@keyframes kin-details-in {
+  from {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+@keyframes kin-details-out {
+  to {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-swap {
+    animation: kin-swap-in var(--motion-fast) ease-out;
+  }
+  .kin-chip {
+    animation: kin-chip-in var(--motion-fast) var(--ease-kin);
+  }
+  .kin-chip[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
+  .kin-details-wrap > .bot-details {
+    animation: kin-details-in var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-details-wrap[data-leaving] {
+    pointer-events: none;
+  }
+  .kin-details-wrap[data-leaving] > .bot-details {
+    animation: kin-details-out var(--motion-panel-out) ease-in forwards;
+  }
+  /* The breadcrumb's caret tips when the switcher is open. */
+  .kin-crumb-caret {
+    transition: rotate var(--motion-fast) ease-out;
+  }
+  .kin-crumb[aria-expanded="true"] .kin-crumb-caret {
+    rotate: 180deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-swap,
+  .kin-chip,
+  .kin-details-wrap > .bot-details {
+    animation: none;
+  }
+}
+
+/* ---- The chat column's head ---- */
+.kin-list-head .kin-dot {
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-chat-foot {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-chat-live {
+  color: var(--success-text);
+}

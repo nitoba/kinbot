@@ -1,0 +1,311 @@
+// fork: round 4 of the visual audit, the conversation screen (frames 01 and 02): the chat column's header and rows, the
+// conversation header, the details panel's default, and what moves. Status lines are asserted per state from the same
+// shells the app holds; no assertion compares a DOM element itself (a failing one once used 12 GB).
+import assert from "node:assert/strict";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { forkEnv } from "./fork-harness.mts";
+
+type Mod = {
+  ConversationHeader: unknown;
+  ChatList: unknown;
+  useApp: {
+    getState: () => { detailsOpen: boolean };
+    setState: (patch: object) => void;
+  };
+  status: typeof import("../src/lib/fork/chatStatus.ts");
+};
+const env = await forkEnv<Mod>(
+  "conversation-frames",
+  (path) => `export { ConversationHeader } from ${path("components/fork/ConversationHeader.tsx")};
+             export { ChatList } from ${path("components/fork/ChatList.tsx")};
+             export { useApp } from ${path("store.ts")};
+             export * as status from ${path("lib/fork/chatStatus.ts")};`,
+);
+const { h, mod } = env;
+// The default of the details panel is read before any test touches the store.
+const detailsAtStart = mod.useApp.getState().detailsOpen;
+const realFetch = globalThis.fetch;
+after(async () => {
+  globalThis.fetch = realFetch;
+  await env.close();
+});
+
+const now = Date.now();
+const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+const bot = { slug: "atlas", name: "Atlas", projectId: "p1", mainThreadId: "main", color: "green" };
+const thread = (id: string, title: string, extra: object = {}) => ({
+  id,
+  projectId: "p1",
+  title,
+  status: "idle",
+  archivedAt: null,
+  pinnedAt: null,
+  updatedAt: ago(30),
+  latestVisibleMessage: null,
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  tags: ["kinbot:chat"],
+  modelSelection: { instanceId: "codex", model: "gpt-5", options: [{ id: "reasoningEffort", value: "medium" }] },
+  ...extra,
+});
+const providers = [
+  { instanceId: "codex", driver: "codex", displayName: "Codex", models: [{ slug: "gpt-5", name: "GPT-5" }] },
+];
+const approval = { id: "r1", kind: "command", blocking: true };
+
+function seed(threads: Record<string, unknown>, selectedThreadId: string | null = null) {
+  mod.useApp.setState({
+    bots: { atlas: bot },
+    threads,
+    threadData: {},
+    archivedThreads: {},
+    providers,
+    selected: "atlas",
+    selectedThreadId,
+    detailsOpen: false,
+    offline: false,
+    toast: null,
+  });
+}
+const working = (extra = {}) => ({ status: "running", activeRunId: "run1", ...extra });
+const live = (kind: "working" | "approval" | null) => ({ kind, unread: false, line: null });
+const row = (title: string) =>
+  [...document.querySelectorAll<HTMLElement>(".kin-chat-item")].find((el) => el.textContent!.includes(title))!;
+const line = () => document.querySelector(".kin-chat-preview .kin-swap");
+const text = (selector: string) => document.querySelector(selector)?.textContent ?? null;
+
+beforeEach(() => {
+  // The memory file the column's footer counts; one fact per list item.
+  globalThis.fetch = (async (url: string) =>
+    String(url).startsWith("/api/memory")
+      ? Response.json({
+          bot: { path: "memory/MEMORY.md", text: "- likes tea\n- works at night\nplain line", revision: "1" },
+        })
+      : Response.json([])) as typeof fetch;
+});
+afterEach(async () => {
+  await env.unmount();
+});
+
+// ---- the data: what each line says ----
+
+test("a chat's live line says what it is doing, from its shell", () => {
+  const { chatLive } = mod.status;
+  assert.equal(chatLive(thread("a", "A", { pendingRuntimeRequest: approval }) as never).line, "Wants to run a command");
+  assert.equal(
+    chatLive(thread("a", "A", { pendingRuntimeRequest: { ...approval, kind: "user_input" } }) as never).kind,
+    "question",
+  );
+  assert.equal(chatLive(thread("a", "A", working()) as never).line, "Working…");
+  assert.equal(
+    chatLive(thread("a", "A", working()) as never, "Checking Hetzner pricing").line,
+    "Checking Hetzner pricing…",
+  );
+  assert.equal(chatLive(thread("a", "A", { status: "failed" }) as never).kind, "failed");
+  assert.equal(chatLive(thread("a", "A") as never).line, null);
+});
+
+test("the bot's line names where it is busy", () => {
+  const { botLine } = mod.status;
+  assert.equal(botLine({ a: live("working"), b: live(null) }, "a").text, "Working in this chat");
+  assert.equal(botLine({ a: live("approval"), b: live("working") }, "a").text, "Busy in another chat");
+  assert.equal(botLine({ a: live("approval"), b: live(null) }, "a").text, "Waiting for you here");
+  assert.equal(botLine({ a: live(null), b: live("approval") }, "a").text, "Waiting for you in another chat");
+  assert.equal(botLine({ a: live(null) }, "a").text, "Ready when you are");
+});
+
+test("the model chip is the model and its effort; the subagent count is the running children", () => {
+  const { modelChip, runningSubagents, subagentLabel } = mod.status;
+  assert.equal(modelChip(thread("a", "A").modelSelection as never, providers as never), "GPT-5 · medium");
+  assert.equal(modelChip(null, providers as never), null);
+  const child = (id: string, state: string) => ({
+    ...thread(id, id),
+    status: state,
+    lineage: { parentThreadId: "a", relationshipToParent: "subagent", rootThreadId: "a" },
+  });
+  const all = { x: child("x", "running"), y: child("y", "completed"), z: child("z", "running") };
+  assert.equal(runningSubagents(all as never, "a"), 2);
+  assert.equal(runningSubagents(all as never, "other"), 0);
+  assert.equal(subagentLabel(1), "1 subagent");
+  assert.equal(subagentLabel(2), "2 subagents");
+});
+
+// ---- the chat column ----
+
+test("the column's head wears the bot, its live line, New chat in the bot's colour and a search button", async () => {
+  seed(
+    {
+      main: thread("main", "Atlas", { tags: [] }),
+      prod: thread("prod", "Production server", { pendingRuntimeRequest: approval }),
+      vps: thread("vps", "Compare VPS providers", working()),
+    },
+    "prod",
+  );
+  await env.mount(h(mod.ChatList, { bot }));
+  assert.equal(text(".kin-list-head h2"), "Atlas");
+  assert.equal(text(".kin-list-head [role=status]"), "Busy in another chat");
+  const create = env.buttonNamed("New chat");
+  assert.ok(create, "New chat is there");
+  assert.ok(create.className.includes("bg-bot"), "in the bot's colour");
+  assert.ok(document.querySelector('button[aria-label="Search chats"]'));
+  assert.ok(document.querySelector(".kin-list-head .kin-face-badge"), "the face wears the bot's status");
+});
+
+test("rows say what each chat is doing: an amber ask with its badge, a working line, an unread dot", async () => {
+  seed(
+    {
+      main: thread("main", "Atlas", { tags: [] }),
+      prod: thread("prod", "Production server", { pendingRuntimeRequest: approval }),
+      vps: thread("vps", "Compare VPS providers", working()),
+      monitor: thread("monitor", "Choose a monitor", {
+        latestRunCompletedAt: ago(1),
+        latestVisibleMessage: { id: "m", role: "assistant", text: "Picked 3 monitors", updatedAt: ago(1) },
+      }),
+    },
+    "prod",
+  );
+  await env.mount(h(mod.ChatList, { bot }));
+  const prod = row("Production server");
+  assert.ok(prod.textContent!.includes("Wants to run a command"));
+  assert.ok(prod.textContent!.includes("Approval"), "the badge");
+  assert.ok(row("Compare VPS providers").textContent!.includes("Working…"));
+  assert.ok(!row("Compare VPS providers").querySelector(".kin-chat-time"), "a working row has no time");
+  assert.ok(row("Choose a monitor").querySelector('[aria-label="Unread"]'), "the unread dot");
+  assert.ok(row("Choose a monitor").textContent!.includes("Picked 3 monitors"));
+});
+
+test("a row's line changes in place and cross-fades", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), vps: thread("vps", "Compare VPS providers", working()) });
+  await env.mount(h(mod.ChatList, { bot }));
+  const before = line()?.textContent;
+  assert.equal(before, "Working…");
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: {
+        main: thread("main", "Atlas", { tags: [] }),
+        vps: thread("vps", "Compare VPS providers", { pendingRuntimeRequest: approval }),
+      },
+    });
+  });
+  assert.equal(line()?.textContent, "Wants to run a command");
+});
+
+test("the footer counts what the bot remembers, and is left out when the gateway can't say", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }) });
+  await env.mount(h(mod.ChatList, { bot }));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.equal(text(".kin-chat-foot"), "Remembers 2 things about you");
+  await env.unmount();
+  globalThis.fetch = (async () => Response.json({ error: "no" }, { status: 500 })) as typeof fetch;
+  await env.mount(h(mod.ChatList, { bot }));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.ok(!document.querySelector(".kin-chat-foot"));
+});
+
+// ---- the conversation header ----
+
+const headerFor = (id: string | null, isWorking = false, statusText = "") =>
+  h(mod.ConversationHeader, { bot, threadId: id, working: isWorking, statusText });
+
+test("the breadcrumb is the bot, then the chat title, and the title opens the chat switcher", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(headerFor("prod"));
+  assert.equal(text(".kin-conv-head nav .text-muted"), "Atlas");
+  const title = document.querySelector<HTMLButtonElement>(".kin-crumb");
+  assert.ok(title);
+  assert.ok(title.textContent!.includes("Production server"));
+  assert.ok(!document.querySelector('[role="dialog"]'), "closed until it is clicked");
+  await env.click(title);
+  const sheet = document.querySelector('[role="dialog"]');
+  assert.ok(sheet, "the switcher opens");
+  assert.ok(sheet.textContent!.includes("Atlas’s chats"));
+  assert.equal(title.getAttribute("aria-expanded"), "true");
+});
+
+test("the model chip names the model and its effort; the subagent chip appears only while one runs", async () => {
+  const child = (state: string) =>
+    thread("sub", "probe", {
+      status: state,
+      tags: [],
+      lineage: { parentThreadId: "prod", relationshipToParent: "subagent", rootThreadId: "prod" },
+    });
+  seed(
+    { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server"), sub: child("running") },
+    "prod",
+  );
+  await env.mount(headerFor("prod"));
+  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("GPT-5 · medium"));
+  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 subagent"));
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: {
+        main: thread("main", "Atlas", { tags: [] }),
+        prod: thread("prod", "Production server"),
+        sub: child("completed"),
+      },
+    });
+  });
+  // It leaves with a short animation, so for a moment it is still there, marked as leaving.
+  const chip = [...document.querySelectorAll<HTMLElement>(".kin-chip")].find((el) =>
+    el.textContent!.includes("subagent"),
+  );
+  assert.ok(chip, "it is still on screen while it leaves");
+  assert.ok(chip.hasAttribute("data-leaving"));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("subagent")));
+});
+
+test("under reduced motion a chip leaves at once", async () => {
+  const media = env.window.matchMedia.bind(env.window);
+  env.window.matchMedia = ((query: string) =>
+    query.includes("prefers-reduced-motion")
+      ? { matches: true, addEventListener() {}, removeEventListener() {} }
+      : media(query)) as never;
+  try {
+    const child = (state: string) =>
+      thread("sub", "probe", {
+        status: state,
+        tags: [],
+        lineage: { parentThreadId: "prod", relationshipToParent: "subagent", rootThreadId: "prod" },
+      });
+    const base = { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") };
+    seed({ ...base, sub: child("running") }, "prod");
+    await env.mount(headerFor("prod"));
+    assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 subagent"));
+    await env.act(async () => {
+      mod.useApp.setState({ threads: { ...base, sub: child("completed") } });
+    });
+    assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("subagent"));
+  } finally {
+    env.window.matchMedia = media as never;
+  }
+});
+
+test("details are closed until the header's toggle opens them", async () => {
+  assert.equal(detailsAtStart, false, "closed on a first visit");
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(headerFor("prod"));
+  const toggle = document.querySelector<HTMLButtonElement>(".kin-details-toggle");
+  assert.ok(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  await env.click(toggle);
+  assert.equal(mod.useApp.getState().detailsOpen, true);
+  assert.equal(document.querySelector(".kin-details-toggle")!.getAttribute("aria-pressed"), "true");
+  assert.ok(document.querySelector('button[aria-label="Open computer"]'), "Open computer stays reachable");
+});
+
+test("a run in progress shows the live Working… in the title", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+  await env.mount(headerFor("prod", true));
+  const status = document.querySelector(".chat-status");
+  assert.ok(status);
+  assert.equal(status.textContent, "Working…");
+  assert.ok(status.querySelector(".shimmer"), "with the live shimmer");
+  await env.render(headerFor("prod", false, "Offline"));
+  assert.equal(text(".chat-status"), "Offline");
+});

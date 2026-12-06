@@ -154,7 +154,18 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       >
         <RosterFace bot={bot} roster={roster} size={36} />
         <span className="min-w-0 flex-1">
-          <span className="bot-row-name block truncate text-[13.5px] leading-5 font-medium text-fg">{bot.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="bot-row-name truncate text-[13.5px] leading-5 font-medium text-fg">{bot.name}</span>
+            {role && (
+              <span
+                key={role}
+                className="kin-swap kin-role-tag shrink-0 text-[10.5px] leading-4 text-muted"
+                aria-hidden="true"
+              >
+                {role}
+              </span>
+            )}
+          </span>
           <span
             key={`${line.tone}:${line.text}`}
             className={clsx("kin-swap kin-bot-line block truncate text-[12px] leading-[17px]", TONE_CLASS[line.tone])}

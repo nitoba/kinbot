@@ -38,7 +38,7 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - Desenhar em desktop com 1440 px e celular com 390 px. O layout móvel do código entra abaixo de 760 px.
 - Escuro como tema principal, claro como variação nas telas-chave.
 - WCAG AA de contraste e áreas de toque de 44 px no celular.
-- Animação só nos personagens e nos estados de execução, respeitando `prefers-reduced-motion`.
+- Interface viva, nunca seca: todo elemento interativo tem micro-animação (hover, pressionar, foco, entrada e saída, troca de estado e de valor), componentes animados onde algo chega, muda ou some, e os personagens animam conforme o estado do trabalho (idle, thinking, working, waiting, happy, failed, sleeping). Durações curtas (120–200 ms em elementos, até 320 ms em painéis e folhas), abrir mais devagar que fechar, easing de saída, só `transform` e `opacity` quando possível, e tudo desligado ou reduzido com `prefers-reduced-motion`.
 - Reaproveitar a estrutura existente: `App.tsx` (lateral, chat e detalhes), `Chat` com `threadId` e rascunhos por `[slug, threadId]`.
 
 ## Registro de decisões
@@ -57,6 +57,7 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-04 — Em salas, o bot mencionado responde no canal; uma discussão só abre quando o trabalho leva mais de uma mensagem — mantém o canal legível sem esconder respostas curtas.
 - 2026-12-04 — Chamar com @ um bot de fora da sala o adiciona à sala (com Undo) — evita um passo extra de configuração.
+- 2026-12-06 — Interface viva: micro-animações em todo elemento interativo, componentes animados e personagens que animam pelo estado do trabalho (substitui "animação só nos personagens e nos estados de execução") — pedido do dono do produto: o movimento mostra que o app responde e que cada bot está trabalhando.
 - 2026-12-04 — Aprovações furam o modo silenciado e vão para Needs you — uma decisão pendente nunca fica escondida.
 
 - 2026-12-04 — Precisa de você mostra só o que bloqueia um bot (aprovações, perguntas, falhas); não lidas ficam fora — o contador da mão sempre significa "algo parado esperando você".

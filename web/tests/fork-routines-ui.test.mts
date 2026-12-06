@@ -745,6 +745,35 @@ test("a deleted routine saved as new shows where and on which model the new one 
   assert.match(editor().textContent, /Follows Pesquisa's chat/, "the model is the chat's, not the old routine's");
 });
 
+test("a deleted routine saved as new keeps its alerts off", async () => {
+  await render();
+  await act(async () => {
+    useApp.setState({ routineAlerts: { brief: { alerts: { finished: false } } } as never });
+    await flush();
+  });
+  await pick("brief");
+  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  assert.equal(finish.getAttribute("aria-checked"), "false", "this routine's alert is off");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  await click(byText("Save as new", goneNotice()));
+  const put = fetched.find((call) => call.method === "PUT" && call.url.startsWith("/api/routine-alerts/"));
+  assert.ok(put && put.url !== "/api/routine-alerts/brief", "the new routine gets its own alert record");
+  assert.deepEqual(JSON.parse(put!.body), { alerts: { finished: false } });
+});
+
+test("a routine that runs more often than once a minute can still be renamed", async () => {
+  tasks = tasks.map((one) => (one.id === "bills" ? { ...one, schedule: { type: "interval", everyMs: 30_000 } } : one));
+  useApp.setState({ tasks });
+  await render();
+  await pick("bills");
+  await type(editor().querySelector("input:not([type])"), "Pay the bills now");
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "the rename was saved");
+  assert.equal(upsert.payload.schedule.everyMs, 30_000, "its stored interval is kept");
+});
+
 test("on a phone, Discard drops a deleted routine's changes and goes back to the list", async () => {
   await render({ narrow: true });
   await pick("brief");

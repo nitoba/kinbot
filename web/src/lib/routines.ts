@@ -78,7 +78,7 @@ export function routineInput({ task, bot, title, prompt, schedule, commandId }: 
   const thread = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
   const modelSelection = existing?.modelSelection ?? thread?.modelSelection ?? bot.model;
   if (!modelSelection || !bot.projectId) throw new Error("This Bot needs a project and model before creating a routine.");
-  const parsedSchedule = parseSchedule(schedule);
+  const parsedSchedule = parseSchedule(schedule, !!existing); // fork: an existing routine keeps a stored interval under a minute
   if (parsedSchedule.type === "webhook" && parsedSchedule.signature && !parsedSchedule.signature.secret && !(existing?.schedule.type === "webhook" && existing.webhook?.hasSecret)) throw new Error("Enter a signing secret for HMAC verification.");
   return { ...(existing ? { id: existing.id, requireExisting: true } : {}), commandId, title: nonempty(title), prompt: nonempty(prompt), enabled: existing?.enabled ?? false, schedule: parsedSchedule, projectId: existing?.projectId ?? bot.projectId, threadId: existing ? existing.threadId : bot.mainThreadId, workspaceStrategy: existing?.workspaceStrategy ?? { type: "root" }, modelSelection, runtimeMode: existing?.runtimeMode ?? "approval-required", interactionMode: existing?.interactionMode ?? "default", createdBy: existing?.createdBy ?? "user", creationSource: existing?.creationSource ?? "web" };
 }

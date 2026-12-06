@@ -54,7 +54,7 @@ export async function saveDraft({
     bot,
     title: draft.title,
     prompt: draft.prompt,
-    schedule: parseSchedule(schedule),
+    schedule: parseSchedule(schedule, !!task), // an existing routine keeps a stored interval under a minute
     commandId: uuid(),
   });
   // An omitted mode keeps the stored one in T3; saying it keeps a save from reading as a change of destination.
@@ -65,7 +65,8 @@ export async function saveDraft({
   if (task && draft.model && !sameModel(draft.model, base.model) && routinePlace(saved, bot) !== "chat") {
     saved = (await setRoutineModel(saved, bot, draft.model)) ?? saved;
   }
-  if (draft.notifyFinished !== base.notifyFinished) {
+  // A new routine has no alert record yet: it gets the form's choice, which may be a deleted routine's held "off".
+  if (!task || draft.notifyFinished !== base.notifyFinished) {
     await updateRoutineAlerts(saved.id, { alerts: { finished: draft.notifyFinished } });
   }
   return saved;

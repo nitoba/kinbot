@@ -486,6 +486,38 @@ test("Edit sections adds, reorders and deletes sections through the settings and
   assert.deepEqual(putsTo("/api/settings"), [{ sections: [HOME, "Ops"] }]);
 });
 
+test("a reorder made while a new section is still saving keeps the new section", async () => {
+  // The first settings save hangs until the test lets it through.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let first = true;
+  globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
+    if (input === "/api/settings" && init.method === "PUT" && first) {
+      first = false;
+      await held;
+    }
+    return answer(input, init);
+  }) as typeof fetch;
+  await render();
+  await click(byText("Edit sections"));
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="New section name"]')!;
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    set.call(input, "Ops");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await click(host.querySelector('[aria-label="Add section"]'));
+  // "Ops" is not saved yet; Work moves earlier meanwhile.
+  await click(host.querySelector('[aria-label="Move Work earlier"]'));
+  await act(async () => {
+    release();
+    await flush();
+    await flush();
+  });
+  assert.deepEqual(putsTo("/api/settings").at(-1), { sections: ["Work", HOME, "Ops"] });
+  assert.deepEqual(useApp.getState().settings?.sections, ["Work", HOME, "Ops"]);
+});
+
 test("dragging a bot into a section moves it, and out of every section takes it back", async () => {
   await render();
   assert.equal(node("atlas")!.getAttribute("draggable"), "false", "a lead stays on top");

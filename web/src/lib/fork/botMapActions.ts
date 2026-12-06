@@ -1,7 +1,8 @@
 // fork: what "Edit sections" and dragging a bot into a section do (delivery 7). Both go through the routes the sidebar
 // already uses: a bot's section is `PATCH /api/bots/:slug { section }` (store `updateBot`) and the section names and
-// their order are `PUT /api/settings { sections }` (store `saveSettings`). No new field, no new route.
-import { ensureBotSection, saveSettings, updateBot } from "../../store";
+// their order are `PUT /api/settings { sections }` (store `changeSettings`, which works the list out inside the settings
+// queue). No new field, no new route.
+import { changeSettings, ensureBotSection, updateBot } from "../../store";
 import type { Bot } from "../types";
 
 /** Puts a bot in a team (its name), or in no section (null). The same call as the sidebar's "Move to". */
@@ -10,18 +11,31 @@ export const moveBot = (slug: string, section: string | null) => updateBot(slug,
 /** A new empty team at the end. Names are matched without regard to case, like the sidebar's "New section…". */
 export const addSection = (name: string) => ensureBotSection(name);
 
+/**
+ * The teams in the map's order as saved when the change runs: the saved sections, then the ones the page showed that
+ * only a bot names. Read inside the settings queue, so a section added a moment ago and still saving is not lost.
+ */
+const teamsNow = (saved: readonly string[] | undefined, shown: readonly string[]) => [
+  ...(saved ?? []),
+  ...shown.filter((name) => !saved?.includes(name)),
+];
+
 /** Moves a team one place earlier (-1) or later (+1) among the saved sections. */
-export function moveSection(names: readonly string[], name: string, offset: -1 | 1) {
-  const index = names.indexOf(name);
-  const target = index + offset;
-  if (index < 0 || target < 0 || target >= names.length) return Promise.resolve();
-  const next = [...names];
-  [next[index], next[target]] = [next[target], next[index]];
-  return saveSettings({ sections: next });
+export function moveSection(shown: readonly string[], name: string, offset: -1 | 1) {
+  return changeSettings((settings) => {
+    const names = teamsNow(settings?.sections, shown);
+    const index = names.indexOf(name);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= names.length) return null;
+    [names[index], names[target]] = [names[target], names[index]];
+    return { sections: names };
+  });
 }
 
 /** A section is organization only: deleting one sends its bots to no section and never deletes them. */
-export async function deleteSection(names: readonly string[], name: string, members: readonly Pick<Bot, "slug">[]) {
+export async function deleteSection(shown: readonly string[], name: string, members: readonly Pick<Bot, "slug">[]) {
   for (const bot of members) await updateBot(bot.slug, { section: null });
-  await saveSettings({ sections: names.filter((entry) => entry !== name) });
+  await changeSettings((settings) => ({
+    sections: teamsNow(settings?.sections, shown).filter((entry) => entry !== name),
+  }));
 }

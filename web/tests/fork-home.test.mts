@@ -265,6 +265,36 @@ test("a chat with no message yet is not 'where you left off'", () => {
   assert.ok(!model.recent.some((r) => r.title === "New chat"));
 });
 
+// Real T3: shells carry no last message, and a gateway restart moves every `updatedAt` to now.
+test("Continue where you left off lists real T3 chats by their last message, not by the restart", () => {
+  const real = (id: string, title: string, days: number, extra: Partial<ChatShell> = {}) =>
+    thread(id, "p-atlas", title, 1, {
+      latestVisibleMessage: null,
+      latestUserMessageAt: ago(days * DAY),
+      latestRunCompletedAt: ago(days * DAY),
+      ...extra,
+    });
+  const threads = [
+    real(atlas.mainThreadId!, "Atlas", 2, { tags: [] }),
+    real("flat", "Find a flat", 3),
+    real("blank", "New chat", 0, { latestUserMessageAt: null, latestRunCompletedAt: null, createdAt: ago(MIN) }),
+  ];
+  const previews = { flat: { text: "Three flats near the park.", at: ago(3 * DAY) } };
+  const chats = allChatRows([atlas], Object.fromEntries(threads.map((t) => [t.id, t])), previews);
+  const model = homeModel(input({ bots: [atlas], threads, chats }));
+  assert.deepEqual(
+    model.recent.map((r) => [r.title, r.line, r.time]),
+    [
+      ["Main", "", new Date(NOW - 2 * DAY).toLocaleDateString([], { weekday: "short" })],
+      [
+        "Find a flat",
+        "Three flats near the park.",
+        new Date(NOW - 3 * DAY).toLocaleDateString([], { weekday: "short" }),
+      ],
+    ],
+  );
+});
+
 test("today's routines are one row each: the run still to come, else the one that ran", () => {
   const tasks = [
     task("brief", "Daily brief", atlas, { lastRunAt: at(7, 30), lastRunStatus: "completed", nextRunAt: at(7, 30, 1) }),

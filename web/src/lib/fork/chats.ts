@@ -1,7 +1,7 @@
 // fork: many chats per bot (delivery 2). A chat is a normal T3 thread in the bot's project, tagged
 // `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
 // conversation, room members, routines, drawing jobs, side chats and subagents.
-import type { Bot, ThreadShell } from "../types.ts";
+import type { Bot, ThreadPreview, ThreadShell } from "../types.ts";
 import { cleanTitle, parseChatRefs, type ChatRef } from "./chatRefs.ts";
 import { titleMatches } from "./chatSearch.ts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
@@ -11,10 +11,14 @@ export { CHAT_TAG, NEW_CHAT_TITLE };
 export type ChatThread = Pick<
   ThreadShell,
   "id" | "projectId" | "title" | "archivedAt" | "pinnedAt" | "updatedAt" | "latestVisibleMessage" | "lineage"
-> & {
-  tags?: readonly string[];
-  createdAt?: string;
-};
+> &
+  Partial<Pick<ThreadShell, "latestUserMessageAt" | "latestRunCompletedAt">> & {
+    tags?: readonly string[];
+    createdAt?: string;
+  };
+
+/** The last message of each chat, read from the gateway (`lib/fork/chatPreviews.ts`): real T3 shells carry none. */
+export type ChatPreviews = Readonly<Record<string, Pick<ThreadPreview, "text" | "at">>>;
 
 /** A chat this fork created: a tagged, top-level thread of the bot's project. The gateway reads the same rule. */
 export function isBotChat(bot: Pick<Bot, "projectId" | "mainThreadId">, thread: ChatThread) {
@@ -30,19 +34,45 @@ export type ChatRow = {
   main: boolean;
   pinned: boolean;
   archived: boolean;
+  /** The chat has no message yet. */
+  empty: boolean;
 };
 
 const DAY = 86_400_000;
-const lastActivity = (thread: ChatThread) => thread.latestVisibleMessage?.updatedAt ?? thread.updatedAt;
 
-function row(thread: ChatThread, main: boolean): ChatRow {
+type Activity = Pick<ChatThread, "updatedAt" | "latestUserMessageAt" | "latestRunCompletedAt"> & {
+  createdAt?: string | null;
+  latestVisibleMessage?: { updatedAt: string } | null;
+};
+
+/**
+ * When something last happened in a chat: its newest message, sent message or finished run. Never `updatedAt` while
+ * there is any of those: T3 moves it for metadata writes and when the gateway restarts, so it can say "just now" for a
+ * chat that was quiet for days.
+ */
+export function chatActivity(thread: Activity, preview?: { at: string | null } | null): string {
+  let latest: string | null = null;
+  for (const at of [
+    preview?.at,
+    thread.latestUserMessageAt,
+    thread.latestRunCompletedAt,
+    thread.latestVisibleMessage?.updatedAt,
+    thread.createdAt,
+  ]) {
+    if (at && Number.isFinite(Date.parse(at)) && (!latest || Date.parse(at) > Date.parse(latest))) latest = at;
+  }
+  return latest ?? thread.updatedAt;
+}
+
+function row(thread: ChatThread, main: boolean, preview: ChatPreviews[string] | undefined): ChatRow {
   return {
     threadId: thread.id,
     title: main ? "Main" : thread.title || NEW_CHAT_TITLE,
-    preview: parseChatRefs(thread.latestVisibleMessage?.text ?? "")
+    preview: parseChatRefs(preview?.text ?? thread.latestVisibleMessage?.text ?? "")
       .text.replace(/\s+/g, " ")
       .trim(),
-    at: lastActivity(thread),
+    at: chatActivity(thread, preview),
+    empty: !preview && !thread.latestVisibleMessage && !thread.latestUserMessageAt && !thread.latestRunCompletedAt,
     main,
     pinned: !!thread.pinnedAt,
     archived: !!thread.archivedAt,
@@ -50,15 +80,19 @@ function row(thread: ChatThread, main: boolean): ChatRow {
 }
 
 /** The bot's chats: its main conversation plus every chat it has, archived ones apart. */
-export function botChats(bot: Pick<Bot, "projectId" | "mainThreadId">, threads: Record<string, ChatThread>) {
+export function botChats(
+  bot: Pick<Bot, "projectId" | "mainThreadId">,
+  threads: Record<string, ChatThread>,
+  previews: ChatPreviews = {},
+) {
   const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
   const chats = Object.values(threads).filter((thread) => isBotChat(bot, thread));
-  const open = chats.filter((thread) => !thread.archivedAt).map((thread) => row(thread, false));
+  const open = chats.filter((thread) => !thread.archivedAt).map((thread) => row(thread, false, previews[thread.id]));
   const archived = chats
     .filter((thread) => thread.archivedAt)
-    .map((thread) => row(thread, false))
+    .map((thread) => row(thread, false, previews[thread.id]))
     .toSorted((a, b) => b.at.localeCompare(a.at));
-  return { main: main ? row(main, true) : null, open, archived };
+  return { main: main ? row(main, true, previews[main.id]) : null, open, archived };
 }
 
 /**

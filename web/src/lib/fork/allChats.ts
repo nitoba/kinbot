@@ -1,7 +1,7 @@
 // fork: the All chats page's data (delivery 5; "05 · All chats" in docs/design). Every bot's chats in one list: the main
 // conversation and the tagged chats, never a routine, side chat, drawing or subagent (`botChats` decides that, like the
 // bot's own list). This file only filters, sorts, groups and plans bulk actions; it reads no store and calls no RPC.
-import { botChats, type ChatRow, type ChatThread } from "./chats.ts";
+import { botChats, chatActivity, type ChatPreviews, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
 import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
@@ -24,8 +24,6 @@ export type AllChatRow = ChatRow & {
   /** What the chat is doing for you right now. Null when nothing is going on. */
   state: ChatState | null;
   unread: boolean;
-  /** The chat has no message yet. */
-  empty: boolean;
   createdAt: string | null;
 };
 
@@ -51,9 +49,13 @@ function unreadOf(thread: ChatShell | undefined) {
 }
 
 /** Every chat of every bot, archived ones included; `filters` choose what shows. */
-export function allChatRows(bots: readonly Bot[], threads: Record<string, ChatShell>): AllChatRow[] {
+export function allChatRows(
+  bots: readonly Bot[],
+  threads: Record<string, ChatShell>,
+  previews: ChatPreviews = {},
+): AllChatRow[] {
   return bots.flatMap((bot) => {
-    const { main, open, archived } = botChats(bot, threads);
+    const { main, open, archived } = botChats(bot, threads, previews);
     return [...(main ? [main] : []), ...open, ...archived].map((row) => {
       const thread = threads[row.threadId];
       return {
@@ -62,7 +64,6 @@ export function allChatRows(bots: readonly Bot[], threads: Record<string, ChatSh
         botName: bot.name,
         state: stateOf(thread),
         unread: unreadOf(thread),
-        empty: !thread?.latestVisibleMessage,
         createdAt: thread?.createdAt ?? null,
       };
     });
@@ -384,7 +385,9 @@ export type ChatResult = {
   messageId?: string;
 };
 
-type AnyThread = { id: string; projectId: string; title: string; archivedAt: string | null; updatedAt: string };
+type AnyThread = { id: string; projectId: string; title: string; archivedAt: string | null } & Parameters<
+  typeof chatActivity
+>[0];
 
 /**
  * The chats ⌘K lists for a query: those whose title matches (first, newest first), then the chats T3 found text in, in
@@ -424,7 +427,7 @@ export function chatResults(
       title: row?.title ?? thread?.title ?? "Conversation",
       chat: !!row,
       archived: row?.archived ?? !!thread?.archivedAt,
-      at: row?.at ?? thread?.updatedAt ?? null,
+      at: row?.at ?? (thread ? chatActivity(thread) : null),
       count: 0,
       titleMatch: false,
       snippets: [],

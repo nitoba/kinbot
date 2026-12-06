@@ -437,3 +437,25 @@ test("a linked machine's thread never offers a fresh session", async () => {
   await render("environment:remote:thread"); await type("/clear"); await click(send());
   assert.equal(sends.length, 0); assert.doesNotMatch(host.textContent, /fresh session/);
 });
+
+// fork: a chat made with "New chat" takes its first message's words as its name, once, and a name the user chose stays.
+test("a bot chat still called New chat is named after its first message, once", async () => {
+  const chatShell = (id, title) => ({ id, projectId: "project-example", title, tags: ["kinbot:chat"], archivedAt: null, pinnedAt: null, updatedAt: "2026-01-01T00:00:00.000Z",
+    latestVisibleMessage: null, latestUserMessageAt: null, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id } });
+  bot = { ...bot, projectId: "project-example" };
+  runtime.useApp.setState({ bots: { [bot.slug]: bot }, threads: { fresh: chatShell("fresh", "New chat"), named: chatShell("named", "My own name") } });
+  const renames = () => sends.filter((entry) => entry.command.type === "thread.metadata.update");
+  const sendIn = async (threadId, words) => {
+    await render(threadId, { keyed: true }); await click(textarea()); await type(words); await click(send());
+    const message = sends.findLast((entry) => entry.command.type === "message.dispatch");
+    assert.ok(message, "the message went out");
+    await runtime.act(async () => message.resolve({ sequence: sends.length }));
+  };
+  await sendIn("fresh", "Find me a  quiet   flat in Lisbon");
+  assert.deepEqual(renames().map((entry) => [entry.command.threadId, entry.command.title]), [["fresh", "Find me a quiet flat in Lisbon"]]);
+  await runtime.act(async () => renames()[0].resolve({ sequence: 99 }));
+  await sendIn("fresh", "And near a park");
+  assert.equal(renames().length, 1, "only the first message names the chat");
+  await sendIn("named", "Something else entirely");
+  assert.equal(renames().length, 1, "a name the user chose is kept");
+});

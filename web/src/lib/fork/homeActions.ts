@@ -4,8 +4,7 @@
 import { selectThread, toast, useApp } from "../../store";
 import { chatDraft } from "../chatDrafts";
 import type { Bot } from "../types";
-import { makeChat, renameChat } from "./chatActions";
-import { titleFromMessage } from "./chats";
+import { makeChat, nameNewChat } from "./chatActions";
 import { clearHomeBox } from "./homeBox";
 
 /**
@@ -26,8 +25,7 @@ export async function askBot(bot: Bot, text: string, files: File[] = []) {
     // A file that didn't upload has left the draft with its own toast: the rest waits in the chat for the user.
     if (draft.getSnapshot().attachments.length < files.length) return;
     draft.submit();
-    // A name that doesn't arrive leaves "New chat", which the user can change.
-    if (text.trim()) await renameChat(threadId, titleFromMessage(text)).catch(() => {});
+    await nameNewChat(bot.slug, threadId, text, true);
   })();
   return threadId;
 }

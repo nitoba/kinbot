@@ -13,6 +13,7 @@ import { routineZone } from "./routines";
 export function useHomeModel() {
   const bots = useApp((state) => state.bots);
   const threads = useApp((state) => state.threads);
+  const previews = useApp((state) => state.previews);
   const tasks = useApp((state) => state.tasks);
   const userName = useApp((state) => state.settings?.userName);
   const needs = useNeedsItems();
@@ -30,8 +31,9 @@ export function useHomeModel() {
       allChatRows(
         visible.filter((bot) => bot.projectId),
         threads,
+        previews,
       ),
-    [visible, threads],
+    [visible, threads, previews],
   );
   return useMemo(
     () => ({

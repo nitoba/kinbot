@@ -692,6 +692,7 @@ export async function loadArchivedThreads() {
     const snapshot = await t3.call<{ threads: ThreadShell[]; projects: ProjectShell[] }>("orchestration.getArchivedShellSnapshot", {});
     const archivedThreads = Object.fromEntries(listedThreads(snapshot.threads).filter((t) => !isDrawingJob(t)).map((t) => [t.id, t]));
     set((s) => ({ archiveError: null, archivedThreads: { ...Object.fromEntries(Object.entries(s.archivedThreads).filter(([id]) => !!threadTarget(id).environmentId)), ...archivedThreads }, threads: { ...Object.fromEntries(Object.entries(s.threads).filter(([id,t]) => !!threadTarget(id).environmentId || !t.archivedAt)), ...archivedThreads }, projects: { ...s.projects, ...Object.fromEntries(snapshot.projects.map((p) => [p.id, p])) } }));
+    schedulePreviews(); // fork: archived chats show their last message on All chats too
   } catch (error) { set({ archiveError: error instanceof Error ? error.message : "Couldn't load archived conversations" }); }
 }
 export async function loadOlderDone() {

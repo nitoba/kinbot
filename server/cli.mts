@@ -16,7 +16,7 @@ import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravity
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
-import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN } from "./fork-migrate.mts"; // fork
+import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -446,7 +446,7 @@ async function migrateCommand() { // fork
   };
   const result = await migrateService({
     home, version: currentVersion(), bunSpec, nodeSpec: () => serviceSpec({ cli: serviceCli(), home, runtime: "node" }),
-    serviceFile: installedServiceFile(), apply: (next) => applyService(next), answers: (runtime, timeoutMs) => gatewayAnswers(portOf(), runtime, timeoutMs),
+    serviceFile: installedServiceFile(), apply: (next) => applyService(next), reload: () => reloadService(spec()), answers: (runtime, timeoutMs) => gatewayAnswers(portOf(), runtime, timeoutMs),
     log: updateLogger(home), gatewayLog: path.join(home, "logs", "gateway.log"),
   });
   if (result === "done" && readRuntimeChoice(home)) writeRuntimeChoice(home, "bun");

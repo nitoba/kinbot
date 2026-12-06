@@ -8,9 +8,9 @@
 //    Bun) and either records why it stays or, once the gateway listens and has written gateway.pid, records `trying`
 //    and starts the helper. Not before: on Windows the helper stops the gateway by that pid.
 //  - `migrateService` is the helper (`kinbot service migrate`). It runs outside the service (systemd-run on Linux,
-//    a launchd job of its own on macOS, a detached process on Windows), so it survives the restart it causes: writes the service for Bun, waits for the
-//    gateway to answer on Bun, and if it never does, writes Node back. Bun itself can't do that: a gateway that
-//    crashes at start can't put anything right.
+//    a launchd job of its own on macOS, a detached process on Windows), so it survives the restart it causes: writes
+//    the service for Bun, waits for the gateway to answer on Bun, and if it never does, puts the Node service file
+//    back. Bun itself can't do that: a gateway that crashes at start can't put anything right.
 //
 // It tries once: `trying` is written before anything else, and nothing starts it again for the same version.
 import { execFileSync, spawn } from "node:child_process";
@@ -20,8 +20,15 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
 import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
 import { run } from "./release.mts";
-import { startLaunchdJob } from "./fork-launchd.mts";
-import { installService, LAUNCHD_LABEL, restartService, type ServiceSpec, serviceSupported } from "./service.mts";
+import { loadLaunchAgent, startLaunchdJob } from "./fork-launchd.mts";
+import {
+  installService,
+  LAUNCHD_LABEL,
+  restartService,
+  type ServiceSpec,
+  serviceFile,
+  serviceSupported,
+} from "./service.mts";
 
 /** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
 export const MIN_BUN = [1, 4, 4] as const;
@@ -320,6 +327,8 @@ export type MigrateDeps = {
   serviceFile: string | null;
   /** Writes the service file and restarts the service on it. */
   apply: (spec: ServiceSpec) => Promise<unknown>;
+  /** Restarts the service on its file as it is now: the way back, once the backup is copied over it. */
+  reload: () => Promise<unknown>;
   /** True once the gateway answers /api/health on that runtime, within the time. */
   answers: (runtime: RuntimeName, timeoutMs: number) => Promise<boolean>;
   log: (line: string) => void;
@@ -379,7 +388,12 @@ export async function migrateService(d: MigrateDeps): Promise<MigrateResult> {
   let restored = true;
   let backError = "";
   try {
-    await d.apply(node);
+    // The backup is what the user had, byte for byte (their Environment= lines, their node, their comments); the
+    // Node spec is only for when there is none.
+    if (backup && d.serviceFile) {
+      copyFileSync(backup, d.serviceFile);
+      await d.reload();
+    } else await d.apply(node);
     restored = await d.answers("node", timeouts.node);
   } catch (error) {
     backError = error instanceof Error ? error.message : String(error);
@@ -406,6 +420,18 @@ export async function applyService(
   const platform = options.platform ?? process.platform;
   await installService(spec, { ...options, platform });
   if (platform === "linux") await restartService(spec, { ...options, platform });
+}
+
+/** Has the service run what its file says now: launchd loads the plist again, systemd rereads the unit, Windows restarts the .cmd. */
+export async function reloadService(
+  spec: ServiceSpec,
+  options: { platform?: NodeJS.Platform; exec?: typeof run } = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  const exec = options.exec ?? run;
+  if (platform === "darwin") return loadLaunchAgent({ label: spec.label, file: serviceFile(spec, platform)!, exec });
+  if (platform === "linux") await exec("systemctl", ["--user", "daemon-reload"]);
+  await restartService(spec, { platform, exec });
 }
 
 /** Polls /api/health until it says the gateway is on `runtime`, or the time is up. */

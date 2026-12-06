@@ -22,6 +22,7 @@ import {
   migrationCommand,
   migrationStateFile,
   readMigrationState,
+  reloadService,
   runtimeNote,
   writeMigrationState,
 } from "./fork-migrate.mts";
@@ -408,7 +409,7 @@ test("Settings → Updates shows the note when Kinbot stays on Node for a reason
 
 // ---- migrateService: the helper, with the service writes and the health answers injected ----
 
-function helper(answers: Record<string, boolean>, { applyFails = "" } = {}) {
+function helper(answers: Record<string, boolean>, { applyFails = "", reloadFails = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "kb-helper-"));
   const file = path.join(dir, "threebot.service");
   writeFileSync(file, "# the unit the user had\n" + textOn("linux", "node"));
@@ -423,6 +424,11 @@ function helper(answers: Record<string, boolean>, { applyFails = "" } = {}) {
     apply: async (spec) => {
       calls.push(`apply ${spec.runtime}`);
       if (applyFails === spec.runtime) throw new Error(`systemctl failed for ${spec.runtime}`);
+      writeFileSync(file, textOn("linux", spec.runtime));
+    },
+    reload: async () => {
+      calls.push("reload");
+      if (reloadFails) throw new Error("systemctl failed to reload");
     },
     answers: async (runtime) => (calls.push(`answers ${runtime}`), answers[runtime] ?? false),
     log: (line) => void lines.push(line),
@@ -443,10 +449,10 @@ test("helper: Bun answers, so the service stays on Bun and the state says done",
   assert.match(readFileSync(`${h.file}.node-backup`, "utf8"), /the unit the user had/);
 });
 
-test("helper: Bun never answers, so Node is written back, answers, and the state says fell-back", async () => {
+test("helper: Bun never answers, so Node is put back, answers, and the state says fell-back", async () => {
   const h = helper({ node: true });
   assert.equal(await migrateService(h.deps), "fell-back");
-  assert.deepEqual(h.calls, ["apply bun", "answers bun", "apply node", "answers node"]);
+  assert.deepEqual(h.calls, ["apply bun", "answers bun", "reload", "answers node"]);
   const note = readMigrationState(h.deps.home)?.note ?? "";
   assert.equal(readMigrationState(h.deps.home)?.status, "fell-back");
   assert.match(note, /Bun didn't answer, so Kinbot went back to Node\.js/);
@@ -459,7 +465,7 @@ test("helper: Bun never answers, so Node is written back, answers, and the state
 test("helper: a service that can't be written for Bun goes straight back to Node without waiting on Bun", async () => {
   const h = helper({ node: true }, { applyFails: "bun" });
   assert.equal(await migrateService(h.deps), "fell-back");
-  assert.deepEqual(h.calls, ["apply bun", "apply node", "answers node"]);
+  assert.deepEqual(h.calls, ["apply bun", "reload", "answers node"]);
   assert.match(
     readMigrationState(h.deps.home)?.note ?? "",
     /couldn't write the service for Bun \(systemctl failed for bun\)/,
@@ -469,8 +475,8 @@ test("helper: a service that can't be written for Bun goes straight back to Node
 test("helper: when Node can't be put back, it says so loudly, with launchctl's own way to load it", async () => {
   const h = helper({ bun: false });
   const loadIt = "launchctl bootstrap gui/501 '/Users/me/Library/LaunchAgents/tools.threebot.gateway.plist'";
-  h.deps.apply = async (spec) => {
-    if (spec.runtime === "node") throw new Error(`Nothing is loaded for tools.threebot.gateway, so it won't start until you run: ${loadIt}`);
+  h.deps.reload = async () => {
+    throw new Error(`Nothing is loaded for tools.threebot.gateway, so it won't start until you run: ${loadIt}`);
   };
   assert.equal(await migrateService(h.deps), "fell-back");
   assert.ok(
@@ -482,12 +488,29 @@ test("helper: when Node can't be put back, it says so loudly, with launchctl's o
 });
 
 test("helper: when Node can't be put back, or doesn't answer, it says Kinbot isn't answering and how to fix it", async () => {
-  for (const h of [helper({ bun: false }, { applyFails: "node" }), helper({ bun: false, node: false })]) {
+  for (const h of [helper({ bun: false }, { reloadFails: true }), helper({ bun: false, node: false })]) {
     assert.equal(await migrateService(h.deps), "fell-back");
     const note = readMigrationState(h.deps.home)?.note ?? "";
     assert.match(note, /isn't answering on Node\.js either/);
     assert.match(note, /service install --runtime node/);
   }
+});
+
+test("helper: the way back puts the earlier service file back byte for byte and reloads it, rather than writing a new one", async () => {
+  const h = helper({ node: true });
+  // What a user may have made of the unit: a comment, their own variables, their own node, no newline at the end.
+  const theirs = `# mine, keep it\r\n${textOn("linux", "node").replace("/usr/bin/node", "/opt/my node/bin/node")}Environment=HTTPS_PROXY=http://proxy:3128`;
+  writeFileSync(h.file, theirs);
+  assert.equal(await migrateService(h.deps), "fell-back");
+  assert.equal(readFileSync(h.file, "utf8"), theirs);
+  assert.deepEqual(h.calls, ["apply bun", "answers bun", "reload", "answers node"], "no Node spec is written over it");
+});
+
+test("helper: without a service file to back up, the way back writes the Node service", async () => {
+  const h = helper({ node: true });
+  h.deps.serviceFile = null;
+  assert.equal(await migrateService(h.deps), "fell-back");
+  assert.deepEqual(h.calls, ["apply bun", "answers bun", "apply node", "answers node"]);
 });
 
 test("helper: without a Bun, or without a Node to go back to, it writes nothing", async () => {
@@ -582,6 +605,25 @@ test(
     ),
 );
 
+test("reload: launchd loads the plist on disk the careful way, systemd rereads the unit and restarts", async () => {
+  const mac = recorder();
+  await reloadService(specFor("node"), { platform: "darwin", exec: mac.exec });
+  assert.deepEqual(
+    mac.calls.map((call) =>
+      call.replace(/gui\/\d+/, "gui/UID").replace(/ \S*\/Library\/LaunchAgents\//, " ~/Library/LaunchAgents/"),
+    ),
+    [
+      "launchctl bootout gui/UID/tools.threebot.gateway",
+      "launchctl print gui/UID/tools.threebot.gateway",
+      "launchctl enable gui/UID/tools.threebot.gateway",
+      "launchctl bootstrap gui/UID ~/Library/LaunchAgents/tools.threebot.gateway.plist",
+    ],
+  );
+  const linux = recorder();
+  await reloadService(specFor("node"), { platform: "linux", exec: linux.exec });
+  assert.deepEqual(linux.calls, ["systemctl --user daemon-reload", "systemctl --user restart threebot.service"]);
+});
+
 test("Linux, end to end with the real writes: Bun never answers, and the unit is Node again with the service restarted twice", () =>
   withFolders(async (dir) => {
     const r = recorder();
@@ -597,6 +639,7 @@ test("Linux, end to end with the real writes: Bun never answers, and the unit is
       nodeSpec: () => specFor("node", where),
       serviceFile: unit,
       apply: (spec) => applyService(spec, { platform: "linux", exec: r.exec }),
+      reload: () => reloadService(specFor("node", where), { platform: "linux", exec: r.exec }),
       answers: async (runtime) => runtime === "node",
       log: () => {},
       gatewayLog: path.join(where, "logs", "gateway.log"),

@@ -59,7 +59,15 @@ export function AllChatRowItem(props: RowProps) {
   const pill = row.archived ? "archived" : row.state;
   const time = rowTime(row.at, now);
   const preview = row.empty ? "No messages yet" : row.preview;
-  const face = <StatusFace bot={bot} status={row.archived ? "idle" : faceStatusOf(row.state)} size={28} />;
+  const face = (
+    <StatusFace
+      bot={bot}
+      status={row.archived ? "idle" : faceStatusOf(row.state)}
+      size={28}
+      threadId={row.threadId}
+      badgeSilent
+    />
+  );
   const box = (
     <button
       type="button"

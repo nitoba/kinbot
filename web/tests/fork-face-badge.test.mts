@@ -106,13 +106,27 @@ test("the badge scales with the face: none below 16 px, a plain chip to 23, the 
   assert.ok(badge()?.querySelector("svg"));
 });
 
-test("the main bot's star moves up when a status badge owns the bottom-right", async () => {
+test("the main bot's star moves up only while a status badge owns the bottom-right", async () => {
+  const raised = () => star()?.getAttribute("data-raised") !== null && star()?.style.transform !== "";
   await env.mount(face({ size: 44, role: "Main Bot" }));
-  assert.ok(star()?.className.includes("-bottom-0.5"), "no status badge: the star keeps its place");
+  assert.ok(star(), "the star is there");
+  assert.ok(!raised(), "no status badge: the star keeps its place");
+  await env.render(face({ size: 44, role: "Main Bot", state: "idle", badge: true }));
+  assert.ok(!badge());
+  assert.ok(!raised(), "a face that may wear a badge but shows none keeps the star down");
   await env.render(face({ size: 44, role: "Main Bot", state: "working", badge: true }));
-  assert.ok(star()?.className.includes("-top-0.5"));
-  assert.ok(!star()?.className.includes("-bottom-0.5"));
   assert.ok(badge());
+  assert.ok(raised(), "a badge showing: the star slides up");
+  await env.render(face({ size: 44, role: "Main Bot", state: "idle", badge: true }));
+  assert.ok(!raised(), "the badge ends: the star comes back down");
+});
+
+test("a badge whose status the text beside it already says is hidden from assistive tech", async () => {
+  await env.mount(face({ size: 36, state: "working", badge: true, badgeSilent: true }));
+  assert.equal(badge()?.getAttribute("aria-hidden"), "true");
+  assert.equal(badge()?.getAttribute("role"), null, "no image role");
+  assert.equal(badge()?.getAttribute("aria-label"), null, "and no name to add to the row's");
+  assert.equal(badge()?.getAttribute("data-kind"), "working", "it is still drawn");
 });
 
 test("a badge pops in when the status changes, not when the list first draws it", async () => {

@@ -27,26 +27,35 @@ function Glyph({ kind, size }: { kind: FaceBadgeKind; size: number }) {
 
 /**
  * The badge at a face's bottom-right. `kind` null means no badge: a chip that was showing leaves with a quick
- * shrink, and one that arrives, or changes kind, pops in (not on the first render, so a list does not pop at once).
+ * shrink, and one that arrives, or changes kind, pops in. Not on the first render, so a list does not pop at once, and
+ * not on the first reading after `ready` (T3's shell snapshot), which is the page's real first render.
+ * `silent`: the text beside the face already says the status, so the chip is not read out again.
  */
 export function FaceBadge({
   kind,
   size,
   surface = "chat",
+  ready = true,
+  silent = false,
 }: {
   kind: FaceBadgeKind | null;
   size: number;
   surface?: FaceSurface;
+  ready?: boolean;
+  silent?: boolean;
 }) {
   const diameter = badgeDiameter(size);
   // What the chip shows is kept apart from `kind`, so it can outlive a null while it leaves. It follows `kind` during
   // render (React's way to derive state from props); only the end of the leave is a timer.
-  const [handled, setHandled] = useState(kind);
+  const [handled, setHandled] = useState({ kind, ready });
   const [view, setView] = useState({ kind, leaving: false, pop: false });
-  if (handled !== kind) {
-    setHandled(kind);
-    if (kind) setView({ kind, leaving: false, pop: true });
-    else if (view.kind) setView({ kind: reducedMotion() ? null : view.kind, leaving: !reducedMotion(), pop: false });
+  if (handled.kind !== kind || handled.ready !== ready) {
+    setHandled({ kind, ready });
+    const animate = handled.ready && !reducedMotion();
+    if (handled.kind !== kind) {
+      if (kind) setView({ kind, leaving: false, pop: animate });
+      else if (view.kind) setView({ kind: animate ? view.kind : null, leaving: animate, pop: false });
+    }
   }
   const leaving = view.leaving;
   useEffect(() => {
@@ -60,8 +69,7 @@ export function FaceBadge({
   return (
     <span
       key={view.kind}
-      role="img"
-      aria-label={FACE_BADGE_LABEL[view.kind]}
+      {...(silent ? { "aria-hidden": true } : { role: "img", "aria-label": FACE_BADGE_LABEL[view.kind] })}
       className="kin-face-badge"
       data-kind={view.kind}
       data-surface={surface}

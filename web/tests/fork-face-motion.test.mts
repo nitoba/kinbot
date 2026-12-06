@@ -10,15 +10,18 @@ const env = await forkEnv<{
   StatusFace: unknown;
   engineState: (state: string) => string;
   shakesOnChange: (previous: string | undefined, next: string) => boolean;
-  cheerOnChange: (previous: string | undefined, next: string, workedMs: number | null) => string | null;
+  cheerOnChange: (previous: string | undefined, next: string, run: object | null, now: number) => string | null;
   SHAKE_MS: number;
   CELEBRATE_AFTER_MS: number;
+  CHEER_MS: number;
+  useApp: { setState: (patch: object) => void };
 }>(
   "face-motion",
   (path) => `export { Avatar } from ${path("components/Avatar.tsx")};
              export { StatusFace } from ${path("components/fork/StatusFace.tsx")};
              export { engineState, shakesOnChange, cheerOnChange, SHAKE_MS } from ${path("lib/fork/faceMotion.ts")};
-             export { CELEBRATE_AFTER_MS } from ${path("lib/avatarActivity.ts")};`,
+             export { CELEBRATE_AFTER_MS, CHEER_MS } from ${path("lib/avatarActivity.ts")};
+             export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
 after(() => env.close());
@@ -26,6 +29,7 @@ afterEach(async () => {
   mock.timers.reset();
   reduced = false;
   await env.unmount();
+  mod.useApp.setState({ threads: {}, shellPending: false });
 });
 
 let reduced = false;
@@ -43,7 +47,24 @@ const wait = (ms: number) =>
 const bot = { shape: "ball", color: "green" };
 const avatar = (state: string) => h(mod.Avatar, { ...bot, size: 36, state });
 const status = (value: string, extra: Record<string, unknown> = {}) =>
-  h(mod.StatusFace, { bot, size: 36, status: value, ...extra });
+  h(mod.StatusFace, { bot, size: 36, status: value, threadId: "t1", ...extra });
+const iso = (ms: number) => new Date(ms).toISOString();
+/** The thread's shell as T3 sends it when its run ends: how it ended, and when it started and stopped. */
+const runEnded = (runStatus: string, workedMs = 5_000, endedAgo = 0) =>
+  env.act(async () => {
+    const end = Date.now() - endedAgo;
+    mod.useApp.setState({
+      threads: {
+        t1: {
+          id: "t1",
+          status: runStatus,
+          activityRunStatus: runStatus,
+          latestRunStartedAt: iso(end - workedMs),
+          latestRunCompletedAt: iso(end),
+        },
+      },
+    });
+  });
 const wrapper = () => document.querySelector<HTMLElement>(".kin-face")!;
 const shaking = () => wrapper().getAttribute("data-face-shake") !== null;
 const stateNow = () => wrapper().getAttribute("data-avatar-state");
@@ -110,19 +131,37 @@ test("reduced motion: no shake, the badge still says failed", async () => {
   assert.equal(document.querySelector(".kin-face-badge")?.getAttribute("data-kind"), "failed");
 });
 
-test("the cheer is for a run that finishes well: working to idle, once", () => {
-  assert.equal(mod.cheerOnChange("working", "idle", 5_000), "happy");
-  assert.equal(mod.cheerOnChange("working", "idle", mod.CELEBRATE_AFTER_MS), "celebrate");
-  assert.equal(mod.cheerOnChange("working", "idle", null), "happy");
+test("the cheer is for a run that completes: working to idle, once, sized by the run's own length", () => {
+  const now = 10_000_000;
+  const run = (ended: string, workedMs: number, endedAgo = 0) => ({
+    status: ended,
+    latestRunStartedAt: iso(now - endedAgo - workedMs),
+    latestRunCompletedAt: iso(now - endedAgo),
+  });
+  assert.equal(mod.cheerOnChange("working", "idle", run("completed", 5_000), now), "happy");
+  assert.equal(
+    mod.cheerOnChange("working", "idle", run("completed", mod.CELEBRATE_AFTER_MS), now),
+    "celebrate",
+    "a run that already ran long before the face mounted still celebrates",
+  );
+  for (const ended of ["interrupted", "cancelled", "failed"])
+    assert.equal(mod.cheerOnChange("working", "idle", run(ended, 5_000), now), null, `${ended}: no cheer`);
+  assert.equal(mod.cheerOnChange("working", "idle", null, now), null, "no thread to say it completed: no cheer");
+  assert.equal(
+    mod.cheerOnChange("working", "idle", run("completed", 5_000, mod.CHEER_MS + 1), now),
+    null,
+    "a run that completed long ago is not this change",
+  );
   for (const next of ["failed", "waiting", "sleeping", "working"])
-    assert.equal(mod.cheerOnChange("working", next, 9e9), null, next);
-  assert.equal(mod.cheerOnChange("idle", "idle", 1), null);
-  assert.equal(mod.cheerOnChange(undefined, "idle", 1), null, "a face that mounts idle has nothing to cheer");
+    assert.equal(mod.cheerOnChange("working", next, run("completed", 9e9), now), null, next);
+  assert.equal(mod.cheerOnChange("idle", "idle", run("completed", 1), now), null);
+  assert.equal(mod.cheerOnChange(undefined, "idle", run("completed", 1), now), null, "a face that mounts idle");
 });
 
-test("a finished run cheers, then the face goes back to idle by itself", async () => {
+test("a completed run cheers, then the face goes back to idle by itself", async () => {
   await env.mount(status("working", { cheerMs: 120 }));
   assert.equal(stateNow(), "working");
+  await runEnded("completed");
   await env.render(status("idle", { cheerMs: 120 }));
   await wait(10);
   assert.equal(stateNow(), "happy", "the one-shot");
@@ -136,14 +175,48 @@ test("a finished run cheers, then the face goes back to idle by itself", async (
   assert.equal(stateNow(), "idle", "and it does not cheer again");
 });
 
-test("a long run earns the bigger celebration", async () => {
-  mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+test("a long run earns the bigger celebration, though the face mounted near its end", async () => {
   await env.mount(status("working", { cheerMs: 120 }));
-  await env.render(status("working", { cheerMs: 120 }));
-  mock.timers.setTime(1_000_000 + mod.CELEBRATE_AFTER_MS + 1);
+  await runEnded("completed", mod.CELEBRATE_AFTER_MS + 1);
   await env.render(status("idle", { cheerMs: 120 }));
   await wait(10);
   assert.equal(stateNow(), "celebrate");
+});
+
+test("a run the user stopped does not cheer", async () => {
+  await env.mount(status("working", { cheerMs: 120 }));
+  await runEnded("interrupted");
+  await env.render(status("idle", { cheerMs: 120 }));
+  await wait(10);
+  assert.equal(stateNow(), "idle");
+});
+
+test("a status face with no thread cannot know its run completed, so it does not cheer", async () => {
+  await env.mount(status("working", { cheerMs: 120, threadId: undefined }));
+  await env.render(status("idle", { cheerMs: 120, threadId: undefined }));
+  await wait(10);
+  assert.equal(stateNow(), "idle");
+});
+
+test("a status that lands with the shell snapshot is the face's first render: no shake", async () => {
+  // Like every list, the status comes from the store, so it changes in the same render as the snapshot flag.
+  const useApp = mod.useApp as unknown as <T>(pick: (s: { threads: Record<string, unknown> }) => T) => T;
+  const Row = () => h(mod.StatusFace, { bot, size: 36, status: useApp((s) => (s.threads.t1 ? "failed" : "idle")) });
+  mod.useApp.setState({ shellPending: true });
+  await env.mount(h(Row));
+  assert.equal(stateNow(), "idle");
+  await env.act(async () => {
+    mod.useApp.setState({ shellPending: false, threads: { t1: { id: "t1", status: "failed" } } });
+  });
+  assert.equal(stateNow(), "failed");
+  assert.ok(!shaking(), "a bot already failed when the page opened does not shake");
+  await env.act(async () => {
+    mod.useApp.setState({ threads: {} });
+  });
+  await env.act(async () => {
+    mod.useApp.setState({ threads: { t1: { id: "t1", status: "failed" } } });
+  });
+  assert.ok(shaking(), "a failure after that shakes as usual");
 });
 
 test("a run that fails or waits does not cheer", async () => {
@@ -160,6 +233,7 @@ test("a run that fails or waits does not cheer", async () => {
 test("reduced motion: no cheer", async () => {
   reduced = true;
   await env.mount(status("working", { cheerMs: 120 }));
+  await runEnded("completed");
   await env.render(status("idle", { cheerMs: 120 }));
   await wait(10);
   assert.equal(stateNow(), "idle");

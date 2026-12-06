@@ -14,7 +14,7 @@ const { h, mod } = env;
 after(() => env.close());
 afterEach(async () => {
   await env.unmount();
-  mod.useApp.setState({ threads: {}, threadData: {} });
+  mod.useApp.setState({ threads: {}, threadData: {}, shellPending: false });
 });
 
 const face = (props: Record<string, unknown>) =>
@@ -70,4 +70,50 @@ test("the badge follows the thread as its status changes", async () => {
   await env.render(face({ status: "idle", badge: true }));
   await wait(200);
   assert.ok(!badge(), "the status ended: the badge left");
+});
+
+test("on page load, the snapshot's first reading is the face's first render: no pop, no shake", async () => {
+  // The app opens with the bots before T3's shell snapshot: every face reads idle until it lands.
+  mod.useApp.setState({ shellPending: true });
+  const long = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  await env.mount(
+    h("div", null, [
+      face({ key: "a", threadId: "asleep", status: null, badge: true }),
+      face({ key: "b", threadId: "broken", status: null, badge: true }),
+    ]),
+  );
+  assert.ok(!badge(), "nothing to say yet");
+  await env.act(async () => {
+    mod.useApp.setState({
+      shellPending: false,
+      threads: {
+        asleep: { id: "asleep", createdAt: long, latestUserMessageAt: long },
+        broken: { id: "broken", createdAt: long, status: "failed" },
+      },
+    });
+  });
+  const chips = [...document.querySelectorAll<HTMLElement>(".kin-face-badge")];
+  assert.deepEqual(
+    chips.map((chip) => chip.getAttribute("data-kind")),
+    ["sleeping", "failed"],
+  );
+  assert.ok(
+    chips.every((chip) => chip.getAttribute("data-pop") === null),
+    "no badge pops for what was already so",
+  );
+  assert.ok(!document.querySelector("[data-face-shake]"), "and the failed bot does not shake");
+});
+
+test("after the snapshot, a real change still pops and shakes", async () => {
+  await env.act(async () => {
+    mod.useApp.setState({ threads: { t1: { id: "t1", createdAt: new Date().toISOString(), status: "running" } } });
+  });
+  await env.mount(face({ status: null, badge: true }));
+  assert.equal(badge()?.getAttribute("data-kind"), "working");
+  await env.act(async () => {
+    mod.useApp.setState({ threads: { t1: { id: "t1", createdAt: new Date().toISOString(), status: "failed" } } });
+  });
+  assert.equal(badge()?.getAttribute("data-kind"), "failed");
+  assert.notEqual(badge()?.getAttribute("data-pop"), null, "the new kind pops");
+  assert.ok(document.querySelector("[data-face-shake]"), "the face shakes once");
 });

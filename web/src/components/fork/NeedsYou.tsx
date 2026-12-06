@@ -263,7 +263,7 @@ function NeedsRow({
           selected ? "bg-active" : "hover:bg-hover",
         )}
       >
-        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={32} />
+        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={32} badgeSilent />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
             <span className="shrink-0 font-medium text-fg">{item.bot.name}</span>
@@ -375,7 +375,7 @@ function ItemDetail({
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
         )}
-        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={28} />
+        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={28} badgeSilent />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px]">
             <span className="font-display font-semibold">{item.bot.name}</span>

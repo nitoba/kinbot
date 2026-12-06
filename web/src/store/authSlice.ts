@@ -77,7 +77,7 @@ async function initialize() {
     void loadMachines();
     void refreshRoutineAlerts();
     booted = true;
-    set({ auth: "ready" });
+    set({ auth: "ready", shellPending: true }); // fork: shellPending, faces wait for the snapshot
   } catch {
     set({ auth: "error" });
   }
@@ -135,7 +135,7 @@ function openFromCopy(cachedBoot: CachedBoot) {
   startRuntime();
   t3.connect();
   booted = true;
-  set({ auth: "ready", offline: navigator.onLine === false });
+  set({ auth: "ready", offline: navigator.onLine === false, shellPending: true }); // fork: shellPending, faces wait for the snapshot
 }
 
 export function signedOut(session: { accessLogin: boolean; passwordRequired: boolean }) {

@@ -39,6 +39,7 @@ export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "m
                   bot={{ shape: face?.shape ?? "sphere", color: face?.color ?? "gray", avatarImage: face?.avatarImage }}
                   status={row.state}
                   size={18}
+                  badgeSilent
                 />
                 <span className="min-w-0 truncate text-[12px] text-muted">
                   {nameOf(row.slug)}

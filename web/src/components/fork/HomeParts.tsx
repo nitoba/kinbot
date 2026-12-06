@@ -34,12 +34,15 @@ export function Face({
   size,
   badge = true,
   live = false,
+  threadId,
 }: {
   bot: Bot;
   mood?: Mood;
   size: number;
   badge?: boolean;
   live?: boolean;
+  /** A chat row's thread, so its face cheers only for a run that completed. */
+  threadId?: string;
 }) {
   const own = useApp((s) => (live ? botStatus(bot, s) : null));
   if (live && bot.mainThreadId)
@@ -55,7 +58,7 @@ export function Face({
         badge={badge}
       />
     );
-  return <StatusFace bot={bot} status={faceStatusOf(mood)} size={size} badge={badge} />;
+  return <StatusFace bot={bot} status={faceStatusOf(mood)} size={size} badge={badge} threadId={threadId} />;
 }
 
 const botName = (bot: Bot) => (
@@ -208,7 +211,7 @@ export function RecentChats({
                 onClick={() => onOpen(chat)}
                 className="flex min-h-[52px] w-full items-center gap-3 rounded-lg py-2 text-left hover:bg-hover"
               >
-                <Face bot={chat.bot} mood={chat.mood} size={30} />
+                <Face bot={chat.bot} mood={chat.mood} size={30} threadId={chat.threadId} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{chat.title}</span>
                   <span className="flex min-w-0 items-center gap-1.5 text-[12px]">

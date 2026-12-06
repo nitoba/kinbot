@@ -79,7 +79,7 @@ export function BotNode({
             (lead || selected) && !compact && "ring-2 ring-bot-ring bg-bot-bg",
           )}
         >
-          <StatusFace bot={bot} status={faceStatusOf(status)} size={size} still />
+          <StatusFace bot={bot} status={faceStatusOf(status)} size={size} threadId={bot.mainThreadId} still />
           {dot && !compact && (
             <span
               role="img"

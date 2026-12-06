@@ -65,7 +65,13 @@ export function RoomPanel({ room }: { room: RoomView }) {
             const status = memberStatus(member, rows, room.name);
             return (
               <li key={member.slug} className="flex min-w-0 items-center gap-2.5">
-                <StatusFace bot={member} status={memberFaceStatus(member.slug, rows)} size={24} />
+                <StatusFace
+                  bot={member}
+                  status={memberFaceStatus(member.slug, rows)}
+                  size={24}
+                  threadId={member.threadId}
+                  badgeSilent
+                />
                 <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(member.color) }}>
                   {member.name}
                 </span>

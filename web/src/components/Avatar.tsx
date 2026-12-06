@@ -9,8 +9,8 @@ import { useApp } from "../store";
 import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./fork/FaceBadge"; // fork: status badge
-import { badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
-import { engineState, useShake } from "../lib/fork/faceMotion"; // fork: state motion
+import { badgeDiameter, badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
+import { engineState, useFaceReady, useShake } from "../lib/fork/faceMotion"; // fork: state motion
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -32,6 +32,7 @@ export function Avatar({
   still = false,
   badge,
   badgeSurface,
+  badgeSilent = false,
   glow = true,
 }: {
   shape?: string;
@@ -49,6 +50,8 @@ export function Avatar({
   badge?: boolean | FaceBadgeKind | null;
   /** fork: what the page behind the face is, for the badge's ring. */
   badgeSurface?: FaceSurface;
+  /** fork: the text beside the face already says the status, so assistive tech does not hear the badge too. */
+  badgeSilent?: boolean;
   /** fork: the halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
 }) {
@@ -58,9 +61,12 @@ export function Avatar({
   // An object nobody can resolve, such as one a Bot wrote badly, falls back to the ball.
   const engineShape = isObjectShape(shape) ? "ball" : shape;
   const pose = engineState(state); // fork: waiting glances, failed sits sad
-  const shaking = useShake(state); // fork: one shake as a face fails
+  const ready = useFaceReady(); // fork: what the page shows before T3's snapshot is not a change
+  const shaking = useShake(state, ready); // fork: one shake as a face fails
   const props = { shape: engineShape, fill: botColor(color), size, state: pose };
   const wearing = badge === true ? badgeForState(state) : badge || null; // fork
+  const star = Math.max(12, size * 0.32); // fork: the role mark's size, to lift it when a badge owns the corner
+  const raised = !!wearing && badgeDiameter(size) > 0; // fork
   const latest = useRef(props);
   latest.current = props;
 
@@ -86,13 +92,14 @@ export function Avatar({
           role="img"
           title={role}
           aria-label={role}
-          className={clsx("absolute -right-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]", badge === undefined || badge === false ? "-bottom-0.5" : "-top-0.5")} /* fork: the star moves up when a status badge owns the bottom-right */
-          style={{ width: Math.max(12, size * 0.32), height: Math.max(12, size * 0.32), fontSize: Math.max(7, size * 0.2) }}
+          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* fork: the star slides up while a status badge owns the bottom-right */
+          data-raised={raised ? "" : undefined}
+          style={{ width: star, height: star, fontSize: Math.max(7, size * 0.2), transform: raised ? `translateY(${star - size - 4}px)` : undefined }}
         >
           {role === "Main Bot" ? "★" : <WandSparkles aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}
-      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} />}{/* fork */}
+      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} ready={ready} silent={badgeSilent} />}{/* fork */}
     </span>
   );
 }

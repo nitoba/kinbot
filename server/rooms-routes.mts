@@ -15,7 +15,7 @@ import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBo
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import type { RoomDiscussions } from "./fork-room-discussions.mts"; // fork
-import type { RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
+import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -206,7 +206,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           if (method === "GET") return send(res, 200, { room: await view(room, roster) }, { "cache-control": "no-store" }), true;
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
-            const members = Array.isArray(body.members) ? validateMembers(body.members, [...roster.values()]) : null;
+            const members = Array.isArray(body.members) ? (room.parentId ? discussionMembers : validateMembers)(body.members, [...roster.values()]) : null; // fork: a discussion may hold one member
             const updated = await rooms.update(id, { ...body, ...(members ? { members } : {}) });
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;

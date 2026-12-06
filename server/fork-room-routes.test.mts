@@ -509,3 +509,16 @@ test("a Bot mentioned into a discussion joins the discussion, and a reply to a r
   const record = await discussions.discussionOf(child.id);
   assert.ok(record.state.state === "active" && typeof record.state.reopenedAt === "string", "the reply reopened it");
 });
+
+test("a discussion's members can be cut down to one; a channel still needs two", async (t) => {
+  const { call, channelWithDiscussion, rooms } = await setup(t);
+  const { channel, child } = await channelWithDiscussion();
+  const cut = await call("PATCH", `/api/rooms/${child.id}`, { members: ["alpha"] });
+  assert.equal(cut.status, 200, JSON.stringify(cut.body));
+  assert.deepEqual(
+    (await rooms.get(child.id))!.members.map((member) => member.slug),
+    ["alpha"],
+  );
+  const refused = await call("PATCH", `/api/rooms/${channel.id}`, { members: ["alpha"] });
+  assert.equal(refused.status, 400);
+});

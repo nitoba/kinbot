@@ -2,7 +2,7 @@
 // panel mounted for real in happy-dom, the store filled the way the gateway's lists fill it, and only the gateway's
 // HTTP routes and T3's streams answered by the test.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -916,6 +916,30 @@ const leaveRoom = async () => {
   await settle();
 };
 const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } };
+
+test("in a room your bubble is the bots' raised card, with its tail toward your avatar on the left", async () => {
+  const css = document.createElement("style");
+  css.textContent = [
+    await readFile(new URL("../src/threebot.css", import.meta.url), "utf8"),
+    await readFile(new URL("../src/fork-screens.css", import.meta.url), "utf8"),
+  ].join("\n");
+  document.head.append(css);
+  try {
+    await mount();
+    await withReply();
+    await settle();
+    const mine = window.getComputedStyle(find('[data-room-author="you"] [data-message-body=plain]'));
+    const theirs = window.getComputedStyle(find("[data-message-body=markdown]"));
+    assert.equal(mine.borderBottomLeftRadius, "8px", "the tail is on the left, toward the avatar");
+    assert.notEqual(mine.borderBottomRightRadius, "8px", "no right-side tail");
+    // happy-dom keeps each sheet's own spelling of a value
+    const same = (value: string) => value.replace(/\s+/g, " ").replace(/\b0\./g, ".");
+    assert.equal(same(mine.boxShadow), same(theirs.boxShadow), "the same shadow as a bot's bubble");
+    assert.ok(mine.boxShadow.includes("1px"), "a raised card");
+  } finally {
+    css.remove();
+  }
+});
 
 test("'New since' goes where the first unseen message from someone else starts, and stays for the visit", async () => {
   useApp.setState({ roomSeen: { "room-1": at(40) } });

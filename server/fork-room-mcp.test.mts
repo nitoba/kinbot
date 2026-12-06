@@ -8,7 +8,7 @@ import { createRooms, type Room } from "./rooms.mts";
 import { createRoomDiscussions } from "./fork-room-discussions.mts";
 import { createRoomDiscussionFlow } from "./fork-room-routes.mts";
 import { answeringTurn, createRoomMcpTools, ROOM_TOOLS } from "./fork-room-mcp.mts";
-import { promptFor } from "./room-turn.mts";
+import { createRoomEngine, promptFor } from "./room-turn.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -288,4 +288,34 @@ test("the tools are listed under the names the Bots are told", async (t) => {
   );
   assert.equal(ROOM_TOOLS.length, 2);
   assert.match(tools.instructions ?? "", /room_discussion_open/);
+});
+
+test("a Bot can open a discussion as soon as its message is dispatched, before the room has seen its run", async (t) => {
+  const { call, rooms } = await setup(t);
+  const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  for (const slug of ["alpha", "beta"])
+    await rooms.setMember(channel.id, slug, { threadId: `thread-${slug}`, status: "ready" });
+  let answered!: (result: ReturnType<typeof call>) => void;
+  const answer = new Promise<Awaited<ReturnType<typeof call>>>((resolve) => (answered = resolve));
+  const engine = createRoomEngine({
+    rooms,
+    rpc: {
+      // T3 has not reported the run yet: the room learns of it only on a later poll.
+      async call() {
+        return { runs: [], turnItems: [] };
+      },
+      async dispatch(command: any) {
+        // The Bot reacts at once, before the engine's first poll.
+        if (command.type === "message.dispatch") answered(call("room_discussion_open", { title: "Server update" }));
+        return { ok: true };
+      },
+    },
+    bots: async () => new Map(bots.map((bot) => [bot.slug, bot])),
+    defaults: async () => ({}),
+    pollMs: 5,
+  });
+  t.after(() => engine.stop(channel.id));
+  await engine.send(channel.id, { text: "@Alpha update the server" });
+  const opened = await answer;
+  assert.equal(opened.error, false, opened.text);
 });

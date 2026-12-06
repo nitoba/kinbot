@@ -502,7 +502,7 @@ test("the turn records who is answering before the reply arrives", async () => {
   const rooms = createRooms({ file });
   const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1 });
   await engine.send(room.id, { text: "@Alpha hola" });
-  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs.length === 1, "the run to be recorded");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs[0]?.runId === "run-1", "the run to be recorded");
   const live = (await rooms.get(room.id))!.turns[0];
   assert.equal(live.status, "running");
   assert.deepEqual(live.runs, [{ slug: "alpha", runId: "run-1" }]);

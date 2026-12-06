@@ -334,6 +334,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           creationSource: "server",
           dispatchMode: { type: "queue_after_active" },
         });
+        await rooms.setTurnRun(roomId, turn.id, part); // fork: the member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
           // fork: the bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
           await withAccess(member.slug, member.threadId, async (mode) => {

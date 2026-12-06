@@ -503,7 +503,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
         const turn = room?.turns.find((candidate) => candidate.id === turnId);
         if (!turn) return;
         // Roundtables can dispatch the same member more than once.
-        const entry = turn.runs.find((candidate) => candidate.slug === part.slug && candidate.runId === part.runId);
+        const entry = turn.runs.find((candidate) => candidate.slug === part.slug && (candidate.runId === part.runId || (candidate.runId === null && candidate.status === undefined))); // fork: a run recorded at dispatch, before T3 named it, is the one T3 now names
         if (entry) Object.assign(entry, part);
         else turn.runs.push({ ...part });
         await save(state);

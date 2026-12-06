@@ -2,7 +2,7 @@
 // place, grouped by how often it runs, with its state at a glance, and the editor of the selected one beside it. On a
 // phone the list and the editor take turns. `lib/fork/routines.ts` is the data shape; this file draws it.
 import { ArrowLeft, Clock, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clsx } from "clsx";
 import type { RoutineIdea } from "../../lib/fork/routineDraft";
 import { setPaused } from "../../lib/fork/routineActions";
@@ -33,6 +33,8 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     const id = useApp.getState().routineFocus;
     return id ? { kind: "routine", id } : null;
   });
+  // Taken once: coming back through the browser's history opens the page as any other visit would.
+  useEffect(() => useApp.setState({ routineFocus: null }), []);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   // An open form with unsaved changes isn't closed without asking: `leaving` is what waits on the answer.
   const [dirty, setDirty] = useState(false);

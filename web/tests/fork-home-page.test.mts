@@ -385,8 +385,13 @@ test("the next-routine card opens the Routines page on that routine, and See all
   await render();
   assert.equal(stat("routine")!.tagName, "BUTTON");
   await click(stat("routine"));
-  assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", "sweep"]);
+  assert.equal(useApp.getState().page, "routines");
   assert.ok(host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the routine it names is open");
+  assert.equal(useApp.getState().routineFocus, null, "the page takes the routine once");
+  // Back to Home and forward through the browser's history: the page opens as it would from anywhere else.
+  await update({ page: "home" });
+  await update({ page: "routines" });
+  assert.ok(!host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the card's routine isn't reopened");
   await update({ page: "home" });
   const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
   await click(buttons(routines).find((el) => el.textContent === "See all"));

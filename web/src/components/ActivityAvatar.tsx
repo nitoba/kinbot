@@ -4,6 +4,7 @@ import { useApp, type ThreadData } from "../store";
 import { deriveActivity, holdStep, holdWake, type Hold, type LocalActivity } from "../lib/avatarActivity";
 import type { AvatarState } from "../lib/character";
 import { isLegacyDefinition } from "../lib/objectAvatars";
+import { useFaceBadge } from "../lib/fork/useFaceBadge"; // fork: status badge
 
 // ---------- this browser's own activity per thread (composer, uploads, voice) ----------
 const local = new Map<string, LocalActivity>();
@@ -53,9 +54,10 @@ export function useAvatarActivity(threadId: string | null | undefined, status: s
 }
 
 /** An Avatar that acts out what its thread is doing. Replaces passing a state by hand. */
-export function ActivityAvatar({ threadId, status, quietWaiting, ...props }: Omit<ComponentProps<typeof Avatar>, "state"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean }) {
+export function ActivityAvatar({ threadId, status, quietWaiting, badge, ...props }: Omit<ComponentProps<typeof Avatar>, "state" | "badge"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean; /** fork: wear the status badge. */ badge?: boolean }) {
   const object = useObjectDefinition(props, quietWaiting === true);
   const showsWaiting = object && !isLegacyDefinition(object);
   const state = useAvatarActivity(threadId, status, { quietWaiting: quietWaiting && !showsWaiting });
-  return <Avatar {...props} state={state} />;
+  const kind = useFaceBadge(threadId, status, badge === true); // fork: from the same activity, whatever this surface keeps calm
+  return <Avatar {...props} state={state} badge={badge ? kind : undefined} />;
 }

@@ -6,7 +6,8 @@ import { RemoteThread } from "./components/RemoteThread";
 import { ComputerOverlay } from "./components/Computer";
 import { ConnectApps } from "./components/ConnectApps";
 import { Details } from "./components/Details";
-import { DeleteBotDialog, RenameBotDialog } from "./components/NewBotDialog";
+import { RenameBotDialog } from "./components/NewBotDialog";
+import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
 import { SearchDialog } from "./components/SearchDialog";

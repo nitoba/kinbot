@@ -623,3 +623,21 @@
     }
   }
 }
+
+/* ---- Delete bot (delivery 8): the note, "Archive instead" and "Delete" in one footer; the note takes a row on a phone. ---- */
+.kin-delete-foot {
+  flex-wrap: wrap;
+}
+.kin-delete-note {
+  flex: 1 1 160px;
+  max-width: 200px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-delete-note {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .kin-delete-foot [data-pill] {
+    flex: 1;
+  }
+}

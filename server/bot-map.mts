@@ -6,7 +6,7 @@ import type { T3Client } from "./t3rpc.mts";
 import { botMessages, TALK_WINDOW_MS } from "./fork-bot-talk.mts"; // fork: when each message arrived, for the Bot map's ranges
 
 type MapBot = Pick<Bot, "slug" | "projectId" | "mainThreadId"> & { hidden?: boolean; adopted?: boolean };
-type MapThread = Pick<BotThread, "id" | "projectId" | "lineage">;
+type MapThread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: readonly string[] | null }; // fork: tags tell a Bot's chat
 type MapItem = { id?: string; messageId?: string; type?: string; senderThreadId?: unknown; startedAt?: unknown; updatedAt?: unknown };
 type ItemRow = (MapItem & { item?: MapItem | null }) | null;
 type Messages = Record<string, string>;
@@ -156,7 +156,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
         log("Bot Map could not read sender threads", error);
         return [];
       });
-      const byThread = new Map(shell.map(({ id, projectId, lineage }) => [id, { id, projectId, lineage }]));
+      const byThread = new Map(shell.map(({ id, projectId, lineage, tags }) => [id, { id, projectId, lineage, tags }])); // fork: tags
       const senderDetails = (receivers: State["receivers"]) => {
         const senders = { ...current.senders };
         for (const { messages } of Object.values(receivers)) {

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { botMessages } from "./fork-bot-talk.mts";
+import { botMessages, withRoomThreads } from "./fork-bot-talk.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
 
 const alpha = { slug: "alpha", projectId: "project-a", mainThreadId: "main-a" };
@@ -12,7 +12,7 @@ const beta = { slug: "beta", projectId: "project-b", mainThreadId: "main-b" };
 
 test("botMessages lists who sent what to whom, with the time, and leaves out what it can't prove", () => {
   const senders = {
-    "side-a": { id: "side-a", projectId: "project-a" },
+    "chat-a": { id: "chat-a", projectId: "project-a", tags: ["kinbot:chat"] },
     stranger: { id: "stranger", projectId: "project-x" },
   };
   const receivers = {
@@ -26,13 +26,29 @@ test("botMessages lists who sent what to whom, with the time, and leaves out wha
         m5: "2026-11-01T00:00:00Z",
       },
     },
-    "main-b": { messages: { m6: "side-a", m7: "main-a" }, times: { m6: "2026-12-05T09:00:00Z" } },
+    "main-b": { messages: { m6: "chat-a", m7: "main-a" }, times: { m6: "2026-12-05T09:00:00Z" } },
   };
   const since = Date.parse("2026-12-01T00:00:00Z");
   assert.deepEqual(botMessages([alpha, beta], senders, receivers, since), [
-    { id: "m6", from: "alpha", to: "beta", at: "2026-12-05T09:00:00.000Z", threadId: "side-a" },
+    { id: "m6", from: "alpha", to: "beta", at: "2026-12-05T09:00:00.000Z", threadId: "chat-a" },
     { id: "m1", from: "beta", to: "alpha", at: "2026-12-05T10:00:00.000Z", threadId: "main-b" },
   ]);
+});
+
+test("botMessages counts a message only from a thread Kinbot knows is the Bot's, never from any thread of its project", () => {
+  const at = "2026-12-05T10:00:00Z";
+  // A person's own T3 conversation in Alpha's project asked Beta something: that is not Alpha working with Beta.
+  const senders = {
+    mine: { id: "mine", projectId: "project-a" },
+    chat: { id: "chat", projectId: "project-a", tags: ["kinbot:chat"] },
+    room: { id: "room", projectId: "project-a" },
+    sub: { id: "sub", projectId: "project-a", lineage: { rootThreadId: "main-a", parentThreadId: "main-a" } },
+  };
+  const messages = { m1: "mine", m2: "main-a", m3: "chat", m4: "room", m5: "sub" };
+  const times = Object.fromEntries(Object.keys(messages).map((id) => [id, at]));
+  const bots = withRoomThreads([alpha, beta], [{ members: [{ slug: "alpha", threadId: "room" }], formerMembers: [] }]);
+  const from = botMessages(bots, senders, { "main-b": { messages, times } }).map((message) => message.id);
+  assert.deepEqual(from, ["m2", "m3", "m4", "m5"]);
 });
 
 test("botMessages skips a receiver saved without times", () => {

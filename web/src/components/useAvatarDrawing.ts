@@ -54,5 +54,5 @@ export function useAvatarDrawing(bot: Bot) {
     if (options.length) await discardAvatarDrawing(drawingsOf(useApp.getState().threads, bot)).catch((cause: unknown) => setError({ description: drawingDescription(options[0]), message: cause instanceof Error ? cause.message : "Couldn't discard the drawing" }));
   };
   const changeModel = () => { useApp.setState({ settingsPane: "models" }); openDialog("settings"); };
-  return { drawing, start, retry: () => void start(drawing?.description ?? ""), discard, model, changeModel };
+  return { drawing, start, retry: () => void start(drawing?.description ?? ""), discard, model, changeModel, botName: bot.name }; // fork: botName names the Draw view
 }

@@ -156,7 +156,9 @@ test("closing a dirty editor asks before throwing the draft away", async () => {
   assert.equal(dialog(), null);
 });
 
-test("the editor has a write/preview view switch", async () => {
+// fork: the editor's view switch reads Read | Edit in Kinbot's "What <bot> knows" dialog (delivery 8); it is still the
+// same two views (`data-view` "preview" / "write"), the writing one first.
+test("the editor has a read/edit view switch", async () => {
   await act(async () => root.render(h(InstructionsTab, { bot })));
   await settle();
   await click(button("Edit"));
@@ -164,10 +166,10 @@ test("the editor has a write/preview view switch", async () => {
   assert.ok(modal);
   const shell = modal.querySelector(".instructions-editor-shell") as HTMLElement;
   assert.equal(shell.dataset.view, "write");
-  await click(button("Preview", modal));
+  await click(button("Read", modal));
   assert.equal(shell.dataset.view, "preview");
   assert.match(modal.textContent ?? "", /Review code changes/u);
-  await click(button("Write", modal));
+  await click(button("Edit", modal));
   assert.equal(shell.dataset.view, "write");
 });
 

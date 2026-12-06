@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, RefreshCw } from "lucide-react";
 import { Pill, Spinner } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
-import { InstructionsEditor } from "./InstructionsEditor";
+import { KnowledgeDialog } from "./fork/Knowledge"; // fork: the editor is Kinbot's "What <bot> knows" dialog (delivery 8)
 import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
 import { INSTRUCTIONS_EXAMPLE, instructionsApi, type InstructionFile } from "../lib/instructions";
@@ -199,7 +199,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         </p>
       </div>
 
-      {editing && <InstructionsEditor
+      {editing && <KnowledgeDialog
         bot={bot}
         file={file}
         draft={draft}

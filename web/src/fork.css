@@ -809,3 +809,1061 @@
     border-radius: 7px;
   }
 }
+
+/* ---- Dialog parts shared by the redesigned modals (delivery 8): the sentence under a title, a search field, chips. ---- */
+/* The sentence under the title: the head's own padding ends above it, so it pulls up and takes the same side padding. */
+.kin-modal-note {
+  margin: -4px 0 0;
+  padding: 0 20px 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+/* A search field: 38px, an icon inside its left edge. The input keeps its own class (tests and callers find it). */
+.kin-modal-search {
+  display: block;
+  position: relative;
+  flex: none;
+  margin: 0 20px 10px;
+}
+.kin-modal-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  translate: 0 -50%;
+  color: var(--text-placeholder);
+  pointer-events: none;
+}
+.kin-modal-search > input {
+  width: 100%;
+  height: 38px;
+  padding-inline: 36px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13.5px;
+  outline: none;
+}
+.kin-modal-search > input::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-modal-search > input:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 35%, transparent);
+}
+/* Chips: a row of 28px pills that scrolls sideways instead of wrapping; the chosen one is filled. */
+.kin-chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 0 20px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kin-chips::-webkit-scrollbar {
+  display: none;
+}
+.kin-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kin-chip:hover {
+  background: var(--bg-hover);
+}
+.kin-chip[aria-selected="true"],
+.kin-chip[aria-pressed="true"] {
+  background: var(--fill-2);
+  box-shadow: none;
+  color: var(--fg);
+}
+.kin-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* A segmented control: a track one step below the dialog, the chosen segment a step above it. */
+.kin-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--fill-1);
+}
+.kin-seg-item {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.kin-seg-item:hover {
+  color: var(--fg);
+}
+.kin-seg-item[aria-checked="true"],
+.kin-seg-item[aria-pressed="true"] {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-seg-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .kin-seg-item {
+    height: 34px;
+  }
+  .kin-chip {
+    height: 36px;
+    border-radius: 18px;
+  }
+}
+
+/* ---- Model picker (delivery 8): rows with the provider's mark, a footer for the model's options. ---- */
+.kin-model-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(340px, 48dvh);
+  padding: 0 10px 10px;
+  overflow-y: auto;
+}
+.kin-model-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: 8px;
+}
+.kin-model-sheet .kin-model-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-model-sheet .kin-model-row:hover {
+  background: var(--bg-hover);
+}
+.kin-model-sheet .kin-model-row[aria-checked="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+.kin-model-row:focus-visible,
+.kin-model-star:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-model-chip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-model-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-model-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.kin-model-line > .model-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-model-provider,
+.kin-model-meta {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-model-provider {
+  flex: none;
+}
+.kin-model-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-model-meta .model-subprovider {
+  color: inherit;
+  font-size: inherit;
+}
+.kin-model-check {
+  flex: none;
+  color: var(--bot-text);
+}
+.kin-model-star {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-placeholder);
+  opacity: 0;
+}
+.kin-model-item:hover .kin-model-star,
+.kin-model-star:focus-visible,
+.kin-model-star.is-favorite {
+  opacity: 1;
+}
+.kin-model-star:hover {
+  color: var(--fg);
+}
+.kin-model-star.is-favorite {
+  color: var(--warn);
+}
+@media (hover: none) {
+  .kin-model-star {
+    opacity: 1;
+  }
+}
+.kin-model-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  text-align: center;
+}
+.kin-model-options {
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+.kin-model-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-model-option-label {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-model-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 20px 18px;
+}
+
+/* ---- Skills (delivery 8): a row per skill, its command one click away. ---- */
+.kin-skills .kin-modal-search > input {
+  height: 36px;
+  font-size: 13px;
+}
+.kin-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(420px, 52dvh);
+  padding: 0 10px 10px;
+  overflow-y: auto;
+}
+.kin-skill-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.kin-skill-row:hover {
+  background: var(--bg-hover);
+}
+.kin-skill-row.is-off {
+  opacity: 0.5;
+}
+.kin-skill-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-skill-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-skill-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.kin-skill-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-skill-provider,
+.kin-skill-desc {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-provider {
+  flex: none;
+}
+.kin-skill-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.kin-skill-copy {
+  flex: none;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-skill-copy:hover {
+  background: var(--bg-hover);
+}
+.kin-skill-copy:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-skill-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.kin-skill-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+.kin-skill-empty {
+  padding: 28px 10px;
+  color: var(--text-subtle);
+  font-size: 13px;
+  text-align: center;
+}
+.kin-skill-foot-note {
+  flex: 1;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .kin-skill-copy {
+    height: 36px;
+  }
+}
+
+/* ---- What <bot> knows (delivery 8): instructions and memory in one dialog, a file list beside the editor. ---- */
+.kin-know.instructions-editor {
+  height: auto;
+}
+.kin-know-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kin-know-pane[hidden] {
+  display: none;
+}
+.kin-know-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kin-know-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 10px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kin-know-tab:hover {
+  color: var(--fg);
+}
+.kin-know-tab[aria-selected="true"] {
+  border-bottom-color: var(--fg);
+  color: var(--fg);
+}
+.kin-know-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-know-count {
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.kin-know-body {
+  display: flex;
+  height: min(400px, calc(100dvh - 300px));
+  min-height: 220px;
+}
+.kin-know-files {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 240px;
+  padding: 10px;
+  overflow-y: auto;
+}
+.kin-know-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-know-file[aria-current="true"] {
+  background: var(--fill-2);
+}
+.kin-know-file-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-know-file-note {
+  flex: none;
+  color: var(--text-placeholder);
+  font-size: 11.5px;
+}
+.kin-know-file-note.is-unsaved {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.kin-know-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.kin-know-eh {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+}
+.kin-know-path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-know-eh .kin-seg {
+  flex: none;
+  padding: 2px;
+  border-radius: 7px;
+}
+.kin-know-eh .kin-seg-item {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+.kin-know-textarea {
+  padding: 14px 18px;
+}
+.kin-know-read {
+  padding: 14px 18px;
+}
+.kin-know-hint {
+  padding: 0 18px 10px;
+}
+.kin-know-notice {
+  flex: none;
+  margin: 0 20px 10px;
+}
+.kin-know-foot > .kin-know-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-know-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-know-files {
+    display: none;
+  }
+  .kin-know-body {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+  .kin-know-tabs {
+    padding-inline: 14px;
+  }
+  .kin-know .kin-modal-note {
+    padding-inline: 18px;
+  }
+  .kin-know-notice {
+    margin-inline: 18px;
+  }
+  .kin-know-foot.kin-modal-foot {
+    padding: 10px 18px max(12px, env(safe-area-inset-bottom));
+  }
+  .kin-know-foot > .kin-know-note {
+    font-size: 11.5px;
+  }
+}
+
+/* ---- Connect apps (delivery 8): a desktop dialog with the apps as cards; a phone keeps its page. ---- */
+/* On a phone the bar's wrapper vanishes (search stays at the bottom, chips on top) and the desktop-only parts are off. */
+.kin-apps-bar {
+  display: contents;
+}
+.kin-apps-note,
+.kin-apps-foot,
+.kin-apps-to {
+  display: none;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .connect-apps-sheet {
+    width: min(760px, 96vw);
+    height: min(720px, 90vh);
+  }
+  .kin-apps-to {
+    display: inline;
+  }
+  .kin-apps-note {
+    display: block;
+  }
+  .kin-apps-foot {
+    display: flex;
+  }
+  .kin-apps-foot > span {
+    flex: 1;
+    color: var(--text-subtle);
+    font-size: 12px;
+  }
+  .kin-modal > .bot-modal-header .connected-count {
+    height: 30px;
+    padding-inline: 12px;
+    border-radius: 15px;
+    font-size: 12.5px;
+  }
+  .kin-apps-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 20px 12px;
+  }
+  .kin-apps-bar > .apps-search {
+    position: static;
+    flex: none;
+    width: 260px;
+    height: 36px;
+    padding-inline: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .kin-apps-bar > .apps-search input {
+    font-size: 13px;
+  }
+  .kin-apps-bar > .apps-filters {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .kin-apps-bar > .apps-filters button {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 15px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .kin-apps-bar > .apps-filters button[aria-selected="true"] {
+    background: var(--fill-2);
+    box-shadow: none;
+    color: var(--fg);
+  }
+  .connect-apps-sheet .apps-catalog {
+    padding: 0 20px 16px;
+  }
+  .connect-apps-sheet .apps-section {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .connect-apps-sheet .apps-section > :not(.apps-row) {
+    grid-column: 1 / -1;
+  }
+  .connect-apps-sheet .apps-section-title {
+    padding: 4px 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--bg-chat);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] {
+    box-shadow: inset 0 0 0 1px var(--bot-ring);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .connect-apps-sheet .apps-row-main {
+    flex: none;
+    gap: 10px;
+    padding: 0;
+  }
+  .connect-apps-sheet .apps-row-main > span:first-child {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .connect-apps-sheet .apps-row-copy > span {
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .connect-apps-sheet .apps-row-copy small {
+    -webkit-line-clamp: 1;
+    margin-top: 1px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] small {
+    color: var(--success-text);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] small {
+    color: var(--danger-text);
+  }
+  .connect-apps-sheet .apps-row > button:last-child {
+    align-self: flex-start;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .connect-apps-sheet .apps-row > button:last-child:hover {
+    background: var(--bg-hover);
+  }
+  .connect-apps-sheet .apps-row[data-tone="idle"] > button:last-child {
+    background: var(--bot);
+    box-shadow: none;
+    color: var(--on-bot);
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] > button:last-child {
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .connect-apps-sheet .apps-row > button:disabled {
+    opacity: 0.5;
+    color: inherit;
+  }
+}
+
+/* ---- Make a bot from a project (delivery 8): the projects, the main conversation, then the face. ---- */
+.kin-adopt-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(300px, 38dvh);
+  padding: 0 12px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-project {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-adopt-project:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-project[aria-checked="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+.kin-adopt-project:focus-visible,
+.kin-adopt-choice:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-adopt-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-adopt-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-adopt-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-tag {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.kin-adopt-path {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-count {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-adopt-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 20px 32px;
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  text-align: center;
+}
+.kin-adopt-main {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 20px 16px;
+}
+.kin-adopt-label {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-adopt-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-adopt-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+.kin-adopt-choice:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-choice[aria-checked="true"],
+.kin-adopt-other[data-picked] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot);
+}
+.kin-adopt-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+[aria-checked="true"] > .kin-adopt-radio {
+  box-shadow: inset 0 0 0 4px var(--bot);
+}
+.kin-adopt-other {
+  padding-left: 36px;
+}
+.kin-adopt-choice-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-adopt-choice-detail {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-other select {
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+  font-size: 13px;
+}
+.kin-adopt-face {
+  display: flex;
+  gap: 24px;
+  padding: 4px 20px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-keeps {
+  padding: 0 20px 16px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-adopt-face {
+    flex-direction: column;
+  }
+  .kin-adopt-list {
+    max-height: 34dvh;
+  }
+}
+
+/* ---- Avatar editor · Draw (delivery 8): a prompt, the options as cards, the model and Use this face. ---- */
+.kin-draw-prompt {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+.kin-draw-prompt > input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13.5px;
+  outline: none;
+}
+.kin-draw-prompt > input::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-draw-prompt > input:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.kin-draw-go,
+.kin-draw-use {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-draw-use {
+  height: 36px;
+}
+.kin-draw-go:hover:enabled,
+.kin-draw-use:hover:enabled {
+  opacity: 0.9;
+}
+.kin-draw-go:disabled,
+.kin-draw-use:disabled {
+  opacity: 0.5;
+}
+.kin-draw-error {
+  margin: -4px 20px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+.kin-draw-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+.kin-draw-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 150px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-muted);
+}
+button.kin-draw-card:hover {
+  background: var(--fill-2);
+}
+.kin-draw-card[aria-pressed="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 2px var(--bot);
+}
+.kin-draw-card[data-failed] {
+  color: var(--danger-text);
+}
+.kin-draw-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-draw-note {
+  font-size: 12px;
+}
+.kin-draw-foot .avatar-draw-model {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-draw-foot .avatar-draw-model button {
+  color: var(--fg-muted);
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-draw-prompt {
+    flex-wrap: wrap;
+  }
+  .kin-draw-prompt > input {
+    flex-basis: 100%;
+    height: 48px;
+    font-size: 16px;
+  }
+  .kin-draw-go {
+    flex: 1;
+    height: 48px;
+  }
+  .kin-draw-card {
+    height: 124px;
+  }
+  .kin-draw-foot {
+    flex-wrap: wrap;
+  }
+  .kin-draw-foot .avatar-draw-model {
+    flex-basis: 100%;
+  }
+}

@@ -362,7 +362,8 @@ test('a late initial status cannot replace newer resolved app account state', as
   await render(h(ConnectApps, { initialUrl: 'https://app.executor.sh/org/roka/apps/app_sample' }));
   await settle(() => pending.resolve(Response.json({ configured: true, hasToken: true, backend: 'cloud', backupAvailable: true, connections: [old] })));
   assert.equal(document.querySelector<HTMLInputElement>('input[type=checkbox]').checked, true); await click(labeled('Back'));
-  assert.match(document.body.textContent, /Connected/); assert.doesNotMatch(document.body.textContent, /Needs sign-in/);
+  // fork: a connected app's card reads Manage and says who it is signed in as (Connect apps, delivery 8), instead of "Connected".
+  assert.ok(document.querySelector('.apps-row[data-tone="connected"]')); assert.match(document.body.textContent, /Manage/); assert.doesNotMatch(document.body.textContent, /Needs sign-in/);
 });
 
 test('blocked popup leaves an explicit direct Continue action', async () => {

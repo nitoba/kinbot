@@ -23,6 +23,7 @@ export const FORK_PATHS = [
   "web/src/fork.css",
   "web/src/fork-theme.css",
   "web/tests/fork-*.test.mts",
+  "web/tests/fork-harness.mts",
   "server/fork-*.mts",
 ];
 

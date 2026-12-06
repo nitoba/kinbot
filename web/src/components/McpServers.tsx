@@ -7,6 +7,7 @@ import { Modal, Pill, Spinner, Switch } from "./ui";
 import { loadMachines, toast, useApp } from "../store";
 import type { Bot, TurnItem } from "../lib/types";
 import { asInput, markSignedIn, mcpApi, onMcpChange, serverSummary, signedInSince, signInNotices, withoutSecrets, type McpEffective, type McpList, type McpServer, type McpServerInput, type McpSignInNotice, type McpValueInput } from "../lib/mcp";
+import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
@@ -335,7 +336,7 @@ function VariableRow({ variable: v, label, onChange, onRemove }: { variable: Var
     <div className="flex items-center gap-2">
       <input value={v.name} disabled={v.stored} onChange={(e) => onChange({ name: e.target.value, ...(CREDENTIAL.test(e.target.value) && !v.value ? { secret: true } : {}) })}
         aria-label={`${label} name`} placeholder="Name" autoCapitalize="off" spellCheck={false} className="settings-input min-w-0 flex-1 font-mono text-[13px]" />
-      <label className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" checked={v.secret} disabled={v.stored} onChange={(e) => onChange({ secret: e.target.checked })} />Secret</label>
+      <label className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted"><Checkbox checked={v.secret} disabled={v.stored} onChange={(e) => onChange({ secret: e.target.checked })} />Secret</label>
       <button type="button" onClick={onRemove} aria-label={`Remove ${v.name || label.toLowerCase()}`} className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"><Trash2 size={14} /></button>
     </div>
     {v.secret ? <SecretInput variable={v} label={`${v.name || label} value`} onChange={onChange} />

@@ -328,6 +328,19 @@ const click = async (el: Element | null | undefined) => {
     await flush();
   });
 };
+/** Choose an option of the app's list: open the trigger, then press the option. */
+const choose = async (trigger: Element | null | undefined, value: string) => {
+  await click(trigger);
+  await click(document.querySelector(`[role="option"][data-value="${value}"]`));
+};
+/** What the open list offers, then closed again. */
+const offered = async (trigger: Element | null | undefined) => {
+  await click(trigger);
+  const labels = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+  const values = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.dataset.value);
+  await click(trigger);
+  return { labels, values };
+};
 const type = async (el: Element | null, value: string, event = "input") => {
   assert.ok(el, "the field exists");
   await act(async () => {
@@ -445,7 +458,7 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
     days.map((el) => el.getAttribute("aria-pressed")),
     ["true", "true", "true", "true", "true", "false", "false"],
   );
-  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "07:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
   assert.match(
     editor().textContent,
@@ -487,11 +500,15 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
     /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/,
   );
   await pick("brief");
-  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "07:30");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "07:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
   assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
   await pick("trip");
-  assert.equal(editor().querySelector<HTMLInputElement>('input[type="datetime-local"]').value, "2026-12-07T08:30");
+  assert.equal(
+    editor().querySelector('[role="group"][aria-label="Date and time"]').getAttribute("data-value"),
+    "2026-12-07T08:30",
+  );
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "08:30");
   assert.match(editor().textContent, /Runs Mon Dec 7 at 8:30 AM/);
   // A zone whose clock reads the same as the person's isn't named.
   await act(async () => onItem({ tasks, timeZone: "UTC" }));
@@ -539,7 +556,7 @@ test("Save sends what the form says to T3, keeps the rest as stored, and says wh
   await type(editor().querySelector("input:not([type])"), "Morning brief");
   await click(editor().querySelector('[aria-label="Fri"]'));
   assert.equal(editor().querySelector('[aria-label="Fri"]').getAttribute("aria-pressed"), "false");
-  await type(editor().querySelector('input[type="time"]'), "08:00", "input");
+  await type(editor().querySelector('input[aria-label="Time"]'), "08:00", "input");
   await click(byText("Save routine", editor()));
   const [upsert] = calledWith("scheduledTasks.upsert");
   assert.ok(upsert, "T3 was asked to save");
@@ -700,14 +717,10 @@ test("a routine deleted elsewhere with its bot too can still be saved as new, on
   });
   await deleteElsewhere("brief");
   assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
-  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  const which = editor().querySelector<HTMLButtonElement>('button[role="combobox"][id$="-bot"]');
   assert.ok(which, "the bot can be chosen again");
-  assert.ok(![...which!.options].some((option) => option.value === "atlas"), "only bots that are still here");
-  await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
-    set.call(which, "dev");
-    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  assert.ok(!(await offered(which)).values.includes("atlas"), "only bots that are still here");
+  await choose(which, "dev");
   await click(byText("Save as new", goneNotice()));
   const [upsert] = calledWith("scheduledTasks.upsert");
   assert.ok(upsert, "T3 was asked to create it");
@@ -720,14 +733,10 @@ test("a routine deleted elsewhere can be saved as new on another bot that is pic
   await pick("brief");
   await type(editor().querySelector("input:not([type])"), "Morning brief");
   await deleteElsewhere("brief");
-  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]');
+  const which = editor().querySelector<HTMLButtonElement>('button[role="combobox"][id$="-bot"]');
   assert.ok(which);
-  assert.equal(which!.value, "atlas", "its own bot, still here, is the one chosen");
-  await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
-    set.call(which, "dev");
-    which!.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  assert.equal(which!.getAttribute("data-value"), "atlas", "its own bot, still here, is the one chosen");
+  await choose(which, "dev");
   await click(byText("Save as new", goneNotice()));
   const sent = JSON.stringify(calledWith("scheduledTasks.upsert")[0]?.payload);
   assert.ok(sent.includes("p-dev") && !sent.includes("p-atlas"), sent);
@@ -739,12 +748,8 @@ test("a deleted routine saved as new shows where and on which model the new one 
   await pick("backups");
   await type(editor().querySelector("input:not([type])"), "Check the disk");
   await deleteElsewhere("backups");
-  const which = editor().querySelector<HTMLSelectElement>('select[id$="-bot"]')!;
-  await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!;
-    set.call(which, "pesquisa");
-    which.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  const which = editor().querySelector<HTMLButtonElement>('button[role="combobox"][id$="-bot"]')!;
+  await choose(which, "pesquisa");
   assert.match(editor().textContent, /Pesquisa's chat/);
   assert.doesNotMatch(editor().textContent, /A new conversation each run/);
   assert.match(editor().textContent, /Follows Pesquisa's chat/, "the model is the chat's, not the old routine's");
@@ -867,7 +872,7 @@ test("a paused routine says so in the editor and can be resumed from there", asy
   // A webhook has its private URL to copy, and no time to set.
   assert.ok(byText("Copy URL", editor()));
   assert.match(editor().textContent, /Secret set/);
-  assert.equal(editor().querySelector('input[type="time"]'), null);
+  assert.ok(!editor().querySelector('input[aria-label="Time"]'));
 });
 
 test("a routine that waits for an approval says so, and sends you to Needs you", async () => {
@@ -920,7 +925,7 @@ test("with no routines the page invites you to start one, with ideas that open a
   assert.match(editor().getAttribute("aria-label"), /New routine/);
   assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Daily brief");
   assert.match(editor().querySelector("textarea").value, /Read my calendar and unread email/);
-  assert.equal(editor().querySelector<HTMLInputElement>('input[type="time"]').value, "08:00");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "08:00");
   await click(byText("Create routine", editor()));
   const [upsert] = calledWith("scheduledTasks.upsert");
   assert.equal(upsert.payload.id, undefined, "a new routine has no id until T3 makes one");
@@ -935,15 +940,9 @@ test("a new routine asks which bot, and a blank one can't be created", async () 
   await render();
   await click(byText("New routine", host.querySelector("header")));
   assert.match(editor().getAttribute("aria-label"), /New routine/);
-  const which = editor().querySelector("select");
-  assert.deepEqual([...which.options].map((option) => option.textContent).toSorted(), [
-    "Atlas",
-    "Dev",
-    "Finanças",
-    "Pesquisa",
-    "Saúde",
-  ]);
-  await type(which, "dev", "change");
+  const which = editor().querySelector('button[role="combobox"]');
+  assert.deepEqual((await offered(which)).labels.toSorted(), ["Atlas", "Dev", "Finanças", "Pesquisa", "Saúde"]);
+  await choose(which, "dev");
   await click(byText("Create routine", editor()));
   assert.match(editor().textContent, /Give it a name/);
   assert.match(editor().textContent, /Say what it should do/);
@@ -1062,13 +1061,11 @@ test("the model is the chat's where the routine shares it, and its own where it 
   await render();
   await pick("brief");
   assert.match(editor().textContent, /Follows Atlas's chat/);
-  assert.equal(editor().querySelector('[aria-haspopup="dialog"]'), null, "nothing to pick: it is the chat's");
+  // The model picker's trigger: the clock and the date fields open dialogs of their own now, so the class names the picker.
+  assert.ok(!editor().querySelector(".model-trigger"), "nothing to pick: it is the chat's");
   await pick("sweep");
   assert.match(editor().textContent, /Changes the model of its own conversation/);
-  assert.ok(
-    editor().querySelector('[aria-haspopup="dialog"]'),
-    "a conversation of its own can have a model of its own",
-  );
+  assert.ok(editor().querySelector(".model-trigger"), "a conversation of its own can have a model of its own");
 });
 
 test("the page has its own route: saved in history, in the address and restored from either", () => {
@@ -1150,12 +1147,12 @@ test("Daily shows the weekday chips, all on; turning a day off makes it weekly a
 test("the time field has its clock, the footer has an icon-only trash and Save with a check, and there is no Access field", async () => {
   await render();
   await pick("brief");
-  const time = editor().querySelector('input[type="time"]');
+  const time = editor().querySelector('input[aria-label="Time"]');
   assert.ok(time.parentElement.querySelector("svg.lucide-clock"), "the clock icon sits in the field");
   const trash = editor().querySelector('footer button[aria-label="Delete routine"]');
   assert.ok(trash && trash.textContent.trim() === "", "the trash is icon-only and named");
   assert.ok(trash.querySelector("svg.lucide-trash-2"));
-  await click(editor().querySelector('input[type="time"]'));
+  await click(editor().querySelector('input[aria-label="Time"]'));
   const save = byText("Save routine", editor());
   assert.ok(save.querySelector("svg.lucide-check"), "Save carries the check");
   assert.ok(!/Access/.test(editor().textContent), "routines have no access setting of their own: the bot's governs");

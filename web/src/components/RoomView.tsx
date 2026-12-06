@@ -230,7 +230,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               <h2 className="text-[16px] font-medium">Couldn't load this room</h2>
               <p className="mt-1 text-[13.5px] text-muted">Try again in a moment.</p>
               <button type="button" onClick={() => void loadRoom(roomId)} className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg">Try again</button>
-              <details className="mt-3 w-full text-left">
+              <details className="kin-disclosure mt-3 w-full text-left">
                 <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">Technical details</summary>
                 <pre className="mt-1 max-h-40 overflow-auto rounded bg-card p-2 font-mono text-[11px] text-muted">{error}</pre>
               </details>

@@ -27,6 +27,7 @@ import {
   SwitchSetting,
 } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
+import { Select } from "./Select";
 
 const NO_SECTION = "";
 
@@ -68,23 +69,19 @@ function BotLine({ bot, sections }: { bot: Bot; sections: readonly string[] }) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {field.state.kind !== "error" && <FieldStatus field={field} />}
-        <select
+        <Select
           aria-label={`${bot.name}'s section`}
           value={shown}
           className="settings-select"
-          onChange={(event) => {
-            const next = event.target.value;
+          onChange={(next) => {
             setPicked(next);
             void field.run(() => moveBot(bot.slug, next || null)).then((ok) => ok && setPicked(null));
           }}
-        >
-          <option value={NO_SECTION}>No section</option>
-          {sections.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: NO_SECTION, label: "No section" },
+            ...sections.map((name) => ({ value: name, label: name })),
+          ]}
+        />
         {bot.adopted && (
           <Pill variant="soft" onClick={() => openDialog({ kind: "delete-bot", slug: bot.slug })}>
             Turn back into a plain project

@@ -41,6 +41,7 @@ import { DEFAULT_PALETTE, isDarkMode } from "./lib/themes";
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
 import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
+import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, not the browser's
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -352,7 +353,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
         {matches.map((bot) => <label key={bot.slug} className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left focus-within:border-line-strong ${choice === bot.slug ? "border-line-strong bg-active" : "border-transparent hover:bg-hover"}`}>
           <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{bot.name}</span>{bot.hidden && <span className="text-[12px] text-muted">Hidden · will be shown in sidebar</span>}</span>
-          <input type="radio" name="primary-bot" value={bot.slug} checked={choice === bot.slug} disabled={busy} onChange={() => setChoice(bot.slug)} className="size-4 shrink-0 accent-[var(--fg)]" />
+          <Radio name="primary-bot" value={bot.slug} checked={choice === bot.slug} disabled={busy} onChange={() => setChoice(bot.slug)} />
         </label>)}
         {!matches.length && <p role="status" className="py-3 text-[13.5px] text-muted">No Bots match your search.</p>}
       </div> : <p className="text-[13.5px] text-muted">Create another Bot to choose a different main Bot.</p>}

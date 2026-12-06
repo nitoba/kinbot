@@ -82,7 +82,8 @@ const input = async (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(prototype, "value").set.call(el, value);
   el.dispatchEvent(new window.Event("input", { bubbles: true })); el.dispatchEvent(new window.Event("change", { bubbles: true }));
 });
-const select = async (label, value) => act(async () => { const el = labeled<HTMLSelectElement>(label); el.value = value; el.dispatchEvent(new window.Event("change", { bubbles: true })); });
+// The app's list (components/fork/Select): press the trigger, then the option, which is in <body>.
+const select = async (label, value) => { await click(labeled(label)); await click(document.querySelector(`[role="option"][data-value="${value}"]`)); };
 
 for (const [label, pane] of [["General", "general"], ["Computer", "computer"], ["Permissions", "permissions"], ["Notifications", "notifications"], ["Vault", "vault"], ["Updates", "updates"]]) test(`${label} opens its category and Back returns to overview`, async () => {
   await render(); await click(button(label, document.querySelector("nav")));
@@ -138,7 +139,7 @@ test("General saves theme, accent, timezone and trimmed name through real PUTs",
   const name = labeled<HTMLInputElement>("Your name"); await act(async () => name.focus()); await input(name, "  New person  "); await act(async () => name.blur());
   assert.equal(settings.theme, "dark"); assert.equal(settings.accent, "black"); assert.equal(settings.timezone, "UTC"); assert.equal(settings.userName, "New person");
   await act(async () => root.unmount()); root = createRoot(host); useApp.setState({ settings }); await render();
-  assert.equal(labeled<HTMLInputElement>("Your name").value, "New person"); assert.equal(useApp.getState().settings.theme, "dark"); assert.equal(labeled<HTMLSelectElement>("Timezone").value, "UTC");
+  assert.equal(labeled<HTMLInputElement>("Your name").value, "New person"); assert.equal(useApp.getState().settings.theme, "dark"); assert.equal(labeled("Timezone").getAttribute("data-value"), "UTC");
   assert.equal(requests.filter((r) => r.method === "PUT").length, 4);
 });
 
@@ -985,13 +986,15 @@ test("New Bot saves chosen and new sections, and the sidebar menu toggles Bot Cr
     await render(h(NewBotDialog, { key: name }));
     await input(labeled("Name your Bot"), name);
     await click(document.querySelector(".new-bot-more-toggle"));
-    const picker = labeled<HTMLSelectElement>("Section");
+    const picker = labeled("Section");
     assert.ok(picker);
-    assert.equal(picker.selectedOptions[0].textContent, "Unassigned");
-    assert.equal(picker.options[1].textContent, "Work");
-    const option = Array.from(picker.options).find((option) => option.textContent?.startsWith(choice));
+    assert.equal(picker.textContent, "Unassigned");
+    await click(picker);
+    const offered = [...document.querySelectorAll('[role="option"]')];
+    assert.equal(offered[1].textContent, "Work");
+    const option = offered.find((option) => option.textContent?.startsWith(choice));
     assert.ok(option, choice);
-    await select("Section", option.value);
+    await click(option);
     if (newName) await input(labeled("Section name"), newName);
     await click(button("Create"));
   }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FolderGit2, Pencil } from "lucide-react";
+import { ChevronRight, FolderGit2, Pencil } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { AvatarEditorDialog, AvatarPicker, type AvatarDraft } from "./AvatarEditor";
 import { Modal, Pill, Spinner } from "./ui";
@@ -11,6 +11,8 @@ import { useAvatarDrawing } from "./useAvatarDrawing";
 import { composeBotInstructions, BOT_INSTRUCTIONS_MAX } from "../lib/botInstructions";
 import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTemplates";
 import { availableSections } from "../lib/sections";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
+import { FileButton } from "./fork/FileButton"; // fork: the app's file button, not the browser's file field
 
 export { AvatarPicker } from "./AvatarEditor";
 
@@ -110,12 +112,9 @@ export function NewBotDialog() {
           </button>
           {more && <div id="new-bot-more-panel" className="new-bot-more-panel space-y-3 px-1 pt-2 pb-1">
             <span className="relative block w-full">
-              <select aria-label="Section" value={sectionChoice} disabled={busy} onChange={(e) => setSectionChoice(e.target.value)} className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px] outline-none focus:border-line-strong">
-                <option value="">Unassigned</option>
-                {sections?.map((section) => <option key={section} value={SECTION_PREFIX + section}>{section}</option>)}
-                <option value="new">New section…</option>
-              </select>
-              <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
+              {/* fork: the app's list, not the browser's <select> */}
+              <ListSelect aria-label="Section" centered value={sectionChoice} disabled={busy} onChange={setSectionChoice} className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px]"
+                options={[{ value: "", label: "Unassigned" }, ...(sections ?? []).map((section) => ({ value: SECTION_PREFIX + section, label: section })), { value: "new", label: "New section…" }]} />
             </span>
             {newSection && <input
               aria-label="Section name"
@@ -132,10 +131,8 @@ export function NewBotDialog() {
                   {tpl.name}
                 </button>
               ))}
-              <label className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">
-                Import…
-                <input type="file" aria-label="Import a Bot file" accept=".json,.threebot.json" className="hidden" onChange={(e) => { void importBundle(e.target.files?.[0]); e.target.value = ""; }} />
-              </label>
+              {/* fork: a button that opens the picker, reachable with the keyboard */}
+              <FileButton inputLabel="Import a Bot file" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
             </div>
             <label className="block text-[12.5px] text-muted">What should it do?
               <textarea value={does} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoes(e.target.value)} rows={2} placeholder="Review code changes and tell me what blocks a merge." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />

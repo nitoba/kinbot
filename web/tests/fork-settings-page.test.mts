@@ -236,12 +236,11 @@ const type = async (el: HTMLElement, value: string) =>
 const blur = async (el: HTMLElement) => act(async () => el.blur());
 const press = async (el: HTMLElement, key: string) =>
   act(async () => void el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
-const choose = async (label: string, value: string) =>
-  act(async () => {
-    const el = labeled<HTMLSelectElement>(label)!;
-    el.value = value;
-    el.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+// The app's list (components/fork/Select): press the trigger, then the option, which is in <body>.
+const choose = async (label: string, value: string) => {
+  await click(labeled(label));
+  await click($(`[role="option"][data-value="${value}"]`));
+};
 const puts = () => requests.filter((req) => req.url === "/api/settings" && req.method === "PUT");
 const searchSummary = () => $("[role=status][aria-live=polite][data-search-summary]");
 const cloudWrites = () => requests.filter((req) => req.url === "/api/voice/cloud" && req.method !== "GET");
@@ -622,7 +621,7 @@ test("a switch and a select save on change and show their own state", async () =
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { autoReview: false });
   assert.equal(status("permissions.default"), "✓ Saved");
-  assert.equal(labeled<HTMLSelectElement>("Approvals")!.value, "full");
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
 });
 
 test("the isolation switch turns the sandbox on through the gateway and says when the gateway can't", async () => {
@@ -720,7 +719,7 @@ test("a failed select keeps the choice with Try again, and Try again saves it", 
   await choose("Approvals", "full");
   await settle();
   assert.equal(status("permissions.default"), "Couldn't save · Gateway is restarting Try again");
-  assert.equal(labeled<HTMLSelectElement>("Approvals")!.value, "full");
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
   handle = defaultHandler;
   await click(button("Try again", row("permissions.default")));
   await settle();

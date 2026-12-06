@@ -22,7 +22,7 @@ export const QueuedWork = memo(function QueuedWork({ state }: { state: WorkState
     {queue.map(({ run, message }) => {
       const sender = queuedSender(message, names);
       return <div key={run.id} data-queued-run={run.id} className="mt-2">
-        {sender ? <details>
+        {sender ? <details className="kin-disclosure">
           <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5">
             {sender.kind === "routine" ? <Clock size={13} aria-hidden="true" /> : <Send size={13} aria-hidden="true" />}
             <span className="truncate">{sender.kind === "routine" ? "Routine" : "From"} · {sender.label}</span>

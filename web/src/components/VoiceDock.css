@@ -20,7 +20,7 @@
 .voice-dock-heard[data-error="true"] { color: var(--danger); }
 .voice-dock-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px 4px 4px; font-size: 14px; }
 .voice-dock-panel label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.voice-dock-panel select { min-width: 0; max-width: 70%; height: 36px; padding-inline: 10px; border-radius: 10px; color: var(--fg); background: var(--bg-hover); }
+.voice-dock-panel .kin-select { min-width: 0; max-width: 70%; height: 36px; padding-inline: 10px; border-radius: 10px; color: var(--fg); background: var(--bg-hover); }
 .voice-dock-panel [role="group"] { display: flex; gap: 6px; }
 .voice-dock-panel [role="group"] button { flex: 1; height: 36px; border-radius: 10px; background: var(--bg-hover); }
 .voice-dock-panel [role="group"] button[aria-pressed="true"] { color: var(--pill-fg); background: var(--pill); }

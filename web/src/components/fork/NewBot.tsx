@@ -29,6 +29,7 @@ import type { Bot } from "../../lib/types";
 import { FullAccessConfirm } from "./AccessLevel";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { RolePreview, RoleStep } from "./NewBotRole";
+import { FileButton } from "./FileButton";
 
 const primary =
   "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
@@ -225,19 +226,14 @@ export function NewBot() {
                 >
                   <FolderGit2 size={14} aria-hidden="true" /> Use an existing T3 project
                 </button>
-                <label className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11">
+                <FileButton
+                  inputLabel="Import a Bot file"
+                  accept=".json,.threebot.json"
+                  onFiles={([file]) => void importFile(file)}
+                  className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
+                >
                   <Upload size={14} aria-hidden="true" /> Import a bot file
-                  <input
-                    type="file"
-                    aria-label="Import a Bot file"
-                    accept=".json,.threebot.json"
-                    className="hidden"
-                    onChange={(event) => {
-                      void importFile(event.target.files?.[0]);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
+                </FileButton>
               </>
             ) : (
               <button type="button" data-action disabled={locked} onClick={() => setStep(1)} className={outline}>

@@ -19,6 +19,9 @@ import {
 import type { Bot, RunStatus, ThreadShell } from "../lib/types";
 import { isWorkflowStep } from "../lib/workflowSteps";
 import "./projects.css";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
+import { DatePicker } from "./fork/DateField"; // fork: the app's date field, not the browser's
+import { Suggest } from "./fork/Suggest"; // fork: the app's suggestions, not the browser's <datalist>
 
 // The Projects page: everything the user is working on, kept by them and their Bots together.
 // The overview shows to-dos, projects, machines with what runs on each, what's running in T3
@@ -654,20 +657,15 @@ function Properties({ item, items }: { item: BoardItem; items: BoardItem[] }) {
   return (
     <dl className="projects-props mt-5">
       {item.kind !== "machine" && <Prop label="Part of">
-        <select value={item.parentId ?? ""} onChange={(e) => void save({ id: item.id, parentId: e.target.value || null })} className={clsx("projects-input", !item.parentId && "text-faint")} aria-label="Part of">
-          <option value="">Top level</option>
-          {parents.map((parent) => <option key={parent.id} value={parent.id}>{parent.title}</option>)}
-        </select>
+        <ListSelect value={item.parentId ?? ""} onChange={(value) => void save({ id: item.id, parentId: value || null })} className={clsx("projects-input", !item.parentId && "text-faint")} aria-label="Part of"
+          options={[{ value: "", label: "Top level" }, ...parents.map((parent) => ({ value: parent.id, label: parent.title }))]} />
       </Prop>}
       {(item.kind === "service" || item.kind === "repo") && <Prop label="Machine">
-        <select value={item.machineId ?? ""} onChange={(e) => void save({ id: item.id, machineId: e.target.value || null })} className={clsx("projects-input", !item.machineId && "text-faint")} aria-label="Machine">
-          <option value="">Not set</option>
-          {machines.map((machine) => <option key={machine.id} value={machine.id}>{machine.title}</option>)}
-        </select>
+        <ListSelect value={item.machineId ?? ""} onChange={(value) => void save({ id: item.id, machineId: value || null })} className={clsx("projects-input", !item.machineId && "text-faint")} aria-label="Machine"
+          options={[{ value: "", label: "Not set" }, ...machines.map((machine) => ({ value: machine.id, label: machine.title }))]} />
       </Prop>}
       {(!item.parentId || item.area) && <Prop label="Area">
-        <input list="projects-areas" value={area.draft} placeholder="Not set" onFocus={area.focus} onBlur={area.blur} onChange={(e) => area.setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className="projects-input" aria-label="Area" />
-        <datalist id="projects-areas">{areas.map((a) => <option key={a} value={a} />)}</datalist>
+        <Suggest suggestions={areas} value={area.draft} placeholder="Not set" onFocus={area.focus} onBlur={area.blur} onValue={area.setDraft} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className="projects-input" aria-label="Area" />
       </Prop>}
       {FIELDS_FOR[item.kind].map((field) => <FieldEditor key={field} item={item} field={field} />)}
     </dl>
@@ -688,12 +686,11 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
   };
   const draft = useDraft(value, commit);
   if (field === "priority") return <Prop label={FIELD_LABEL[field]}>
-    <select value={item.fields.priority ?? "normal"} onChange={(e) => void save({ id: item.id, fields: { priority: e.target.value === "normal" ? null : e.target.value as BoardItem["fields"]["priority"] } })} className="projects-input" aria-label="Priority">
-      {PRIORITIES.map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
-    </select>
+    <ListSelect value={item.fields.priority ?? "normal"} onChange={(value) => void save({ id: item.id, fields: { priority: value === "normal" ? null : value as BoardItem["fields"]["priority"] } })} className="projects-input" aria-label="Priority"
+      options={PRIORITIES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
   </Prop>;
   if (field === "due") return <Prop label={FIELD_LABEL[field]}>
-    <input type="date" value={item.fields.due ?? ""} onChange={(e) => void save({ id: item.id, fields: { due: e.target.value || null } })} className={clsx("projects-input", !item.fields.due && "projects-input-empty")} aria-label="Due date" />
+    <DatePicker value={item.fields.due ?? ""} onChange={(value) => void save({ id: item.id, fields: { due: value || null } })} className={clsx("projects-input", !item.fields.due && "projects-input-empty")} placeholder="Not set" aria-label="Due date" />
   </Prop>;
   const mono = field === "path" || field === "host" || field === "branch" || field === "port";
   return <Prop label={FIELD_LABEL[field]}>

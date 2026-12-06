@@ -33,7 +33,7 @@
 }
 .settings-row { flex-wrap: wrap; }
 .settings-row > :first-child { flex-basis: 160px; }
-.settings-row > input, .settings-row > select { min-width: 0; max-width: 100%; }
+.settings-row > input, .settings-row > select, .settings-row > .kin-select { min-width: 0; max-width: 100%; }
 .settings-row > select { text-overflow: ellipsis; }
 .backup-model-actions { flex: 0 1 280px; min-width: 0; max-width: 100%; }
 .backup-model-actions > .model-trigger { flex: 1 1 0; width: auto; }

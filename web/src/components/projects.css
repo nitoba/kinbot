@@ -171,8 +171,6 @@
 }
 .projects-input:hover { background: var(--bg-hover); }
 .projects-input:focus { border-color: var(--border-strong); background: transparent; }
-select.projects-input { appearance: none; cursor: pointer; }
-input[type="date"].projects-input { color-scheme: light dark; }
 .projects-input::placeholder { color: var(--fg-faint); }
 @media (max-width: 640px) {
   .projects-input, .projects-quick-add input, .projects-header input { font-size: 16px; }

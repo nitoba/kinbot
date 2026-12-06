@@ -24,6 +24,7 @@ import { botTokens } from "../../lib/fork/botTokens";
 import { initialDraft, nameError, type NewBotDraft } from "../../lib/fork/newBot";
 import type { AdoptableProject } from "../../lib/types";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
+import { Select } from "./Select";
 
 const primary =
   "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
@@ -182,20 +183,17 @@ export function AdoptProjectDialog() {
                   <label className="kin-adopt-choice-title" htmlFor="kin-adopt-thread">
                     Keep a different thread
                   </label>
-                  <select
+                  <Select
                     id="kin-adopt-thread"
                     value={choice.kind === "thread" ? choice.id : ""}
-                    onChange={(event) =>
-                      setChoice(event.target.value ? { kind: "thread", id: event.target.value } : { kind: "latest" })
-                    }
-                  >
-                    <option value="">Choose a thread…</option>
-                    {keep.slice(0, 30).map((thread) => (
-                      <option key={thread.id} value={thread.id}>
-                        {thread.title || "Untitled thread"}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(id) => setChoice(id ? { kind: "thread", id } : { kind: "latest" })}
+                    options={[
+                      { value: "", label: "Choose a thread…" },
+                      ...keep
+                        .slice(0, 30)
+                        .map((thread) => ({ value: thread.id, label: thread.title || "Untitled thread" })),
+                    ]}
+                  />
                 </span>
               </div>
             )}

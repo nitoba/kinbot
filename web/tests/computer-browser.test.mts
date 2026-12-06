@@ -181,7 +181,7 @@ test('overlay watching, profile-aware takeover, tab switch and return without he
   assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
   await settle(() => button('Take control').click()); socket = sockets.at(-1);
   await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-  await settle(() => { const select = host.querySelector('select'); select.value = 'tab'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
+  await settle(() => host.querySelector<HTMLElement>('[role="combobox"]').click()); await settle(() => document.querySelector<HTMLElement>('[role="option"][data-value="tab"]').click()); // the app's list, in <body>
   assert.equal(socket.messages.at(-1).type, 'releaseControl');
   assert.match(host.textContent, /Incognito/); assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
   await settle(() => button('Take control').click()); socket = sockets.at(-1);

@@ -8,6 +8,7 @@ import { botStatus, openDialog, useApp } from "../store";
 import { browserStreamUrl, closeBrowser, openBrowser, profileLabel, watchBrowser, type BrowserState } from "../lib/previewApi";
 import { threadTarget } from "../lib/t3";
 import type { Bot } from "../lib/types";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 
 // The Bot's computer: T3's headless browser on the server, streamed as JPEG frames over
 // /api/preview-stream/ws. Watching is read-only; "Take control" forwards mouse and keys.
@@ -407,9 +408,9 @@ function ComputerView({ bot, threadId }: { bot: Bot; threadId: string }) {
       <span className="min-w-0 flex-1 truncate text-[18px]">{bot.name}</span>
     </header>
     {tab && <div className="flex shrink-0 items-center gap-2 px-4 pb-2 text-[12px] text-white/55">
-      <select aria-label="Browser tabs" value={tab.tabId} onChange={event => { returnControl(); setTabId(event.target.value); }} className="h-9 min-w-0 flex-1 truncate rounded-full bg-white/10 px-3 text-white outline-none">
-        {tabs.map(tab => <option key={tab.tabId} value={tab.tabId}>{tab.title || tab.url || "New tab"} · {profileLabel(tab.profileId)}</option>)}
-      </select>
+      {/* fork: the app's list, not the browser's <select> */}
+      <ListSelect aria-label="Browser tabs" value={tab.tabId} onChange={value => { returnControl(); setTabId(value); }} className="h-9 min-w-0 flex-1 rounded-full bg-white/10 px-3 text-white"
+        options={tabs.map(tab => ({ value: tab.tabId, label: `${tab.title || tab.url || "New tab"} · ${profileLabel(tab.profileId)}` }))} />
       <IconButton aria-label="Open browser tab" disabled={pending || state.kind !== "ready"} onClick={() => void open()} className="text-white/70"><Plus size={18} /></IconButton>
       <IconButton aria-label="Close browser tab" disabled={pending || state.kind !== "ready"} onClick={() => void closeTab()} className="text-white/70"><X size={18} /></IconButton>
     </div>}

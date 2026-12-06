@@ -8,6 +8,8 @@ import { DEFAULT_ROOM_SETTINGS, fetchRoom, type RoomSettings, type RoomSummary, 
 import { ModelPicker } from "./ModelPicker";
 import { copyText } from "../lib/t3";
 import { availableSections } from "../lib/sections";
+import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 
 const COLLAPSED_KEY = "threebot.rooms.collapsed";
 
@@ -402,7 +404,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                 <label key={bot.slug} className={clsx("flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]", checked ? "bg-active" : "hover:bg-hover")}>
                   <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={24} />
                   <span className="min-w-0 flex-1 truncate">{bot.name}{bot.label && <span className="ml-1 text-[12px] text-muted">{bot.label}</span>}</span>
-                  <input type="checkbox" checked={checked} disabled={busy || (!checked && members.length >= 8)} onChange={() => toggleMember(bot.slug)} className="size-4 shrink-0 accent-[var(--fg)]" />
+                  <Checkbox checked={checked} disabled={busy || (!checked && members.length >= 8)} onChange={() => toggleMember(bot.slug)} />
                 </label>
               );
             })}
@@ -582,10 +584,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 function Select({ value, options, onChange, disabled, placeholder, label }: { value: string; options: [string, string][]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; label?: string }) {
   return (
-    <select value={value} disabled={disabled} aria-label={label} onChange={(event) => onChange(event.target.value)} className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] text-fg outline-none focus:border-line-strong">
-      {placeholder && !value && <option value="" className="bg-elevated text-fg">{placeholder}</option>}
-      {options.map(([id, label]) => <option key={id} value={id} className="bg-elevated text-fg">{label}</option>)}
-    </select>
+    // fork: the app's list, not the browser's <select>
+    <ListSelect value={value} disabled={disabled} aria-label={label} placeholder={placeholder} onChange={onChange} options={options.map(([id, label]) => ({ value: id, label }))} className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-[13px] text-fg" />
   );
 }
 

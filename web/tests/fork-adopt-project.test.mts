@@ -238,8 +238,9 @@ test("what the project step says follows the project's threads", () => {
     .toSorted((x, y) => y.updatedAt.localeCompare(x.updatedAt));
   assert.ok(choiceThreadId({ kind: "latest" }, keep) === "a" && choiceThreadId({ kind: "new" }, keep) === null);
   assert.ok(
-    choiceThreadId({ kind: "thread", id: "zzz" }, keep) === null,
-    "a thread that is gone starts a new conversation",
+    choiceThreadId({ kind: "thread", id: "zzz" }, keep) === undefined &&
+      choiceThreadId({ kind: "latest" }, []) === undefined,
+    "a kept thread that is gone is no choice, never a new conversation",
   );
   assert.ok(defaultChoice(keep).kind === "latest" && defaultChoice([]).kind === "new");
   assert.ok(latestDetail(keep, 1) === "“Refactor sidebar”" && latestDetail([], 0) === "");

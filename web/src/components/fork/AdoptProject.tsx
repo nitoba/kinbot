@@ -11,6 +11,7 @@ import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store"
 import { api } from "../../lib/api";
 import {
   choiceThreadId,
+  GONE_THREAD,
   defaultChoice,
   keepable,
   latestDetail,
@@ -120,8 +121,9 @@ export function AdoptProjectDialog() {
     load();
   };
 
+  const threadId = choiceThreadId(choice, keep);
   if (picked && face) {
-    return <FaceDialog project={picked} threadId={choiceThreadId(choice, keep)} onBack={() => setFace(false)} />;
+    return <FaceDialog project={picked} threadId={threadId} onBack={() => setFace(false)} />;
   }
   const total = picked ? projectThreadCount(all, picked.id) : 0;
   return (
@@ -211,11 +213,22 @@ export function AdoptProjectDialog() {
         </div>
       )}
       <div className="kin-modal-foot kin-adopt-foot">
-        <span className="flex-1" />
+        {picked && threadId === undefined ? (
+          <p role="alert" className="flex-1 text-[13px] text-danger">
+            {GONE_THREAD}
+          </p>
+        ) : (
+          <span className="flex-1" />
+        )}
         <Pill variant="soft" onClick={closeDialog}>
           Cancel
         </Pill>
-        <button type="button" className={primary} disabled={!picked} onClick={() => setFace(true)}>
+        <button
+          type="button"
+          className={primary}
+          disabled={!picked || threadId === undefined}
+          onClick={() => setFace(true)}
+        >
           Next: give it a face
         </button>
       </div>
@@ -230,7 +243,7 @@ function FaceDialog({
   onBack,
 }: {
   project: AdoptableProject;
-  threadId: string | null;
+  threadId: string | null | undefined;
   onBack: () => void;
 }) {
   const bots = useApp((s) => s.bots);
@@ -248,6 +261,7 @@ function FaceDialog({
     if (busy) return;
     setAttempted(true);
     if (nameError(draft.name, bots, true)) return nameInput.current?.focus();
+    if (threadId === undefined) return toast(GONE_THREAD);
     setBusy(true);
     try {
       const { shape, color, material, avatarImage, avatarDefinition } = draft.avatar;

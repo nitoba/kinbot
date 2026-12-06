@@ -26,12 +26,17 @@ export function defaultChoice(keep: ThreadShell[]): MainChoice {
   return keep.length > 0 ? { kind: "latest" } : { kind: "new" };
 }
 
-/** The thread id the gateway is told: null starts a new conversation. A choice whose thread is gone starts one too. */
-export function choiceThreadId(choice: MainChoice, keep: ThreadShell[]): string | null {
+/**
+ * The thread id the gateway is told: null starts a new conversation. A thread the person chose to keep that is gone
+ * since is undefined: it must not quietly become a new conversation, so the dialog asks for another choice.
+ */
+export function choiceThreadId(choice: MainChoice, keep: ThreadShell[]): string | null | undefined {
   if (choice.kind === "new") return null;
-  if (choice.kind === "latest") return keep[0]?.id ?? null;
-  return keep.find((thread) => thread.id === choice.id)?.id ?? null;
+  if (choice.kind === "latest") return keep[0]?.id;
+  return keep.find((thread) => thread.id === choice.id)?.id;
 }
+
+export const GONE_THREAD = "The thread you chose to keep is gone. Pick the main conversation again.";
 
 /** The line under "Keep the latest thread": which one that is, and how many there are to choose from. */
 export function latestDetail(keep: ThreadShell[], total: number): string {

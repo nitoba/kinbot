@@ -139,10 +139,10 @@ function PeekCard({
   const only = useMemo(() => [bot], [bot]);
   const roster = useRosters(only, selected)[bot.slug];
   const threads = useApp((s) => s.threads);
+  const previews = useApp((s) => s.previews);
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
-  const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
-  const { main: mainRow, open } = botChats(bot, threads);
+  const { main: mainRow, open } = botChats(bot, threads, previews);
   const recent = groupChats(mainRow, open)
     .flatMap((group) => group.chats)
     .slice(0, 3);
@@ -167,7 +167,7 @@ function PeekCard({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
-  const line = main?.latestVisibleMessage?.text ?? "";
+  const line = mainRow?.preview ?? "";
   const go = (threadId: string) => {
     selectThread(bot, threadId);
     onClose();

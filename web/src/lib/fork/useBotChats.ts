@@ -16,9 +16,10 @@ import { chatLive, type ChatLive } from "./chatStatus";
 export function useBotChats(bot: Bot, query = "") {
   const threads = useApp((state) => state.threads);
   const archivedThreads = useApp((state) => state.archivedThreads);
+  const previews = useApp((state) => state.previews);
   const selected = useApp((state) => state.selectedThreadId ?? bot.mainThreadId);
   const all = useMemo(() => ({ ...archivedThreads, ...threads }), [threads, archivedThreads]);
-  const everything = useMemo(() => botChats(bot, all), [bot, all]);
+  const everything = useMemo(() => botChats(bot, all, previews), [bot, all, previews]);
   const needle = fold(query.trim()).text;
   const { main, open, archived } = useMemo(() => {
     if (!needle) return everything;

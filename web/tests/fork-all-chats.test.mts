@@ -373,3 +373,56 @@ test("⌘K lists chats whose title matches first, then chats with matching messa
     "one row per chat",
   );
 });
+
+// Real T3: every shell has `latestVisibleMessage: null`, and a gateway restart moves every `updatedAt` to now.
+test("real shells list their last words from the previews and their time from their messages, not the restart", () => {
+  const restart = ago(60_000);
+  const real = threads(
+    shell("atlas-main", "p-atlas", {
+      title: "Main",
+      tags: [],
+      updatedAt: restart,
+      latestUserMessageAt: ago(3 * DAY),
+      latestRunCompletedAt: ago(3 * DAY - 60_000),
+    }),
+    shell("monitor", "p-atlas", {
+      updatedAt: restart,
+      latestUserMessageAt: ago(5 * DAY),
+      latestRunCompletedAt: ago(5 * DAY),
+    }),
+    shell("new", "p-atlas", {
+      updatedAt: restart,
+      createdAt: ago(2 * DAY),
+      latestUserMessageAt: null,
+      latestRunCompletedAt: null,
+    }),
+  );
+  const previews = {
+    "atlas-main": { text: "OK", at: ago(3 * DAY - 60_000) },
+    monitor: { text: "Picked 3 monitors under $400.", at: ago(5 * DAY) },
+  };
+  const list = allChatRows([atlas], real, previews);
+  const by = (id: string) => list.find((row) => row.threadId === id)!;
+  assert.deepEqual(
+    ["atlas-main", "monitor", "new"].map((id) => [by(id).preview, by(id).empty, by(id).at]),
+    [
+      ["OK", false, ago(3 * DAY - 60_000)],
+      ["Picked 3 monitors under $400.", false, ago(5 * DAY)],
+      ["", true, ago(2 * DAY)],
+    ],
+  );
+  const grouped = groupRows(applyFilters(list, DEFAULT_FILTERS, NOW), DEFAULT_FILTERS, NOW);
+  assert.ok(!grouped.some((group) => group.id === "today"), "nothing jumps to Today after a restart");
+  assert.deepEqual(
+    allChatRows([atlas], real).map((row) => [row.threadId, row.empty]),
+    [
+      ["atlas-main", false],
+      ["monitor", false],
+      ["new", true],
+    ],
+    "before the previews arrive, a chat with history is still not empty",
+  );
+  const routine = shell("routine", "p-atlas", { tags: [], updatedAt: restart, latestRunCompletedAt: ago(4 * DAY) });
+  const hit = foldHits([{ threadId: "routine", projectId: "p-atlas", snippet: "pool" }]);
+  assert.equal(chatResults(list, { routine }, hit, "pool")[0]!.at, ago(4 * DAY), "⌘K dates other threads the same way");
+});

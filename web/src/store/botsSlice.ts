@@ -9,6 +9,7 @@ import { t3, threadClient, threadTarget, uuid, type StreamHandle } from "../lib/
 import type { Bot, ModelSelection, ProjectShell, Run, Settings, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, useApp, type BotStatus, type State } from "./context";
 import { signedOut } from "./authSlice";
+import { refreshChatPreviews } from "../lib/fork/chatPreviews"; // fork
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
 
@@ -91,6 +92,7 @@ export function schedulePreviews() {
 }
 
 export async function refreshPreviews() {
+  void refreshChatPreviews(); // fork: every bot chat's last message, not only the main conversations'
   const { bots, threads } = get();
   const stamps = Object.fromEntries(Object.values(bots).flatMap((bot) => {
     const thread = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;

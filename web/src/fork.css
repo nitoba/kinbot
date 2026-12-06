@@ -109,15 +109,7 @@
   --shimmer-color: var(--shimmer-hl);
 }
 
-/* ---- Sidebar (delivery 3): opening reveals names left to right; the faces stay put. ---- */
-@keyframes kin-sidebar-reveal {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
+/* ---- Sidebar (delivery 3): the rail's width animation lives in fork-motion.css ("6. Sidebar"). ---- */
 @keyframes kin-peek-in {
   from {
     opacity: 0;
@@ -125,13 +117,6 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bot-sidebar.kin-sidebar-enter {
-    animation: kin-sidebar-reveal 240ms var(--ease-kin);
-  }
-  .compact-sidebar.kin-sidebar-enter {
-    animation: kin-sidebar-reveal 180ms var(--ease-kin) reverse;
-    animation-direction: normal;
-  }
   .kin-peek {
     animation: kin-peek-in 160ms var(--ease-kin);
   }

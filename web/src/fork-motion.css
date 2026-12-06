@@ -128,3 +128,62 @@
 :where(button, [role="button"], [role="switch"])[aria-busy="true"] {
   cursor: progress;
 }
+
+/* ---- 6. Sidebar collapse and expand (Guide · Sidebar). ----
+ * The collapsed rail is 72 px (RAIL_WIDTH in lib/fork/sidebarMotion.ts, set on the <aside>). Its faces and icons sit
+ * in a fixed 72 px column at the left, so they never move: opening only widens the sidebar and reveals what is to the
+ * right of that column, closing narrows it. Expanding takes 240 ms and collapsing 180 ms, both on --ease-kin
+ * (cubic-bezier(.2, .8, .2, 1)). Names and details fade in during the second half of expanding.
+ * Reduced motion: no keyframes at all, the width swaps at once. Counts and room faces "last" arrive with the rail's
+ * contents, in a later round: they only need their own delay on --kin-labels.
+ *
+ * `useSidebarMotion` adds `kin-sidebar-expanding` or `kin-sidebar-collapsing` for the length of the toggle. A keyframe
+ * with only a `from` ends on the width the rail already has, so the CSS never needs to know the final width; the one
+ * number it cannot know, the user's own expanded width, comes in as --kin-sidebar-w. */
+@property --kin-labels {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@keyframes kin-rail-expand {
+  from {
+    width: 72px;
+  }
+}
+@keyframes kin-rail-collapse {
+  from {
+    width: var(--kin-sidebar-w, 264px);
+  }
+}
+@keyframes kin-labels-in {
+  from {
+    --kin-labels: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The faces' column keeps its place while the rail changes width underneath it. */
+  .compact-sidebar > * {
+    width: 72px;
+    flex: none;
+  }
+  .kin-sidebar-expanding,
+  .kin-sidebar-collapsing {
+    overflow: hidden;
+  }
+  .kin-sidebar-collapsing {
+    animation: kin-rail-collapse var(--motion-panel-out) var(--ease-kin);
+  }
+  /* Laid out at the final width from the first frame, so the names do not wrap while the rail grows; the rail's own
+   * overflow reveals them left to right, and the mask lets everything right of the faces' column fade in last. */
+  .kin-sidebar-expanding {
+    animation:
+      kin-rail-expand var(--motion-panel-in) var(--ease-kin),
+      kin-labels-in calc(var(--motion-panel-in) / 2) var(--ease-kin) calc(var(--motion-panel-in) / 2) backwards;
+    mask-image: linear-gradient(90deg, #000 72px, rgb(0 0 0 / var(--kin-labels)) 72px);
+  }
+  .kin-sidebar-expanding > * {
+    width: var(--kin-sidebar-w);
+    flex: none;
+  }
+}

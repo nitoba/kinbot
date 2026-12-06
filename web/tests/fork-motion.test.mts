@@ -99,3 +99,37 @@ test("selected never changes the font weight, so a row's width does not shift", 
     "the weight is on the base",
   );
 });
+
+test("sidebar: a 72 px rail that animates to 264 px in 240 ms and back in 180 ms on the guide's easing", () => {
+  const sidebar = read("components/Sidebar.tsx");
+  assert.match(sidebar, /RAIL_WIDTH/, "the collapsed rail takes its width from one constant");
+  assert.doesNotMatch(sidebar, /w-\[88px\]/, "the old 88 px rail is gone");
+  assert.match(read("lib/fork/sidebarMotion.ts"), /export const RAIL_WIDTH = 72;/);
+  const ease = /--ease-kin: (cubic-bezier\([^)]*\));/.exec(fork);
+  assert.equal(ease?.[1], "cubic-bezier(0.2, 0.8, 0.2, 1)");
+  const tokens = (name: string) => Number(new RegExp(`--${name}: (\\d+)ms`).exec(motion)?.[1]);
+  assert.equal(tokens("motion-panel-in"), 240);
+  assert.equal(tokens("motion-panel-out"), 180);
+  const expanding = rule(motion, /^\.kin-sidebar-expanding$/);
+  assert.match(expanding, /kin-rail-expand var\(--motion-panel-in\) var\(--ease-kin\)/);
+  assert.match(
+    expanding,
+    /kin-labels-in calc\(var\(--motion-panel-in\) \/ 2\) var\(--ease-kin\) calc\(var\(--motion-panel-in\) \/ 2\)/,
+  );
+  assert.match(
+    rule(motion, /^\.kin-sidebar-collapsing$/),
+    /kin-rail-collapse var\(--motion-panel-out\) var\(--ease-kin\)/,
+  );
+  assert.match(motion, /@keyframes kin-rail-expand \{\s*from \{\s*width: 72px;/);
+  assert.match(motion, /@keyframes kin-rail-collapse \{\s*from \{\s*width: var\(--kin-sidebar-w, 264px\);/);
+  assert.match(rule(motion, /^\.compact-sidebar > \*$/), /width: 72px/, "the faces' column is fixed");
+});
+
+test("the sidebar's keyframes only run when motion is allowed", () => {
+  const stripped = motion.replace(/\/\*[\s\S]*?\*\//g, "");
+  const at = stripped.indexOf(".kin-sidebar-expanding,");
+  const open = stripped.lastIndexOf("@media (prefers-reduced-motion: no-preference)", at);
+  assert.ok(open > 0, "the sidebar rules sit inside the no-preference block");
+  assert.ok(!stripped.slice(open, at).includes("@media (prefers-reduced-motion: reduce)"), "...and in no other block");
+  assert.doesNotMatch(fork, /kin-sidebar-reveal|kin-sidebar-enter/, "the old clip-path reveal is gone from fork.css");
+});

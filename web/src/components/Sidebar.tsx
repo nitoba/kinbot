@@ -22,6 +22,7 @@ import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
+import { RAIL_WIDTH, useSidebarMotion } from "../lib/fork/sidebarMotion"; // fork: the rail animates its width
 
 function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
@@ -58,6 +59,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     };
   }, []);
   const width = useApp((s) => s.sidebarWidth);
+  const motion = useSidebarMotion(compact, !wide, width); // fork
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   const [sectionBusy, setSectionBusy] = useState(false);
@@ -213,11 +215,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  if (!wide && compact) return <aside className="compact-sidebar kin-sidebar-enter flex h-full w-[88px] shrink-0 flex-col bg-sidebar" aria-label="Bots" aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B">
+  if (!wide && compact) return <aside className={clsx("compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion.className)} style={{ ...motion.style, width: RAIL_WIDTH }} onAnimationEnd={motion.onAnimationEnd} aria-label="Bots" aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B">
     <div className="flex h-[60px] shrink-0 items-end justify-center">
       <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(false)} title="Expand sidebar (⌘B)" aria-label="Expand sidebar" aria-keyshortcuts="Meta+B"><PanelLeftOpen size={16} /></RoundButton>
     </div>
-    <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
+    <div className="scroll-thin min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[9px]">{/* fork: 72 px rail, 54 px tiles */}
       <div className="flex justify-center"><ProfileSwitcher /></div>
       <HomeRow compact current={page === "home"} />{/* fork */}
       <NeedsYouRow compact current={page === "needs"} />{/* fork */}
@@ -237,7 +239,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   </aside>;
 
   return (
-    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar kin-sidebar-enter flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "")} style={wide ? undefined : { width }}>
+    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
       <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
         <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">

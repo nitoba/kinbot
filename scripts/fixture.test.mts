@@ -174,6 +174,10 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     const mcpFile = path.join(fixture.root, 'bots', 'alpha', '.mcp.json');
     for (let tries = 0; tries < 50 && !existsSync(mcpFile); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers.bot.url, `${url}/mcp/bot`);
+    const hardened = JSON.parse(await readFile(path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json'), 'utf8')); // fork: Claude's own sandbox is on for every bot
+    assert.equal(hardened.sandbox.enabled, true);
+    assert.equal(hardened.sandbox.allowUnsandboxedCommands, false);
+    assert.ok(hardened.permissions.deny.includes('Edit(/.claude/**)'));
     await fixture.restart();
     assert.equal(fixture.url, url);
     assert.equal((await fixture.request('/api/health')).status, 200);
@@ -962,6 +966,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.match(await read('.bot/memory/MEMORY.md'), /App Keeper memory/);
     assert.ok(JSON.parse(await read('.mcp.json')).mcpServers.bot.url.endsWith('/mcp/bot'));
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
+    assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox.enabled, true); // fork: and Claude's own sandbox
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
     assert.match(await read('.git/info/exclude'), /# threebot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
     assert.equal(await read('CLAUDE.md'), before.claude);

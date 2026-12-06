@@ -106,6 +106,8 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
+import { hardenClaudeSettings, isolationPlan, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { createIsolation, createIsolationRoutes } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -174,6 +176,12 @@ if (!token) {
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
 await fs.mkdir(appDir, { recursive: true });
+// fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
+const isolationPaths: IsolationPaths = {
+  home: homedir(), threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+  runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
+};
 // Direct routes to other machines: T3_ENVIRONMENTS_FILE wins over the ones paired in Settings → Machines.
 const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)];
 const environmentRouter = createEnvironmentRouter({ local: { baseUrl: cfg.t3Url, token }, file: routeFiles });
@@ -862,6 +870,8 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const cs = (await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
+  const claudeLocal = path.join(dir, CONFIG_FILES.claude); // fork: Claude's own sandbox, on for every bot
+  await writeInside(dir, claudeLocal, JSON.stringify(hardenClaudeSettings(await readJson(claudeLocal, {}), { plan: isolationPlan(isolationPaths), botDir: dir, allowWrite: [cfg.botsRoot] }), null, 2) + "\n", 0o600);
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
@@ -897,7 +907,9 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   };
   const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
   await write(CONFIG_FILES.mcp, named("mcpServers", servers));
-  await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
+  // fork: and Claude's own sandbox (the whole `sandbox` and `permissions` objects, so release puts the user's back)
+  const { sandbox, permissions } = hardenClaudeSettings(await readJson(path.join(dir, CONFIG_FILES.claude), {}), { plan: isolationPlan(isolationPaths), botDir: dir, allowWrite: [cfg.botsRoot] });
+  await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true, sandbox, permissions });
   await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
   }]))));
@@ -1413,6 +1425,10 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+// fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
+const isolation = createIsolation({ paths: isolationPaths, rpc: t3rpc });
+try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
+const isolationRoutes = createIsolationRoutes({ isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
   discussions: roomDiscussions,
@@ -1967,6 +1983,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
     if (p === "/api/thread-meta/reactions" && req.method === "POST") {

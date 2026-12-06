@@ -36,6 +36,8 @@ export type IsolationPlan = {
   hideFiles: string[];
   /** Folders that read as empty. */
   hideDirs: string[];
+  /** Folders whose regular files (not their subfolders) read as empty: T3's secret store keeps `files/` for the bots. */
+  hideChildFiles: string[];
   /** Read-only files. A file held read-only stays so only until something outside renames a new one over it. */
   readOnlyFiles: string[];
   /** Read-only folders: robust, a rename inside them from outside does not undo the mount. */
@@ -80,6 +82,11 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ].map((name) => path.join(secrets, name)),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
     ...["session-secret", "push.json", "access.json"].map((name) => path.join(appDir, name)),
+    // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
+    // it takes to point T3 back at the real `claude`.
+    ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(
+      (name) => path.join(userdata, name),
+    ),
     // The user bus starts units outside the wrapper (`systemd-run --user`), so a bot that reaches it leaves.
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "bus")] : []),
   ];
@@ -87,8 +94,12 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(secrets, "bot-secrets"),
     path.join(secrets, "profiles"),
     path.join(appDir, "machines"),
+    path.join(userdata, "clerk"),
+    path.join(userdata, "relay-clients"),
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
   ];
+  // `secrets/files` stays as it is: it is where `request_secret` leaves what the user typed, for the bot to read.
+  const hideChildFiles = [path.join(userdata, "secrets")];
   const readOnlyDirs = [
     path.join(p.threebotHome, "bin"),
     path.join(p.threebotHome, "runtime"),
@@ -107,7 +118,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
-  return { hideFiles, hideDirs, readOnlyFiles, readOnlyDirs, writableDirs };
+  return { hideFiles, hideDirs, hideChildFiles, readOnlyFiles, readOnlyDirs, writableDirs };
 }
 
 // ---- the wrapper ----------------------------------------------------------------------------------------------
@@ -121,16 +132,27 @@ const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
  * mount wins over an earlier one).
  */
 export function renderWrapper({ bwrap, claude, plan }: { bwrap: string; claude: string; plan: IsolationPlan }): string {
-  const steps: { test?: string; flags: string[] }[] = [
-    ...plan.readOnlyDirs.map((dir) => ({ flags: ["--ro-bind-try", dir, dir] })),
-    ...plan.readOnlyFiles.map((file) => ({ flags: ["--ro-bind-try", file, file] })),
-    ...plan.writableDirs.map((dir) => ({ flags: ["--bind-try", dir, dir] })),
-    ...plan.hideFiles.map((file) => ({ test: `-e ${quote(file)}`, flags: ["--dev-bind", "/dev/null", file] })),
-    ...plan.hideDirs.map((dir) => ({ test: `-d ${quote(dir)}`, flags: ["--tmpfs", dir] })),
+  // bubblewrap can't mount onto a symlink (`~/.config/fish` is one on a dotfiles setup), so each path is resolved when the
+  // wrapper runs and the real file or folder is mounted; a path that isn't there is skipped, never created.
+  const TARGET = "\0target";
+  const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
+    ...plan.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...plan.readOnlyFiles.map((target) => ({ target, test: "-e" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...plan.writableDirs.map((target) => ({ target, test: "-d" as const, flags: ["--bind", TARGET, TARGET] })),
+    ...plan.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
+    ...plan.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
   ];
-  const lines = steps
-    .map(({ test, flags }) => `${test ? `[ ${test} ] && ` : ""}set -- ${flags.map(quote).join(" ")} "$@"`)
-    .toReversed();
+  const children = plan.hideChildFiles.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in "$d"/* "$d"/.[!.]*; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+  );
+  const lines = [
+    ...steps.map(({ target, test, flags }) => {
+      const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
+      return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
+    }),
+    ...children,
+  ].toReversed();
   return `#!/bin/sh
 # Written by Kinbot (server/fork-isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
 # Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
@@ -139,6 +161,7 @@ CLAUDE=${quote(claude)}
 fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
+command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 set -- -- "$CLAUDE" "$@"
@@ -241,13 +264,14 @@ export const ruleAbsolute = (file: string) => {
 /**
  * What goes in a bot's `.claude/settings.local.json`: Claude's sandbox on, no way out of it, and the secrets and its
  * own settings denied to its tools. Merged into `current`, never replacing it: the user's keys stay, lists are
- * unions, and running it twice changes nothing. Network is left as Claude has it (open through its proxy). The
+ * unions, and running it twice changes nothing. Network is left as Claude has it (open through its proxy), and
+ * `allowWrite` (the bots' folder) is added to what a sandboxed command may write. The
  * folder the bot works in sits inside THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path
  * rather than the whole data folder, which would take the bot's own files with it.
  */
 export function hardenClaudeSettings(
   current: unknown,
-  { plan, botDir }: { plan: IsolationPlan; botDir: string },
+  { plan, botDir, allowWrite = [] }: { plan: IsolationPlan; botDir: string; allowWrite?: string[] },
 ): Record<string, unknown> {
   const settings: Record<string, unknown> = isRecord(current) ? { ...current } : {};
   const sandbox: Record<string, unknown> = isRecord(settings.sandbox) ? { ...settings.sandbox } : {};
@@ -255,6 +279,8 @@ export function hardenClaudeSettings(
   const permissions: Record<string, unknown> = isRecord(settings.permissions) ? { ...settings.permissions } : {};
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
   filesystem.denyRead = union(filesystem.denyRead, secrets);
+  // Bash in Claude's sandbox writes only under its working folder; the bots' instructions also name their siblings and `.botapp`.
+  if (allowWrite.length) filesystem.allowWrite = union(filesystem.allowWrite, allowWrite);
   settings.sandbox = {
     ...sandbox,
     enabled: true,

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createIsolation, isolationEnabled } from "./fork-isolation-control.mts";
+import { createIsolation, isolatedInstances, isolatedModel, isolationEnabled } from "./fork-isolation-control.mts";
 
 type Call = { tag: string; payload: any };
 
@@ -232,4 +232,20 @@ test("the bots' Claude settings follow the switch: the gateway's hook runs after
   const failed = await make(fakeT3({}), { ok: false, onChange }).enable();
   assert.equal(failed.error, "bwrap cannot start (test)");
   assert.equal(seen.length, 4, "a change that didn't happen doesn't run it");
+});
+
+test("while it is on, every Bot the gateway starts runs on a Claude instance that launches the wrapper", async (t) => {
+  const { make, paths } = setup(t);
+  const fallback = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
+  const codex = { instanceId: "codex", model: "gpt-5" };
+  assert.equal(isolatedInstances(paths.threebotHome), null);
+  assert.equal(isolatedModel(codex, null, fallback), codex, "off: the model is the user's");
+  await make(fakeT3({ work: { driver: "claudeAgent" }, codex: { driver: "codex" } })).enable();
+  const instances = isolatedInstances(paths.threebotHome);
+  assert.deepEqual(instances, ["work"]);
+  // A helper Bot's bot.json, or the project's default, asking for Codex.
+  assert.deepEqual(isolatedModel(codex, instances, fallback), { instanceId: "work", model: "claude-opus-5-5" });
+  assert.deepEqual(isolatedModel(undefined, instances, fallback), { instanceId: "work", model: "claude-opus-5-5" });
+  const ours = { instanceId: "work", model: "claude-sonnet-5-5" };
+  assert.equal(isolatedModel(ours, instances, fallback), ours);
 });

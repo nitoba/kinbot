@@ -10,6 +10,7 @@ import {
   type BwrapStatus,
   type IsolationPaths,
   bwrapStatus,
+  installGuard,
   installWrapper,
   isolationPlan,
   renderWrapper,
@@ -45,6 +46,29 @@ const DEFAULT_INSTANCE = "claudeAgent";
 const CALL_TIMEOUT_MS = 15_000;
 
 const stateFileOf = (threebotHome: string) => path.join(threebotHome, "bin", "isolation-state.json");
+
+/**
+ * The claudeAgent instances that launch the wrapper while the switch is on, else null. A bot can write a helper Bot's
+ * `bot.json` with any model, and the project's default may be Codex, so the gateway starts every Bot on one of these.
+ */
+export function isolatedInstances(threebotHome: string): string[] | null {
+  try {
+    const state = JSON.parse(readFileSync(stateFileOf(threebotHome), "utf8"));
+    if (state.enabled !== true) return null;
+    const ids = Object.keys(state.previous ?? {});
+    return ids.length ? ids : [DEFAULT_INSTANCE];
+  } catch {
+    return null;
+  }
+}
+
+/** `model` when it runs on an isolated instance (or isolation is off), else `fallback` on one that is. */
+export function isolatedModel(model: unknown, instances: string[] | null | undefined, fallback: Instance): unknown {
+  if (!instances) return model;
+  const instanceId = (model as Instance | null)?.instanceId;
+  if (typeof instanceId === "string" && instances.includes(instanceId)) return model;
+  return { ...fallback, instanceId: instances.includes(fallback.instanceId) ? fallback.instanceId : instances[0] };
+}
 
 /** Whether the switch is on, read straight from the saved state: the gateway asks it each time it writes a bot's settings. */
 export function isolationEnabled(threebotHome: string): boolean {
@@ -174,6 +198,7 @@ export function createIsolation({
           "Claude Code was not found, so there is nothing to wrap. Install it or set its Binary path in T3 Code first.",
         );
       installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+      installGuard(binDir);
       for (const [id, instance] of Object.entries(instances)) {
         await upsert(client, id, withBinaryPath(instance, wrapper));
         done.push(id);
@@ -217,8 +242,9 @@ export function createIsolation({
     const bwrap = checkBwrap(platform);
     if (!bwrap.ok) return;
     const claude = resolveClaude({ configured: state.claude, searchPath: claudeSearchPath, home: paths.home });
-    if (claude)
-      installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+    if (!claude) return;
+    installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+    installGuard(binDir);
   }
 
   /** After the switch moved: every bot's Claude settings follow it, and a failure there is the change's error. */

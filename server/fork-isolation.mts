@@ -13,15 +13,18 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   writeFileSync,
 } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
 import { removeInside, writeInside } from "./fork-safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
+export const GUARD_NAME = "kinbot-t3-guard.mts";
 
 export type IsolationPaths = {
   /** The user's home folder. */
@@ -42,6 +45,8 @@ export type IsolationPaths = {
   claudeDir?: string;
   /** `~/.config`. */
   configDir?: string;
+  /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
+  runtime?: string;
 };
 
 export type IsolationPlan = {
@@ -148,6 +153,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(claudeDir, "CLAUDE.md"),
     ...SHELL_FILES.map((name) => path.join(p.home, name)),
     path.join(p.home, ".ssh", "authorized_keys"),
+    ...(p.runtime ? [p.runtime] : []),
   ];
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
@@ -364,10 +370,26 @@ export function installWrapper({ binDir, script }: { binDir: string; script: str
   return target;
 }
 
+/** Copies the T3 tool guard next to the wrapper, where bots can't change it. */
+export function installGuard(binDir: string): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, GUARD_NAME);
+  const temporary = `${target}.${process.pid}.tmp`;
+  writeFileSync(temporary, readFileSync(new URL("./fork-isolation-guard.mts", import.meta.url)), { mode: 0o644 });
+  renameSync(temporary, target);
+  return target;
+}
+
+/** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
+export const guardCommand = (runtime: string, threebotHome: string) =>
+  `${quote(runtime)} ${quote(path.join(threebotHome, "bin", GUARD_NAME))} || exit 2`;
+
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
 
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
+/** Lists hold strings and, for hooks, objects: an entry is the same when it reads the same. */
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const isEmpty = (value: unknown) =>
   Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0;
 
@@ -382,6 +404,8 @@ export type HardeningOptions = {
   botDir: string;
   /** Folders a sandboxed command may write besides the bot's own (the bots' folder). */
   allowWrite?: string[];
+  /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
+  guard?: string;
 };
 
 /** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
@@ -397,7 +421,7 @@ export type HardeningRecord = {
   /** The settings Kinbot set, with what the user had there. */
   values: Record<string, Slot & { value: unknown }>;
   /** The entries Kinbot added to each list; an entry the user already had is not here. */
-  added: Record<string, string[]>;
+  added: Record<string, unknown[]>;
   /** The objects and lists Kinbot made where there was none (or something else), with what was there. */
   made: Record<string, Slot>;
 };
@@ -408,7 +432,31 @@ export type HardeningRecord = {
  * THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
  * would take the bot's own files with it.
  */
-function hardening({ plan, botDir, allowWrite = [] }: HardeningOptions) {
+/**
+ * T3's tools that make another agent act or change what runs outside this sandbox: start, message, move or reconfigure
+ * a thread (which may run Codex, or on another machine), add an MCP server or a project script (T3 runs both itself),
+ * link a machine. A bot calls them as `mcp__t3-code__<name>`.
+ */
+export const T3_ESCAPE_TOOLS = [
+  "delegate_task",
+  "create_threads",
+  "t3_thread_launch",
+  "t3_thread_send",
+  "t3_thread_send_attachments",
+  "t3_thread_configure",
+  "t3_thread_transfer",
+  "t3_thread_handoff",
+  "t3_worktree_handoff",
+  "t3_project_create",
+  "t3_project_update",
+  "t3_project_clone",
+  "t3_mcp_server_update",
+  "t3_environment_link",
+  "t3_environment_preferences_update",
+];
+const t3Tool = (name: string) => `mcp__t3-code__${name}`;
+
+function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
@@ -433,8 +481,12 @@ function hardening({ plan, botDir, allowWrite = [] }: HardeningOptions) {
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
+        ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
       ],
-    } as Record<string, string[]>,
+      "hooks.PreToolUse": guard
+        ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
+        : [],
+    } as Record<string, unknown[]>,
   };
 }
 
@@ -486,7 +538,10 @@ export function applyClaudeHardening(
       node[name] = [];
     }
     const list = node[name] as unknown[];
-    const added = [...new Set(entries)].filter((entry) => !list.includes(entry));
+    const added = entries.filter(
+      (entry, index) =>
+        !list.some((had) => same(had, entry)) && entries.findIndex((other) => same(other, entry)) === index,
+    );
     list.push(...added);
     if (added.length) record.added[key] = added;
   }
@@ -503,7 +558,7 @@ export function removeClaudeHardening(current: Json, record: HardeningRecord): J
     const found = find(settings, key);
     if (!found || !Array.isArray(found[0][found[1]])) continue;
     const [node, name] = found;
-    node[name] = (node[name] as unknown[]).filter((entry) => !added.includes(entry as string));
+    node[name] = (node[name] as unknown[]).filter((entry) => !added.some((ours) => same(ours, entry)));
   }
   const putBack = (node: Json, name: string, slot: Slot) => {
     if (slot.had) node[name] = slot.before;

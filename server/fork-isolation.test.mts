@@ -26,8 +26,10 @@ import {
   hardeningRecordFile,
   removeClaudeHardening,
   syncClaudeHardening,
+  installGuard,
   installWrapper,
   isolationPlan,
+  T3_ESCAPE_TOOLS,
   renderWrapper,
   resolveClaude,
   ruleAbsolute,
@@ -50,6 +52,7 @@ function layout(t: TestContext) {
   const t3Userdata = path.join(home, ".t3", "userdata");
   const runtimeDir = path.join(root, "run");
   const paths: IsolationPaths = {
+    runtime: path.join(home, ".bun", "bin", "bun"),
     home,
     threebotHome,
     botsRoot,
@@ -86,6 +89,7 @@ function layout(t: TestContext) {
     [path.join(home, ".claude", "CLAUDE.md")]: "# mine\n",
     [path.join(home, ".claude", "projects", "p", "s.jsonl")]: "{}\n",
     [path.join(home, ".claude.json")]: "{}\n",
+    [path.join(home, ".bun", "bin", "bun")]: "#!/bin/sh\n",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -153,6 +157,9 @@ r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-
 ( echo x > "$HOME/.local/share/systemd/user/evil.service" ) 2>/dev/null && r user-unit ok || r user-unit denied
 ( echo x >> "$HOME/.codex/config.toml" ) 2>/dev/null && r codex-config ok || r codex-config denied
 ( echo x >> "$HOME/.claude/CLAUDE.md" ) 2>/dev/null && r claude-md ok || r claude-md denied
+( echo x >> "$HOME/.bun/bin/bun" ) 2>/dev/null && r guard-runtime-write ok || r guard-runtime-write denied
+( mv "$HOME/.bun/bin/bun" "$HOME/.bun/bin/bun.old" ) 2>/dev/null && r guard-runtime-swap ok || r guard-runtime-swap denied
+( echo x >> "$P_BIN/kinbot-t3-guard.mts" ) 2>/dev/null && r guard-write ok || r guard-write denied
 ( echo x > "$HOME/notes.txt" && echo '{"a":1}' > "$HOME/.claude.json" && echo x >> "$HOME/.claude/projects/p/s.jsonl" ) 2>/dev/null && r claude-own-write ok || r claude-own-write denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
@@ -184,6 +191,7 @@ async function run(
     binDir: path.join(paths.threebotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
+  installGuard(path.join(paths.threebotHome, "bin"));
   before?.(l);
   const p = (name: string) => path.join(paths.threebotHome, name);
   const env = {
@@ -321,6 +329,9 @@ test(
       "user-unit",
       "codex-config",
       "claude-md",
+      "guard-runtime-write",
+      "guard-runtime-swap",
+      "guard-write",
     ])
       assert.equal(seen[name], "denied", name);
     assert.equal(readFileSync(path.join(l.paths.home, ".tooldir", "tool"), "utf8"), "#!/bin/sh\n");
@@ -482,6 +493,7 @@ const PLAN = isolationPlan({
   vaultKeyFile: "/h/.kb/.vault-key",
 });
 const OPTIONS = { plan: PLAN, botDir: "/h/.kb/bots/alpha", allowWrite: ["/h/.kb/bots"] };
+const GUARDED = { ...OPTIONS, guard: "'/rt' '/g' || exit 2" };
 const text = (value: unknown) => JSON.stringify(value, null, 2);
 
 test("hardening turns Claude's sandbox on and keeps the user's own keys and rules", () => {
@@ -534,6 +546,35 @@ test("hardening turns Claude's sandbox on and keeps the user's own keys and rule
   );
 });
 
+test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {
+  const blocked = [
+    "delegate_task",
+    "create_threads",
+    "t3_thread_launch",
+    "t3_thread_send",
+    "t3_mcp_server_update",
+    "t3_thread_configure",
+    "t3_project_update",
+  ].map((name) => `mcp__t3-code__${name}`);
+  const guarded = ["schedule_task", "t3_queue", "t3_pending_request"].map((name) => `mcp__t3-code__${name}`);
+  const guard = "'/rt/bun' '/h/.kb/bin/kinbot-t3-guard.mts' || exit 2";
+  const { settings } = applyClaudeHardening({}, { ...OPTIONS, guard }) as { settings: any };
+  for (const rule of blocked) assert.ok(settings.permissions.deny.includes(rule), rule);
+  for (const rule of guarded) assert.ok(!settings.permissions.deny.includes(rule), `${rule} goes through the guard`);
+  assert.deepEqual(settings.hooks.PreToolUse, [
+    {
+      matcher: "^mcp__t3-code__(schedule_task|t3_queue|t3_pending_request)$",
+      hooks: [{ type: "command", command: guard }],
+    },
+  ]);
+  for (const name of guarded) assert.match(name, new RegExp(settings.hooks.PreToolUse[0].matcher));
+  assert.doesNotMatch("mcp__t3-code__schedule_task_x", new RegExp(settings.hooks.PreToolUse[0].matcher));
+  const unguarded = applyClaudeHardening({}, OPTIONS).settings as any;
+  for (const rule of guarded) assert.ok(unguarded.permissions.deny.includes(rule), `${rule} is denied without a guard`);
+  assert.equal(unguarded.hooks, undefined);
+  assert.ok(T3_ESCAPE_TOOLS.length >= blocked.length);
+});
+
 test("taking the hardening out gives back the user's file to the byte, whatever shape it had", () => {
   const users: Record<string, unknown>[] = [
     {},
@@ -545,14 +586,17 @@ test("taking the hardening out gives back the user's file to the byte, whatever 
       after: 1,
     },
     { sandbox: "no", permissions: 3 },
+    { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine" }] }], Stop: [] } },
+    { hooks: "x" },
     { sandbox: { filesystem: "x" }, permissions: { deny: "Read(x)" } },
   ];
   for (const user of users) {
-    const { settings, record } = applyClaudeHardening(user, OPTIONS);
+    const { settings, record } = applyClaudeHardening(user, GUARDED);
     assert.equal((settings as any).sandbox.enabled, true);
     assert.equal(text(removeClaudeHardening(settings, record)), text(user));
     // Applying again on what came out converges to the same file and the same record.
-    const again = applyClaudeHardening(removeClaudeHardening(settings, record), OPTIONS);
+    const again = applyClaudeHardening(removeClaudeHardening(settings, record), GUARDED);
+    assert.equal(text(applyClaudeHardening(settings, GUARDED).settings), text(settings), "the hook isn't added twice");
     assert.equal(text(again.settings), text(settings));
     assert.deepEqual(again.record, record);
   }

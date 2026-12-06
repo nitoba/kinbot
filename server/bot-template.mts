@@ -39,10 +39,12 @@ export type TemplateExecutor = { kind?: string; publicUrl?: string; organization
 export const MANAGED_START = "<!-- bot:managed:start -->";
 export const MANAGED_END = "<!-- bot:managed:end -->";
 
-export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null }: {
+export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null, isolated = false }: {
   bot: TemplateBot; settings: TemplateSettings; botsRoot: string; executor?: TemplateExecutor | null; memory?: MemorySnapshot | null;
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs after the block. */
   instructions?: string | null;
+  /** fork: "Isolate bots from Kinbot's secrets" is on, so the T3 tools that reach other threads are blocked (docs/design/ISOLATION.md). */
+  isolated?: boolean;
 }): string {
   const ask = (settings.rules?.alwaysAsk ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
   const allow = (settings.rules?.allowWithoutAsking ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
@@ -93,9 +95,10 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 
 ## Routines
 - When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
-- Timezone: ${settings.timezone || "the server's local time"}.
+${isolated ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. To change a routine's prompt, delete it and create it again.
+` : ""}- Timezone: ${settings.timezone || "the server's local time"}.
 
-## Running other threads
+${isolated ? isolatedThreadsSection(userName, settings.timezone) : `## Running other threads
 - You are a meta thread: a long-lived conversation that can start, watch and steer other T3 Code threads, so ${userName} can talk to you instead of tending each one.
 - For a job in a repository, start or continue a real thread there with T3's tools (\`t3_project_list\`, \`t3_thread_list\`, \`t3_thread_search\`, \`t3_thread_launch\`, \`t3_thread_send\`, \`t3_thread_read\`) rather than doing the work yourself. Use subagents or \`delegate_task\` for short work you will fold back in.
 - To park a thread for later, use \`t3_thread_organize\` with action \`snooze\` and \`snoozedUntil\` as an ISO 8601 time, reading times like "tonight" or "9am" in ${settings.timezone || "the server's local time"}. It stays hidden until then; \`unsnooze\` wakes it early. Only snooze a thread when ${userName} asks, or when a routine they set up says to.
@@ -103,11 +106,13 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 - When ${userName} sets up a recurring workflow, such as triaging feedback every morning, make it a routine in this thread: read what came in, start a thread for each bug, group duplicates, draft replies, and bring back a short summary.
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision, and link the threads.
 
-${codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
+`}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
 - The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
-- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
+${isolated ? `- You can't message other Bots while ${PRODUCT_NAME} isolates Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
+- For short-lived parallel work, use subagents instead of creating Bots.
+` : `- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
 - For short-lived parallel work, use subagents or \`delegate_task\` instead of creating Bots.
-- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, write \`${botsRoot}/<short-slug>/.bot/bot.json\` with:
+`}- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, write \`${botsRoot}/<short-slug>/.bot/bot.json\` with:
   \`{"name": "...", "label": "a few words on its job", "shape": "<sphere|blob|squircle|sparkle|clover|flower|pebble|egg|wedge|hexagon|cloud|star|heart|drop>", "color": "<a colour name, or #rrggbb>", "section": ${bot.section ? JSON.stringify(bot.section) : "null"}, "createdBy": "${bot.name}", "instructions": "its standing role and rules", "brief": "its first task"}\`
   The app sets it up within a few seconds, gives it those instructions, and delivers the brief as its first message. It then appears in ${userName}'s sidebar like any other Bot. \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
@@ -177,6 +182,17 @@ export function codingWorkSection(work: CodingWork | null, userName = "the user"
 ${!isLocal(preferred) ? `- When ${preferred.label} isn't reachable, ${fallback ? `use ${machineName(fallback)} instead and ${start(fallback)}` : "don't wait for it: do the work on this machine"}. Say which machine you used when you report back.
 ` : ""}- This is a setting ${userName} manages in ${PRODUCT_NAME} (Settings → Machines). It replaces any note in your memory about where to do coding work; if your memory has one, remove it.
 - Prefer \`delegate_task\` for work on another machine: ${PRODUCT_NAME} then knows the thread is yours, and if that machine goes offline while it runs, it tells you here in a message starting "From ${PRODUCT_NAME}:". Work that is already pushed can be picked up on another machine.
+
+`;
+}
+
+/** fork: "Running other threads" while "Isolate bots from Kinbot's secrets" is on: T3's tools that reach other threads are blocked. */
+function isolatedThreadsSection(userName: string, timezone?: string): string {
+  return `## Running other threads
+- ${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets", so you can't start, message, configure or hand off other threads, Bots, projects or machines: \`delegate_task\`, \`create_threads\`, \`t3_thread_launch\`, \`t3_thread_send\` and the handoff, project and MCP server tools are blocked. Don't look for another way around it.
+- Do the work in this thread, with your own subagents for parallel parts. When a job needs a thread in a repository or on another machine, tell ${userName} what to start and where.
+- You can still read threads (\`t3_thread_list\`, \`t3_thread_read\`, \`t3_thread_search\`) and park them with \`t3_thread_organize\` (action \`snooze\` with \`snoozedUntil\` as an ISO 8601 time, reading times in ${timezone || "the server's local time"}; \`unsnooze\` wakes one early). Only snooze a thread when ${userName} asks, or when a routine they set up says to.
+- Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision.
 
 `;
 }

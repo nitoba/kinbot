@@ -284,6 +284,7 @@ test("removing a channel's discussions stops their runs, deletes their threads a
   const stopped: string[] = [];
   const deleted: string[] = [];
   const count = await discussions.removeAll(channel.id, {
+    settleMs: 0,
     stop: async (id) => {
       stopped.push(id);
     },

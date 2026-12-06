@@ -14,6 +14,7 @@ import {
 import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
+import type { RoomDiscussions } from "./fork-room-discussions.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -39,7 +40,7 @@ export type MemberView = RoomBotView & {
 };
 export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
 
-export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess }: {
+export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess, discussions }: {
   rooms: RoomsStore;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
@@ -60,6 +61,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   log?: (line: string) => void;
   /** fork: a reset writes a member thread's settings in one turn of its bot's queue, right after the bot's saved mode is acknowledged. */
   withAccess?: WithThreadAccess;
+  /** fork: discussions are child rooms; the channel list nests them, and a delete or a reset of the channel removes them. */
+  discussions?: RoomDiscussions;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -177,7 +180,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             // One roster per request: the sidebar used to reconcile every Bot once per room.
             const roster = await bySlug();
             const list = await rooms.list();
-            return send(res, 200, { rooms: await Promise.all(list.map((candidate) => summary(candidate, roster))) }, { "cache-control": "no-store" }), true;
+            const nested = discussions ? await discussions.listing(list, engine.isBusy) : null; // fork: discussion rooms are listed under their channel
+            return send(res, 200, { rooms: await Promise.all((nested?.channels ?? list).map(async (candidate) => ({ ...(await summary(candidate, roster)), ...nested?.extras(candidate) }))) }, { "cache-control": "no-store" }), true;
           }
           if (method === "POST") {
             const body = (await readBody(req)) ?? {};
@@ -211,9 +215,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             await engine.stop(id).catch(() => {});
             // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
             await new Promise((resolve) => setTimeout(resolve, 300));
+            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: its discussions go with it
             // Read again: a member thread may have been launched while the stop settled.
             const threads = await deleteThreads((await rooms.get(id)) ?? room);
             await rooms.remove(id);
+            await discussions?.forget(id); // fork
             return send(res, 200, { ok: true, threads }), true;
           }
           return send(res, 405, { error: "method not allowed" }), true;
@@ -239,6 +245,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           await engine.stop(id).catch(() => {});
           // T3 settles a stop asynchronously; the next dispatch must not find a dying run.
           await new Promise((resolve) => setTimeout(resolve, 300));
+          await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: the messages they hang from are being forgotten
           if (!(await freshContext().catch(() => false))) {
             // This T3 cannot start a fresh session in a thread, so the room gets fresh threads. The
             // old ones belong to the conversation being thrown away: delete them like a room delete

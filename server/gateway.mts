@@ -72,6 +72,7 @@ import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
+import { createRoomDiscussions, roomHasPending } from "./fork-room-discussions.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
@@ -207,6 +208,15 @@ const roomRpc = {
   call: async (tag: string, payload: object) => (await t3rpc()).call(tag, payload),
   dispatch: async (command: object) => (await t3rpc()).dispatch(command),
 };
+// fork: a discussion is a child room; its own state (title, resolved, follow level, joins) is one file next to the rooms.
+const roomDiscussions = createRoomDiscussions({
+  rooms,
+  root: appDir,
+  file: path.join(appDir, "room-discussions.json"),
+  onChange: () => events.emit("rooms"),
+  log: (line) => console.log(line),
+  hasPending: (room) => roomHasPending(roomRpc, room),
+});
 const roomEngine = createRoomEngine({
   rooms,
   rpc: roomRpc,
@@ -1401,6 +1411,7 @@ const roomRoutes = createRoomRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
+  discussions: roomDiscussions, // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {

@@ -181,6 +181,63 @@ export function childRoomName(parentName: string, title: string, taken: Readonly
   }
 }
 
+/** What the channel list carries about each discussion, so the app needs no second request per channel. */
+export type DiscussionSummary = {
+  id: string;
+  title: string;
+  state: DiscussionState;
+  follow: FollowLevel;
+  anchor: Discussion["anchor"];
+  openedBy: Actor;
+  openedAt: string;
+  /** Their threads, so "Needs you" can watch them. */
+  members: { slug: string; threadId: string | null }[];
+  /** Replies the bots gave in the discussion. */
+  replies: number;
+  lastActivityAt: string | null;
+  running: boolean;
+};
+export type JoinSummary = Join & { canUndo: boolean };
+
+export function summarizeDiscussion(room: Room, discussion: Discussion, running: boolean): DiscussionSummary {
+  const activity =
+    [room.turns.at(-1)?.at ?? null, ...room.members.map((member) => member.lastTurnAt)]
+      .filter((at): at is string => !!at)
+      .toSorted()
+      .at(-1) ?? null;
+  return {
+    id: room.id,
+    title: discussion.title,
+    state: discussion.state,
+    follow: discussion.follow,
+    anchor: discussion.anchor,
+    openedBy: discussion.openedBy,
+    openedAt: discussion.openedAt,
+    members: room.members.map(({ slug, threadId }) => ({ slug, threadId })),
+    replies: room.turns.reduce((total, turn) => total + turn.runs.filter((run) => run.status === "replied").length, 0),
+    lastActivityAt: activity,
+    running: running || room.turns.some((turn) => turn.status === "running"),
+  };
+}
+
+/** A participant waits for the user: its run is waiting, or T3 shows a pending approval or question. */
+export async function roomHasPending(
+  rpc: { call(tag: string, payload: object): Promise<unknown> },
+  room: Room,
+): Promise<boolean> {
+  const threadIds = room.members.flatMap((member) => (member.threadId ? [member.threadId] : []));
+  const answers = await Promise.all(
+    threadIds.map(async (threadId) => {
+      const projection = (await rpc.call("orchestration.getThreadProjection", { threadId }).catch(() => null)) as {
+        thread?: { pendingRuntimeRequest?: unknown } | null;
+        runs?: { status?: string }[] | null;
+      } | null;
+      return !!projection?.thread?.pendingRuntimeRequest || !!projection?.runs?.some((run) => run.status === "waiting");
+    }),
+  );
+  return answers.some(Boolean);
+}
+
 // --- The store and the transitions. ---
 
 export type RoomDiscussionsDeps = {
@@ -293,8 +350,31 @@ export function createRoomDiscussions({
     });
   }
 
+  /**
+   * The channel list: discussion rooms are not listed beside their channel but under it, with the
+   * joins that can still be undone.
+   */
+  async function listing(all: Room[], isBusy: (roomId: string) => boolean = () => false) {
+    const state = await read((current) => current);
+    const channels = all.filter((room) => !room.parentId);
+    return {
+      channels,
+      extras(channel: Room): { discussions: DiscussionSummary[]; joins: JoinSummary[] } {
+        return {
+          discussions: all
+            .filter((room) => room.parentId === channel.id)
+            .map((room) => summarizeDiscussion(room, discussionFor(room, state.discussions[room.id]), isBusy(room.id))),
+          joins: state.joins
+            .filter((join) => join.roomId === channel.id)
+            .map((join) => ({ ...join, canUndo: canUndo(join, channel) })),
+        };
+      },
+    };
+  }
+
   return {
     file,
+    listing,
     childrenOf,
     discussionOf,
     discussions,
@@ -417,11 +497,18 @@ export function createRoomDiscussions({
      */
     async removeAll(
       parentRoomId: string,
-      ops: { stop: (roomId: string) => Promise<unknown>; deleteThreads: (room: Room) => Promise<unknown> },
+      ops: {
+        stop: (roomId: string) => Promise<unknown>;
+        deleteThreads: (room: Room) => Promise<unknown>;
+        settleMs?: number;
+      },
     ): Promise<number> {
       const children = await childrenOf(parentRoomId);
+      await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
+      // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
+      const settleMs = ops.settleMs ?? 300;
+      if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
       for (const child of children) {
-        await ops.stop(child.id).catch(() => {});
         await ops.deleteThreads((await rooms.get(child.id)) ?? child);
         await rooms.remove(child.id).catch((err) => {
           if ((err as { status?: number }).status !== 404) throw err;

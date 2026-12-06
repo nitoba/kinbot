@@ -366,7 +366,7 @@ function WorkRow({ large, compact, current }: { large?: boolean; compact?: boole
     className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
     <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>
     {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Work</span>}
-    {count > 0 && <span className={clsx("min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app", compact && "absolute top-0 right-0")} aria-hidden="true">{count}</span>}
+    {count > 0 && <span key={count} className={clsx("kin-count min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app", compact && "absolute top-0 right-0")} aria-hidden="true">{count}</span>}{/* fork: key + kin-count pop when the number changes */}
   </button>;
 }
 

@@ -169,3 +169,30 @@ test("the observer that makes overlay ghosts is installed once, in main, and the
   assert.doesNotMatch(read("components/ui.tsx"), /querySelectorAll\("\[data-bot-modal\]"\)/);
   assert.match(read("components/ImageViewer.tsx"), /modalPanels\(\)\.at\(-1\) === panel\.current/);
 });
+
+test("new rows fade up, a count that changes pops, and neither runs under reduced motion", () => {
+  // `fade-up` is Threebot's keyframe: it is reused, not copied.
+  assert.equal([...motion.matchAll(/@keyframes fade-up/g)].length, 0);
+  assert.match(rule(motion, /^\.fade-up$/), /animation: fade-up var\(--motion-in\) ease-out/);
+  const rows = rule(motion, /^\.kin-chat-item, \.kin-all-row, \.kin-disc-card, \.roster-row$/);
+  assert.match(rows, /animation: kin-row-in var\(--motion-in\) var\(--ease-kin\)/);
+  assert.match(
+    motion,
+    /@keyframes kin-row-in \{\s*from \{\s*opacity: 0;\s*translate: 0 4px;/,
+    "rows move by `translate`",
+  );
+  assert.match(rule(motion, /^\.kin-count$/), /animation: kin-count-pop var\(--motion-in\) var\(--ease-kin\)/);
+  assert.match(
+    motion,
+    /@keyframes kin-count-pop \{\s*0% \{\s*transform: scale\(0\.6\);\s*\}\s*60% \{\s*transform: scale\(1\.15\);/,
+  );
+  assert.match(
+    motion,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-chat-item,\s*\.kin-all-row,\s*\.kin-disc-card,\s*\.roster-row,\s*\.kin-count \{\s*animation: none;/,
+  );
+  // The badges are keyed on their number, so a new number is a new element.
+  assert.match(read("components/fork/NeedsYouRow.tsx"), /key=\{count\}[\s\S]{0,40}"kin-count /);
+  assert.match(read("components/Sidebar.tsx"), /<span key=\{count\} className=\{clsx\("kin-count /);
+  const index = readFileSync(fileURLToPath(new URL("../src/index.css", import.meta.url)), "utf8");
+  assert.match(index, /@keyframes fade-up/, "the keyframe being reused is still Threebot's");
+});

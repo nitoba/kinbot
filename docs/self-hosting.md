@@ -1,6 +1,6 @@
 # Self-hosting
 
-Threebot is one Node process next to a T3 Code server. It keeps everything in `THREEBOT_HOME` (default `~/.threebot`).
+Threebot is one Bun process next to a T3 Code server (Node 22.18+ also runs it). It keeps everything in `THREEBOT_HOME` (default `~/.threebot`).
 
 ## Install, run and update
 
@@ -28,7 +28,8 @@ threebot rollback      # the version before the last update
 - **Layout:** `~/.threebot/runtime/versions/<version>` holds each installed version, `runtime/current` links to the one running, and `runtime/previous` to the one before. `~/.local/bin/threebot` runs `current`.
 - **Service:** launchd agent `tools.threebot.gateway` on macOS, systemd user unit `threebot.service` on Linux. Both run `threebot serve`, which reads `~/.threebot/.env`. Logs are in `~/.threebot/logs/`. On a headless Linux server, run `loginctl enable-linger $USER` so it keeps running after you log out. On Linux, `t3 service protect` (T3 Code 0.1.6 or newer) also keeps the T3 server alive when a Bot's commands fill the machine's memory.
 - **Installer settings:** `THREEBOT_VERSION`, `THREEBOT_HOME`, `THREEBOT_INSTALL_BIN_DIR` and `THREEBOT_RELEASE_BASE_URL` (a mirror holding `v<version>/` folders).
-- **Runtime:** Kinbot runs on Node by default. `KINBOT_RUNTIME=bun` (or `curl -fsSL <install.sh url> | sh -s -- --runtime bun`; on Windows `$env:KINBOT_RUNTIME = "bun"` before `irm … | iex`) installs it on Bun 1.4.4 or newer with no Node, and `kinbot up`, the update and the background service keep it. Running the installer again without a choice keeps the one you have; `--runtime node` goes back.
+- **Runtime:** Kinbot runs on Bun 1.4.4 or newer, and Node is not needed. The installer, `kinbot up`, the update and the background service all use Bun unless you choose Node: `--runtime node` (`curl -fsSL <install.sh url> | sh -s -- --runtime node`), `KINBOT_RUNTIME=node` (on Windows `$env:KINBOT_RUNTIME = "node"` before `irm … | iex`) or `kinbot service install --runtime node`. A runtime chosen that way is written to `~/.threebot/runtime-choice`, and running the installer again without a choice keeps it.
+- **From Node to Bun, once.** An install that ran on Node moves to Bun by itself, with no command to run. The first time the new version starts under the service on Node, with Bun installed (1.4.4 or newer) and the service file still naming Node, it starts a helper that rewrites the unit, plist or `.cmd` for Bun and restarts the service once. If Bun doesn't answer within 90 seconds the helper writes Node back, and says so in Settings → Updates and in `~/.threebot/logs/update.log`. It tries once per version (`~/.threebot/runtime-migration.json`). Without Bun it stays on Node and says so; install Bun from https://bun.sh and restart Kinbot, or run `kinbot service migrate`, to move. If you chose Node (`KINBOT_RUNTIME=node`, the `runtime-choice` file, `--runtime node`) it is never moved. A copy of the service file Node had is kept next to it as `<file>.node-backup`. On Windows the bundle carries its runtime, so a bundle moves to Bun when you install the newest one (see `windows/README.md`).
 
 ## Keep a Bot running from a checkout
 

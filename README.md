@@ -37,14 +37,14 @@ The screens are real runs on sample data.
 
 ## Run it
 
-You need [T3 Code](https://t3.codes) on the same machine, with a provider signed in, and Node 22.18 or newer.
+You need [T3 Code](https://t3.codes) on the same machine, with a provider signed in, and [Bun](https://bun.sh) 1.4.4 or newer. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 kinbot up
 ```
 
-On Windows, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/swk-tools/threebot/releases) for a one-click install with no admin prompt, or the portable bundle (`Threebot-<version>-win64.zip`): unzip it and double-click `Threebot.exe`. Both install into `%LOCALAPPDATA%\Programs\Threebot`, add Start Menu and Startup shortcuts, start the gateway and open the app; Node and the icon come with them. Or use PowerShell:
+On Windows, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/swk-tools/threebot/releases) for a one-click install with no admin prompt, or the portable bundle (`Threebot-<version>-win64.zip`): unzip it and double-click `Threebot.exe`. Both install into `%LOCALAPPDATA%\Programs\Threebot`, add Start Menu and Startup shortcuts, start the gateway and open the app; Bun and the icon come with them. Or use PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
@@ -109,7 +109,7 @@ Everything stays a normal T3 thread, so you can open any of it in T3 Code at any
 
 ## How it works
 
-The browser app talks only to a small Node gateway, and the gateway talks to T3 Code. There is no database: a Bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
+The browser app talks only to a small gateway (it runs on Bun), and the gateway talks to T3 Code. There is no database: a Bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
 
 ```sh
 bun run check   # web tests, build, type checks, lint, server tests, fixture and asset checks

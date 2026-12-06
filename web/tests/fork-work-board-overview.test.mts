@@ -295,3 +295,58 @@ test("a subagent's own progress, a worktree's branch and a delegate's machine re
   assert.match(card("broken").textContent, /Check backups/);
   assert.match(card("ci").textContent, /Subagent · 10 min/);
 });
+
+test("7 and 30 days load the parents of older subagent work: one finished 3 days ago is Done for 7 days, not for Today", async () => {
+  const DAY = 24 * 60 * MIN;
+  const subscribed: string[] = [];
+  t3.stream = (method: string, params: { threadId?: string }, onEvent: (event: unknown) => void) => {
+    if (method === "orchestration.subscribeThread" && params.threadId) subscribed.push(params.threadId);
+    // The finished subagent is recorded only in its parent's projection: its own shell never ran.
+    if (method === "orchestration.subscribeThread" && params.threadId === "old-parent")
+      setTimeout(() =>
+        onEvent({
+          kind: "snapshot",
+          projection: {
+            subagents: [
+              agent("old-sub", {
+                childThreadId: "old-sub",
+                status: "completed",
+                startedAt: ago(3 * DAY + 10 * MIN),
+                completedAt: ago(3 * DAY),
+                updatedAt: ago(3 * DAY),
+              }),
+            ],
+          },
+        }),
+      );
+    return { cancel() {}, live: () => true, done: new Promise(() => {}) };
+  };
+  const underMain = { parentThreadId: "atlas-main", rootThreadId: "atlas-main", relationshipToParent: "subagent" };
+  useApp.setState((state) => ({
+    threads: {
+      ...state.threads,
+      "old-parent": shell("old-parent", { title: "Audit", updatedAt: ago(3 * DAY), lineage: underMain }),
+      "old-sub": shell("old-sub", {
+        title: "Audit the routes",
+        updatedAt: ago(3 * DAY),
+        lineage: { parentThreadId: "old-parent", rootThreadId: "atlas-main", relationshipToParent: "subagent" },
+      }),
+    },
+  }));
+  await render();
+  assert.ok(!ids("done").includes("old-sub"), "Today doesn't reach back three days");
+  assert.ok(!subscribed.includes("old-parent"), "nor does it load a parent last touched three days ago");
+
+  const week = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Time range"] button')].find(
+    (button) => button.textContent === "7 days",
+  );
+  await act(async () => {
+    week.click();
+    await flush();
+    await flush();
+    await flush();
+  });
+  assert.ok(subscribed.includes("old-parent"), "7 days loads the older parent's projection");
+  assert.ok(ids("done").includes("old-sub"), "and its subagent's outcome is in Done");
+  assert.match(card("old-sub").textContent, /Audit the routes/);
+});

@@ -7,6 +7,8 @@ import {
   buildBoard,
   columnOf,
   DONE_PAGE,
+  OLDER_PAGE,
+  olderParents,
   ageText,
   durationText,
   elapsedText,
@@ -180,6 +182,30 @@ test("the time range bounds Done by when it finished; what is live is never hidd
     "today starts at midnight of this machine's day",
   );
   assert.equal(rangeStart("week", NOW), NOW - 7 * DAY);
+});
+
+test("7 and 30 days load the parents of older subagent work, newest first and a page at a time; the last day's are already followed", () => {
+  const children = [
+    { parent: "recent", at: ago(2 * HOUR) }, // followed by the overview already
+    { parent: "recent", at: ago(3 * DAY) },
+    { parent: "three-days", at: ago(3 * DAY) },
+    { parent: "three-days", at: ago(4 * DAY) },
+    { parent: "twenty-days", at: ago(20 * DAY) },
+    { parent: "ancient", at: ago(45 * DAY) },
+  ];
+  assert.deepEqual(olderParents(children, "today", NOW, OLDER_PAGE), { ids: [], left: 0 });
+  assert.deepEqual(olderParents(children, "week", NOW, OLDER_PAGE), { ids: ["three-days"], left: 0 });
+  assert.deepEqual(olderParents(children, "month", NOW, OLDER_PAGE), { ids: ["three-days", "twenty-days"], left: 0 });
+  assert.deepEqual(olderParents(children, "month", NOW, 1), { ids: ["three-days"], left: 1 }, "bounded, and says so");
+
+  const busy = Array.from({ length: OLDER_PAGE + 5 }, (_, index) => ({
+    parent: `p${index}`,
+    at: ago((2 + index / 10) * DAY),
+  }));
+  const first = olderParents(busy, "month", NOW, OLDER_PAGE);
+  assert.equal(first.ids.length, OLDER_PAGE);
+  assert.equal(first.left, 5);
+  assert.deepEqual(olderParents(busy, "month", NOW, 2 * OLDER_PAGE).ids.length, OLDER_PAGE + 5);
 });
 
 test("Done pages inside the chosen range: a page at first, then a page more, with the count left", () => {

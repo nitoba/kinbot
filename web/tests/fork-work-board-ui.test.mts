@@ -63,6 +63,7 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { WorkBoardPage } from ${JSON.stringify(`${src}components/fork/WorkBoard.tsx`)};
+             export { useWorkHistory } from ${JSON.stringify(`${src}components/fork/workHistory.ts`)};
              export { NeedsYouPage } from ${JSON.stringify(`${src}components/fork/NeedsYou.tsx`)};
              export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
@@ -85,6 +86,7 @@ const {
   WorkBoardPage,
   NeedsYouPage,
   Sidebar,
+  useWorkHistory,
   WorkRows,
   useApp,
   t3,
@@ -390,6 +392,20 @@ test("Done shows a page and 'Show N more' brings the next, inside the chosen ran
   await click(byText("7 days", range));
   assert.equal(cards(column("done")).length, DONE_PAGE, "a new range starts at its first page");
   assert.equal(byText("Show 5 more", column("done")).textContent, "Show 5 more from the last 7 days");
+});
+
+test("when a wide range holds more older threads than were loaded, Done says what it shows and loads more", async () => {
+  await render(frame());
+  const range = host.querySelector('[role="group"][aria-label="Time range"]');
+  await click(byText("30 days", range));
+  assert.equal(useWorkHistory.getState().range, "month", "the overview learns the range the board shows");
+  assert.doesNotMatch(column("done").textContent, /Showing/, "nothing is left out, so nothing is said");
+  await act(async () => useWorkHistory.setState({ left: 25 }));
+  assert.match(column("done").textContent, /Showing subagents from the last 20 threads\. Load 20 more/);
+  await click(byText("Load 20 more", column("done")));
+  assert.equal(useWorkHistory.getState().limit, 40);
+  await click(byText("Today", range));
+  assert.doesNotMatch(column("done").textContent, /Showing/, "Today loads nothing older");
 });
 
 test("an empty column says so, and an empty board says nothing is running", async () => {

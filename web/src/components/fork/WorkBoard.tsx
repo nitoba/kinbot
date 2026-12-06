@@ -1,13 +1,14 @@
 // fork: the Work page (delivery 7; "06 · Work" in docs/design). What the bots opened, in three columns: Needs you,
 // Working and Done. On a phone one column at a time, behind three tabs. The range switch bounds Done; what is live
 // is never hidden by it.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ArrowLeft, BriefcaseBusiness } from "lucide-react";
 import { useApp } from "../../store";
-import { pageDone, RANGES, type Board, type BoardColumn, type BoardRange } from "../../lib/fork/workBoard";
+import { OLDER_PAGE, pageDone, RANGES, type Board, type BoardColumn, type BoardRange } from "../../lib/fork/workBoard";
 import { Avatar } from "../Avatar";
 import { useWorkBoard } from "./useWorkBoard";
+import { loadMoreHistory, showRange, useWorkHistory } from "./workHistory";
 import { BoardSkeleton, Column, COLUMN_LABEL, DoneCardView, NeedsCardView, WorkingCardView } from "./WorkBoardCards";
 
 const COLUMNS: BoardColumn[] = ["needs", "working", "done"];
@@ -24,6 +25,21 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   const [paging, setPaging] = useState({ range, pages: 1 });
   const pages = paging.range === range ? paging.pages : 1;
   const { board, now, loaded } = useWorkBoard(range);
+  // The overview loads older parents only for the range the open board shows.
+  useEffect(() => {
+    showRange(range);
+    return () => showRange(null);
+  }, [range]);
+  const history = useWorkHistory();
+  // Older parents load a page at a time: when the range holds more, the column says what it shows.
+  const older = history.range === range && history.left > 0 && (
+    <span className="block px-1 py-2 text-[12.5px] text-muted">
+      Showing subagents from the last {history.limit} threads.{" "}
+      <button type="button" onClick={loadMoreHistory} className="text-fg underline-offset-2 hover:underline">
+        Load {Math.min(OLDER_PAGE, history.left)} more
+      </button>
+    </span>
+  );
   const connection = useApp((state) => state.connection);
   const loading = !loaded && connection !== "open";
   const [picked, setPicked] = useState<BoardColumn | null>(null);
@@ -33,7 +49,7 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
     working: board.working.length,
     done: board.done.length,
   };
-  const nothing = !counts.needs && !counts.working && !counts.done;
+  const nothing = !counts.needs && !counts.working && !counts.done && !older;
 
   // The first tab is chosen once the board has something to say, then it stays where the person put it.
   if (picked === null && !loading && !nothing) setPicked(firstFilled(board));
@@ -56,13 +72,18 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
             Show {done.more} more {sinceOf(range)?.since}
           </button>
         )}
+        {older}
       </>
     ),
   };
-  const empty: Record<BoardColumn, string> = {
+  const empty: Record<BoardColumn, ReactNode> = {
     needs: "Nothing is waiting on you.",
     working: "Nothing is running.",
-    done: `Nothing has finished ${sinceOf(range)?.since}.`,
+    done: (
+      <>
+        Nothing has finished {sinceOf(range)?.since}.{older}
+      </>
+    ),
   };
 
   return (

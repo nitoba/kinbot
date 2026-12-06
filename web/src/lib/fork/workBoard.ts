@@ -192,6 +192,37 @@ export function rangeStart(range: BoardRange, now: number) {
   return start.getTime();
 }
 
+/** How many older parent threads the board loads at a time for 7 and 30 days. */
+export const OLDER_PAGE = 20;
+
+/**
+ * The parent threads whose projections Done needs for a range that reaches past the last day. A native subagent's
+ * outcome lives only in its parent's projection, and the overview follows only the parents of the last day's work, so
+ * this is each parent of a subagent thread last touched between the range's start and a day ago, newest first, at most
+ * `limit` of them; `left` is how many more the range holds. A parent that also has work from the last day is already
+ * followed and is not counted.
+ */
+export function olderParents(
+  children: Iterable<{ parent: string; at: string }>,
+  range: BoardRange,
+  now: number,
+  limit: number,
+) {
+  const since = rangeStart(range, now);
+  const latest = new Map<string, string>();
+  const followed = new Set<string>();
+  for (const { parent, at } of children) {
+    const time = Date.parse(at);
+    if (time >= now - DAY) followed.add(parent);
+    else if (time >= since && at > (latest.get(parent) ?? "")) latest.set(parent, at);
+  }
+  const ids = [...latest]
+    .filter(([id]) => !followed.has(id))
+    .toSorted(([a, aAt], [b, bAt]) => bAt.localeCompare(aAt) || a.localeCompare(b))
+    .map(([id]) => id);
+  return { ids: ids.slice(0, limit), left: Math.max(0, ids.length - limit) };
+}
+
 /** "just now", "2 min", "1 h", "3 d": how long a card has waited. */
 export function ageText(at: string, now: number) {
   const ms = Math.max(0, now - Date.parse(at));

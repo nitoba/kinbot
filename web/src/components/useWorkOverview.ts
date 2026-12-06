@@ -7,7 +7,8 @@ import { recentWork, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY
 import { isWorkflowStep } from "../lib/workflowSteps";
 import { addNeedsRoots, requestKindOf, workFacts } from "../lib/fork/needsYou"; // fork
 import { useFamilyLoader } from "../lib/fork/useFamilyLoader"; // fork
-import { roomNames, rowFacts } from "../lib/fork/workBoard"; // fork
+import { olderParents, roomNames, rowFacts } from "../lib/fork/workBoard"; // fork
+import { reportHistoryLeft, useWorkHistory } from "./fork/workHistory"; // fork
 import { getTriggerDisplayModelName } from "../lib/modelTraits"; // fork
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
@@ -179,6 +180,15 @@ export function useWorkOverview(open: boolean): WorkRow[] {
   }).sort().join("\n");
   const linkedRequests = useLinkedWorkRequests(linkedTargets, connection === "open");
 
+  // fork: Done for 7 or 30 days also needs the parents of older subagent work, a page at a time.
+  const history = useWorkHistory();
+  const older = open && history.range ? olderParents(Object.values(threads).flatMap((thread) => {
+    const parent = thread.lineage?.relationshipToParent === "subagent" ? thread.lineage.parentThreadId : null;
+    const reachable = !thread.environmentId || routes.get(thread.environmentId) === "direct";
+    return parent && reachable && !thread.archivedAt && ownerOf(thread.id) ? [{ parent, at: thread.updatedAt }] : [];
+  }), history.range, Date.now(), history.limit) : { ids: [], left: 0 };
+  useEffect(() => reportHistoryLeft(older.left), [older.left]);
+
   // Parent projections supply native child outcomes and delegation edges missing from older shells.
   // With another machine linked or paired, those edges also drive the sidebar count.
   const watched = useRef(new Map<string, () => void>());
@@ -205,6 +215,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
         if (open && parent && thread.lineage.relationshipToParent === "subagent") wanted.add(parent);
         if ((open && state) || peers) wanted.add(thread.id);
       }
+      if (open) for (const id of older.ids) wanted.add(id); // fork
     }
     for (const [id, release] of watched.current) {
       if (wanted.has(id)) continue;

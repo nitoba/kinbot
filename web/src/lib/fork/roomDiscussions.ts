@@ -299,6 +299,51 @@ export function activityRows({
   return rows;
 }
 
+/** What a row says a bot is doing: "answering in #infra", "working in “Server update”", "waiting for you". */
+export function activityText(row: Pick<ActivityRow, "place" | "state">, channelName: string): string {
+  if (row.state === "waiting") return "waiting for you";
+  return row.place.kind === "channel" ? `answering in #${channelName}` : `working in “${row.place.title}”`;
+}
+
+/** The member line of the room panel and the picker: what it is doing, else Ready, Not ready or Unavailable. */
+export function memberStatus(
+  member: { slug: string; status: "pending" | "ready" | "unavailable" },
+  rows: readonly ActivityRow[],
+  channelName: string,
+): { text: string; live: boolean } {
+  if (member.status === "unavailable") return { text: "Unavailable", live: false };
+  // Waiting for the user outranks working: it is what the person has to act on.
+  const mine = rows
+    .filter((row) => row.slug === member.slug)
+    .toSorted((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting"));
+  if (mine[0]) return { text: capital(activityText(mine[0], channelName)), live: true };
+  return { text: member.status === "pending" ? "Not ready" : "Ready", live: false };
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * The strip above the composer. With two or more bots at work it is one row each; otherwise one sentence about
+ * everybody: "Atlas is answering in #infra · Dev is idle", "Atlas and Dev are here and ready".
+ */
+export function presenceLine(
+  members: readonly { slug: string; name: string }[],
+  rows: readonly ActivityRow[],
+  channelName: string,
+): string {
+  if (members.length === 0) return "";
+  if (rows.length === 0)
+    return members.length === 1
+      ? `${members[0].name} is here and ready`
+      : `${joinNames(members.map((member) => member.name))} are here and ready`;
+  return members
+    .map((member) => {
+      const row = rows.find((candidate) => candidate.slug === member.slug);
+      return `${member.name} is ${row ? activityText(row, channelName) : "idle"}`;
+    })
+    .join(" · ");
+}
+
 // ---- The @ picker ----
 
 export type RoomMentionBot = MentionBot & { outside?: boolean };

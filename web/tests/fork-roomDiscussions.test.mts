@@ -12,6 +12,8 @@ import {
   elapsed,
   groupDiscussions,
   joinNames,
+  memberStatus,
+  presenceLine,
   needsYouCount,
   outsideBots,
   placeDiscussions,
@@ -311,4 +313,57 @@ test("the picker offers bots outside the room in a section of their own, after t
     "accents do not matter",
   );
   assert.equal(searched.all[0].outside, true);
+});
+
+test("the room panel and the strip say what each bot is doing, and a bot waiting for you outranks one at work", () => {
+  const working = {
+    key: "a",
+    slug: "atlas",
+    place: { kind: "discussion", id: "d1", title: "Server update" },
+    state: "working",
+    since: null,
+    joined: false,
+  } as const;
+  const waiting = {
+    key: "b",
+    slug: "atlas",
+    place: { kind: "channel" },
+    state: "waiting",
+    since: null,
+    joined: false,
+  } as const;
+  const channelWork = {
+    key: "c",
+    slug: "dev",
+    place: { kind: "channel" },
+    state: "working",
+    since: null,
+    joined: false,
+  } as const;
+  const ready = { slug: "atlas", status: "ready" } as const;
+  assert.deepEqual(memberStatus(ready, [], "infra"), { text: "Ready", live: false });
+  assert.deepEqual(memberStatus(ready, [working], "infra"), { text: "Working in “Server update”", live: true });
+  assert.deepEqual(memberStatus(ready, [working, waiting], "infra"), { text: "Waiting for you", live: true });
+  assert.deepEqual(
+    memberStatus({ slug: "dev", status: "ready" }, [working], "infra"),
+    { text: "Ready", live: false },
+    "another bot's work is not its own",
+  );
+  assert.deepEqual(memberStatus({ slug: "dev", status: "ready" }, [channelWork], "infra"), {
+    text: "Answering in #infra",
+    live: true,
+  });
+  assert.deepEqual(memberStatus({ slug: "dev", status: "pending" }, [], "infra"), { text: "Not ready", live: false });
+  assert.deepEqual(memberStatus({ slug: "dev", status: "unavailable" }, [channelWork], "infra"), {
+    text: "Unavailable",
+    live: false,
+  });
+  const names = [
+    { slug: "atlas", name: "Atlas" },
+    { slug: "dev", name: "Dev" },
+  ];
+  assert.equal(presenceLine([names[0]], [], "garden"), "Atlas is here and ready");
+  assert.equal(presenceLine(names, [], "garden"), "Atlas and Dev are here and ready");
+  assert.equal(presenceLine(names, [working], "infra"), "Atlas is working in “Server update” · Dev is idle");
+  assert.equal(presenceLine([], [working], "infra"), "");
 });

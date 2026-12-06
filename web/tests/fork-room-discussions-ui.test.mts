@@ -1,0 +1,741 @@
+// fork: rooms with discussions (delivery 6), driven the way a person does: the channel, its panel and the discussion's
+// panel mounted for real in happy-dom, the store filled the way the gateway's lists fill it, and only the gateway's
+// HTTP routes and T3's streams answered by the test.
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { MessageChannel } from "node:worker_threads";
+import { Window } from "happy-dom";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
+
+const channels = [];
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(new Window({ url: "http://room-discussions.test/", width: 1440, height: 900 }));
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "FormData",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "ResizeObserver",
+  "IntersectionObserver",
+]) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+}
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
+window.HTMLElement.prototype.scrollIntoView = () => {};
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "fork-room-discussions-entry",
+      resolveId: (id) => (id.endsWith("virtual:fork-room-discussions") ? "\0fork-room-discussions" : undefined),
+      load: (id) =>
+        id === "\0fork-room-discussions"
+          ? `export { createElement, act } from "react";
+             export { createRoot } from "react-dom/client";
+             export { RoomWorkspace } from ${JSON.stringify(`${src}components/fork/RoomWorkspace.tsx`)};
+             export { useApp, selectRoom } from ${JSON.stringify(`${src}store.ts`)};
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+             export { closeDiscussionPanel } from ${JSON.stringify(`${src}lib/fork/discussionPanel.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:fork-room-discussions", write: false },
+});
+const entry = entryChunk(bundle);
+const dir = await mkdtemp(join(tmpdir(), "fork-room-discussions-"));
+const file = join(dir, "components.mjs");
+await writeFile(file, entry.code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  RoomWorkspace,
+  useApp,
+  selectRoom,
+  t3,
+  closeDiscussionPanel,
+} = await import(pathToFileURL(file).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(dir, { recursive: true });
+});
+
+const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const member = (slug, name, color, shape, threadId) => ({
+  slug,
+  name,
+  label: "",
+  color,
+  shape,
+  avatarImage: null,
+  threadId,
+  status: "ready",
+  model: null,
+  runtimeMode: "auto",
+  lastTurnAt: null,
+});
+const atlas = member("atlas", "Atlas", "green", "sphere", "ch-atlas");
+const dev = member("dev", "Dev", "blue", "blob", "ch-dev");
+const botOf = (slug, name, color, shape, over: { label?: string; adopted?: boolean } = {}) => ({
+  slug,
+  name,
+  label: over.label ?? "",
+  color,
+  shape,
+  hidden: false,
+  primary: false,
+  pinned: false,
+  mainThreadId: `${slug}-main`,
+  projectId: `p-${slug}`,
+  avatarImage: null,
+  ...over,
+});
+const bots = {
+  atlas: botOf("atlas", "Atlas", "green", "sphere"),
+  dev: botOf("dev", "Dev", "blue", "blob"),
+  pesquisa: botOf("pesquisa", "Pesquisa", "violet", "blob", { label: "Research and papers" }),
+  adotado: botOf("adotado", "Adotado", "gray", "sphere", { adopted: true }),
+};
+const settings = {
+  mode: "roundtable",
+  defaultResponder: "lead",
+  lead: "atlas",
+  model: "inherit",
+  mentionPolicy: "anywhere",
+  allowCrossMentions: true,
+  maxWaves: 3,
+  maxReplies: 10,
+  memberTimeoutMin: 10,
+  turnDeadlineMin: 20,
+  notifications: true,
+};
+const channelRoom = (over = {}) => ({
+  id: "room-1",
+  name: "infra",
+  description: "Servers, deploys and home backups",
+  guidance: "",
+  section: null,
+  pinned: false,
+  createdAt: at(600),
+  settings,
+  members: [atlas, dev],
+  formerMembers: [],
+  parentId: null,
+  turns: [
+    {
+      id: "t1",
+      at: at(30),
+      text: "@Atlas upgrade Debian tonight",
+      mentions: ["atlas"],
+      replyTo: null,
+      status: "done",
+      runs: [{ slug: "atlas", runId: "run-1", status: "replied", at: at(29) }],
+    },
+  ],
+  ...over,
+});
+const childRoom = (id, over = {}) => ({
+  ...channelRoom({
+    id,
+    name: `infra › ${id}`,
+    description: "",
+    parentId: "room-1",
+    members: [
+      { ...atlas, threadId: `${id}-atlas` },
+      { ...dev, threadId: `${id}-dev` },
+    ],
+  }),
+  turns: [
+    {
+      id: "c1",
+      at: at(28),
+      text: "@Atlas upgrade Debian on the server tonight…",
+      mentions: ["atlas"],
+      replyTo: null,
+      status: "done",
+      runs: [],
+    },
+  ],
+  ...over,
+});
+const discussion = (id, title, over = {}) => ({
+  id,
+  title,
+  state: { state: "active", reopenedAt: null },
+  follow: "following",
+  anchor: null,
+  openedBy: { kind: "user" },
+  openedAt: at(28),
+  members: [
+    { slug: "atlas", threadId: `${id}-atlas` },
+    { slug: "dev", threadId: `${id}-dev` },
+  ],
+  replies: 3,
+  lastActivityAt: at(4),
+  running: false,
+  ...over,
+});
+const resolvedState = {
+  state: "resolved",
+  by: { kind: "bot", slug: "atlas" },
+  at: at(1500),
+  summary: "Renewed 4 certificates, next renewal Feb 28",
+};
+const shell = (id, over = {}) => ({
+  id,
+  projectId: "p",
+  title: id,
+  status: "idle",
+  activityRunStatus: null,
+  activeRunId: null,
+  latestRunId: null,
+  pendingRuntimeRequest: null,
+  ...over,
+});
+
+let root, host, calls, gateway;
+const text = () => host.textContent.replace(/\s+/g, " ");
+const find = (selector) => host.querySelector(selector);
+const all = (selector) => [...host.querySelectorAll(selector)];
+const buttonWith = (words) => all("button").find((element) => element.textContent.includes(words));
+const button = (label) =>
+  all("button").find(
+    (element) =>
+      (element.getAttribute("aria-label") ?? element.textContent).trim() === label ||
+      element.textContent.trim() === label,
+  );
+const click = async (element) => {
+  assert.ok(element, "the element to click exists");
+  await act(async () => void element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+  await settle();
+};
+const settle = async () => {
+  for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+};
+const type = async (element, value) => {
+  const setter = Object.getOwnPropertyDescriptor(
+    element instanceof window.HTMLTextAreaElement
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype,
+    "value",
+  ).set;
+  await act(async () => {
+    setter.call(element, value);
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
+    element.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+};
+
+/** What the gateway answers; a test changes `gateway` to change what a list or a room says. */
+const reset = (over: { rooms?: Record<string, unknown> } = {}) => {
+  gateway = {
+    rooms: { "room-1": channelRoom(), ...over.rooms },
+    listing: [
+      {
+        id: "room-1",
+        name: "infra",
+        description: "Servers",
+        members: [atlas, dev],
+        discussions: [],
+        joins: [],
+        running: false,
+      },
+    ],
+    ...over,
+  };
+  calls = [];
+};
+const list = () => gateway.listing;
+const json = (value, status = 200) => Response.json(value, { status });
+globalThis.fetch = async (input, init: { method?: string; body?: string } = {}) => {
+  const url = new URL(String(input), "http://room-discussions.test");
+  const method = init.method ?? "GET";
+  const body = init.body ? JSON.parse(init.body) : null;
+  calls.push({ method, path: url.pathname, body });
+  if (method === "GET" && url.pathname === "/api/rooms") return json({ rooms: list() });
+  const roomMatch = /^\/api\/rooms\/([^/]+)$/.exec(url.pathname);
+  if (method === "GET" && roomMatch && gateway.broken?.includes(roomMatch[1]))
+    return json({ error: "the gateway failed" }, 500);
+  if (method === "GET" && roomMatch)
+    return gateway.rooms[roomMatch[1]]
+      ? json({ room: gateway.rooms[roomMatch[1]] })
+      : json({ error: "no such room" }, 404);
+  const reply = gateway.reply?.(method, url.pathname, body);
+  if (reply) return reply;
+  return json({}, 500);
+};
+
+beforeEach(async () => {
+  localStorage.clear();
+  closeDiscussionPanel();
+  reset();
+  t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
+  t3.call = async () => ({});
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+
+/** The channel opened as the app opens it: the list first, then the room. */
+const mount = async ({
+  room = gateway.rooms["room-1"],
+  summary = list()[0],
+  threads = {},
+  selected = "room-1",
+} = {}) => {
+  useApp.setState({
+    bots,
+    settings: { userName: "Nito", timezone: "UTC" },
+    offline: false,
+    auth: "ready",
+    page: "room",
+    selectedRoom: selected,
+    roomView: room,
+    roomStale: false,
+    roomMissing: false,
+    roomGone: false,
+    roomError: null,
+    rooms: { [summary.id]: summary },
+    threads,
+    threadData: {},
+  });
+  const Harness = () => h(RoomWorkspace, { roomId: useApp((state) => state.selectedRoom) });
+  await act(async () => root.render(h(Harness)));
+  await settle();
+};
+
+test("a room with no discussions says what they are and offers to start one; its welcome offers three ways to begin", async () => {
+  reset({ rooms: { "room-1": channelRoom({ turns: [], description: "" }) } });
+  await mount();
+  assert.match(find("[data-room-panel]").textContent, /No discussions yet/);
+  assert.match(
+    find("[data-room-panel]").textContent,
+    /When a bot's work takes more than one message, it opens a discussion here\./,
+  );
+  assert.ok(button("New discussion"));
+  assert.match(text(), /Welcome to #infra/);
+  assert.match(text(), /@Atlas when should I plant tomatoes\?/);
+  assert.match(text(), /Add Pesquisa/, "a bot outside the room is offered, an adopted project is not");
+  assert.doesNotMatch(text(), /Adotado/);
+  assert.match(text(), /Set the room topic/);
+  assert.equal(find("textarea").getAttribute("placeholder"), "Message #infra · @ to call a bot");
+  await click(buttonWith("@Atlas when should I plant tomatoes?"));
+  assert.equal(find("textarea").value, "@Atlas ", "a suggestion puts its words in the composer");
+});
+
+test("the panel lists discussions as Needs you, Active and Resolved, and a pending approval in a discussion puts it first", async () => {
+  const disc = [
+    discussion("ask", "Free up backup disk", { lastActivityAt: at(60) }),
+    discussion("live", "Server update", { replies: 12, running: true }),
+    discussion("quiet", "Backup failure", { follow: "muted" }),
+    discussion("done", "Renew TLS certificates", { state: resolvedState }),
+  ];
+  const summary = { ...list()[0], discussions: disc };
+  await mount({
+    summary,
+    threads: { "ask-dev": shell("ask-dev", { pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } }) },
+  });
+  const groups = all("[data-discussion-group]").map((group) => [
+    group.getAttribute("data-discussion-group"),
+    all("[data-discussion-row]")
+      .filter((row) => group.contains(row))
+      .map((row) => row.getAttribute("data-discussion-row")),
+  ]);
+  assert.deepEqual(groups, [
+    ["needs-you", ["ask"]],
+    ["active", ["live", "quiet"]],
+    ["resolved", ["done"]],
+  ]);
+  const row = (id) => find(`[data-discussion-row="${id}"]`).textContent;
+  assert.match(row("ask"), /Waiting for you/);
+  assert.match(row("ask"), /Approval/);
+  assert.match(row("live"), /12 replies · working…/);
+  assert.ok(find('[data-discussion-row="quiet"] [aria-label="Muted"]'), "a muted discussion shows its icon");
+  assert.match(row("done"), /Renewed 4 certificates/);
+  assert.match(text(), /Needs you1/);
+});
+
+test("a discussion's card sits under the reply it hangs from, and opens its panel with the quoted message and the replies", async () => {
+  const reply = {
+    id: "m1",
+    threadId: "ch-atlas",
+    runId: "run-1",
+    type: "assistant_message",
+    status: "completed",
+    text: "On it. This takes a few steps, so I opened a discussion for it.",
+    ordinal: 2,
+    updatedAt: at(29),
+    startedAt: at(29),
+    completedAt: at(29),
+  };
+  const disc = discussion("d1", "Server update", { anchor: { turnId: "t1", slug: "atlas" }, replies: 12 });
+  gateway.rooms["d1"] = childRoom("d1");
+  const summary = { ...list()[0], discussions: [disc] };
+  await mount({ summary, threads: { "d1-atlas": shell("d1-atlas") } });
+  await act(async () =>
+    useApp.setState({ threadData: { "ch-atlas": { items: { m1: reply }, runs: {}, requests: {}, subagents: {} } } }),
+  );
+  await settle();
+  const card = find('[data-discussion-card="d1"]');
+  assert.ok(card, "the card is in the channel");
+  assert.match(card.textContent, /Server update/);
+  assert.match(card.textContent, /12 replies · last 4 min ago/);
+  const bubble = all("[data-message-body=markdown]").find((element) => /opened a discussion/.test(element.textContent));
+  assert.ok(bubble.parentElement.contains(card), "under the bot's own reply");
+  assert.equal(find("[data-discussion-panel]"), null, "nothing is open yet");
+  await click(card);
+  const panel = find('[data-discussion-panel="d1"]');
+  assert.ok(panel, "the card opens the panel");
+  assert.match(panel.textContent, /Server update/);
+  assert.match(panel.textContent, /#infra · Atlas and Dev/);
+  assert.match(find("[data-origin-quote]").textContent, /@Atlas upgrade Debian on the server tonight…/);
+  assert.ok(panel.querySelector("textarea[aria-label='Reply in Server update']"), "the composer says where it replies");
+  assert.ok(
+    calls.some((call) => call.method === "GET" && call.path === "/api/rooms/d1"),
+    "its room was loaded like any room",
+  );
+  await click(button("Close the discussion"));
+  assert.equal(find("[data-discussion-panel]"), null);
+});
+
+test("a reply in the panel goes to the discussion's room, with the participants it @mentions", async () => {
+  const disc = discussion("d1", "Server update");
+  gateway.rooms["d1"] = childRoom("d1");
+  gateway.reply = (method, path) =>
+    method === "POST" && path === "/api/rooms/d1/messages"
+      ? Response.json({ turn: { id: "c2" } }, { status: 202 })
+      : null;
+  await mount({ summary: { ...list()[0], discussions: [disc] } });
+  await click(find('[data-discussion-row="d1"]'));
+  await type(find("[data-discussion-panel] textarea"), "@Dev check the containers");
+  await click(button("Send reply"));
+  const sent = calls.find((call) => call.method === "POST" && call.path === "/api/rooms/d1/messages");
+  assert.deepEqual(sent.body, { text: "@Dev check the containers", mentions: ["dev"] });
+  assert.equal(find("[data-discussion-panel] textarea").value, "", "the composer empties once it is sent");
+});
+
+test("the follow menu changes how the user follows it; approvals always break through mute", async () => {
+  gateway.rooms["d1"] = childRoom("d1");
+  gateway.reply = (method, path, body) =>
+    method === "PATCH" && path === "/api/rooms/room-1/discussions/d1"
+      ? Response.json({ discussion: discussion("d1", "Server update", { follow: body.follow }) })
+      : null;
+  await mount({ summary: { ...list()[0], discussions: [discussion("d1", "Server update")] } });
+  await click(find('[data-discussion-row="d1"]'));
+  const trigger = button("Following");
+  assert.equal(trigger.getAttribute("aria-haspopup"), "menu");
+  await click(trigger);
+  const items = all('[role="menuitemradio"]');
+  assert.deepEqual(
+    items.map((item) => item.textContent.replace(/\s+/g, " ").trim()),
+    ["FollowingNotify on every reply", "Only mentionsNotify when a bot needs you", "MutedNo unread, no notifications"],
+  );
+  assert.equal(items[0].getAttribute("aria-checked"), "true");
+  assert.match(find('[role="menu"]').textContent, /Approvals always break through mute/);
+  gateway.listing = [{ ...list()[0], discussions: [discussion("d1", "Server update", { follow: "muted" })] }];
+  await click(items[2]);
+  const patch = calls.find((call) => call.method === "PATCH");
+  assert.deepEqual(patch.body, { follow: "muted" });
+  assert.equal(find('[role="menu"]'), null, "the menu closes");
+  assert.ok(button("Muted"), "the button shows the level it is now");
+  assert.ok(find('[data-discussion-row="d1"] [aria-label="Muted"]'), "and so does the panel's row");
+});
+
+test("the user resolves a discussion, and a resolved one says by whom and offers Reopen instead of a composer", async () => {
+  gateway.rooms["d1"] = childRoom("d1");
+  const states = [];
+  gateway.reply = (method, path, body) => {
+    if (method !== "PATCH" || path !== "/api/rooms/room-1/discussions/d1") return null;
+    states.push(body);
+    const state =
+      body.state === "resolved"
+        ? { state: "resolved", by: { kind: "user" }, at: at(0), summary: "Marked as resolved." }
+        : { state: "active", reopenedAt: at(0) };
+    gateway.listing = [{ ...list()[0], discussions: [discussion("d1", "Server update", { state })] }];
+    return Response.json({ discussion: gateway.listing[0].discussions[0] });
+  };
+  await mount({ summary: { ...list()[0], discussions: [discussion("d1", "Server update")] } });
+  await click(find('[data-discussion-row="d1"]'));
+  await click(button("Mark as resolved"));
+  assert.deepEqual(states, [{ state: "resolved" }]);
+  assert.match(find("[data-resolved-bar]").textContent, /Resolved by you/);
+  assert.equal(find("[data-discussion-panel] textarea"), null, "the composer is gone");
+  assert.equal(
+    find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
+    "resolved",
+  );
+  await click(find("[data-resolved-bar] button"));
+  assert.deepEqual(states, [{ state: "resolved" }, { state: "active" }]);
+  assert.equal(find("[data-resolved-bar]"), null);
+  assert.ok(find("[data-discussion-panel] textarea"), "reopened, it can be answered again");
+  assert.equal(
+    find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
+    "active",
+  );
+});
+
+test("a resolved discussion by a bot reads 'Resolved by Atlas' with its summary, and 'Reopen to reply' stands where the composer was", async () => {
+  gateway.rooms["d1"] = childRoom("d1");
+  gateway.reply = (method) =>
+    method === "PATCH"
+      ? Response.json({
+          discussion: discussion("d1", "Renew TLS certificates", { state: { state: "active", reopenedAt: at(0) } }),
+        })
+      : null;
+  await mount({
+    summary: { ...list()[0], discussions: [discussion("d1", "Renew TLS certificates", { state: resolvedState })] },
+  });
+  await click(find('[data-discussion-row="d1"]'));
+  assert.match(find("[data-resolved-bar]").textContent, /Resolved by Atlas · [A-Z][a-z]{2} \d{1,2}:\d{2}\s?(AM|PM)/);
+  assert.match(find("[data-resolved-bar]").textContent, /Renewed 4 certificates, next renewal Feb 28/);
+  await click(button("Reopen to reply"));
+  assert.deepEqual(calls.find((call) => call.method === "PATCH").body, { state: "active" });
+});
+
+test("New discussion opens one in the channel and its panel", async () => {
+  const opened = discussion("d9", "Plan the trip", { replies: 0 });
+  gateway.rooms["d9"] = childRoom("d9", { name: "infra › Plan the trip" });
+  gateway.reply = (method, path) => {
+    if (method === "POST" && path === "/api/rooms/room-1/discussions") {
+      gateway.listing = [{ ...list()[0], discussions: [opened] }];
+      return Response.json({ discussion: opened }, { status: 201 });
+    }
+    return null;
+  };
+  await mount();
+  await click(button("New discussion"));
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.ok(dialog, "a form asks for a title");
+  const submit = [...dialog.querySelectorAll("button")].find((element) =>
+    element.textContent.includes("Open discussion"),
+  );
+  assert.equal(submit.disabled, true, "a title is required");
+  await type(dialog.querySelector("input[type=text], input:not([type])"), "Plan the trip");
+  await type(dialog.querySelector("textarea"), "@Dev book it");
+  await click(
+    [...dialog.querySelectorAll("input[type=checkbox]")].find((box) => box.parentElement.textContent.includes("Dev")),
+  );
+  await click(submit);
+  const post = calls.find((call) => call.method === "POST" && call.path === "/api/rooms/room-1/discussions");
+  assert.deepEqual(post.body, { title: "Plan the trip", members: ["atlas"], text: "@Dev book it" });
+  assert.equal(document.querySelector('[role="dialog"]'), null, "the form closes");
+  assert.ok(find('[data-discussion-panel="d9"]'), "and the new discussion opens");
+  assert.ok(find('[data-discussion-row="d9"]'), "and is listed");
+});
+
+test("an @ lists the bots in the room and the ones outside it, sending adds the outside one with a line to Undo, and Undo calls the route", async () => {
+  const sent = [];
+  gateway.reply = (method, path, body) => {
+    if (method === "POST" && path === "/api/rooms/room-1/messages") {
+      sent.push(body);
+      gateway.rooms["room-1"] = channelRoom({
+        members: [atlas, dev, member("pesquisa", "Pesquisa", "violet", "blob", "ch-pesquisa")],
+        turns: [
+          ...gateway.rooms["room-1"].turns,
+          { id: "t2", at: at(0), text: body.text, mentions: body.mentions, replyTo: null, status: "running", runs: [] },
+        ],
+      });
+      gateway.listing = [
+        {
+          ...list()[0],
+          members: gateway.rooms["room-1"].members,
+          joins: [
+            { id: "j1", roomId: "room-1", slug: "pesquisa", at: at(0), turnId: "t2", undoneAt: null, canUndo: true },
+          ],
+        },
+      ];
+      return Response.json({ turn: { id: "t2" } }, { status: 202 });
+    }
+    if (method === "POST" && path === "/api/rooms/room-1/joins/j1/undo") {
+      gateway.rooms["room-1"] = channelRoom({
+        turns: gateway.rooms["room-1"].turns,
+        formerMembers: [member("pesquisa", "Pesquisa", "violet", "blob", "ch-pesquisa")],
+      });
+      gateway.listing = [
+        {
+          ...list()[0],
+          members: [atlas, dev],
+          joins: [
+            { id: "j1", roomId: "room-1", slug: "pesquisa", at: at(0), turnId: "t2", undoneAt: at(0), canUndo: false },
+          ],
+        },
+      ];
+      return Response.json({ join: gateway.listing[0].joins[0] });
+    }
+    return null;
+  };
+  await mount();
+  const composer = find("textarea");
+  await type(composer, "@");
+  const menu = find('[role="listbox"]');
+  assert.ok(menu, "the picker opens");
+  const labels = all('[role="presentation"]').map((label) => label.textContent);
+  assert.deepEqual(labels, ["In #infra", "Not in #infra"]);
+  const options = all('[role="option"]').map((option) => [
+    option.getAttribute("aria-label"),
+    option.hasAttribute("data-outside"),
+  ]);
+  assert.deepEqual(
+    options,
+    [
+      ["all", false],
+      ["Atlas", false],
+      ["Dev", false],
+      ["Pesquisa, adds to room", true],
+    ],
+    "the members first, then the bots outside",
+  );
+  assert.match(menu.textContent, /Research and papers/);
+  assert.match(menu.textContent, /Adds to room/);
+  assert.doesNotMatch(menu.textContent, /Adotado/, "an adopted project cannot join a room");
+  await act(
+    async () =>
+      void find('[role="option"][data-outside]').dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })),
+  );
+  assert.equal(find("textarea").value, "@Pesquisa ");
+  await type(find("textarea"), "@Pesquisa any Debian 13 notes that could break Docker?");
+  await act(
+    async () =>
+      void find("textarea").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await settle();
+  assert.deepEqual(sent, [
+    {
+      text: "@Pesquisa any Debian 13 notes that could break Docker?",
+      mentions: ["pesquisa"],
+      replyTo: null,
+      attachments: [],
+    },
+  ]);
+  const line = find("[data-join-line=j1]");
+  assert.ok(line, "the channel says what happened");
+  assert.match(line.textContent, /You added Pesquisa to #infra · it can read this channel from now on/);
+  await click([...line.querySelectorAll("button")].find((element) => element.textContent === "Undo"));
+  assert.ok(
+    calls.some((call) => call.method === "POST" && call.path === "/api/rooms/room-1/joins/j1/undo"),
+    "Undo calls the route",
+  );
+  assert.equal(find("[data-join-line]"), null, "a join taken back leaves no line");
+});
+
+test("a join that can no longer be undone has no Undo", async () => {
+  const summary = {
+    ...list()[0],
+    joins: [{ id: "j1", roomId: "room-1", slug: "dev", at: at(5), turnId: "t1", undoneAt: null, canUndo: false }],
+  };
+  await mount({ summary });
+  const line = find("[data-join-line=j1]");
+  assert.ok(line);
+  assert.equal([...line.querySelectorAll("button")].length, 0);
+});
+
+test("the strip above the composer says who is at work and on what, one row each when several are", async () => {
+  const disc = discussion("d1", "Server update");
+  const summary = { ...list()[0], discussions: [disc] };
+  const running = (over = {}) =>
+    shell("x", { status: "running", activityRunStatus: "running", activityRunStartedAt: at(4), ...over });
+  await mount({ summary, threads: { "d1-atlas": running(), "ch-dev": running({ activityRunStartedAt: at(0.3) }) } });
+  const rows = all("[data-room-activity] li").map((row) => row.textContent.replace(/\s+/g, " ").trim());
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /^Dev · answering in #infra\s?\d+ s$/, "the channel's work first");
+  assert.match(rows[1], /^Atlas · working in “Server update”\s?\d+ min$/);
+  await act(async () => useApp.setState({ threads: { "d1-atlas": running() } }));
+  await settle();
+  assert.equal(find("[data-room-activity] li"), null, "one at work is a sentence");
+  assert.equal(find("[data-room-activity]").textContent.trim(), "Atlas is working in “Server update” · Dev is idle");
+  await act(async () => useApp.setState({ threads: {} }));
+  await settle();
+  assert.equal(find("[data-room-activity]").textContent.trim(), "Atlas and Dev are here and ready");
+});
+
+test("an approval waiting in a discussion shows in the channel as a card that opens it", async () => {
+  const disc = discussion("d1", "Free up backup disk");
+  gateway.rooms["d1"] = childRoom("d1");
+  await mount({
+    summary: { ...list()[0], discussions: [disc] },
+    threads: { "d1-atlas": shell("d1-atlas", { pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } }) },
+  });
+  const card = find('[data-discussion-card="d1"]');
+  assert.match(card.textContent, /Approval waiting in “Free up backup disk”/);
+  assert.match(card.textContent, /Review/);
+  await click(card);
+  assert.ok(find('[data-discussion-panel="d1"]'), "Review opens the discussion");
+});
+
+test("opening a discussion's own link opens its channel with the panel", async () => {
+  gateway.rooms["d1"] = childRoom("d1");
+  gateway.listing = [{ ...list()[0], discussions: [discussion("d1", "Server update")] }];
+  // `?room=<discussion>` is what a push notification carries: the app selects that room first.
+  useApp.setState({
+    bots,
+    settings: { userName: "Nito", timezone: "UTC" },
+    offline: false,
+    auth: "ready",
+    rooms: { "room-1": gateway.listing[0] },
+    threads: {},
+    threadData: {},
+  });
+  selectRoom("d1");
+  const Harness = () => h(RoomWorkspace, { roomId: useApp((state) => state.selectedRoom) });
+  await act(async () => root.render(h(Harness)));
+  await settle();
+  await settle();
+  assert.equal(useApp.getState().selectedRoom, "room-1", "the channel is the page");
+  assert.ok(find('[data-discussion-panel="d1"]'), "and the discussion is open beside it");
+  assert.ok(find("[data-room-panel]"));
+  assert.match(find("[data-room-panel]").textContent, /Server update/);
+});
+
+test("a discussion that cannot be loaded says so and tries again; one that was deleted says it is gone", async () => {
+  const disc = discussion("d1", "Server update");
+  gateway.broken = ["d1"];
+  await mount({ summary: { ...list()[0], discussions: [disc] } });
+  await click(find('[data-discussion-row="d1"]'));
+  assert.match(find("[data-discussion-panel]").textContent, /Couldn't load this discussion/);
+  gateway.broken = [];
+  gateway.rooms["d1"] = childRoom("d1");
+  await click(button("Try again"));
+  assert.match(find("[data-discussion-panel]").textContent, /@Atlas upgrade Debian on the server tonight…/);
+  delete gateway.rooms["d1"];
+  await click(button("Close the discussion"));
+  await click(find('[data-discussion-row="d1"]'));
+  assert.match(find("[data-discussion-panel]").textContent, /This discussion no longer exists/);
+});

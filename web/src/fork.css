@@ -302,3 +302,119 @@
     transition: background-color 150ms var(--ease-kin);
   }
 }
+
+/* ---- Rooms with discussions (delivery 6): the room as three columns (docs/design: frames 03 · Room). ---- */
+.kin-room-workspace {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+}
+.kin-room-channel {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+}
+.kin-room-panel,
+.kin-disc-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-chat);
+}
+.kin-room-panel {
+  width: 288px;
+  border-right: 1px solid var(--border);
+}
+.kin-disc-panel {
+  width: 380px;
+  border-left: 1px solid var(--border);
+}
+.kin-room-scrim,
+.kin-room-panel-toggle {
+  display: none;
+}
+/* Beside the channel only where it keeps room to read: 264 sidebar + 288 + 380 leaves the 500 px of the frames at 1440. */
+@media (max-width: 1379px) {
+  .kin-disc-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    box-shadow: var(--shadow-pop);
+  }
+}
+@media (max-width: 999px) {
+  .kin-room-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    display: none;
+    box-shadow: var(--shadow-pop);
+  }
+  .kin-room-workspace[data-panel-open] .kin-room-panel {
+    display: flex;
+  }
+  .kin-room-workspace[data-panel-open] .kin-room-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    display: block;
+    background: var(--overlay);
+  }
+  .kin-room-panel-toggle {
+    display: grid;
+  }
+}
+/* A phone: a discussion opens over the whole channel. */
+@media (max-width: 760px) {
+  .kin-disc-panel,
+  .kin-room-panel {
+    width: 100%;
+    max-width: none;
+  }
+  .kin-room-panel-toggle {
+    right: 52px;
+  }
+}
+
+/* A discussion's card under the reply it hangs from (the channel). */
+.kin-disc-card {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: left;
+  transition: background-color 150ms var(--ease-kin);
+}
+.kin-disc-card:hover {
+  background: var(--bg-hover);
+}
+.kin-disc-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-disc-card-open {
+  border-color: var(--border-strong);
+  background: var(--fill-2);
+}
+.kin-disc-card-needs {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* The strip on top of the composer: who is at work. */
+.kin-room-activity {
+  display: flex;
+  flex-direction: column;
+  min-height: 33px;
+  justify-content: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}

@@ -9,6 +9,7 @@ const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 export function openDiscussionPanel(roomId: string, discussionId: string) {
+  setRoomPanelShown(false);
   if (current?.roomId === roomId && current.discussionId === discussionId) return;
   current = { roomId, discussionId };
   for (const listener of listeners) listener();
@@ -29,3 +30,24 @@ export function useOpenDiscussion(roomId: string): string | null {
   );
   return open?.roomId === roomId ? open.discussionId : null;
 }
+
+// Where the room panel does not fit beside the channel it opens over it; the header's button toggles it.
+let panelShown = false;
+const panelListeners = new Set<() => void>();
+const subscribePanel = (listener: () => void) => (
+  panelListeners.add(listener),
+  () => void panelListeners.delete(listener)
+);
+
+export function setRoomPanelShown(shown: boolean) {
+  if (panelShown === shown) return;
+  panelShown = shown;
+  for (const listener of panelListeners) listener();
+}
+
+export const useRoomPanelShown = () =>
+  useSyncExternalStore(
+    subscribePanel,
+    () => panelShown,
+    () => false,
+  );

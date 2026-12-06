@@ -16,7 +16,7 @@ import { Sidebar } from "./components/Sidebar";
 import { useAutoUpdateNotice } from "./components/RemoteAccess";
 import { ProjectsPage } from "./components/Projects";
 import { RoomDialog } from "./components/Rooms";
-import { RoomView } from "./components/RoomView";
+import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the room beside its discussions
 import { WorkPage } from "./components/Work";
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
@@ -180,7 +180,7 @@ function Shell() {
         ) : page === "chats" ? ( // fork: the All chats page
           <ErrorBoundary key="chats"><AllChatsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
-          <ErrorBoundary key={`room:${selectedRoom}`}><RoomView roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
+          <ErrorBoundary key={`room:${selectedRoom}`}><RoomWorkspace roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary> // fork: the room beside its discussions
         ) : bot ? (
           <ErrorBoundary key={bot.slug}>
             {!narrow && !remoteLinked && <ChatList bot={bot} />}{/* fork: the bot's chats */}

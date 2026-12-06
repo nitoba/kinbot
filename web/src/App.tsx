@@ -42,6 +42,8 @@ import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
 import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
 import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, not the browser's
+import { KinbotMark } from "./components/fork/KinbotMark"; // fork
+import { useFavicon, useMarkState } from "./lib/fork/useMarkState"; // fork
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -87,10 +89,7 @@ export default function App() {
   const auth = useApp((s) => s.auth);
   const announcement = useApp((s) => s.announcement);
   const picture = useApp(s => s.selected ? s.bots[s.selected]?.avatarImage : null);
-  useEffect(() => {
-    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (icon) icon.href = picture ?? "/favicon-32.png";
-  }, [picture]);
+  useFavicon(picture); // fork: the tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
   useShortcuts();
   useEffect(() => {
@@ -368,14 +367,11 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
 }
 
 function Welcome() {
+  const state = useMarkState(); // fork
   return (
     <div className="grid flex-1 place-items-center bg-chat">
       <div className="flex flex-col items-center text-center">
-        <div className="flex -space-x-2">
-          <Avatar shape="sphere" color="white" size={56} state="happy" />
-          <Avatar shape="sparkle" color="teal" size={56} />
-          <Avatar shape="clover" color="orange" size={56} />
-        </div>
+        <KinbotMark size={72} state={state} />{/* fork: the logo, with the gateway's state */}
         <h1 className="mt-6 text-[26px] font-medium tracking-tight">{PRODUCT_NAME}</h1>
         <p className="mt-2 max-w-[360px] text-[14px] text-muted">Your personal agents.</p>
         <Pill className="mt-6 h-10 px-5 text-[14px]" onClick={() => openDialog("new-bot")}>
@@ -403,7 +399,7 @@ function Login() {
         }}
         className="flex w-[300px] flex-col items-center"
       >
-        <Avatar shape="sphere" color="white" size={64} state="happy" />
+        <KinbotMark size={64} />{/* fork: the logo */}
         <h1 className="mt-5 text-[22px] font-medium">{PRODUCT_NAME}</h1>
         <p className="mt-1 text-[13.5px] text-muted">Your personal agents.</p>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="mt-6 h-10 w-full rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-line-strong" />
@@ -419,7 +415,7 @@ function Login() {
 function AccessLogin() {
   // The installed worker answers normal navigations from its cache, so only /login reaches Cloudflare.
   return <div className="grid h-full place-items-center bg-app"><div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center">
-    <Avatar shape="sphere" color="black" size={64} state="sleeping" />
+    <KinbotMark size={64} />{/* fork: the logo */}
     <h1 className="mt-5 text-[22px] font-medium">{PRODUCT_NAME}</h1>
     <p className="mt-2 text-[13.5px] text-muted">Your session ended. Sign in again with your account.</p>
     <a href={`login?next=${encodeURIComponent(location.pathname + location.search)}`} className="mt-5 flex h-10 w-full items-center justify-center rounded-full bg-pill px-4 text-[14px] font-medium text-pill-fg">Sign in with Cloudflare</a>

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformWithOxc, type Plugin, type ResolvedConfig } from "vite";
 
-const PUBLIC_ASSETS = ["favicon-32.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
+const PUBLIC_ASSETS = ["favicon-32.png", "favicon-32-working.png", "favicon-32-reconnecting.png", "favicon-32-down.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 const hash = (source: string | Uint8Array) => createHash("sha256").update(source).digest("hex");
 const WORKER = fileURLToPath(new URL("../src/sw.ts", import.meta.url));
 const MARKER = "BOT_BUILD_PRECACHE";

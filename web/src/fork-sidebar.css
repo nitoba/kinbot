@@ -135,10 +135,7 @@
   color: var(--fg);
 }
 
-/* ---- Brand row: the ball; on the rail it turns into the Expand button on hover or focus ---- */
-.kin-brand-ball {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
-}
+/* ---- Brand row: the logo (fork-logo.css); on the rail it turns into the Expand button on hover or focus ---- */
 .kin-brand-toggle .kin-brand-face,
 .kin-brand-toggle .kin-brand-expand {
   transition:

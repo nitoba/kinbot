@@ -469,7 +469,7 @@ test("the rail's ball is the Expand button, and a click expands", async () => {
   let expanded = 0;
   await env.mount(h(mod.RailBrand, { onExpand: () => (expanded += 1) }));
   const button = document.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')!;
-  assert.ok(button.querySelector(".kin-brand-ball"), "the ball");
+  assert.ok(button.querySelector(".kin-brand-face svg.kin-logo"), "the logo");
   assert.ok(button.querySelector(".kin-brand-expand svg"), "the Expand icon it turns into on hover");
   assert.equal(button.getAttribute("aria-keyshortcuts"), "Meta+B");
   await env.click(button);

@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
-import { askBot } from "../../lib/fork/homeActions";
+import { askBot, type Draft } from "../../lib/fork/homeActions";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
 import { toast, uploadAttachment, type Attachment } from "../../store";
@@ -20,6 +20,8 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   const [mention, setMention] = useState(0);
   const [chips, setChips] = useState<Chip[]>([]);
   const [busy, setBusy] = useState(false);
+  // The chat the last failed send made: the retry goes there, so one draft never makes two chats.
+  const made = useRef<Draft | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -80,9 +82,10 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
     if (!canSend || !bot) return;
     setBusy(true);
     try {
-      await askBot(bot, parsed.message, ready);
+      await askBot(bot, parsed.message, ready, { made: made.current, onMade: (draft) => (made.current = draft) });
+      made.current = null;
     } catch (error) {
-      // Nothing was sent that the user can't see: the words stay here for another try.
+      // Nothing was sent that the user can't see: the words and files stay here for another try.
       toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
       setBusy(false);
     }

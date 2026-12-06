@@ -429,6 +429,51 @@ test("an empty message can't be sent, and a failed chat keeps what was typed", a
   assert.ok(home(), "still on Home");
 });
 
+test("a first message that fails to send keeps the words and files on Home, and the retry uses the same chat", async () => {
+  const upload = globalThis.fetch;
+  t3.call = async (tag: string) => {
+    if (tag === "attachments.createUploadUrl") return { attachmentId: "a1", relativeUrl: "/uploads/a1" };
+    if (tag === "orchestration.getThreadProjection") return { thread: null };
+    return {};
+  };
+  globalThis.fetch = async (url: string, init: RequestInit = {}) =>
+    url === "/uploads/a1" ? new Response(null, { status: 204 }) : upload(url, init);
+  let failures = 1;
+  const dispatch = t3.dispatch;
+  t3.dispatch = async (command: { type: string }) => {
+    if (command.type === "message.dispatch" && failures-- > 0) throw new Error("T3 did not answer message.dispatch");
+    return dispatch(command);
+  };
+  await render();
+  const picker = page().querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(picker, "files", { configurable: true, value: [new window.File(["x"], "notes.txt")] });
+  await act(async () => {
+    picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush();
+  });
+  await typeInto(box(), "Plan the trip");
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  assert.ok(home(), "still on Home");
+  assert.equal(box().value, "Plan the trip");
+  assert.match(page().querySelector('[aria-label="Attachments"]')?.textContent ?? "", /notes\.txt/);
+  assert.match(useApp.getState().toast, /T3 did not answer message\.dispatch/);
+  assert.equal(creations.length, 1);
+
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(creations.length, 1, "the retry made no second chat");
+  const sent = dispatched.filter((command) => command.type === "message.dispatch");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].threadId, creations[0].threadId);
+  assert.deepEqual(
+    sent[0].attachments.map((file: { id: string }) => file.id),
+    ["a1"],
+  );
+  assert.deepEqual([useApp.getState().selectedThreadId, useApp.getState().page], [creations[0].threadId, null]);
+});
+
 test("all calm: nothing waits and nothing runs", async () => {
   useApp.setState({
     threads: mains(),

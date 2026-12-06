@@ -92,8 +92,10 @@ export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'l
 export type FixtureLink = {
   environmentId: string; label: string; urls: string[]; status: 'reachable' | 'unreachable' | 'expired';
   threads: { threadId: string; title: string; status: string; messages: { type: 'user_message' | 'assistant_message'; text: string }[]; runtimeRequests?: FixtureRequest[] }[];
-  /** Tasks a local thread runs there (a Bot's delegate_task with target.environmentId). */
-  tasks?: { parentThreadId: string; threadId: string; title: string }[];
+  /** Tasks a local thread runs there (a Bot's delegate_task with target.environmentId). `progress` is the task's own status text. */
+  tasks?: { parentThreadId: string; threadId: string; title: string; progress?: string; startedAt?: string }[];
+  /** When T3 last reached it; unset: the fixture's fixed stamp. */
+  lastReachedAt?: string;
   /** Newer T3 Code: reads stop after this many items, and `beforePosition` reads the newest first. Unset: an older T3 that reads forward and ignores it. */
   readBudget?: number;
   /** An older T3 that refuses arguments it doesn't declare (`beforePosition`). */
@@ -263,7 +265,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   // Remote tasks show up on the local parent the way T3 records them: a subagent with remoteChild.
   const remoteTasks = (threadId: string) => (links ?? []).flatMap((link) => (link.tasks ?? []).filter((task) => task.parentThreadId === threadId).map((task) => ({
     id: `remote-task-${task.threadId}`, threadId, runId: null, status: link.threads.find((t) => t.threadId === task.threadId)?.status === 'completed' ? 'completed' : 'running',
-    title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: STAMP, startedAt: STAMP, completedAt: null,
+    title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: task.startedAt ?? STAMP, startedAt: task.startedAt ?? STAMP, completedAt: null, ...(task.progress ? { progress: task.progress } : {}),
     remoteChild: { environmentId: link.environmentId, threadId: task.threadId, label: link.label, title: task.title },
   })));
   const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
@@ -483,7 +485,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           if (!thread?.runtimeRequests) return fail(ws, id, 'Linked thread stream unavailable');
           return chunk(ws, id, { kind: 'snapshot', projection: { runtimeRequests: thread.runtimeRequests } });
         }
-        if (tag === 'peerLinks.list' && links) return exit(ws, id, { links: links.map(({ threads: _threads, tasks: _tasks, ...link }) => ({ ...link, access: 'full-access', linkedAt: STAMP, expiresAt: '2099-01-01T00:00:00.000Z', lastReachedAt: STAMP, lastError: null })) });
+        if (tag === 'peerLinks.list' && links) return exit(ws, id, { links: links.map(({ threads: _threads, tasks: _tasks, ...link }) => ({ ...link, access: 'full-access', linkedAt: STAMP, expiresAt: '2099-01-01T00:00:00.000Z', lastReachedAt: link.lastReachedAt ?? STAMP, lastError: null })) });
         if (tag === 'server.getConfig') return exit(ws, id, serverConfig());
         // Settings › Usage watches provider limits: a snapshot, then pushes T3 never sends here.
         if (tag === 'subscribeServerConfig') { subs.set(id, { tag }); return chunk(ws, id, { type: 'snapshot', config: serverConfig() }); }

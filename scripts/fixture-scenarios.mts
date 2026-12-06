@@ -3,6 +3,7 @@
 // T3 OrchestrationV2RuntimeRequest, ProviderApprovalDecision and
 // SecretRequestAnswerInput contracts.
 import { RICH_MESSAGES } from './fixture-rich-content.mts';
+import type { FixtureLink } from './fixture-t3.mts'; // fork: the Work board's linked machines
 
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
@@ -35,6 +36,7 @@ export interface FixtureThread {
   snoozedUntil: string | null; autoSettleDisabledAt: string | null; lastVisitedAt: string; createdAt: string; updatedAt: string;
   activityRunStatus?: string | null; latestRunStartedAt?: string;
   tags?: string[]; pinnedAt?: string | null; // fork: Kinbot's chats
+  worktreePath?: string | null; branch?: string | null; lastError?: string | null; // fork: the Work board's worktree and failed cards
   pullRequests?: { host: string; repository: string; number: number; url: string; source: string; snapshot: { state: string; title: string }; watch: null }[];
 }
 export type FixtureRun = {
@@ -765,16 +767,35 @@ export function fixtureReleases(current: string) {
   };
 }
 
-/** Threebot's Work page, including a routine whose conversation has no Bot parent. */
+/** fork: the machines the Work board's delegated cards run on (T3's peer links); one is asleep. */
+export function workLinks(): FixtureLink[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const thread = (threadId: string, title: string) => ({ threadId, title, status: 'running', messages: [{ type: 'user_message' as const, text: title }, { type: 'assistant_message' as const, text: 'Working on it.' }] });
+  return [
+    { environmentId: 'fixture-mac-studio', label: 'mac-studio', urls: [], status: 'reachable', lastReachedAt: ago(0), threads: [thread('remote-papers', 'Read 12 RAG eval papers')],
+      tasks: [{ parentThreadId: 'thread-beta', threadId: 'remote-papers', title: 'Read 12 RAG eval papers', progress: 'Reading paper 7 of 12', startedAt: ago(8) }] },
+    { environmentId: 'fixture-mac-mini', label: 'mac-mini', urls: [], status: 'unreachable', lastReachedAt: ago(12), threads: [thread('remote-photos', 'Index the photo archive')],
+      tasks: [{ parentThreadId: 'thread-gamma', threadId: 'remote-photos', title: 'Index the photo archive', progress: 'Indexed 4,200 photos', startedAt: ago(30) }] },
+  ];
+}
+
+/**
+ * Threebot's Work page, including a routine whose conversation has no Bot parent. fork: and the Work board's frames
+ * ("06 · Work"): two things waiting and a failed run, a subagent that reports its progress, a worktree that doesn't,
+ * delegates on two machines (one asleep), routine runs, and enough finished work to page ("Show N more"), some of it
+ * from the last week and the last month.
+ */
 export function seedWork({ threads, items, runs, model, routineDelegated = false }: {
   routineDelegated?: boolean; threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
 }) {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-  const present = (thread: FixtureThread, title: string, status: string, minutes: number) => {
+  // `took`: how many minutes before it finished the run began (a finished card says how long it took).
+  const present = (thread: FixtureThread, title: string, status: string, minutes: number, took = 0) => {
     const at = ago(minutes);
+    const started = ago(minutes + took);
     const live = status === 'running' || status === 'waiting';
-    const run = { id: `run-${thread.id}`, ordinal: 1, status, requestedAt: at, startedAt: at, completedAt: live ? null : at, modelSelection: model };
-    Object.assign(thread, { title, status, latestRunId: run.id, activeRunId: live ? run.id : null, latestRunStartedAt: at, latestRunCompletedAt: run.completedAt, updatedAt: at });
+    const run = { id: `run-${thread.id}`, ordinal: 1, status, requestedAt: started, startedAt: started, completedAt: live ? null : at, modelSelection: model };
+    Object.assign(thread, { title, status, latestRunId: run.id, activeRunId: live ? run.id : null, latestRunStartedAt: started, latestRunCompletedAt: run.completedAt, updatedAt: at });
     runs.set(thread.id, [run]);
     return run;
   };
@@ -804,9 +825,41 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
   Object.assign(stopped, { title: 'Try the new report layout', updatedAt: finishedAt, latestRunCompletedAt: null });
   stopped.lineage = { parentThreadId: alpha.id, rootThreadId: alpha.id, relationshipToParent: 'subagent' };
   const native = { id: 'work-native', title: stopped.title, status: 'interrupted', childThreadId: stopped.id, startedAt: ago(58), completedAt: finishedAt, updatedAt: finishedAt, result: null };
-  const subagents = new Map([[alpha.id, [native]]]);
+  const subagents = new Map<string, Record<string, unknown>[]>([[alpha.id, [native]]]);
   present(old, 'Older than a day', 'completed', 25 * 60);
   present(unrelated, 'Personal work in the same project', 'running', 6);
+  // fork: what a Bot opened. A child's own run says how it ended; its parent's record can carry its progress.
+  const child = (id: string, parent: FixtureThread, title: string, status: string, minutes: number, took = 0, extra: Partial<FixtureThread> = {}) => {
+    const thread = { ...parent, id, pendingRuntimeRequest: null, lineage: { parentThreadId: parent.id, relationshipToParent: 'subagent', rootThreadId: parent.id }, ...extra };
+    threads.push(thread);
+    items.set(id, []);
+    present(thread, title, status, minutes, took);
+    return thread;
+  };
+  const measure = child('thread-work-measure', alpha, 'Measure p95 per route', 'running', 0.7);
+  subagents.get(alpha.id)!.push({ id: 'work-measure', title: measure.title, status: 'running', childThreadId: measure.id, startedAt: measure.latestRunStartedAt, completedAt: null, updatedAt: ago(0), result: null, progress: '6 of ~10 routes', model: model.model, providerInstanceId: model.instanceId });
+  child('thread-work-tests', beta, 'Run login test suite', 'running', 3.2, 0, { worktreePath: '/tmp/fixture-worktrees/feat-iron-session', branch: 'feat/iron-session' });
+  child('thread-work-debian', alpha, 'Upgrade Debian on server', 'completed', 6, 17);
+  child('thread-work-ci', beta, 'Fix flaky CI', 'completed', 12, 9, { worktreePath: '/tmp/fixture-worktrees/fix-flaky-ci', branch: 'fix/flaky-ci' });
+  child('thread-work-changelog', alpha, 'Summarise the changelog', 'completed', 21, 3);
+  child('thread-work-monitors', beta, 'Compare three monitors', 'completed', 27, 5);
+  child('thread-work-library', gamma, 'Rename the Library folders', 'completed', 33, 2);
+  child('thread-work-tls', alpha, 'Check the TLS expiry dates', 'completed', 40, 1);
+  child('thread-work-keys', alpha, 'Rotate the API keys', 'completed', 3 * 24 * 60, 4);
+  child('thread-work-receipts', beta, 'Archive the 2025 receipts', 'completed', 12 * 24 * 60, 30);
+  // Routine runs: each task makes a conversation of its own. One finished quietly and one failed.
+  const routineRun = (id: string, bot: FixtureThread, title: string, status: string, minutes: number, extra: Partial<FixtureThread> = {}) => {
+    const thread = addThread(id, bot);
+    Object.assign(thread, extra);
+    const run = present(thread, title, status, minutes, 1);
+    const routineTask = { id: `work-${id}`, title, projectId: thread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
+    items.get(id)!.push({ id: `${id}-message`, threadId: id, runId: run.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: run.startedAt, completedAt: run.startedAt, updatedAt: run.startedAt, text: title, scheduledTaskId: routineTask.id });
+    return routineTask;
+  };
+  const more = [
+    routineRun('thread-work-price', alpha, 'Price watch: Dell S2722QC', 'completed', 62),
+    routineRun('thread-work-backups', beta, 'Check backups', 'failed', 75, { lastError: 'disk full' }),
+  ];
   const requests = new Map<string, FixtureRequest[]>();
   const ask = (thread: FixtureThread, title: string, kind: string, extra: Partial<FixtureItem>) => {
     const run = present(thread, title, 'waiting', 2);
@@ -819,7 +872,7 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
   ask(side, 'Plan the team offsite', 'user_input', { questions: [{ id: 'day', question: 'Which day works for the offsite?', options: [{ label: 'Tuesday' }, { label: 'Thursday' }], allowCustomAnswer: false }] });
   const calls: { threadId: string; requestId: string }[] = [];
   return {
-    tasks: [task], requests, subagents, inspect: () => ({ calls }), armFailure: () => false,
+    tasks: [task, ...more], requests, subagents, inspect: () => ({ calls }), armFailure: () => false,
     respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string }): FixtureResponse | null {
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
       const thread = threads.find((entry) => entry.id === payload.threadId);

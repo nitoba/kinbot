@@ -59,32 +59,26 @@ export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "ar
 }
 
 /**
- * The Work overview's rows that block a bot: everything in its `needs` group, plus runs that failed in the
- * last week. Newest first. Working and completed rows are not here.
+ * What a Work row waits on you for, or null when it doesn't: everything in the overview's `needs` group (an approval
+ * or a question), and a run of any kind that failed in the last week and wasn't archived. This is the one meaning of
+ * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`.
  */
+export function needsKindOf(row: WorkRow, now: number): NeedsKind | null {
+  // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
+  if (row.group === "needs") return row.requestKind ?? "question";
+  // An archived thread was put away on purpose: its old failure is not waiting on anyone.
+  if (row.group === "done" && row.status === "Failed" && !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW)
+    return "failed";
+  return null;
+}
+
+/** Everything waiting on you, newest first; its length is the count every badge shows. */
 export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
-    if (row.group === "needs") {
-      return [
-        {
-          id: row.id,
-          bot: row.bot,
-          // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
-          kind: row.requestKind ?? "question",
-          thread: row.title,
-          at: row.at,
-          requestId: row.request.kind === "inline" ? row.request.id : null,
-          inApp: row.inApp,
-        },
-      ];
-    }
-    // An archived thread was put away on purpose: its old failure is not waiting on anyone.
-    if (row.group === "done" && row.status === "Failed" && !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW) {
-      return [
-        { id: row.id, bot: row.bot, kind: "failed", thread: row.title, at: row.at, requestId: null, inApp: row.inApp },
-      ];
-    }
-    return [];
+    const kind = needsKindOf(row, now);
+    if (!kind || row.group === "working") return [];
+    const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
+    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp }];
   });
   return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }

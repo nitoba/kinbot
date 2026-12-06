@@ -88,6 +88,7 @@ import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
+import { createBotOnce } from "./fork-bot-create.mts"; // fork
 import { createMachineRoutes } from "./routes/machines.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
@@ -1582,7 +1583,7 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   listBots,
   getBot,
   saveBot,
-  createBot,
+  createBot: createBotOnce({ create: createBot, getBot }), // fork: one bot per form's requestId
   selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending), // fork
   removeBot: removeBotWithLevel, // fork
   archivedBotIdentities,

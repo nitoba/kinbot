@@ -60,6 +60,15 @@ test("a task becomes a form that says what it does", () => {
   assert.deepEqual([weekdays.botSlug, weekdays.notifyFinished, weekdays.model], ["atlas", true, MODEL]);
 });
 
+test("a task that arrives without a prompt opens as a form that asks for one", () => {
+  const broken = draftOf(
+    task({ type: "fixed_time", timeOfDay: "07:30" }, { prompt: undefined as unknown as string }),
+    base,
+  );
+  assert.equal(broken.prompt, "");
+  assert.equal(draftErrors(broken, NOW).prompt, "Say what it should do");
+});
+
 test("what is wrong with the form is said by field", () => {
   assert.deepEqual(draftErrors(valid(), NOW), {});
   assert.deepEqual(draftErrors(valid({ title: "  ", prompt: "" }), NOW), {

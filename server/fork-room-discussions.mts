@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
 import { writeInside } from "./fork-safe-write.mts";
+import { channelHint, DISCUSSION_HINT } from "./fork-room-preamble.mts";
 
 /** Every active discussion costs a thread, and a model session, per participant. */
 export const MAX_ACTIVE_DISCUSSIONS = 10;
@@ -208,10 +209,7 @@ export function followNotify<P extends { room: string; kind: "waiting" | "finish
 }
 /** The one line the fork adds to a room prompt: how a bot hands long work to a discussion, and how it closes one. */
 export function discussionHint(room: Room): string {
-  if (room.parentId) {
-    return "This room is a discussion: keep the work here. When it is done, call room_discussion_resolve (if you have it) with a one-line summary.";
-  }
-  return `If the answer will take more than one message and you have room_discussion_open, call it (room "${room.name}") with a short title and your plan, then reply in this channel with one short line. Otherwise answer here.`;
+  return room.parentId ? DISCUSSION_HINT : channelHint(room.name);
 }
 
 /** What the channel list carries about each discussion, so the app needs no second request per channel. */

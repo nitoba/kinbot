@@ -7,6 +7,7 @@ import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoo
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import { discussionHint } from "./fork-room-discussions.mts"; // fork
+import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -96,25 +97,20 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
   nameOf?: (slug: string) => string;
 }): string {
   const others = room.members.filter((candidate) => candidate.slug !== member.slug).map((candidate) => nameOf(candidate.slug));
-  const header = `[Room "#${room.name}" · with ${others.join(", ") || "the user"}]`;
-  const intro = `You are ${nameOf(member.slug)}, in a room with the user${others.length ? ` and ${others.join(", ")}` : ""}. `
-    + "This is a shared conversation, not your private chat: keep private details from your one-to-one chats out of it. "
-    + "Your final reply of this turn is the one message the room sees; keep it short. "
-    + "If the user addresses you directly, answer briefly even if it is a single line; reply exactly \"(pass)\" only when the message is for the room in general and you have nothing to add.";
+  const header = roomHeader(room.name, others.join(", ") || "the user"); // fork: the frame's wording is fork-room-preamble.mts's
+  const intro = roomIntro(nameOf(member.slug), others.join(", "));
   const about = [room.description, room.guidance].filter((part) => part && part.trim() !== "").join("\n");
-  const mode = room.settings.mode === "roundtable"
-    ? "Members speak in order and you see what they said before you in this turn. @mention a teammate only when you need their answer: it brings them back in."
-    : "Teammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.";
-  const body = lines.length > 0 ? `Recent room:\n${lines.join("\n")}` : "";
-  const quote = message.replyTo ? "[replying to a message from the room]" : "";
+  const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
+  const body = lines.length > 0 ? `${RECENT_ROOM}\n${lines.join("\n")}` : "";
+  const quote = message.replyTo ? REPLY_QUOTE : "";
   // The message being answered is always there in full, even when it waited in the queue behind a
   // turn the member already answered.
   const files = message.attachments ?? [];
-  const attached = files.length > 0 ? `The user attached: ${files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", ")}.` : "";
+  const attached = files.length > 0 ? attachedLine(files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", ")) : "";
   const asked = message.text.trim()
-    ? `The user's message:\n${message.text.trim()}`
-    : files.length > 0 ? "The user sent these files without a message." : "";
-  return [header, intro, about, mode, discussionHint(room), body, quote, attached, asked, `It's your turn, ${nameOf(member.slug)}.`] // fork: one line on discussions
+    ? `${USER_MESSAGE}\n${message.text.trim()}`
+    : files.length > 0 ? FILES_ONLY : "";
+  return [header, intro, about, mode, discussionHint(room), body, quote, attached, asked, turnLine(nameOf(member.slug))] // fork: one line on discussions
     .filter((part) => part !== "")
     .join("\n\n");
 }

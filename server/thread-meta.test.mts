@@ -25,6 +25,26 @@ test("the newest recognizable item wins, including attachments, questions and Bo
   assert.equal(latestPreview({ visibleTurnItems: [{ item: message(1, "assistant_message", { text: "wrapped" }) }] })!.text, "wrapped");
 });
 
+test("a room member thread's preview shows the person's words; every other message keeps its own", () => { // fork
+  const framed = "[Room \"#infra\" · with Beta]\n\nYou are Alpha, in a room with the user and Beta. This is a shared conversation, not your private chat: keep private details from your one-to-one chats out of it. Your final reply of this turn is the one message the room sees; keep it short. If the user addresses you directly, answer briefly even if it is a single line; reply exactly \"(pass)\" only when the message is for the room in general and you have nothing to add.\n\nTeammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.\n\nThe user's message:\nCheck the **backup** pool\n\nIt's your turn, Alpha.";
+  const preview = (item: TurnItem, room: boolean) => latestPreview({ turnItems: [item] }, () => null, room)?.text;
+  assert.equal(preview(message(1, "user_message", { text: framed }), true), "Check the backup pool");
+  assert.equal(preview(message(1, "user_message", { text: framed.replace(/The user's message:[\s\S]*/, "The user sent these files without a message.\n\nIt's your turn, Alpha."), attachments: [{}] }), true), "Attachment");
+  const own = [
+    ["Rolled a 6!\n\nIt's your turn, Ana. Roll the dice.", "Rolled a 6! It's your turn, Ana. Roll the dice."],
+    ["message:\nfix the build", "message: fix the build"],
+    ["Summary below.\nYou are Bob, in a room with the user and me", "Summary below. You are Bob, in a room with the user and me"],
+    ["Config:\n```\nRecent room:\nUser: hi\n```", "Config: Recent room: User: hi"],
+  ];
+  for (const [text, shown] of own) {
+    // A bot's reply, in a room thread or not, and anything in a thread that is not a room's, is never cut.
+    assert.equal(preview(message(1, "assistant_message", { text }), true), shown);
+    assert.equal(preview(message(1, "assistant_message", { text }), false), shown);
+    assert.equal(preview(message(1, "user_message", { text }), false), shown);
+  }
+  assert.equal(preview(message(1, "user_message", { text: framed }), false)!.startsWith("[Room"), true);
+});
+
 test("only the newest run's scheduledTaskId is routine evidence; an older routine message is not", () => {
   const projection = {
     turnItems: [message(3, "assistant_message", { text: "Manual reply" })],
@@ -70,6 +90,18 @@ test("previews reload only moved threads and never pass an older stamp off as a 
   assert.equal((await previews({ a: "2" })).a.text, "reply 3");
   await assert.rejects(previews({ "../bad": "1" }), { status: 400 });
   await assert.rejects(previews([]), { status: 400 });
+});
+
+test("previews read a room member thread's message as the room framed it", async () => { // fork
+  const framed = "[Room \"#infra\" · with Beta]\n\nThe user's message:\nCheck the pool\n\nIt's your turn, Alpha.";
+  const previews = createThreadPreviews({
+    nameFor: async () => () => null,
+    roomThreads: async () => new Set(["room-thread"]),
+    projection: async () => ({ turnItems: [message(1, "user_message", { text: framed })] }),
+  });
+  const shown = await previews({ "room-thread": "1", other: "1" });
+  assert.equal(shown["room-thread"].text, "Check the pool");
+  assert.equal(shown.other.text.startsWith("[Room"), true);
 });
 
 test("reactions toggle per emoji, persist, and reject anything but emoji", async () => {

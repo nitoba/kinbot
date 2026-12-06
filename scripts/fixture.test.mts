@@ -1512,6 +1512,20 @@ test('all-chats scenario: chats in every state, a search that finds them, and re
   } finally { rpc.close(); await fixture.close(); }
 });
 
+// fork: a routine T3 sends always has its title and prompt; the Routines page reads both (`draftErrors`).
+test('every scenario that seeds routines gives each one a title and a prompt, as T3 does', { timeout: 30000 }, async () => {
+  for (const scenario of ['landing', 'latest-t3', 'work', 'home', 'routines']) {
+    const fake = await startFakeT3('/unused', 0, { scenario });
+    const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: 'fixture-only' });
+    try {
+      await bounded(rpc.connect());
+      const { tasks } = await bounded(new Promise<Json>((resolve) => { const handle = rpc.stream('scheduledTasks.subscribe', {}, (value) => { handle.cancel(); resolve(value); }); }));
+      assert.ok(tasks.length > 0, `${scenario} seeds routines`);
+      for (const task of tasks) assert.ok(typeof task.title === 'string' && typeof task.prompt === 'string' && task.prompt.trim(), `${scenario}: ${task.id}`);
+    } finally { rpc.close(); await fake.close(); }
+  }
+});
+
 // fork: the Routines page's frames. Six routines in five groups and states, and the calls its editor makes: save, Run now,
 // the switch, a new routine, delete, the "when it finishes" alert and the history the gateway keeps.
 test('routines scenario: every group and state is seeded, and the editor\'s calls change the routines like T3 does', { timeout: 60000 }, async () => {

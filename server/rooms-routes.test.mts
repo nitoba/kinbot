@@ -93,6 +93,8 @@ test("creating a room validates, persists and launches one thread per member", a
   const listed = await call(routes, request(), "/api/rooms");
   assert.equal(listed.res.status, 200);
   assert.deepEqual((listed.res.body as any).rooms.map((entry: any) => entry.name), ["Design"]);
+  // fork: the room's threads, so the app reads their messages as the room's prompts
+  assert.deepEqual((listed.res.body as any).rooms[0].threadIds, room.members.map((member: any) => member.threadId));
   assert.equal((await rooms.list()).length, 1);
   await done();
 });

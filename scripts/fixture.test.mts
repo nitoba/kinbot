@@ -75,7 +75,7 @@ test('gateway permissions deny writes and reads outside fixture and deny subproc
   const outside = await mkdtemp(path.join(tmpdir(), 'bot-parity-outside-'));
   const fixture = await createFixture();
   const readOnlyDir = fileURLToPath(new URL('../server/', import.meta.url)); // a folder the gateway may read but not write
-  const readOnlyProbe = path.join(readOnlyDir, '.permission-probe-must-not-exist');
+  const readOnlyProbe = path.join(readOnlyDir, `.permission-probe-${process.pid}-${Date.now()}`); // fork: unique, so it never meets a real file
   try {
     const sentinel = path.join(outside, 'sentinel.txt');
     await writeFile(sentinel, 'unchanged');
@@ -113,7 +113,7 @@ test('gateway permissions deny writes and reads outside fixture and deny subproc
     assert.equal(await readFile(sentinel, 'utf8'), 'unchanged');
     assert.equal(existsSync(readOnlyProbe), false);
     assert.equal(await readFile(path.join(fixture.root, 'allowed.txt'), 'utf8'), 'allowed');
-  } finally { await fixture.close(); await rm(outside, { recursive: true, force: true }); await rm(readOnlyProbe, { force: true }); }
+  } finally { await fixture.close(); await rm(outside, { recursive: true, force: true }); await rm(readOnlyProbe, { force: true }); } // fork: removes only the unique probe, if the sandbox failed and it was written
 });
 
 test('real Vault contact and login writes are encrypted and survive gateway restart', {

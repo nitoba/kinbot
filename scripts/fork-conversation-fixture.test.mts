@@ -103,6 +103,13 @@ test(
           ["queued", 1],
         ],
       );
+      // T3 keeps a queued prompt as a message and a queued run: no turn item draws it twice.
+      assert.ok(!queued.turnItems.some((item: Json) => item.text === "Also check if the backup job ran."));
+      assert.ok(
+        queued.messages.some(
+          (message: Json) => message.id === "conv-vps-m2" && message.text === "Also check if the backup job ran.",
+        ),
+      );
       const empty = (await rpc.call("orchestration.getThreadProjection", { threadId: "thread-conv-empty" })) as Json;
       assert.deepEqual(empty.turnItems, []);
     });

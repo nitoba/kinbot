@@ -11,6 +11,9 @@ export const BROKEN_CHAT = 'thread-conv-broken';
 /** How long "Slow chat" takes to answer. Long enough to see the skeleton and its "Still loading" line. */
 export const SLOW_MS = 12_000;
 
+/** A user message T3 holds outside the turn items: one queued behind a run. */
+export type FixtureMessage = { id: string; threadId: string; role: 'user'; text: string; attachments: unknown[]; createdBy: string; creationSource: string; runId: string };
+
 export function seedConversation({ threads, items, runs, model }: {
   threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
 }) {
@@ -74,7 +77,9 @@ export function seedConversation({ threads, items, runs, model }: {
   step(vps.id, 3, 'conv-vps-1', 'web_search', 28, 9, { query: 'ovh vps comparison' });
   step(vps.id, 4, 'conv-vps-1', 'web_search', 15, null, { query: 'digitalocean droplet postgres' });
   run(vps.id, 'conv-vps-1', 1, 'running', 38, null, { userMessageId: 'conv-vps-m1' });
-  add(vps.id, 5, 'user_message', { runId: 'conv-vps-2', messageId: 'conv-vps-m2', createdBy: 'user', creationSource: 'web', attachments: [], startedAt: ago(8), text: 'Also check if the backup job ran.' });
+  // A message sent while the run works waits as T3 keeps it: a message and a queued run, with no turn item yet.
+  const messages = new Map<string, FixtureMessage[]>([[vps.id, [{ id: 'conv-vps-m2', threadId: vps.id, role: 'user', text: 'Also check if the backup job ran.',
+    attachments: [], createdBy: 'user', creationSource: 'web', runId: 'conv-vps-2' }]]]);
   run(vps.id, 'conv-vps-2', 2, 'queued', 8, null, { userMessageId: 'conv-vps-m2', queuePosition: 1 });
   Object.assign(vps, { latestRunStartedAt: ago(38), latestRunCompletedAt: null });
 
@@ -96,7 +101,7 @@ export function seedConversation({ threads, items, runs, model }: {
   const requests = new Map<string, FixtureRequest[]>([[prod.id, [request]]]);
   const calls: { threadId: string; decision?: unknown }[] = [];
   return {
-    requests, inspect: () => ({ fixtureOnly: true, scenario: 'conversation', calls }), armFailure: () => false,
+    requests, messages, inspect: () => ({ fixtureOnly: true, scenario: 'conversation', calls }), armFailure: () => false,
     respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }) {
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
       if (payload.threadId !== prod.id || payload.requestId !== request.id || request.status !== 'pending') return { error: 'Unknown conversation request' };
@@ -110,5 +115,5 @@ export function seedConversation({ threads, items, runs, model }: {
       calls.push({ threadId: prod.id, decision: payload.decision });
       return { ok: true };
     },
-  } satisfies FixtureInteractions;
+  } satisfies FixtureInteractions & { messages: Map<string, FixtureMessage[]> };
 }

@@ -81,3 +81,21 @@ test("disabled is 45 % with not-allowed and no hover; loading keeps its look and
   assert.match(busy, /cursor: progress/);
   assert.doesNotMatch(busy, /opacity/);
 });
+
+test("selected never changes the font weight, so a row's width does not shift", () => {
+  // A weight that depends on the selected state: `selected ? "font-semibold" : "font-medium"` or `on ? "… font-medium …"`.
+  const weightInState = /(?:\?|&&)\s*"[^"]*\bfont-(?:medium|semibold|bold)\b/;
+  for (const file of [
+    "components/fork/RoomPanel.tsx",
+    "components/fork/RoutineEditor.tsx",
+    "components/fork/RoutineSetup.tsx",
+    "components/fork/SettingsNav.tsx",
+  ]) {
+    assert.doesNotMatch(read(file), weightInState, file);
+  }
+  assert.match(
+    read("components/fork/SettingsNav.tsx"),
+    /text-left text-\[13\.5px\] font-medium"/,
+    "the weight is on the base",
+  );
+});

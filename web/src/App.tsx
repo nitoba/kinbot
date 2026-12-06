@@ -1,4 +1,6 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import clsx from "clsx"; // fork
+import { usePresence } from "./lib/fork/presence"; // fork: the details panel slides in and out
 import { Avatar } from "./components/Avatar";
 import { BotMapPage as BotMap } from "./components/fork/BotMapPage"; // fork: the Bot map as an org chart (components/BotMap.tsx is left untouched and unused)
 import { Chat } from "./components/Chat";
@@ -146,6 +148,7 @@ function Shell() {
   const selected = useApp((s) => s.selected);
   const historicalBots = useApp((s) => s.historicalBots);
   const detailsOpen = useApp((s) => s.detailsOpen);
+  const detailsPresence = usePresence(detailsOpen, 190); // fork
   const sidebarCompact = useApp((s) => s.sidebarCompact);
   const selectedThreadId = useApp((s) => s.selectedThreadId);
   const settings = useApp((s) => s.settings);
@@ -197,7 +200,8 @@ function Shell() {
             {remoteLinked
               ? <RemoteThread bot={bot} threadId={selectedThreadId!} onBack={narrow ? () => history.back() : undefined} />
               : <Chat bot={bot} threadId={selectedThreadId ?? bot.mainThreadId} onBack={narrow ? () => history.back() : undefined} />}
-            {detailsOpen && <div className={narrow ? "fixed inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents"} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
+            {/* fork: the panel stays mounted for its leave (it slides out; on a phone its dim fades out) */}
+            {detailsPresence.mounted && <div data-leaving={detailsPresence.leaving ? "" : undefined} className={clsx("kin-details-wrap", narrow ? "fixed inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents")} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
               {!narrow && <ColumnDivider key="divider" column="details" />}
               <Details key="details" bot={bot} threadId={remoteLinked ? bot.mainThreadId : selectedThreadId ?? bot.mainThreadId} />
             </div>}

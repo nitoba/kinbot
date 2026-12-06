@@ -77,7 +77,7 @@ test("a child's approval shows in the parent and the answer goes to the child th
   assert.ok(streams.some((s) => s.tag === "orchestration.subscribeThread" && s.payload.threadId === "a"), "subscribes to the child");
   assert.match(host.textContent, /From Helper a/);
   assert.match(host.textContent, /Delete the build folder/);
-  await click(button("Allow once"));
+  await click(button("Approve and run"));
   const respond = calls.find((c) => c.tag === "dispatch" && c.payload.type === "runtime-request.respond");
   assert.ok(respond);
   assert.equal(respond.payload.threadId, "a");

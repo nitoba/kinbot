@@ -5,6 +5,7 @@ import { loadArchivedThreads, toast, useApp } from "../../store";
 import type { Bot } from "../types";
 import { createChat } from "./chatActions";
 import { botChats, groupChats } from "./chats";
+import { chatLive, type ChatLive } from "./chatStatus";
 
 export function useBotChats(bot: Bot) {
   const threads = useApp((state) => state.threads);
@@ -13,6 +14,13 @@ export function useBotChats(bot: Bot) {
   const all = useMemo(() => ({ ...archivedThreads, ...threads }), [threads, archivedThreads]);
   const { main, open, archived } = useMemo(() => botChats(bot, all), [bot, all]);
   const groups = useMemo(() => groupChats(main, open), [main, open]);
+  // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
+  const lives = useMemo(() => {
+    const result: Record<string, ChatLive> = {};
+    for (const chat of [...(main ? [main] : []), ...open, ...archived])
+      result[chat.threadId] = chatLive(all[chat.threadId]);
+    return result;
+  }, [all, main, open, archived]);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   // Archived chats live outside the live shell: read them for the count when the list mounts (the page remounts it per
@@ -44,6 +52,7 @@ export function useBotChats(bot: Bot) {
     open,
     archived,
     selected,
+    lives,
     creating,
     canCreate: !!bot.projectId,
     showArchived,

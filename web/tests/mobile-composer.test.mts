@@ -130,7 +130,7 @@ test("compact controls still send the draft and stop all thread work", async () 
   await runtime.act(async () => sends[0].resolve({ sequence: 1 }));
   await render({ working: true });
   const stop = host.querySelector('[title="Stop"]');
-  assert.ok(stop); assert.equal(send(), null);
+  assert.ok(stop); assert.equal(send().disabled, true); // fork: ↑ stays in place, disabled with no draft (0412176)
   await click(stop);
   assert.equal(typeof sends[1].command.commandId, "string");
   const { commandId: _id, ...stopCommand } = sends[1].command;

@@ -23,6 +23,8 @@ export type ThreadData = {
   /** Bounded snapshots hold only recent rows; older ones load page by page from this cursor. */
   historyCursor?: string | null;
   hasMoreHistory?: boolean;
+  /** fork: T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
+  loadError?: string;
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };
@@ -176,7 +178,7 @@ export const useApp = create<State>(() => ({
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,
   exchangeBotSlug: null,
-  detailsOpen: localStorage.getItem("bot.details") !== "0",
+  detailsOpen: localStorage.getItem("bot.details") === "1", // fork: closed until the user opens it (frame 01)
   sidebarCompact: localStorage.getItem("bot.sidebar.compact") === "1",
   sidebarWidth: columnWidth("sidebar", localStorage.getItem("bot.sidebar.width")),
   detailsWidth: columnWidth("details", localStorage.getItem("bot.details.width")),

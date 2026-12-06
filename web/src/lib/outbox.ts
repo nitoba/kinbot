@@ -25,15 +25,24 @@ function writeOutbox(entries: OutboxEntry[]) {
   else localStorage.setItem(OUTBOX_KEY, JSON.stringify(entries));
 }
 
+// fork: the conversation shows what waits for the connection ("Queued · sends when T3 is back"), so a change is announced.
+const outboxListeners = new Set<() => void>();
+export const onOutboxChange = (fn: () => void) => (outboxListeners.add(fn), () => void outboxListeners.delete(fn));
+const outboxChanged = () => { for (const fn of outboxListeners) fn(); };
+/** The messages of one conversation waiting to be sent, oldest first. */
+export const outboxFor = (threadId: string) => readOutbox().filter((entry) => entry.threadId === threadId);
+
 export function queueOutboxMessage(entry: OutboxEntry) {
   const list = readOutbox().filter((queued) => queued.id !== entry.id);
   list.push(entry);
   try { writeOutbox(list); }
   catch { throw new Error("This device couldn’t save the message for offline delivery."); }
+  outboxChanged(); // fork
 }
 
 export function clearOutbox() {
   try { writeOutbox([]); } catch { /* Storage may be unavailable. */ }
+  outboxChanged(); // fork
 }
 
 let flushing: Promise<number> | undefined;
@@ -51,6 +60,7 @@ async function drainOutbox(dispatch: (entry: OutboxEntry) => Promise<void>, hold
       await dispatch(entry);
       // Re-read after the await so a new message queued during dispatch is preserved.
       writeOutbox(readOutbox().filter((queued) => queued.id !== id));
+      outboxChanged(); // fork
       sent++;
     } catch (error) {
       if (!holds?.(error)) break;

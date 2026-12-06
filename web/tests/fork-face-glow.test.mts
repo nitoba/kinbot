@@ -43,26 +43,32 @@ test("the inner shading sits in the body's outline, under the eyes", async () =>
   await env.mount(face({ size: 48 }));
   const svg = document.querySelector("svg")!;
   const clip = svg.querySelector("clipPath")!;
-  const rects = layers();
+  const shades = layers();
+  assert.equal(shades.length, 1, "one group holds the layers");
+  const [shade] = shades;
+  const rects = [...shade.querySelectorAll("rect")];
   assert.equal(rects.length, 2, "a rim and a highlight");
   const figure = svg.querySelector("[data-figure]")!;
   const body = figure.firstElementChild!;
+  assert.equal(shade.getAttribute("clip-path"), `url(#${clip.id})`, "clipped once by the engine's own body outline");
+  assert.equal(shade.getAttribute("mask"), body.getAttribute("mask"), "cut-out eyes stay open through it");
+  assert.equal(shade.parentNode, figure, "inside the figure, so it rotates and bobs with the body");
+  assert.equal(shade.getAttribute("display"), "none", "hidden until the stylesheet lights the face");
   for (const rect of rects) {
-    assert.equal(rect.getAttribute("clip-path"), `url(#${clip.id})`, "clipped by the engine's own body outline");
-    assert.equal(rect.getAttribute("mask"), body.getAttribute("mask"), "cut-out eyes stay open through it");
-    assert.equal(rect.parentNode, figure, "inside the figure, so it rotates and bobs with the body");
-    assert.equal(rect.getAttribute("display"), "none", "hidden until the stylesheet lights the face");
+    assert.equal(rect.getAttribute("clip-path"), null, "no clip or mask per layer");
+    assert.equal(rect.getAttribute("mask"), null);
     const gradient = svg.querySelector(rect.getAttribute("fill")!.replace(/^url\((#.*)\)$/, "$1"));
     assert.ok(gradient, "its gradient exists in the svg");
   }
-  assert.equal(body.nextElementSibling, rects[0]);
-  assert.equal(rects[1].nextElementSibling, figure.lastElementChild, "the eyes are drawn after the shading");
+  assert.equal(body.nextElementSibling, shade);
+  assert.equal(shade.nextElementSibling, figure.lastElementChild, "the eyes are drawn after the shading");
 });
 
 test("the shading survives a pose change and has one set of layers", async () => {
   await env.mount(face({ size: 48, state: "idle" }));
   await env.render(face({ size: 48, state: "working" }));
-  assert.equal(layers().length, 2);
+  assert.equal(layers().length, 1);
+  assert.equal(layers()[0].querySelectorAll("rect").length, 2);
 });
 
 test("every colour is a token: no loose hex in the halo and shading rules", async () => {

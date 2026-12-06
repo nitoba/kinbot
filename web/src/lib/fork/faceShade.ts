@@ -1,8 +1,8 @@
 // fork: the guide's inner shading for a character (Guide · Characters): a rim that darkens toward the bottom-right and
 // a soft highlight at the top-left, both inside the body's shape. The engine redraws the body every frame and keeps its
-// outline in a <clipPath>, so two gradient rects clipped by it (and masked like the body, so cut-out eyes stay open)
-// follow the shape and its motion for free: nothing here runs per frame. The colours are fork.css tokens (--face-rim,
-// --face-hi); `.kin-shade` is hidden unless the face is big enough (`[data-lit]`, GLOW_MIN_SIZE).
+// outline in a <clipPath>, so two gradient rects in a group clipped by it (and masked like the body, so cut-out eyes stay
+// open) follow the shape and its motion for free: nothing here runs per frame. The colours are fork.css tokens
+// (--face-rim, --face-hi); `.kin-shade` is hidden unless the face is big enough (`[data-lit]`, GLOW_MIN_SIZE).
 const NS = "http://www.w3.org/2000/svg";
 
 // The engine draws in a 228.54 box centred on (114.27, 114.27); the rects cover the biggest silhouette (the drop) too.
@@ -33,18 +33,16 @@ export function addFaceShade(svg: SVGSVGElement, body: SVGPathElement) {
   gradient("rim", RIM, [0.52, "--face-rim", 0], [1, "--face-rim", 1]);
   gradient("hi", LIGHT, [0, "--face-hi", 1], [1, "--face-hi", 0]);
   const mask = body.getAttribute("mask");
-  const after = body.nextSibling;
-  for (const name of ["rim", "hi"]) {
-    const rect = node(document, "rect", {
-      ...AREA,
-      fill: `url(#${id}-${name})`,
-      "clip-path": `url(#${clip.id})`,
-      class: "kin-shade",
-      // Hidden until fork.css says the face is big enough; without that stylesheet (the landing page) it stays hidden.
-      display: "none",
-      "pointer-events": "none",
-      ...(mask ? { mask } : {}),
-    });
-    parent.insertBefore(rect, after);
-  }
+  // One group carries the outline clip and the eye mask for both layers, so each is worked out once a frame, not once
+  // per layer. Hidden until fork.css says the face is big enough; without that stylesheet (the landing page) it stays
+  // hidden.
+  const shade = node(document, "g", {
+    class: "kin-shade",
+    "clip-path": `url(#${clip.id})`,
+    ...(mask ? { mask } : {}),
+    display: "none",
+    "pointer-events": "none",
+  });
+  parent.insertBefore(shade, body.nextSibling);
+  for (const name of ["rim", "hi"]) node(document, "rect", { ...AREA, fill: `url(#${id}-${name})` }, shade);
 }

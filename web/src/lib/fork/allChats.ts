@@ -305,7 +305,7 @@ export type ListKey = "search" | "next" | "previous" | "open" | "preview" | "sel
 
 /**
  * What a key does on the page, or null when it isn't the page's: typing and any open menu or dialog keep their keys, and
- * a focused button keeps Enter and Space (a row is an option, so Enter there opens it).
+ * a focused button keeps Enter and Space (a chat's own row button, `data-row`, is not one: Enter there opens it).
  */
 export function listKey(
   event: KeyLike & { target?: object | null },
@@ -318,7 +318,7 @@ export function listKey(
     | undefined;
   const tag = target?.tagName?.toUpperCase();
   if ((tag && ["INPUT", "TEXTAREA", "SELECT"].includes(tag)) || target?.isContentEditable) return null;
-  const onButton = !!tag && ["BUTTON", "A", "SUMMARY"].includes(tag) && target?.getAttribute?.("role") !== "option";
+  const onButton = !!tag && ["BUTTON", "A", "SUMMARY"].includes(tag) && target?.getAttribute?.("data-row") == null;
   switch (event.key) {
     case "/":
       return "search";

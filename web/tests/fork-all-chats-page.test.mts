@@ -2,6 +2,7 @@
 // chats are listed, how the filters and the search change them, what several selected chats can be told to do, and what
 // a failing source does to the rest.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -209,7 +210,7 @@ const render = () =>
 const page = () => host.querySelector('section[aria-label="All chats"]') as HTMLElement;
 const rowEls = () => [...page().querySelectorAll<HTMLElement>("[data-chat-row]")];
 /** The chats shown, "title (bot)" in order. */
-const shown = () => rowEls().map((row) => row.querySelector("[role=option]").getAttribute("aria-label"));
+const shown = () => rowEls().map((row) => row.querySelector("[data-row]").getAttribute("aria-label"));
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
 const byText = (text: string, scope: ParentNode = document) =>
   buttons(scope).find((el) => el.textContent.trim() === text);
@@ -256,7 +257,7 @@ test("every bot's main conversation and chats are listed, newest first, without 
 
 const badgeOf = (title: string) =>
   rowEls()
-    .find((row) => row.querySelector("[role=option]")?.getAttribute("aria-label")?.startsWith(`${title},`))
+    .find((row) => row.querySelector("[data-row]")?.getAttribute("aria-label")?.startsWith(`${title},`))
     ?.querySelector(".kin-face-badge")
     ?.getAttribute("data-kind") ?? null;
 test("a chat's face wears the badge of its state: the hand, the dots, the cross, and none when it is quiet", async () => {
@@ -475,7 +476,7 @@ const press = (key: string) =>
     await flush();
   });
 const rowOf = (title: string) =>
-  rowEls().find((row) => row.querySelector("[role=option]")?.getAttribute("aria-label")?.startsWith(`${title},`))!;
+  rowEls().find((row) => row.querySelector("[data-row]")?.getAttribute("aria-label")?.startsWith(`${title},`))!;
 const withState = (id: string, patch: Record<string, unknown>) => {
   db[id] = { ...db[id], ...patch };
   useApp.setState({
@@ -487,10 +488,10 @@ const withState = (id: string, patch: Record<string, unknown>) => {
 
 test("on a wide screen no row is lit and no preview is open until the person picks a chat", async () => {
   await renderWide();
-  assert.equal(page().querySelectorAll('[role="option"][aria-selected="true"]').length, 0, "nothing is picked");
+  assert.equal(page().querySelectorAll('[data-row][aria-current="true"]').length, 0, "nothing is picked");
   assert.equal(page().querySelectorAll("aside").length, 0, "so there is no preview to show");
   await press("j");
-  const picked = page().querySelectorAll('[role="option"][aria-selected="true"]');
+  const picked = page().querySelectorAll('[data-row][aria-current="true"]');
   assert.equal(picked.length, 1, "J picks the first chat");
   assert.equal(picked[0].getAttribute("aria-label"), "Choose a monitor, Atlas");
   const preview = page().querySelector("aside")!;
@@ -547,6 +548,32 @@ test("a row's hover buttons rename, pin and archive; the main conversation has n
   assert.ok(page().querySelector('input[aria-label="Chat name"]'), "Rename opens the name field in the row");
   await act(async () => root.render(h(AllChatsPage, { narrow: true, onBack: () => {} })));
   assert.equal(page().querySelectorAll(".kin-row-actions").length, 0, "no hover on a phone");
+});
+
+test("only a row with buttons gives its time up on hover: the main chat, Select mode and a phone keep it", async () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/fork-lists.css", import.meta.url)), "utf8");
+  assert.ok(!/\.kin-all-row:hover \.kin-row-time/.test(css), "no rule hides every row's time on hover");
+  assert.ok(
+    css.includes(".kin-all-row:has(.kin-row-actions):hover .kin-row-time"),
+    "only a row whose buttons are there",
+  );
+  await renderWide();
+  assert.ok(!rowOf("Main").querySelector(".kin-row-actions"), "the main chat has no buttons, so it keeps its time");
+  assert.ok(rowOf("Production server").querySelector(".kin-row-actions"));
+  await click(byText("Select", page()));
+  assert.equal(page().querySelectorAll(".kin-row-actions").length, 0, "Select mode has none either");
+});
+
+test("the chats are a plain list: no listbox holding buttons, the row the keys are on is aria-current", async () => {
+  await renderWide();
+  assert.ok(!page().querySelector('[role="listbox"]'), "no listbox (its rows hold a checkbox and buttons)");
+  assert.ok(!page().querySelector('[role="option"]'), "so no options either");
+  assert.ok(!page().querySelector('li[role="presentation"]'), "each chat is a list item");
+  const row = rowOf("Production server").querySelector<HTMLElement>("[data-row]")!;
+  assert.ok(row.tagName === "BUTTON" && row.getAttribute("aria-label") === "Production server, Atlas");
+  await press("j");
+  const current = page().querySelectorAll("[data-row][aria-current]");
+  assert.equal(current.length, 1, "J marks one row");
 });
 
 test("the filters have their icons, Sort is a quiet control, and Select steps aside while a bar ends the selection", async () => {

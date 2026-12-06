@@ -174,8 +174,8 @@ export function AllChatRowItem(props: RowProps) {
       <HoldButton
         type="button"
         id={`chat-${row.threadId}`}
-        role="option"
-        aria-selected={cursor}
+        data-row=""
+        aria-current={cursor || undefined}
         aria-label={`${row.title}, ${row.botName}`}
         onMenu={props.onMenu}
         onClick={(event) => (selecting ? props.onToggle(event) : narrow ? props.onOpen() : props.onPick(event))}

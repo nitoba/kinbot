@@ -368,7 +368,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           }
         : undefined;
     return (
-      <li key={row.threadId} role="presentation">
+      <li key={row.threadId}>
         <AllChatRowItem
           row={row}
           bot={bot}
@@ -403,11 +403,9 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   };
 
   const list = (
+    // A plain list of rows (each a button, its checkbox and its actions beside it): J and K move the row marked
+    // aria-current, and a selection is the rows' own checkboxes.
     <div
-      role="listbox"
-      aria-label="Chats"
-      aria-multiselectable={selecting || undefined}
-      aria-activedescendant={cursor ? `chat-${cursor.threadId}` : undefined}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setFrozen(groups);
       }}

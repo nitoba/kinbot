@@ -87,7 +87,8 @@
   pointer-events: auto;
   translate: 0 -50%;
 }
-.kin-all-row:hover .kin-row-time,
+/* Only a row that has buttons hides its time (not the main chat, not while selecting, not on a phone). */
+.kin-all-row:has(.kin-row-actions):hover .kin-row-time,
 .kin-all-row:has(.kin-row-actions:focus-within) .kin-row-time {
   opacity: 0;
 }

@@ -12,3 +12,4 @@ web/src/fork.css text eol=lf
 web/src/fork-theme.css text eol=lf
 web/tests/fork-*.mts text eol=lf
 server/fork-*.mts text eol=lf
+scripts/fork-*.mts text eol=lf

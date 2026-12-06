@@ -398,6 +398,38 @@ test("a search that finds nothing says so, keeps New chat, and does not show the
   assert.ok(byText("New chat", sheet()), "a new chat is still one tap away");
 });
 
+test("words that match only an archived chat open the Archived part on it, and say nothing about no match", async () => {
+  archivedSnapshot = [archivedChat];
+  await open();
+  await typeSearch("gift");
+  const archived = byText("Archived", sheet());
+  assert.ok(archived, "the archived part is there");
+  assert.equal(archived.getAttribute("aria-expanded"), "true", "opened on the match");
+  assert.ok(byText("Gift ideas for Ana", sheet()), "the match is in view");
+  assert.ok(!/No chats match/.test(sheet().textContent), "something matched");
+  await click(archived);
+  assert.equal(archived.getAttribute("aria-expanded"), "false", "closing it is kept while the words stay");
+});
+
+test("words that match only Main show Main and no 'No chats match'", async () => {
+  await open();
+  await typeSearch("main");
+  assert.deepEqual(titles(sheet()), ["Main"]);
+  assert.ok(!/No chats match/.test(sheet().textContent));
+});
+
+test("'No chats match' is said in a status region that was there before the words, so it is announced", async () => {
+  await open();
+  const status = sheet().querySelector('nav [role="status"]');
+  assert.ok(status, "the live region is mounted before any search");
+  assert.equal(status.textContent, "");
+  await typeSearch("kubernetes");
+  assert.ok(sheet().querySelector('nav [role="status"]') === status, "the same region, filled");
+  assert.equal(status.textContent, "No chats match “kubernetes”.");
+  await typeSearch("");
+  assert.equal(status.textContent, "");
+});
+
 test("a bot with only its main conversation has nothing to search", async () => {
   useApp.setState({ threads: { main } });
   await open();
@@ -627,4 +659,10 @@ test("the sheet animates only when motion is welcome, and keeps clear of the scr
   assert.match(css, /padding-bottom: max\(12px, env\(safe-area-inset-bottom\)\)/, "the home indicator");
   assert.match(css, /100dvh - max\(44px, env\(safe-area-inset-top\)\)/, "the status bar");
   assert.match(css, /\.kin-sheet \.kin-chat-item \{\s*min-height: 62px/, "rows are taller than the 44 px touch target");
+  assert.match(
+    css,
+    /no-preference\) \{[^@]*\.kin-sheet-search \{\s*transition:\s*border-color 140ms[^;]*,\s*box-shadow 140ms/,
+    "the search box eases into its focus ring",
+  );
+  assert.match(css, /\.kin-sheet-search:focus-within \{\s*box-shadow:/);
 });

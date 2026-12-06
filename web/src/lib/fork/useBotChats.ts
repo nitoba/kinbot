@@ -55,6 +55,13 @@ export function useBotChats(bot: Bot, query = "") {
     setShownFor(selected);
     setShowArchived(true);
   }
+  // Words that match an archived chat open the part too, so the match is in view (once per search: closing it is kept
+  // until the words change).
+  const [searchedFor, setSearchedFor] = useState("");
+  if (needle && archived.length > 0 && searchedFor !== needle) {
+    setSearchedFor(needle);
+    setShowArchived(true);
+  }
 
   /** Starts a chat and opens it. Resolves false when none was made (already starting one, or T3 refused). */
   const startChat = async () => {
@@ -76,6 +83,8 @@ export function useBotChats(bot: Bot, query = "") {
     open,
     archived,
     chatCount: everything.open.length,
+    /** Words were typed and no chat matches them anywhere: not Main, not the open chats, not the archived ones. */
+    noMatch: !!needle && !main && open.length === 0 && archived.length === 0,
     selected,
     lives,
     creating,

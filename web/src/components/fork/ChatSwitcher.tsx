@@ -79,6 +79,10 @@ export function ChatSwitcher({
     };
   }, [returnFocus]);
 
+  // The search box is there only while the bot has chats of its own; words left from before don't count without it.
+  const searching = !!query.trim() && chats.chatCount > 0;
+  const noMatch = searching && chats.noMatch;
+
   const open = (threadId: string) => {
     selectThread(bot, threadId);
     onClose();
@@ -177,17 +181,17 @@ export function ChatSwitcher({
           aria-label={`${bot.name}'s chats`}
           className="kin-sheet-list scroll-thin min-h-0 flex-1 overflow-y-auto px-3"
         >
+          {/* Always here, filled when the words find nothing anywhere, so a screen reader hears it. */}
+          <p role="status" className={noMatch ? "fade-up px-2 pt-4 text-[13px] leading-5 text-muted" : undefined}>
+            {noMatch ? `No chats match “${query.trim()}”.` : ""}
+          </p>
           <ChatItems
             bot={bot}
             chats={chats}
             onOpen={open}
             {...menu.rows}
             empty={
-              query.trim() && chats.chatCount > 0 ? (
-                <p role="status" className="px-2 pt-4 text-[13px] leading-5 text-muted">
-                  No chats match “{query.trim()}”.
-                </p>
-              ) : (
+              searching ? null : (
                 <div className="kin-sheet-invite">
                   <span className="kin-sheet-invite-icon" aria-hidden="true">
                     <MessagesSquare size={20} />

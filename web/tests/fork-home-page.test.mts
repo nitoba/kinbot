@@ -70,7 +70,7 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { Shell } from ${JSON.stringify(`${src}App.tsx`)};
-             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { useApp, forgetDeviceCopy } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
              export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`
           : undefined,
@@ -85,7 +85,16 @@ const entry = entryChunk(bundle);
 const testDir = await mkdtemp(join(tmpdir(), "fork-home-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { createElement: h, act, createRoot, Shell, useApp, t3, botColor } = await import(pathToFileURL(testEntry).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  Shell,
+  useApp,
+  forgetDeviceCopy,
+  t3,
+  botColor,
+} = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -444,19 +453,20 @@ test("typing @ offers the bots, and choosing one fills in its name", async () =>
   assert.ok(buttons(page()).some((el) => el.getAttribute("aria-label") === "Chat with Dev"));
 });
 
-test("an empty message can't be sent, and a failed chat keeps what was typed", async () => {
-  await render();
-  assert.equal(page().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled, true);
-  globalThis.fetch = async () => Response.json({ error: "T3 did not answer thread.create" }, { status: 502 });
-  await typeInto(box(), "Hello");
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+const send = async () => {
   await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
-  assert.equal(box().value, "Hello");
-  assert.match(useApp.getState().toast, /T3 did not answer thread.create/);
-  assert.ok(home(), "still on Home");
-});
-
-test("a first message that fails to send keeps the words and files on Home, and the retry uses the same chat", async () => {
+  await settle();
+};
+const attach = async (name: string) => {
+  const picker = page().querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(picker, "files", { configurable: true, value: [new window.File(["x"], name)] });
+  await act(async () => {
+    picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush();
+  });
+};
+const uploads = () => {
   const upload = globalThis.fetch;
   t3.call = async (tag: string) => {
     if (tag === "attachments.createUploadUrl") return { attachmentId: "a1", relativeUrl: "/uploads/a1" };
@@ -465,101 +475,120 @@ test("a first message that fails to send keeps the words and files on Home, and 
   };
   globalThis.fetch = async (url: string, init: RequestInit = {}) =>
     url === "/uploads/a1" ? new Response(null, { status: 204 }) : upload(url, init);
+};
+const messages = () => dispatched.filter((command) => command.type === "message.dispatch");
+const chatBox = () => host.querySelector("textarea") as HTMLTextAreaElement;
+
+test("an empty message can't be sent, and a chat that can't be made keeps the words and files on Home", async () => {
+  await render();
+  assert.equal(page().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled, true);
+  globalThis.fetch = async () => Response.json({ error: "T3 did not answer thread.create" }, { status: 502 });
+  await attach("notes.txt");
+  await typeInto(box(), "Hello");
+  await send();
+  assert.equal(box().value, "Hello");
+  assert.match(page().querySelector('[aria-label="Attachments"]')?.textContent ?? "", /notes\.txt/);
+  assert.match(useApp.getState().toast, /T3 did not answer thread.create/);
+  assert.ok(home(), "still on Home");
+  assert.equal(Object.values(useApp.getState().threads).length, Object.keys(busy()).length, "no chat exists");
+  assert.equal(messages().length, 0);
+});
+
+test("a first message that fails to send is the new chat's failed draft, and its retry is the same message", async () => {
+  uploads();
   let failures = 1;
-  const attempts: { messageId: string; commandId: string }[] = [];
+  const attempts: { messageId: string; commandId: string; threadId: string }[] = [];
   const dispatch = t3.dispatch;
-  t3.dispatch = async (command: { type: string; messageId: string; commandId: string }) => {
+  t3.dispatch = async (command: { type: string; messageId: string; commandId: string; threadId: string }) => {
     if (command.type === "message.dispatch") attempts.push(command);
     // T3 may have taken the message; only its answer was lost.
     if (command.type === "message.dispatch" && failures-- > 0) throw new Error("T3 did not answer message.dispatch");
     return dispatch(command);
   };
   await render();
-  const picker = page().querySelector<HTMLInputElement>('input[type="file"]')!;
-  Object.defineProperty(picker, "files", { configurable: true, value: [new window.File(["x"], "notes.txt")] });
-  await act(async () => {
-    picker.dispatchEvent(new window.Event("change", { bubbles: true }));
-    await flush();
-  });
+  await attach("notes.txt");
   await typeInto(box(), "Plan the trip");
-  await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await send();
 
-  assert.ok(home(), "still on Home");
-  assert.equal(box().value, "Plan the trip");
-  assert.match(page().querySelector('[aria-label="Attachments"]')?.textContent ?? "", /notes\.txt/);
-  assert.match(useApp.getState().toast, /T3 did not answer message\.dispatch/);
   assert.equal(creations.length, 1);
+  assert.deepEqual([useApp.getState().selectedThreadId, useApp.getState().page], [creations[0].threadId, null]);
+  assert.equal(home(), null, "the chat is open");
+  assert.equal(chatBox().value, "Plan the trip", "the words wait in the chat's composer");
+  assert.match(host.querySelector(".composer-pending")?.textContent ?? "", /notes\.txt/);
+  assert.match(useApp.getState().toast, /T3 did not answer message\.dispatch/);
 
-  await update({ page: "work" });
-  assert.equal(home(), null, "Home is gone");
-  await update({ page: "home" });
-  assert.equal(box().value, "Plan the trip", "the words outlived Home");
-  assert.match(page().querySelector('[aria-label="Attachments"]')?.textContent ?? "", /notes\.txt/);
+  await update({ page: "home", selected: null, selectedThreadId: null });
+  assert.equal(box().value, "", "Home keeps nothing");
+  assert.equal(page().querySelector('[aria-label="Attachments"]'), null);
 
-  await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await update({ page: null, selected: "atlas", selectedThreadId: creations[0].threadId });
+  await click(host.querySelector('button[title="Send"]'));
+  await settle();
   assert.equal(creations.length, 1, "the retry made no second chat");
-  const sent = dispatched.filter((command) => command.type === "message.dispatch");
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].threadId, creations[0].threadId);
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1]!.threadId, creations[0].threadId);
+  assert.equal(attempts[1]!.messageId, attempts[0]!.messageId, "the retry is the same message, so T3 keeps one");
+  assert.equal(attempts[1]!.commandId, attempts[0]!.commandId);
   assert.deepEqual(
-    sent[0].attachments.map((file: { id: string }) => file.id),
+    messages()[0].attachments.map((file: { id: string }) => file.id),
+    ["a1"],
+  );
+  assert.equal(chatBox().value, "");
+});
+
+test("a send from Home makes one chat with one message", async () => {
+  uploads();
+  await render();
+  await attach("notes.txt");
+  await typeInto(box(), "Plan the trip");
+  await send();
+  assert.equal(creations.length, 1);
+  assert.equal(messages().length, 1);
+  assert.equal(messages()[0].threadId, creations[0].threadId);
+  assert.deepEqual(
+    messages()[0].attachments.map((file: { id: string }) => file.id),
     ["a1"],
   );
   assert.deepEqual([useApp.getState().selectedThreadId, useApp.getState().page], [creations[0].threadId, null]);
-  assert.equal(attempts.length, 2);
-  assert.equal(attempts[1]!.messageId, attempts[0]!.messageId, "the retry is the same message, so T3 keeps one");
-  assert.equal(attempts[1]!.commandId, attempts[0]!.commandId);
+  assert.equal(chatBox().value, "", "nothing is left in the chat's composer");
 });
 
-test("a retry whose chat was archived meanwhile starts a new chat instead of sending into it", async () => {
-  let failures = 1;
-  const dispatch = t3.dispatch;
-  t3.dispatch = async (command: { type: string }) => {
-    if (command.type === "message.dispatch" && failures-- > 0) throw new Error("T3 did not answer message.dispatch");
-    return dispatch(command);
-  };
+test("signing out after an offline send from Home leaves nothing of it on the device", async () => {
   await render();
+  await update({ offline: true });
   await typeInto(box(), "Plan the trip");
-  await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await send();
   assert.equal(creations.length, 1);
-  const first = creations[0].threadId;
-  await update({
-    threads: { ...useApp.getState().threads, [first]: { ...useApp.getState().threads[first], archivedAt: ago(0) } },
-  });
-
-  await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
-  assert.equal(creations.length, 2, "a new chat for the draft");
-  const sent = dispatched.filter((command) => command.type === "message.dispatch");
+  const queued = JSON.parse(localStorage.getItem("threebot.outbox.v1") ?? "[]");
   assert.deepEqual(
-    sent.map((command) => command.threadId),
-    [creations[1].threadId],
+    queued.map((queuedEntry: { text: string; threadId: string }) => [queuedEntry.text, queuedEntry.threadId]),
+    [["Plan the trip", creations[0].threadId]],
+    "the chat's outbox holds it",
   );
+  assert.equal(chatBox().value, "");
+
+  await act(async () => forgetDeviceCopy());
+  assert.equal(localStorage.getItem("threebot.outbox.v1"), null, "sign-out empties the outbox");
+  await update({ page: "home", selected: null, selectedThreadId: null, offline: false });
+  assert.equal(box().value, "", "Home keeps nothing either");
 });
 
-test("a send that lands after the user left Home leaves them there and offers the chat", async () => {
-  let land: (() => void) | undefined;
-  const dispatch = t3.dispatch;
-  t3.dispatch = async (command: { type: string }) => {
-    if (command.type === "message.dispatch") await new Promise<void>((resolve) => (land = resolve));
-    return dispatch(command);
+test("leaving Home before the chat is made leaves the user there and offers the chat", async () => {
+  let made: (() => void) | undefined;
+  const create = globalThis.fetch;
+  globalThis.fetch = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith("/chats")) await new Promise<void>((resolve) => (made = resolve));
+    return create(url, init);
   };
   await render();
   await typeInto(box(), "Plan the trip");
-  await click(page().querySelector('button[aria-label="Send"]'));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await send();
   await update({ page: "work" });
   await act(async () => {
-    land!();
+    made!();
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  assert.ok(
-    dispatched.some((command) => command.type === "message.dispatch"),
-    "the message went out",
-  );
+  assert.equal(messages().length, 1, "the message went out");
   assert.deepEqual([useApp.getState().page, useApp.getState().selectedThreadId], ["work", null], "still on Work");
   const link = useApp.getState().toastLink;
   assert.match(useApp.getState().toast, /Atlas/);

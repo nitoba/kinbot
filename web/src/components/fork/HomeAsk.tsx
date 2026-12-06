@@ -4,26 +4,23 @@ import { clsx } from "clsx";
 import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
-import { askBot, useHeldAsk } from "../../lib/fork/homeActions";
+import { askBot } from "../../lib/fork/homeActions";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
-import { toast, uploadAttachment, type Attachment } from "../../store";
+import { toast } from "../../store";
 import { Spinner } from "../ui";
 import { Face } from "./HomeParts";
 
-type Chip = { key: string; name: string; file?: Attachment };
+type Chip = { key: string; file: File };
 
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
-  // A message that didn't go out, or is still going, outlives Home: coming back shows it.
-  const held = useHeldAsk();
-  const [text, setText] = useState(() => held?.text ?? "");
-  const [picked, setPicked] = useState<string | null>(() => held?.slug ?? null);
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
   const [menu, setMenu] = useState<"bots" | null>(null);
   const [mention, setMention] = useState(0);
-  const [chips, setChips] = useState<Chip[]>(
-    () => held?.attachments.map((file) => ({ key: file.id, name: file.name, file })) ?? [],
-  );
-  const busy = !!held?.sending;
+  // The files stay here as files: the new chat's draft uploads them, so Home holds nothing to release.
+  const [chips, setChips] = useState<Chip[]>([]);
+  const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -34,19 +31,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   // An @Name at the start wins over the picker: the picker follows what the words say.
   const bot = parsed.bot ?? chosen;
   const matches = mentionMatches(text, bots);
-  const uploading = chips.some((chip) => !chip.file);
-  const ready = chips.flatMap((chip) => (chip.file ? [chip.file] : []));
-  const canSend = !!bot && !busy && !uploading && (parsed.message.length > 0 || ready.length > 0);
-
-  // A send this Home came back to while it was going landed: what it sent is gone from the box.
-  const sending = useRef(busy);
-  useEffect(() => {
-    if (sending.current && !held) {
-      setText("");
-      setChips([]);
-    }
-    sending.current = busy;
-  }, [busy, held]);
+  const canSend = !!bot && !busy && (parsed.message.length > 0 || chips.length > 0);
 
   useEffect(() => {
     if (!menu) return;
@@ -72,31 +57,29 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
     input.current?.focus();
   };
 
-  const attach = async (list: FileList | null) => {
+  const attach = (list: FileList | null) => {
     const picks = [...(list ?? [])];
     if (files.current) files.current.value = "";
-    for (const file of picks) {
-      const key = `${file.name}:${file.size}:${Math.random()}`;
-      setChips((was) => [...was, { key, name: file.name }]);
-      try {
-        const attachment = await uploadAttachment(file);
-        setChips((was) => was.map((chip) => (chip.key === key ? { ...chip, file: attachment } : chip)));
-      } catch (error) {
-        setChips((was) => was.filter((chip) => chip.key !== key));
-        toast(
-          error instanceof Error ? `Couldn't attach ${file.name}: ${error.message}` : `Couldn't attach ${file.name}`,
-        );
-      }
-    }
+    setChips((was) => [...was, ...picks.map((file) => ({ key: `${file.name}:${file.size}:${Math.random()}`, file }))]);
   };
 
   const send = async () => {
     if (!canSend || !bot) return;
+    setBusy(true);
     try {
-      await askBot(bot, parsed.message, ready);
+      await askBot(
+        bot,
+        parsed.message,
+        chips.map((chip) => chip.file),
+      );
+      // The message is the new chat's now.
+      setText("");
+      setChips([]);
     } catch (error) {
-      // Nothing was sent that the user can't see: the words and files stay held for another try.
+      // No chat was made: the words and files stay here for another try.
       toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -148,11 +131,10 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
                 key={chip.key}
                 className="flex items-center gap-1.5 rounded-md bg-fill-2 py-0.5 pr-1 pl-2 text-[12px]"
               >
-                {!chip.file && <Spinner size={11} />}
-                <span className="max-w-40 truncate">{chip.name}</span>
+                <span className="max-w-40 truncate">{chip.file.name}</span>
                 <button
                   type="button"
-                  aria-label={`Remove ${chip.name}`}
+                  aria-label={`Remove ${chip.file.name}`}
                   onClick={() => setChips((was) => was.filter((other) => other.key !== chip.key))}
                   className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
                 >
@@ -199,7 +181,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           >
             <Paperclip size={16} aria-hidden="true" />
           </button>
-          <input ref={files} type="file" multiple hidden onChange={(event) => void attach(event.target.files)} />
+          <input ref={files} type="file" multiple hidden onChange={(event) => attach(event.target.files)} />
           <span className="flex-1" />
           <button
             type="submit"

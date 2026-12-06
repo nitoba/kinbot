@@ -13,6 +13,7 @@ import type { Drawing, DrawingOption } from "../lib/avatarDrawing";
 import "./avatar-editor.css";
 import { Skeleton } from "./fork/Shimmer"; // fork: shimmer instead of spinners
 import { DrawView } from "./fork/AvatarDraw"; // fork: the Draw view (delivery 8)
+import { Slider } from "./fork/Slider"; // fork: the app's slider, not the browser's
 
 export type AvatarDraft = { shape: string; color: string; material?: AvatarMaterialName; avatarImage?: string | null; avatarDefinition?: unknown };
 export const resetAvatar = (): AvatarDraft => ({ ...DEFAULT_AVATAR, material: "flat", avatarImage: null, avatarDefinition: null });
@@ -275,7 +276,7 @@ export function AvatarEditor({ value, onChange, disabled = false, onPendingChang
             <img draggable={false} alt="" src={crop.source.src} style={{ width: `${100 * crop.source.naturalWidth / Math.min(crop.source.naturalWidth, crop.source.naturalHeight) * crop.zoom}%`, maxWidth: "none", transform: `translate(calc(-50% + ${crop.x * 240}px), calc(-50% + ${crop.y * 240}px))` }} />
           </div>
           <p>Drag to reposition</p>
-          <label className="avatar-zoom">Zoom<input aria-label="Zoom" type="range" min="1" max="4" step="0.01" value={crop.zoom} disabled={disabled} onChange={e => setCrop(limitCrop({ ...crop, zoom: Number(e.target.value) }))} /></label>
+          <label className="avatar-zoom">Zoom<Slider aria-label="Zoom" min={1} max={4} step={0.01} value={crop.zoom} disabled={disabled} onChange={e => setCrop(limitCrop({ ...crop, zoom: Number(e.target.value) }))} /></label>
           <div className="flex justify-center gap-2"><Pill variant="soft" disabled={disabled} onClick={() => setCrop(null)}>Cancel</Pill><Pill disabled={disabled} onClick={setAvatar}>Set avatar</Pill></div>
         </> : <>
           <div className="avatar-desktop avatar-drop"><p>Drag, drop, or paste an image</p><span>or</span><Pill variant="soft" disabled={disabled || loading} onClick={() => input.current?.click()}>Browse files</Pill></div>

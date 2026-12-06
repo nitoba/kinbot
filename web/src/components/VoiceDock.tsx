@@ -6,6 +6,7 @@ import { recordVoiceCall, sendMessage, toast } from "../store";
 import { browserRecognition, browserSpeak, defaultVoiceLang, readVoiceSettings, saveVoiceSettings, VOICE_SETTINGS_EVENT, VoiceSession, voiceLang, type VoiceObservation, type VoiceSettings, type VoiceState } from "../lib/voiceChat";
 import type { Bot } from "../lib/types";
 import "./VoiceDock.css";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 
 const VOICE_ACTIVITY: Partial<Record<VoiceState["phase"], LocalActivity>> = { listening: "voice-listening", sending: "voice-sending", thinking: "voice-thinking", speaking: "voice-speaking" };
 
@@ -99,8 +100,8 @@ export function VoiceDock({ bot, threadId, observation, onEnd }: { bot: Bot; thr
     <span className="sr-only" role="status">{state.error ?? STATUS[state.phase]}</span>
     {(state.heard || state.error) && <p className="voice-dock-heard" data-error={!!state.error}>{state.error ?? state.heard}</p>}
     {panel && <div className="voice-dock-panel">
-      <label>Language<select value={settings.lang} onChange={(event) => change({ lang: event.target.value, voice: null })}>{voiceLanguageOptions().map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
-      <label>Voice<select value={settings.voice ?? ""} onChange={(event) => change({ voice: event.target.value || null })}><option value="">Default ({lang})</option>{choices.map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name}</option>)}</select></label>
+      <label>Language<ListSelect value={settings.lang} onChange={(lang) => change({ lang, voice: null })} options={voiceLanguageOptions().map(([code, label]) => ({ value: code, label }))} /></label>
+      <label>Voice<ListSelect value={settings.voice ?? ""} onChange={(voice) => change({ voice: voice || null })} options={[{ value: "", label: `Default (${lang})` }, ...choices.map((voice) => ({ value: voice.voiceURI, label: voice.name }))]} /></label>
       <div role="group" aria-label="Speed">{SPEEDS.map((rate) => <button key={rate} type="button" aria-pressed={settings.rate === rate} onClick={() => change({ rate })}>{rate}×</button>)}</div>
     </div>}
     <span className="voice-dock-handle" aria-hidden="true" />

@@ -12,6 +12,7 @@ import { faceStatusOf } from "../../lib/fork/faceBadge";
 import { StatusFace } from "./StatusFace";
 import { Avatar } from "../Avatar";
 import { modelDisplayName } from "../ModelPicker";
+import { Select } from "./Select";
 
 export function BotMapPanel({
   bot,
@@ -78,18 +79,12 @@ export function BotMapPanel({
         {!lead && (
           <label className="flex items-center gap-2 text-[12.5px] text-muted">
             Section
-            <select
+            <Select
               value={bot.section ?? ""}
-              onChange={(event) => onMove(bot.slug, event.target.value || null)}
+              onChange={(section) => onMove(bot.slug, section || null)}
               className="h-8 rounded-lg border border-line bg-chat px-2 text-[12.5px] text-fg max-md:h-10"
-            >
-              <option value="">No section</option>
-              {sections.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              options={[{ value: "", label: "No section" }, ...sections.map((name) => ({ value: name, label: name }))]}
+            />
           </label>
         )}
       </div>

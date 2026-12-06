@@ -613,19 +613,16 @@ test("dragging a bot into a section moves it, and out of every section takes it 
 test("the panel's section picker moves a bot too, which is how a phone does it", async () => {
   await render();
   await click(node("test"));
-  const select = panel()!.querySelector<HTMLSelectElement>("select")!;
+  const select = panel()!.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+  await click(select);
   assert.deepEqual(
-    [...select.options].map((option) => option.textContent),
+    [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent),
     ["No section", HOME, "Work"],
   );
-  await act(async () => {
-    select.value = "Work";
-    select.dispatchEvent(new window.Event("change", { bubbles: true }));
-    await flush();
-  });
+  await click(document.querySelector('[role="option"][data-value="Work"]'));
   assert.deepEqual(putsTo("/api/bots/test"), [{ section: "Work", pinned: false }]);
   await click(node("atlas"));
-  assert.ok(!panel()!.querySelector("select"), "a lead has no section to pick");
+  assert.ok(!panel()!.querySelector('[role="combobox"]'), "a lead has no section to pick");
 });
 
 test("on a phone the chart stacks, the panel follows it, and only the pinned bot's lines are drawn", async () => {

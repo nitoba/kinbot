@@ -5,6 +5,7 @@ import { loadRooms } from "../../store";
 import { openDiscussionPanel } from "../../lib/fork/discussionPanel";
 import { openDiscussion } from "../../lib/fork/roomDiscussionsApi";
 import type { RoomView } from "../../lib/rooms";
+import { Checkbox } from "./Checkbox";
 
 const MAX_TITLE = 60;
 
@@ -65,8 +66,7 @@ export function NewDiscussion({
           <legend className="mb-1">Who takes part</legend>
           {room.members.map((member) => (
             <label key={member.slug} className="flex items-center gap-2 text-[13px] text-fg">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={chosen.includes(member.slug)}
                 onChange={(event) =>
                   setChosen((current) =>

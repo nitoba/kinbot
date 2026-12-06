@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { DEFAULT_AVATAR } from "../lib/character";
 import type { AdoptableProject } from "../lib/types";
 import { mainThreadChoices } from "../lib/adopt";
+import { Radio } from "./fork/Checkbox"; // fork: the app's radio, not the browser's
 
 
 /** "Make a Bot from a project": pick one of this machine's T3 projects, then name the Bot and pick its main thread. */
@@ -76,10 +77,9 @@ function AdoptProjectForm({ project, onBack }: { project: AdoptableProject; onBa
   const option = (id: string | null, title: string, detail: string, icon: ReactNode) => (
     <li key={id ?? "new"} className="border-b border-line last:border-0">
       <label className={clsx("flex cursor-pointer items-center gap-3 px-4 py-3", threadId === id ? "bg-active" : "hover:bg-hover")}>
-        <input type="radio" name="main-thread" className="sr-only" checked={threadId === id} onChange={() => setThreadId(id)} />
-        <span className="grid size-7 shrink-0 place-items-center text-muted">{icon}</span>
+                <span className="grid size-7 shrink-0 place-items-center text-muted">{icon}</span>
         <span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{title}</span><span className="block truncate text-[12px] text-muted">{detail}</span></span>
-        <span aria-hidden className={clsx("size-4 shrink-0 rounded-full border", threadId === id ? "border-[5px] border-fg" : "border-line-strong")} />
+        <Radio name="main-thread" checked={threadId === id} onChange={() => setThreadId(id)} />
       </label>
     </li>
   );

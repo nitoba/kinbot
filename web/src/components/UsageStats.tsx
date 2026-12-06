@@ -5,6 +5,7 @@ import { toast, useApp } from "../store";
 import { Group, Row } from "./SettingsParts";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { PRODUCT_NAME } from "../../../shared/brand.mts"; // fork
+import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
 
 export const PRIVACY_URL = "https://github.com/nitoba/kinbot/blob/main/PRIVACY.md";
 // fork: the product name people see.
@@ -83,7 +84,7 @@ export function UsageStatsPrompt() {
       <p className="text-[13.5px] text-muted">{SUMMARY}</p>
       <p className="mt-2 text-[13px] text-muted">You can change this any time in Settings → Usage stats. <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Privacy details</a></p>
       <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-[13.5px]">
-        <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="size-4 accent-accent" />
+        <Checkbox checked={share} onChange={(e) => setShare(e.target.checked)} />
         Share anonymous usage stats
       </label>
       <div className="mt-4">{showing ? <NextPing /> : <button type="button" className="text-[13px] text-muted underline underline-offset-2 hover:text-fg" onClick={() => setShowing(true)}>See what's sent</button>}</div>

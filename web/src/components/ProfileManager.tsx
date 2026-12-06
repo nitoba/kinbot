@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Archive, ArrowUpRight, BookOpen, BriefcaseBusiness, Check, Code, Pencil, Plus, RefreshCw, RotateCcw, Star, Trash2, UserRound } from "lucide-react";
 import { api, type EditProfilePatch, type ProfileAvatar, type ProfileColor, type ProfileConnection, type ProfileDirectory, type UserProfile } from "../lib/api";
 import { Modal, Pill } from "./ui";
+import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
+import { NumberField } from "./fork/NumberField"; // fork: the app's number field, not the browser's
 
 const palette: Record<ProfileColor, string> = {
   slate: "#64748b", blue: "#2563eb", green: "#15803d", purple: "#7e22ce", rose: "#be185d", amber: "#a16207",
@@ -151,7 +153,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           })}
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={startup} onChange={event => setStartup(event.target.checked)} /> Show on startup</label>
+          <label className="flex items-center gap-2 text-[13px]"><Checkbox checked={startup} onChange={event => setStartup(event.target.checked)} /> Show on startup</label>
           <Pill variant="soft" onClick={() => openPane("add")}><Plus size={15} /> Add profile</Pill>
         </div>
       </> : pane === "add" || "edit" in pane ? <ProfileForm key={pane === "add" ? "new" : pane.edit.id}
@@ -259,7 +261,7 @@ function ProfileForm({ profile, busy, onSave, onCancel, onRenew }: {
         <input className="settings-input w-full" type="text" placeholder="/path/to/.t3-extra/userdata/secrets/files" value={form.t3SecretsDir} disabled={busy} onChange={event => set("t3SecretsDir", event.target.value)} />
         <span className="text-[12px] text-muted">Only needed if Bots save logins with secret cards from this T3 environment.</span>
       </label>
-      <details className="text-[12.5px] text-muted">
+      <details className="kin-disclosure text-[12.5px] text-muted">
         <summary className="cursor-pointer">Set up a separate T3 environment</summary>
         <p className="mt-2">Choose an unused port and a new data directory. Start T3 Code in one terminal:</p>
         <pre className="mt-1 overflow-auto rounded-lg bg-card p-2">{'t3 serve --base-dir "$HOME/.t3-extra" --host 127.0.0.1 --port 4773 --no-browser'}</pre>
@@ -269,7 +271,7 @@ function ProfileForm({ profile, busy, onSave, onCancel, onRenew }: {
     </div>}
     {profile && profile.id !== "personal" && <div className="space-y-3 rounded-lg border border-line p-3">
       <label className="grid gap-1 text-[13px]">Profile port
-        <input className="settings-input w-full" type="number" min={1024} max={65535} placeholder="3781" value={form.port} disabled={busy} onChange={event => set("port", event.target.value)} />
+        <NumberField inputClassName="settings-input w-full" className="w-full" min={1024} max={65535} placeholder="3781" value={form.port} disabled={busy} onValue={value => set("port", value)} />
       </label>
       <label className="grid gap-1 text-[13px]">T3 Code URL
         <input className="settings-input w-full" type="url" placeholder="http://127.0.0.1:4773" value={form.t3Url} disabled={busy} onChange={event => set("t3Url", event.target.value)} />

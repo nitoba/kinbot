@@ -491,7 +491,8 @@ button {
   .search-close { display: grid; flex: none; width: 46px; height: 46px; place-items: center; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-elevated); }
 }
 
-.new-bot-section { appearance: none; background: transparent; text-align-last: center; }
+/* fork: the section picker is the app's Select (a button), so the native <select> resets are gone. */
+.new-bot-section { background: transparent; }
 
 .bot-mention { font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .md .bot-mention { display: inline-flex; }

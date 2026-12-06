@@ -1,6 +1,6 @@
 import type React from "react";
 import clsx from "clsx";
-import { ChevronDown } from "lucide-react";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 
 export function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
@@ -26,18 +26,8 @@ export function Row({ title, desc, children }: { title: React.ReactNode; desc?: 
 export function Select<T extends string>({ label, value, onChange, options, className }: { label: string; value: T; onChange: (v: T) => void; options: readonly (readonly [T, string])[]; className?: string }) {
   return (
     <span className={clsx("relative inline-flex max-w-full shrink-0", className)}>
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(e) => {
-          const option = options.find(([v]) => v === e.target.value);
-          if (option) onChange(option[0]);
-        }}
-        className="settings-select"
-      >
-        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
+      {/* fork: the app's list, not the browser's <select> */}
+      <ListSelect aria-label={label} value={value} onChange={onChange} options={options.map(([v, l]) => ({ value: v, label: l }))} className="settings-select" />
     </span>
   );
 }

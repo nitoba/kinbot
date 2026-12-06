@@ -597,7 +597,9 @@ test("New discussion opens one in the channel and its panel", async () => {
   await type(dialog.querySelector("input[type=text], input:not([type])"), "Plan the trip");
   await type(dialog.querySelector("textarea"), "@Dev book it");
   await click(
-    [...dialog.querySelectorAll("input[type=checkbox]")].find((box) => box.parentElement.textContent.includes("Dev")),
+    [...dialog.querySelectorAll("input[type=checkbox]")].find((box) =>
+      box.closest("label").textContent.includes("Dev"),
+    ),
   );
   await click(submit);
   const post = calls.find((call) => call.method === "POST" && call.path === "/api/rooms/room-1/discussions");

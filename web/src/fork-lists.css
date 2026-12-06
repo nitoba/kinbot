@@ -176,8 +176,3 @@
     animation: kin-zone-in var(--motion-in) var(--ease-kin);
   }
 }
-
-/* ---- A routine's time field: one clock, ours (it opens the browser's picker); the browser's own is hidden. ---- */
-.kin-time-field::-webkit-calendar-picker-indicator {
-  display: none;
-}

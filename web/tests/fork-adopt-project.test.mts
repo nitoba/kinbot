@@ -145,15 +145,15 @@ test("a project with no thread to keep starts a new conversation", async () => {
 test("the person can keep another thread", async () => {
   await open();
   await click(row("threebot-fork"));
-  const select = document.querySelector<HTMLSelectElement>("#kin-adopt-thread")!;
+  const select = document.querySelector<HTMLButtonElement>("#kin-adopt-thread")!;
+  assert.ok(select.getAttribute("role") === "combobox");
+  await click(select);
   assert.deepEqual(
-    [...select.options].map((o) => o.textContent),
+    [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent),
     ["Choose a thread…", "Refactor sidebar", "Fix the build"],
   );
-  await env.act(async () => {
-    select.value = "b";
-    select.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  await click(document.querySelector('[role="option"][data-value="b"]'));
+  assert.ok(select.textContent === "Fix the build", "the trigger shows the thread");
   assert.ok(choice("Keep the latest")!.getAttribute("aria-checked") === "false");
   await click(buttonNamed("Next: give it a face"));
   await click(buttonNamed(/Make /));

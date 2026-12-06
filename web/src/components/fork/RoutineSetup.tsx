@@ -2,7 +2,6 @@
 // here is a field a routine has: its name, prompt, trigger, model and the "when it finishes" alert. What a routine
 // doesn't have (a month day, a time zone of its own, an access level) is not drawn.
 import { clsx } from "clsx";
-import { Clock } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import {
   DAY_TOGGLES,
@@ -21,6 +20,8 @@ import { everyText } from "../../lib/fork/routines";
 import type { Bot, ModelSelection } from "../../lib/types";
 import { ModelLabel, ModelPicker } from "../ModelPicker";
 import { BotSwitch } from "./BotSwitch";
+import { Select } from "./Select";
+import { DateTimeField, TimeField } from "./DateField";
 
 const caret = (error: string | undefined) => (error ? "border-danger" : undefined);
 
@@ -109,19 +110,14 @@ export function RoutineSetup({
     <div className="flex flex-col gap-4">
       {choices && (
         <Field label="Which bot" htmlFor={`${id}-bot`} error={errors.bot}>
-          <select
+          <Select
             id={`${id}-bot`}
             value={draft.botSlug}
-            onChange={(event) => onBot(event.target.value)}
+            onChange={onBot}
             disabled={disabled}
             className={clsx(field, "h-[38px]")}
-          >
-            {choices.map((choice) => (
-              <option key={choice.slug} value={choice.slug}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
+            options={choices.map((choice) => ({ value: choice.slug, label: choice.name }))}
+          />
         </Field>
       )}
       <Field label="Name" htmlFor={`${id}-title`} error={errors.title}>
@@ -205,31 +201,12 @@ export function RoutineSetup({
         {(draft.frequency === "daily" || draft.frequency === "weekly") && (
           <div className="flex flex-col gap-1.5">
             <span className="relative block w-[150px]">
-              {/* One clock: ours opens the browser's picker, whose own icon is hidden (fork-lists.css). */}
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label="Pick a time"
-                onClick={(event) => {
-                  const input = event.currentTarget.nextElementSibling as HTMLInputElement | null;
-                  input?.focus();
-                  try {
-                    input?.showPicker?.();
-                  } catch {
-                    // A browser without a picker (or one that refuses it here) keeps the typed field.
-                  }
-                }}
-                className="absolute top-1/2 left-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-fg"
-              >
-                <Clock size={14} aria-hidden="true" />
-              </button>
-              <input
-                type="time"
+              <TimeField
                 aria-label="Time"
                 value={draft.time}
-                onChange={(event) => set({ time: event.target.value })}
-                aria-invalid={errors.time ? true : undefined}
-                className={clsx(field, "kin-time-field h-[38px] pl-9 font-mono", caret(errors.time))}
+                onChange={(time) => set({ time })}
+                invalid={!!errors.time}
+                className={clsx(field, "h-[38px]", caret(errors.time))}
               />
             </span>
             {errors.time && (
@@ -242,13 +219,12 @@ export function RoutineSetup({
         )}
         {draft.frequency === "once" && (
           <div className="flex flex-col gap-1.5">
-            <input
-              type="datetime-local"
+            <DateTimeField
               aria-label="Date and time"
               value={draft.onceAt}
-              onChange={(event) => set({ onceAt: event.target.value })}
-              aria-invalid={errors.onceAt ? true : undefined}
-              className={clsx(field, "h-[38px] w-[230px]", caret(errors.onceAt))}
+              onChange={(onceAt) => set({ onceAt })}
+              invalid={!!errors.onceAt}
+              className={clsx(field, "h-[38px]", caret(errors.onceAt))}
             />
             {errors.onceAt ? (
               <p role="alert" className="text-[12px] text-danger-text">
@@ -277,18 +253,13 @@ export function RoutineSetup({
                   aria-invalid={errors.every ? true : undefined}
                   className={clsx(field, "h-[38px] w-[80px]", caret(errors.every))}
                 />
-                <select
+                <Select
                   aria-label="Unit"
                   value={draft.unit}
-                  onChange={(event) => set({ unit: event.target.value as RoutineDraft["unit"] })}
+                  onChange={(unit) => set({ unit })}
                   className={clsx(field, "h-[38px] w-[120px]")}
-                >
-                  {EVERY_UNITS.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {unit}
-                    </option>
-                  ))}
-                </select>
+                  options={EVERY_UNITS.map((unit) => ({ value: unit, label: unit }))}
+                />
               </div>
               {errors.every && (
                 <p role="alert" className="text-[12px] text-danger-text">

@@ -8,6 +8,7 @@ import { Group, Row, Select } from "./SettingsParts";
 import { Pill, Spinner } from "./ui";
 import { MACHINE_STATUS, machineDot } from "./MachineBadge";
 import { loadMachines, toast, useApp } from "../store";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 
 export const LOCAL: CodingMachine = { environmentId: "local", label: "This machine" };
 
@@ -42,11 +43,10 @@ export function MachineSelect({ label, value, onChange, machines, allowEmpty, in
     if (allowEmpty !== undefined) pairs.unshift(["", allowEmpty]);
     return <Select label={label} className="max-w-48" value={value?.environmentId ?? ""} onChange={change} options={pairs} />;
   }
-  return <select aria-label={label} value={value?.environmentId ?? ""} onChange={(event) => change(event.target.value)}
-    className="h-8 max-w-48 rounded-lg border border-line bg-elevated px-2 text-[13px] outline-none">
-    {allowEmpty !== undefined && <option value="">{allowEmpty}</option>}
-    {options.map((option) => <option key={option.environmentId} value={option.environmentId}>{option.label}</option>)}
-  </select>;
+  // fork: the app's list, not the browser's <select>
+  return <ListSelect aria-label={label} value={value?.environmentId ?? ""} onChange={change}
+    className="h-8 max-w-48 rounded-lg border border-line bg-elevated px-2 text-[13px]"
+    options={[...(allowEmpty !== undefined ? [{ value: "", label: allowEmpty }] : []), ...options.map((option) => ({ value: option.environmentId, label: option.label }))]} />;
 }
 
 /** Preferred machine, and where work goes while it's away. `inherit` adds "use the default" (per Bot). */

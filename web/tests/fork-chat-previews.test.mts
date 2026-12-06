@@ -101,3 +101,25 @@ test("every bot chat, archived ones too, gets its preview in batches, and only a
   await refreshChatPreviews(fetch);
   assert.deepEqual(asked, [{ "chat-3": "2026-01-03T00:00:00.000Z" }]);
 });
+
+test("a chat the gateway left out is asked again next time, unless it has nothing to say", async () => {
+  const talked = { latestUserMessageAt: "2026-01-01T00:00:00.000Z" };
+  useApp.setState({
+    bots: { atlas: { slug: "atlas", name: "Atlas", projectId: "p-atlas", mainThreadId: "atlas-main" } },
+    threads: {
+      slow: shell("slow", talked),
+      quick: shell("quick", talked),
+      blank: shell("blank", { latestUserMessageAt: null }),
+    },
+    previews: {},
+  });
+  const asked: string[][] = [];
+  // The gateway answers only "quick": "slow" timed out, "blank" has no messages.
+  const fetch = async (stamps: Stamps) => {
+    asked.push(Object.keys(stamps).sort());
+    return stamps.quick ? { quick: { kind: "text", role: "assistant", text: "ok", at: null } } : {};
+  };
+  await refreshChatPreviews(fetch);
+  await refreshChatPreviews(fetch);
+  assert.deepEqual(asked, [["blank", "quick", "slow"], ["slow"]]);
+});

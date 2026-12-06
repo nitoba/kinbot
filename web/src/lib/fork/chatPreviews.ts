@@ -44,7 +44,13 @@ export function refreshChatPreviews(fetch = api.threadPreviews): Promise<void> {
         const stamps = Object.fromEntries(entries.slice(at, at + BATCH));
         const previews = await fetch(stamps).catch(() => null);
         if (!previews) continue;
-        for (const [id, stamp] of Object.entries(stamps)) read.set(id, stamp);
+        // The gateway leaves out a chat whose projection failed and retries it on the next request, so only a chat it
+        // answered, or one with nothing to answer, counts as read.
+        for (const [id, stamp] of Object.entries(stamps)) {
+          const thread = get().threads[id];
+          const silent = !thread?.latestUserMessageAt && !thread?.latestRunCompletedAt;
+          if (previews[id] || silent) read.set(id, stamp);
+        }
         // A chat that moved while the request ran is read again on the next pass.
         const current: Record<string, ThreadPreview> = Object.fromEntries(
           Object.entries(previews).filter(([id]) => get().threads[id]?.updatedAt === stamps[id]),

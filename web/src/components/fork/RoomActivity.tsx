@@ -1,7 +1,7 @@
 // fork: the strip on top of the composer: who is at work and on what, with how long. With two or more bots at work
 // it is a row each (so a bot in a discussion and one in the channel are both seen); otherwise one sentence.
 import { useMemo } from "react";
-import { Avatar } from "../Avatar";
+import { StatusFace } from "./StatusFace";
 import { useApp } from "../../store";
 import { activityRows, activityText, elapsed, presenceLine } from "../../lib/fork/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
@@ -35,10 +35,9 @@ export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "m
             const face = faceOf(row.slug);
             return (
               <li key={row.key} className="flex min-w-0 items-center gap-2">
-                <Avatar
-                  shape={face?.shape ?? "sphere"}
-                  color={face?.color ?? "gray"}
-                  picture={face?.avatarImage}
+                <StatusFace
+                  bot={{ shape: face?.shape ?? "sphere", color: face?.color ?? "gray", avatarImage: face?.avatarImage }}
+                  status={row.state}
                   size={18}
                 />
                 <span className="min-w-0 truncate text-[12px] text-muted">

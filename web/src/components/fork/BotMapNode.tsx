@@ -7,13 +7,12 @@ import { botTokens } from "../../lib/fork/botTokens";
 import type { TalkEdge } from "../../lib/fork/botTalk";
 import type { Bot } from "../../lib/types";
 import { botStatus, useApp, type BotStatus } from "../../store";
-import { Avatar } from "../Avatar";
+import { faceStatusOf } from "../../lib/fork/faceBadge";
+import { StatusFace } from "./StatusFace";
 
+// fork: working, waiting and failed are the face's badge now (StatusFace); unread has none and keeps its dot.
 const STATUS_DOT: Partial<Record<BotStatus, { label: string; className: string }>> = {
-  waiting: { label: "Waiting on you", className: "bg-warn" },
   unread: { label: "Unread", className: "bg-focus" },
-  failed: { label: "Failed", className: "bg-danger-text" },
-  working: { label: "Working", className: "bg-bot" },
 };
 
 export type NodeHandlers = {
@@ -80,7 +79,7 @@ export function BotNode({
             (lead || selected) && !compact && "ring-2 ring-bot-ring bg-bot-bg",
           )}
         >
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={size} still />
+          <StatusFace bot={bot} status={faceStatusOf(status)} size={size} still />
           {dot && !compact && (
             <span
               role="img"

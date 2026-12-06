@@ -320,6 +320,12 @@ export function memberStatus(
   return { text: member.status === "pending" ? "Not ready" : "Ready", live: false };
 }
 
+/** What a member's face acts out in the room panel: waiting outranks working, like the line beside it. */
+export function memberFaceStatus(slug: string, rows: readonly ActivityRow[]): "waiting" | "working" | "idle" {
+  const mine = rows.filter((row) => row.slug === slug);
+  return mine.some((row) => row.state === "waiting") ? "waiting" : mine.length ? "working" : "idle";
+}
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**

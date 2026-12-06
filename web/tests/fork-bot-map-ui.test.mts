@@ -290,6 +290,31 @@ test("the lead is on top, the teams below in their sections, and bots with no te
   assert.match(host.querySelector("header p")!.textContent!, /^Who works with whom · last 24 h$/);
 });
 
+test("a node's face wears the badge of its bot's status, and the panel's does too", async () => {
+  await act(async () => {
+    useApp.setState({
+      threads: {
+        "atlas-main": { id: "atlas-main", title: "Atlas", pendingRuntimeRequest: { kind: "command_approval" } },
+        "dev-main": { id: "dev-main", title: "Dev", status: "running", activityRunStatus: "running" },
+        "casa-main": { id: "casa-main", title: "Casa", status: "failed" },
+      },
+    });
+  });
+  await render();
+  const face = (slug: string) =>
+    host.querySelector(`[data-map-face="${slug}"] .kin-face-badge`)?.getAttribute("data-kind") ?? null;
+  assert.equal(face("atlas"), "waiting");
+  assert.equal(face("dev"), "working");
+  assert.equal(face("casa"), "failed");
+  assert.equal(face("pesquisa"), null, "a quiet bot wears none");
+  assert.ok(!host.querySelector("[data-map-face] [aria-label='Waiting on you']"), "no plain dot beside it");
+  assert.equal(
+    host.querySelector("aside .kin-face-badge")?.getAttribute("data-kind"),
+    "waiting",
+    "the panel opens on the lead, with the same badge",
+  );
+});
+
 test("with no exchanges every line is a dashed reports-to with no count, and the panel says so", async () => {
   await render();
   const drawn = lines();

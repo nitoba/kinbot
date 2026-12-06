@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
 import { BellOff, Hash, MessageSquare, Plus } from "lucide-react";
-import { Avatar } from "../Avatar";
+import { StatusFace } from "./StatusFace";
 import { openDialog, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
 import { openDiscussionPanel, useOpenDiscussion } from "../../lib/fork/discussionPanel";
@@ -16,6 +16,7 @@ import {
   rowStamp,
   rowTime,
   type DiscussionRow,
+  memberFaceStatus,
 } from "../../lib/fork/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
 import { Faces, YouMark } from "./DiscussionParts";
@@ -64,7 +65,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
             const status = memberStatus(member, rows, room.name);
             return (
               <li key={member.slug} className="flex min-w-0 items-center gap-2.5">
-                <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={24} />
+                <StatusFace bot={member} status={memberFaceStatus(member.slug, rows)} size={24} />
                 <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(member.color) }}>
                   {member.name}
                 </span>

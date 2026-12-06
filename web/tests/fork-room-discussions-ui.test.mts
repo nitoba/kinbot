@@ -757,6 +757,12 @@ test("the strip above the composer says who is at work and on what, one row each
   assert.equal(rows.length, 2);
   assert.match(rows[0], /^Dev · answering in #infra\s?\d+ s$/, "the channel's work first");
   assert.match(rows[1], /^Atlas · working in “Server update”\s?\d+ min$/);
+  const chips = all("[data-room-activity] li .kin-face-badge");
+  assert.deepEqual(
+    chips.map((chip) => chip.getAttribute("data-kind")),
+    ["working", "working"],
+    "each face in the strip says it is working",
+  );
   await act(async () => useApp.setState({ threads: { "d1-atlas": running() } }));
   await settle();
   assert.equal(find("[data-room-activity] li"), null, "one at work is a sentence");

@@ -8,6 +8,7 @@ import { fullscreenSupported } from "../../lib/fullscreen";
 import {
   firstMatch,
   searchSettings,
+  searchSummary,
   sectionOf,
   sectionValue,
   type Env,
@@ -96,7 +97,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       fullAccessBots: full,
     });
 
-  const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} />;
+  const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} summary={searchSummary(query, result)} />;
   const offline = connection !== "open";
   const body = !settings ? (
     <div role="status" className="grid h-40 place-items-center">

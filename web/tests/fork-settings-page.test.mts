@@ -243,6 +243,7 @@ const choose = async (label: string, value: string) =>
     el.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
 const puts = () => requests.filter((req) => req.url === "/api/settings" && req.method === "PUT");
+const searchSummary = () => $("[role=status][aria-live=polite][data-search-summary]");
 const cloudWrites = () => requests.filter((req) => req.url === "/api/voice/cloud" && req.method !== "GET");
 const status = (id: string) =>
   row(id).querySelector("[role=status], [role=alert]")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
@@ -411,7 +412,7 @@ test("Updates says New while a newer version waits", async () => {
 test("a page that opens before the settings arrive waits, and one with no connection is read-only", async () => {
   useApp.setState({ settings: null });
   await open("general");
-  assert.ok($("[role=status] .kin-skeleton, [role=status]"));
+  assert.ok($("[role=status]:not([data-search-summary])"));
   assert.ok(!row("general.name"));
   useApp.setState({ settings, connection: "closed" });
   await render();
@@ -515,6 +516,18 @@ test("search finds the cloud transcription key and model once the gateway has an
   );
   assert.equal(row("general.cloud-model").dataset.match, "true");
   assert.ok($$("mark", row("general.cloud-model")).length > 0);
+});
+
+test("a search says politely how much it found, as the words change", async () => {
+  await open("general");
+  assert.ok(searchSummary(), "the live region is there before anything is typed");
+  assert.equal(searchSummary()!.textContent, "");
+  await type(labeled<HTMLInputElement>("Search settings")!, "theme");
+  assert.equal(searchSummary()!.textContent, "1 setting in 1 section");
+  await type(labeled<HTMLInputElement>("Search settings")!, "model");
+  assert.equal(searchSummary()!.textContent, "5 settings in 3 sections");
+  await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
+  assert.equal(searchSummary()!.textContent, "", "no results has its own status");
 });
 
 test("a search with no result says so, and what to do", async () => {

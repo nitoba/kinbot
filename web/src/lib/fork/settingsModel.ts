@@ -362,6 +362,16 @@ export function searchSettings(query: string, env: Env): SearchResult {
   return { sections, rows };
 }
 
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** What a screen reader hears as the search narrows: "3 settings in 2 sections". Nothing with no query or no result. */
+export function searchSummary(query: string, result: SearchResult): string {
+  if (!query.trim() || result.sections.length === 0) return "";
+  const rows = [...result.rows.values()].reduce((sum, hits) => sum + hits.size, 0);
+  const sections = count(result.sections.length, "section");
+  return rows ? `${count(rows, "setting")} in ${sections}` : sections;
+}
+
 /** The section's first matching row, for the page to scroll to. */
 export function firstMatch(result: SearchResult, section: SectionId, env: Env): string | null {
   const hits = result.rows.get(section);

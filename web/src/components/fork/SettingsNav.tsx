@@ -60,10 +60,12 @@ export function SearchBox({
   query,
   onChange,
   wide,
+  summary,
 }: {
   query: string;
   onChange: (query: string) => void;
   wide: boolean;
+  summary: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   // ⌘, on the page comes here.
@@ -96,6 +98,9 @@ export function SearchBox({
         }}
         className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
       />
+      <span role="status" aria-live="polite" data-search-summary className="sr-only">
+        {summary}
+      </span>
       {query ? (
         <button
           type="button"

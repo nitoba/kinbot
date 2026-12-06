@@ -10,6 +10,7 @@ import {
   homeModel,
   mentionMatches,
   nextRoutine,
+  nextText,
   parseAsk,
   summaryText,
   todaysRoutines,
@@ -309,6 +310,31 @@ test("no routine to come: the card is left out, not invented", () => {
     model.stats.map((s) => s.id),
     ["needs", "working", "chats"],
   );
+});
+
+test("today ends at the next local midnight, also on a day the clocks move", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    // 2026-03-08 has 23 hours in New York: 00:30 on the 9th is tomorrow, not today.
+    const now = new Date(2026, 2, 8, 10, 0).getTime();
+    const late = new Date(2026, 2, 8, 23, 30).getTime();
+    const after = new Date(2026, 2, 9, 0, 30).getTime();
+    const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const tasks = [
+      task("late", "Late check", atlas, { nextRunAt: new Date(late).toISOString() }),
+      task("after", "After midnight", atlas, { nextRunAt: new Date(after).toISOString() }),
+    ];
+    assert.deepEqual(
+      todaysRoutines(tasks, [atlas], now).rows.map((row) => row.id),
+      ["late"],
+    );
+    assert.equal(nextText(after, now), `tomorrow ${clock(after)}`);
+    assert.equal(nextText(late, now), clock(late));
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
 
 test("all calm: nothing waits and nothing runs, and the strip names the next routine", () => {

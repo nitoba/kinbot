@@ -116,17 +116,18 @@ export function untilText(ms: number) {
   return `${Math.round(ms / DAY)} d`;
 }
 
-const startOfDay = (now: number) => {
-  const day = new Date(now);
+/** Local midnight `days` days after the day of `at`. A day the clocks move has 23 or 25 hours, so this counts days, not hours. */
+const midnight = (at: number, days = 0) => {
+  const day = new Date(at);
   day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() + days);
   return day.getTime();
 };
 
 /** "tomorrow 7:30 AM", "Sun 8:00 AM" or "7:30 AM": when a routine that isn't today runs. */
 export function nextText(at: number, now: number) {
-  const today = startOfDay(now);
-  if (at < today + DAY) return clock(at);
-  if (at < today + 2 * DAY) return `tomorrow ${clock(at)}`;
+  if (at < midnight(now, 1)) return clock(at);
+  if (at < midnight(now, 2)) return `tomorrow ${clock(at)}`;
   return `${new Date(at).toLocaleDateString([], { weekday: "short" })} ${clock(at)}`;
 }
 
@@ -160,11 +161,12 @@ export function nextRoutine(tasks: readonly ScheduledTask[], bots: readonly Bot[
  * the ones still to come says how long it is away.
  */
 export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly Bot[], now: number) {
-  const today = startOfDay(now);
+  const today = midnight(now);
+  const tomorrow = midnight(now, 1);
   const entries = ownedTasks(tasks, bots).flatMap(({ task, bot }) => {
     const next = stamp(task.nextRunAt);
     const last = stamp(task.lastRunAt);
-    if (next !== null && next > now && next < today + DAY) return [{ task, bot, at: next, upcoming: true }];
+    if (next !== null && next > now && next < tomorrow) return [{ task, bot, at: next, upcoming: true }];
     if (last !== null && last >= today && last <= now) return [{ task, bot, at: last, upcoming: false }];
     return [];
   });

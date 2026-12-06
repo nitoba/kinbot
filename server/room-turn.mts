@@ -399,7 +399,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           ? (replied ? "replied" : result.reply ? "passed" : "no-reply")
           : result.status === "timeout"
             ? "timeout"
-            : result.status === "stopped"
+            : result.status === "stopped" || result.status === "interrupted" // fork: T3's word for a run stopped from outside the turn, as Undo does
               ? "stopped"
               : "failed" });
         await rooms.setMember(roomId, member.slug, { lastTurnAt: (replied ? result.reply?.at : null) ?? at() });
@@ -420,6 +420,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     const statusAfter = (): RoomTurn["status"] => {
       if (state.abort) return "stopped";
       const list = parts.filter((part) => part.status !== undefined);
+      if (list.length > 0 && list.every((outcome) => outcome.status === "stopped")) return "stopped"; // fork: a turn whose every answer was stopped (an Undo) reads as stopped, not failed
       const everyFailed = list.length > 0 && list.every((outcome) => outcome.status === "failed" || outcome.status === "timeout" || outcome.status === "stopped");
       return everyFailed ? "failed" : "done";
     };

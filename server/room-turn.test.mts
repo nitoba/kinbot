@@ -923,3 +923,18 @@ test("a malformed last-turn timestamp keeps room history", async () => {
     await done();
   }
 });
+
+// fork: Undo of "You added X" stops that Bot's thread directly; T3 then reports the run interrupted.
+test("a run stopped from outside the room is recorded as stopped, not failed", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1 });
+  await engine.send(room.id, { text: "@Alpha hola" });
+  await waitFor(() => runtime.runs.has("thread-alpha"), "the dispatch");
+  Object.assign(runtime.runs.get("thread-alpha")!, { status: "interrupted" });
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
+  const stored = (await rooms.get(room.id))!.turns[0];
+  assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
+  await done();
+});

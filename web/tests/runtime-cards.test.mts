@@ -232,7 +232,8 @@ test("Favorites is reachable with one provider and leaves out models hidden in T
   const favorites = [...document.querySelectorAll(".model-tab")].find((tab) => tab.textContent.includes("Favorites"));
   assert.ok(favorites);
   await click(favorites);
-  assert.deepEqual([...document.querySelectorAll(".model-row")].map((row) => row.textContent), ["Claude Opus"]);
+  // fork: the Favorites list names each model's provider beside it (Model picker, delivery 8), so compare the model names.
+  assert.deepEqual([...document.querySelectorAll(".model-row .model-name")].map((name) => name.textContent), ["Claude Opus"]);
   localStorage.clear();
 });
 

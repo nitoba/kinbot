@@ -15,6 +15,7 @@ import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBo
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import type { RoomDiscussions } from "./fork-room-discussions.mts"; // fork
+import type { RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -40,7 +41,7 @@ export type MemberView = RoomBotView & {
 };
 export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
 
-export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess, discussions }: {
+export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess, discussions, discussionFlow }: {
   rooms: RoomsStore;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
@@ -63,6 +64,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   withAccess?: WithThreadAccess;
   /** fork: discussions are child rooms; the channel list nests them, and a delete or a reset of the channel removes them. */
   discussions?: RoomDiscussions;
+  /** fork: a message that @mentions a Bot from outside the room adds it first. */
+  discussionFlow?: RoomDiscussionFlow;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -231,7 +234,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           const attachments = validateAttachments((body as { attachments?: unknown }).attachments);
           if (!text.trim() && !attachments.length && !body.mentions?.length) return send(res, 400, { error: "a message needs text or a file" }), true;
           if (text.length > MAX_MESSAGE) return send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true;
-          const result = await engine.send(id, { text, mentions: Array.isArray(body.mentions) ? body.mentions : undefined, replyTo: body.replyTo ?? null, attachments });
+          const message = { text, mentions: Array.isArray(body.mentions) ? body.mentions : undefined, replyTo: body.replyTo ?? null, attachments };
+          const result = await (discussionFlow ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered)) : engine.send(id, message)); // fork: a Bot @mentioned from outside joins the room first
           return send(res, 202, result, { "cache-control": "no-store" }), true;
         }
 

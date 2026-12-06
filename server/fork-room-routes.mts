@@ -6,8 +6,16 @@ import type { IncomingHttpHeaders } from "node:http";
 import { MAX_MEMBERS, RoomsError, validateMembers, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
 import type { RoomBotView } from "./rooms-routes.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
-import type { RoomEngine } from "./room-turn.mts";
-import { summarizeDiscussion, type Actor, type Discussion, type RoomDiscussions } from "./fork-room-discussions.mts";
+import type { RoomEngine, RoomMessage } from "./room-turn.mts";
+import {
+  canUndo,
+  isResolved,
+  summarizeDiscussion,
+  type Actor,
+  type Discussion,
+  type JoinSummary,
+  type RoomDiscussions,
+} from "./fork-room-discussions.mts";
 
 type Roster = RoomBotView[];
 
@@ -38,11 +46,16 @@ export function discussionMembers(slugs: unknown, roster: Roster): BotIdentity[]
   return validateMembers(unique, roster).map(({ slug, name }) => ({ slug, name }));
 }
 
+const identity = (member: { slug: string; name?: string }): BotIdentity => ({
+  slug: member.slug,
+  name: member.name ?? member.slug,
+});
+
 export type DiscussionFlowDeps = {
   rooms: RoomsStore;
   discussions: RoomDiscussions;
   engine: Pick<RoomEngine, "send" | "isBusy">;
-  rpc: RoomRpc;
+  rpc: RoomRpc & { dispatch(command: object): Promise<unknown> };
   /** Every Bot that can be in a room (the adopted ones cannot). */
   bots: () => Promise<Roster>;
   launch: () => Promise<LaunchDefaults>;
@@ -59,35 +72,37 @@ export function createRoomDiscussionFlow({
   log = () => {},
 }: DiscussionFlowDeps) {
   /** Each participant gets its own thread, titled like the room; a failure leaves it pending for the first send. */
-  async function launchMembers(room: Room, roster: Roster): Promise<Room> {
+  async function launchMembers(room: Room, roster: Roster, only?: readonly string[]): Promise<Room> {
     const defaults = await launch();
     const results = await Promise.all(
-      room.members.map(async (member) => {
-        const bot = roster.find((candidate) => candidate.slug === member.slug);
-        if (!bot) return null;
-        try {
-          const launched = await launchRoomThread({
-            rpc,
-            room,
-            slug: member.slug,
-            bot: bot as RoomBot,
-            settings: room.settings,
-            defaults,
-          });
-          return {
-            slug: member.slug,
-            patch: {
-              threadId: launched.threadId,
-              status: "ready" as const,
-              model: launched.modelSelection,
-              runtimeMode: launched.runtimeMode,
-            },
-          };
-        } catch (err) {
-          log(`[rooms] could not launch ${member.slug} in ${room.name}: ${(err as Error).message}`);
-          return null;
-        }
-      }),
+      room.members
+        .filter((member) => !only || only.includes(member.slug))
+        .map(async (member) => {
+          const bot = roster.find((candidate) => candidate.slug === member.slug);
+          if (!bot) return null;
+          try {
+            const launched = await launchRoomThread({
+              rpc,
+              room,
+              slug: member.slug,
+              bot: bot as RoomBot,
+              settings: room.settings,
+              defaults,
+            });
+            return {
+              slug: member.slug,
+              patch: {
+                threadId: launched.threadId,
+                status: "ready" as const,
+                model: launched.modelSelection,
+                runtimeMode: launched.runtimeMode,
+              },
+            };
+          } catch (err) {
+            log(`[rooms] could not launch ${member.slug} in ${room.name}: ${(err as Error).message}`);
+            return null;
+          }
+        }),
     );
     let latest = room;
     for (const result of results) if (result) latest = await rooms.setMember(room.id, result.slug, result.patch);
@@ -95,6 +110,61 @@ export function createRoomDiscussionFlow({
   }
 
   return {
+    /**
+     * Delivers a user message. A Bot the message @mentions that is not in the room joins it first (its
+     * thread launched, a Join recorded for the "You added X · Undo" line), so the turn finds it a member.
+     * Everything is checked before anything is added; a Bot that cannot join (adopted, unknown, too many
+     * members, a repeated name) refuses the whole message. A reply to a resolved discussion reopens it.
+     */
+    async send<T extends { turn: { id: string } }>(
+      roomId: string,
+      message: RoomMessage,
+      deliver: (message: RoomMessage) => Promise<T>,
+    ): Promise<T> {
+      const room = await rooms.get(roomId);
+      if (!room) return deliver(message);
+      if (room.parentId && isResolved(await discussions.discussionOf(roomId))) await discussions.reopen(roomId);
+      const here = new Set(room.members.map((member) => member.slug));
+      const outsiders = [
+        ...new Set((message.mentions ?? []).filter((slug) => slug !== "all" && slug !== "everyone" && !here.has(slug))),
+      ];
+      if (outsiders.length === 0) return deliver(message);
+      const roster = await bots();
+      const members = validateMembers([...here, ...outsiders], roster);
+      const before = room.members.map(identity);
+      const updated = await rooms.update(roomId, { members });
+      try {
+        await launchMembers(updated, roster, outsiders);
+        const delivered = await deliver(message);
+        for (const slug of outsiders) await discussions.addJoin(roomId, slug, delivered.turn.id);
+        return delivered;
+      } catch (err) {
+        // A message that was never sent adds nobody.
+        await rooms.update(roomId, { members: before }).catch(() => {});
+        throw err;
+      }
+    },
+
+    /** Takes back "You added X": stops the Bot's run in the room and makes it a former member; its reply stays as history. */
+    async undo(roomId: string, joinId: string): Promise<JoinSummary> {
+      const join = await discussions.join(joinId);
+      const room = await rooms.get(roomId);
+      if (!join || join.roomId !== roomId || !room) throw new RoomsError("no such join", 404);
+      if (join.undoneAt) return { ...join, canUndo: false };
+      if (!canUndo(join, room)) throw new RoomsError("You can't undo this any more: the room has moved on.", 409);
+      const member = room.members.find((candidate) => candidate.slug === join.slug)!;
+      if (member.threadId) {
+        await rpc
+          .dispatch({ type: "thread.stop", threadId: member.threadId, stopDelegatedTasks: true })
+          .catch((err) => log(`[rooms] could not stop ${member.slug} in ${room.name}: ${(err as Error).message}`));
+      }
+      await rooms.update(roomId, {
+        members: room.members.filter((candidate) => candidate.slug !== join.slug).map(identity),
+      });
+      await discussions.markUndone(joinId);
+      return { ...join, undoneAt: new Date().toISOString(), canUndo: false };
+    },
+
     /** Opens a discussion: its room and record, a thread per participant, and its first message. */
     async start(input: StartDiscussionInput): Promise<{ room: Room; discussion: Discussion }> {
       const roster = await bots();
@@ -156,13 +226,16 @@ export function createRoomDiscussionRoutes<Req extends DiscussionRequest, Res>({
 
   return {
     async handle(req: Req, res: Res, url: URL): Promise<boolean> {
-      const [, api, scope, id, section, did] = url.pathname.split("/");
-      if (api !== "api" || scope !== "rooms" || section !== "discussions" || !id) return false;
+      const [, api, scope, id, section, did, action] = url.pathname.split("/");
+      if (api !== "api" || scope !== "rooms" || !id || (section !== "discussions" && section !== "joins")) return false;
       const method = req.method ?? "GET";
       if (method !== "POST" && method !== "PATCH") return false;
+      if (section === "joins" && !(method === "POST" && did && action === "undo")) return false;
       try {
         requireJson(req);
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        if (section === "joins")
+          return (send(res, 200, { join: await flow.undo(id, did) }, { "cache-control": "no-store" }), true);
         const channel = await rooms.get(id);
         if (!channel || channel.parentId) return (send(res, 404, { error: "no such room" }), true);
         const body = ((await readBody(req)) ?? {}) as Record<string, unknown>;

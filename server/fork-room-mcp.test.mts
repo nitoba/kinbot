@@ -30,6 +30,9 @@ async function setup(t: TestContext, options: { hasPending?: () => Promise<boole
       if (tag === "orchestration.launchThread") launched.push(payload);
       return { thread: { runtimeMode: "auto", modelSelection: "model-1" } };
     },
+    async dispatch() {
+      return { ok: true };
+    },
   };
   const engine = {
     isBusy: () => false,

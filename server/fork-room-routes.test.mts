@@ -24,16 +24,18 @@ const request = (method = "GET", body?: unknown): FakeRequest => ({
   headers: { host: "bot.example", origin: "https://bot.example", "content-type": "application/json" },
 });
 
-const bots = ["alpha", "beta", "gamma"].map((slug) => ({
-  slug,
-  name: slug[0].toUpperCase() + slug.slice(1),
-  label: "",
-  color: "teal",
-  shape: "sphere",
-  avatarImage: null,
-  projectId: `project-${slug}`,
-  mainThreadId: `main-${slug}`,
-}));
+const bots = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "alpha2"].map(
+  (slug) => ({
+    slug,
+    name: slug === "alpha2" ? "Alpha" : slug[0].toUpperCase() + slug.slice(1),
+    label: "",
+    color: "teal",
+    shape: "sphere",
+    avatarImage: null,
+    projectId: `project-${slug}`,
+    mainThreadId: `main-${slug}`,
+  }),
+);
 const ALPHA = bots[0];
 const BETA = bots[1];
 
@@ -42,6 +44,8 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const deleted: string[] = [];
   const stopped: string[] = [];
+  const stoppedThreads: string[] = [];
+  let failSend = false;
   const launched: any[] = [];
   const sent: { roomId: string; message: any }[] = [];
   const rpc = {
@@ -51,6 +55,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     },
     async dispatch(command: any) {
       if (command.type === "thread.delete") deleted.push(command.threadId);
+      if (command.type === "thread.stop") stoppedThreads.push(command.threadId);
       return { ok: true };
     },
   };
@@ -58,8 +63,19 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   const engine = {
     isBusy: (id: string) => busy.has(id),
     send: async (roomId: string, message: any) => {
+      if (failSend) throw new Error("the engine refused");
       sent.push({ roomId, message });
-      return { turn: { id: "t" }, queued: false };
+      const turn = {
+        id: `turn-${sent.length}`,
+        at: new Date().toISOString(),
+        text: message.text,
+        mentions: message.mentions ?? [],
+        replyTo: null,
+        status: "done" as const,
+        runs: [],
+      };
+      await rooms.appendTurn(roomId, turn);
+      return { turn, queued: false };
     },
     stop: async (id: string) => {
       stopped.push(id);
@@ -70,6 +86,14 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const file = path.join(dir, "room-discussions.json");
   const discussions = createRoomDiscussions({ rooms, root: dir, file });
+  const flow = createRoomDiscussionFlow({
+    rooms,
+    discussions,
+    engine,
+    rpc,
+    bots: async () => bots,
+    launch: async () => ({ runtimeMode: "auto" }),
+  });
   const routes = createRoomRoutes({
     rooms,
     engine,
@@ -83,14 +107,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     checkOrigin: () => true,
     log: () => {},
     discussions, // fork
-  });
-  const flow = createRoomDiscussionFlow({
-    rooms,
-    discussions,
-    engine,
-    rpc,
-    bots: async () => bots,
-    launch: async () => ({ runtimeMode: "auto" }),
+    discussionFlow: flow, // fork
   });
   const discussionRoutes = createRoomDiscussionRoutes({
     rooms,
@@ -126,7 +143,23 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     if (!(await discussionRoutes.handle(req, res, target))) await routes.handle(req, res, target);
     return res;
   };
-  return { rooms, discussions, file, deleted, stopped, busy, call, channelWithDiscussion, launched, sent, flow };
+  return {
+    rooms,
+    discussions,
+    file,
+    deleted,
+    stopped,
+    stoppedThreads,
+    busy,
+    call,
+    channelWithDiscussion,
+    launched,
+    sent,
+    flow,
+    failSend: (value: boolean) => {
+      failSend = value;
+    },
+  };
 }
 
 const names = (list: Room[]) => list.map((room) => room.name);
@@ -314,4 +347,165 @@ test("the user resolves, reopens and mutes a discussion; asking for the state it
   assert.equal((await patch({})).status, 400);
   assert.equal((await patch({ follow: "muted" }, "missing")).status, 404);
   assert.equal((await call("PATCH", `/api/rooms/other/discussions/${child.id}`, { follow: "muted" })).status, 404);
+});
+
+const turnsOf = async (rooms: ReturnType<typeof createRooms>, id: string) =>
+  (await rooms.get(id))!.turns.map((turn) => turn.id);
+
+test("a Bot @mentioned from outside joins the room, with a thread, and the message reaches it", async (t) => {
+  const { call, rooms, launched, sent, discussions, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  const posted = await call("POST", `/api/rooms/${channel.id}/messages`, {
+    text: "@Gamma look at this",
+    mentions: ["gamma"],
+  });
+  assert.equal(posted.status, 202, JSON.stringify(posted.body));
+  const room = (await rooms.get(channel.id))!;
+  assert.deepEqual(
+    room.members.map((member) => [member.slug, member.status]),
+    [
+      ["alpha", "ready"],
+      ["beta", "ready"],
+      ["gamma", "ready"],
+    ],
+  );
+  assert.deepEqual(
+    launched.map((payload) => [payload.title, payload.projectId]),
+    [["#infra", "project-gamma"]],
+  );
+  assert.deepEqual(
+    sent.map((entry) => entry.message.mentions),
+    [["gamma"]],
+  );
+  const joins = await discussions.joinsOf(channel.id);
+  assert.deepEqual(
+    joins.map((join) => [join.slug, join.turnId, join.undoneAt]),
+    [["gamma", posted.body.turn.id, null]],
+  );
+  const listed = await call("GET", "/api/rooms");
+  assert.deepEqual(
+    listed.body.rooms[0].joins.map((join: any) => [join.slug, join.canUndo]),
+    [["gamma", true]],
+  );
+});
+
+test("mentioning members, or everyone, adds nobody", async (t) => {
+  const { call, rooms, launched, discussions, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  assert.equal(
+    (await call("POST", `/api/rooms/${channel.id}/messages`, { text: "hi", mentions: ["beta"] })).status,
+    202,
+  );
+  assert.equal(
+    (await call("POST", `/api/rooms/${channel.id}/messages`, { text: "hi", mentions: ["all"] })).status,
+    202,
+  );
+  assert.equal((await rooms.get(channel.id))!.members.length, 2);
+  assert.deepEqual([launched.length, (await discussions.joinsOf(channel.id)).length], [0, 0]);
+});
+
+test("a mention that cannot join refuses the message and changes nothing", async (t) => {
+  const { call, rooms, sent, launched, discussions, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  const post = (mentions: string[]) => call("POST", `/api/rooms/${channel.id}/messages`, { text: "join us", mentions });
+  const unknown = await post(["adopted-bot"]);
+  assert.equal(unknown.status, 400);
+  assert.match(unknown.body.error, /unknown Bot: adopted-bot/);
+  const sameName = await post(["alpha2"]);
+  assert.equal(sameName.status, 400);
+  assert.match(sameName.body.error, /two members are called Alpha/);
+  // Eight members is the most a room holds; a ninth is refused, and so is a message that names two when one fits.
+  const fill = ["gamma", "delta", "epsilon", "zeta", "eta", "theta"];
+  assert.equal((await post(fill)).status, 202);
+  assert.equal((await rooms.get(channel.id))!.members.length, 8);
+  const full = await post(["iota"]);
+  assert.equal(full.status, 400);
+  assert.match(full.body.error, /at most 8 members/);
+  assert.equal(sent.length, 1, "only the message that fit was sent");
+  assert.equal((await rooms.get(channel.id))!.members.length, 8);
+  assert.equal(launched.length, 6);
+  assert.equal((await discussions.joinsOf(channel.id)).length, 6);
+});
+
+test("a message the engine refuses adds nobody", async (t) => {
+  const { call, rooms, failSend, discussions, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  failSend(true);
+  const refused = await call("POST", `/api/rooms/${channel.id}/messages`, { text: "hello", mentions: ["gamma"] });
+  assert.equal(refused.status, 500);
+  assert.deepEqual(
+    (await rooms.get(channel.id))!.members.map((member) => member.slug),
+    ["alpha", "beta"],
+  );
+  assert.deepEqual(await discussions.joinsOf(channel.id), []);
+});
+
+test("undo stops the added Bot's run and makes it a former member whose reply stays as history", async (t) => {
+  const { call, rooms, stoppedThreads, discussions, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  await call("POST", `/api/rooms/${channel.id}/messages`, { text: "@Gamma look", mentions: ["gamma"] });
+  const [join] = await discussions.joinsOf(channel.id);
+  const gammaThread = (await rooms.get(channel.id))!.members.find((member) => member.slug === "gamma")!.threadId!;
+  const undone = await call("POST", `/api/rooms/${channel.id}/joins/${join.id}/undo`, {});
+  assert.equal(undone.status, 200, JSON.stringify(undone.body));
+  assert.deepEqual([undone.body.join.slug, undone.body.join.canUndo], ["gamma", false]);
+  assert.deepEqual(stoppedThreads, [gammaThread]);
+  const room = (await rooms.get(channel.id))!;
+  assert.deepEqual(
+    room.members.map((member) => member.slug),
+    ["alpha", "beta"],
+  );
+  assert.deepEqual(
+    room.formerMembers.map((member) => [member.slug, member.threadId]),
+    [["gamma", gammaThread]],
+  );
+  assert.equal(typeof (await discussions.join(join.id))?.undoneAt, "string");
+  // The same request again is the same answer, not a second stop.
+  assert.equal((await call("POST", `/api/rooms/${channel.id}/joins/${join.id}/undo`, {})).status, 200);
+  assert.equal(stoppedThreads.length, 1);
+  assert.deepEqual(
+    (await call("GET", "/api/rooms")).body.rooms[0].joins.map((item: any) => item.canUndo),
+    [false],
+  );
+});
+
+test("undo ends with the next message in the channel, and for a join that is not this room's", async (t) => {
+  const { call, rooms, stoppedThreads, discussions, channelWithDiscussion } = await setup(t);
+  const { channel, child } = await channelWithDiscussion();
+  await call("POST", `/api/rooms/${channel.id}/messages`, { text: "@Gamma look", mentions: ["gamma"] });
+  const [join] = await discussions.joinsOf(channel.id);
+  await call("POST", `/api/rooms/${channel.id}/messages`, { text: "and then?" });
+  const late = await call("POST", `/api/rooms/${channel.id}/joins/${join.id}/undo`, {});
+  assert.equal(late.status, 409);
+  assert.match(late.body.error, /can't undo this any more/);
+  assert.deepEqual(
+    (await rooms.get(channel.id))!.members.map((member) => member.slug),
+    ["alpha", "beta", "gamma"],
+  );
+  assert.deepEqual(stoppedThreads, []);
+  assert.equal(
+    (await call("POST", `/api/rooms/${child.id}/joins/${join.id}/undo`, {})).status,
+    404,
+    "another room's join",
+  );
+  assert.equal((await call("POST", `/api/rooms/${channel.id}/joins/nope/undo`, {})).status, 404);
+  assert.equal(await turnsOf(rooms, channel.id).then((ids) => ids.length), 2);
+});
+
+test("a Bot mentioned into a discussion joins the discussion, and a reply to a resolved one reopens it", async (t) => {
+  const { call, rooms, discussions, channelWithDiscussion } = await setup(t);
+  const { child } = await channelWithDiscussion();
+  await discussions.resolve(child.id, { kind: "user" }, "done for now");
+  const posted = await call("POST", `/api/rooms/${child.id}/messages`, {
+    text: "@Gamma one more thing",
+    mentions: ["gamma"],
+  });
+  assert.equal(posted.status, 202, JSON.stringify(posted.body));
+  assert.deepEqual(
+    (await rooms.get(child.id))!.members.map((member) => member.slug),
+    ["alpha", "beta", "gamma"],
+  );
+  assert.equal((await discussions.joinsOf(child.id)).length, 1);
+  const record = await discussions.discussionOf(child.id);
+  assert.ok(record.state.state === "active" && typeof record.state.reopenedAt === "string", "the reply reopened it");
 });

@@ -1442,6 +1442,7 @@ const roomRoutes = createRoomRoutes({
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
   discussions: roomDiscussions, // fork
+  discussionFlow: roomDiscussionFlow, // fork
 });
 
 async function vaultRoutes(req: IncomingMessage, res: ServerResponse, p: string, url: URL) {

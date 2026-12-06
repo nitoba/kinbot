@@ -232,14 +232,21 @@ const ROUTINE_ICON: Record<RoutineStatus, { icon: LucideIcon; className: string;
 export function TodaysRoutines({
   title,
   rows,
+  zoneNote,
   onSeeAll,
 }: {
   title: string;
   rows: readonly HomeRoutine[];
+  zoneNote: string | null;
   onSeeAll: () => void;
 }) {
   return (
     <Card title={title} aside={<SeeAll label="See all" onClick={onSeeAll} />} className="w-full md:w-80 md:shrink-0">
+      {zoneNote && (
+        <p data-zone className="pb-1 text-[11.5px] text-muted">
+          Times are in {zoneNote}, the T3 server's time zone.
+        </p>
+      )}
       {rows.length === 0 ? (
         <p className="py-3 text-[13px] text-muted">No routines today.</p>
       ) : (

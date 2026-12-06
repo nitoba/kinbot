@@ -19,6 +19,7 @@ import {
   type HomeInput,
 } from "../src/lib/fork/home.ts";
 import type { NeedsItem } from "../src/lib/fork/needsYou.ts";
+import { instantIn } from "../src/lib/fork/routines.ts";
 import type { Bot, ScheduledTask } from "../src/lib/types.ts";
 
 // Wednesday 2026-01-14, 15:22 in the machine's own zone: every time below is built from it, so the zone never matters.
@@ -29,9 +30,11 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const at = (hour: number, minute = 0, days = 0) => new Date(2026, 0, 14 + days, hour, minute).toISOString();
-/** A time as the page writes it in this machine's locale. */
+/** A time as Home and the Routines page write it. */
 const clockOf = (hour: number, minute = 0) =>
-  new Date(2026, 0, 14, hour, minute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+/** This machine's zone: the routines below run on it unless a test names the server's. */
+const LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const bot = (slug: string, name: string, extra: Partial<Bot> = {}) =>
   ({
@@ -106,6 +109,8 @@ function input(extra: Partial<HomeInput> & { threads?: ChatShell[]; bots?: Bot[]
     needs: [],
     work: [],
     tasks: [],
+    zone: LOCAL,
+    viewerZone: LOCAL,
     ...extra,
   };
 }
@@ -268,7 +273,7 @@ test("today's routines are one row each: the run still to come, else the one tha
     task("held", "Held back", atlas, { blockedByPolicy: "Turned off by an administrator", nextRunAt: at(17, 30) }),
     task("tomorrow", "Tomorrow only", dev, { nextRunAt: at(7, 0, 1) }),
   ];
-  const { title, rows } = todaysRoutines(tasks, [atlas, dev, financas], NOW);
+  const { title, rows } = todaysRoutines(tasks, [atlas, dev, financas], NOW, LOCAL);
   assert.equal(title, "Today's routines");
   assert.deepEqual(
     rows.map((r) => [r.title, r.bot.slug, r.status, r.time]),
@@ -283,15 +288,21 @@ test("today's routines are one row each: the run still to come, else the one tha
 });
 
 test("the next routine is far away: it shows its clock time, and 'all ran' names a quiet day", () => {
-  const { rows } = todaysRoutines([task("late", "Evening review", atlas, { nextRunAt: at(20, 0) })], [atlas], NOW);
+  const { rows } = todaysRoutines(
+    [task("late", "Evening review", atlas, { nextRunAt: at(20, 0) })],
+    [atlas],
+    NOW,
+    LOCAL,
+  );
   assert.deepEqual([rows[0]!.status, rows[0]!.time], ["next", clockOf(20)]);
   const ran = todaysRoutines(
     [task("done", "Daily brief", atlas, { lastRunAt: at(7, 30), nextRunAt: at(7, 30, 1) })],
     [atlas],
     NOW,
+    LOCAL,
   );
   assert.equal(ran.title, "Today's routines · all ran");
-  assert.deepEqual(todaysRoutines([], [atlas], NOW).rows, []);
+  assert.deepEqual(todaysRoutines([], [atlas], NOW, LOCAL).rows, []);
 });
 
 test("the next routine is the soonest one of a bot the app shows, never a webhook or a held one", () => {
@@ -315,27 +326,57 @@ test("no routine to come: the card is left out, not invented", () => {
   );
 });
 
-test("today ends at the next local midnight, also on a day the clocks move", () => {
-  const zone = process.env.TZ;
-  process.env.TZ = "America/New_York";
+test("today ends at the server's next midnight, also on a day the clocks move", () => {
+  const zone = "America/New_York";
+  // 2026-03-08 has 23 hours in New York: 00:30 on the 9th is tomorrow, not today.
+  const now = instantIn("2026-03-08T10:00", zone);
+  const late = instantIn("2026-03-08T23:30", zone);
+  const after = instantIn("2026-03-09T00:30", zone);
+  const tasks = [
+    task("late", "Late check", atlas, { nextRunAt: new Date(late).toISOString() }),
+    task("after", "After midnight", atlas, { nextRunAt: new Date(after).toISOString() }),
+  ];
+  assert.deepEqual(
+    todaysRoutines(tasks, [atlas], now, zone).rows.map((row) => [row.id, row.time]),
+    [["late", "11:30 PM"]],
+  );
+  assert.equal(nextText(after, now, zone), "tomorrow 12:30 AM");
+  assert.equal(nextText(late, now, zone), "11:30 PM");
+  assert.equal(nextText(instantIn("2026-03-10T09:00", zone), now, zone), "Tue 9:00 AM");
+  assert.equal(clock(instantIn("2026-03-08T03:15", zone), zone), "3:15 AM", "the hour after the jump");
+});
+
+test("with the T3 server in another zone, Home reads a routine's time and day on the server's clock", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "America/Fortaleza";
   try {
-    // 2026-03-08 has 23 hours in New York: 00:30 on the 9th is tomorrow, not today.
-    const now = new Date(2026, 2, 8, 10, 0).getTime();
-    const late = new Date(2026, 2, 8, 23, 30).getTime();
-    const after = new Date(2026, 2, 9, 0, 30).getTime();
+    const server = "Asia/Tokyo";
+    // 18:00 on Jan 14 in Fortaleza is 06:00 on Jan 15 in Tokyo: the server's day is the 15th.
+    const now = instantIn("2026-01-15T06:00", server);
     const tasks = [
-      task("late", "Late check", atlas, { nextRunAt: new Date(late).toISOString() }),
-      task("after", "After midnight", atlas, { nextRunAt: new Date(after).toISOString() }),
+      task("brief", "Daily brief", atlas, { nextRunAt: new Date(instantIn("2026-01-15T07:30", server)).toISOString() }),
+      task("night", "Night sweep", atlas, { nextRunAt: new Date(instantIn("2026-01-16T00:30", server)).toISOString() }),
+      task("backup", "Check backups", dev, {
+        lastRunAt: new Date(instantIn("2026-01-15T03:15", server)).toISOString(),
+        nextRunAt: new Date(instantIn("2026-01-16T03:15", server)).toISOString(),
+      }),
     ];
+    const model = homeModel(input({ now, tasks, zone: server, viewerZone: "America/Fortaleza" }));
     assert.deepEqual(
-      todaysRoutines(tasks, [atlas], now).rows.map((row) => row.id),
-      ["late"],
+      model.routines.rows.map((row) => [row.id, row.time]),
+      [
+        ["backup", "3:15 AM"],
+        ["brief", "7:30 AM"],
+      ],
+      "7:30 server time, as the Routines page writes it; 00:30 tomorrow on the server is not today",
     );
-    assert.equal(nextText(after, now), `tomorrow ${clock(after)}`);
-    assert.equal(nextText(late, now), clock(late));
+    assert.equal(model.routines.zoneNote, "Asia/Tokyo (GMT+9)");
+    assert.equal(model.calm?.detail, "Next routine 7:30 AM (Daily brief)");
+    const same = homeModel(input({ now, tasks, zone: server, viewerZone: server }));
+    assert.equal(same.routines.zoneNote, null, "one clock is not named");
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
   }
 });
 

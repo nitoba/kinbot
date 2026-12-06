@@ -100,6 +100,25 @@ export function zoneText(zone: string, now: number) {
   return `${zone.replaceAll("_", " ")}${offset ? ` (${offset})` : ""}`;
 }
 
+/**
+ * The zone a routine's time reads in: the T3 server's, the clock fixed-time routines run on. An older T3 that doesn't
+ * say its zone, or names one this browser doesn't know, leaves the person's own.
+ */
+export function routineZone(server: string | null | undefined, own: string) {
+  if (!server) return own;
+  try {
+    stampIn(0, server);
+    return server;
+  } catch {
+    return own;
+  }
+}
+
+/** The zone, named, when its clock reads differently from the person's own; two names for one clock are no news. */
+export function zoneNote(zone: string, own: string, now: number) {
+  return stampIn(now, zone) === stampIn(now, own) ? null : zoneText(zone, now);
+}
+
 const dayNumber = (w: Wall) => Math.round(Date.UTC(w.year, w.month, w.day) / DAY);
 const wallClock = (w: Wall) => clockText(`${w.hour}:${w.minute}`);
 const dateText = (w: Wall) => `${MONTHS[w.month]} ${w.day}`;

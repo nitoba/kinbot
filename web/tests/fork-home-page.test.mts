@@ -208,6 +208,7 @@ beforeEach(() => {
     archivedThreads: {},
     threadData: {},
     tasks: [],
+    tasksTimeZone: null,
     selected: null,
     selectedThreadId: null,
     page: null,
@@ -264,6 +265,7 @@ const typeInto = async (input: HTMLTextAreaElement, text: string) => {
     await flush();
   });
 };
+const todays = () => page().querySelector<HTMLElement>('section[aria-label^="Today\'s routines"]')!;
 const stat = (id: string) => page().querySelector<HTMLElement>(`[data-stat="${id}"]`);
 const box = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
 
@@ -389,6 +391,18 @@ test("the next-routine card opens the Routines page on that routine, and See all
   const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
   await click(buttons(routines).find((el) => el.textContent === "See all"));
   assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", null]);
+});
+
+test("Today's routines names the T3 server's zone when it differs from the person's, and not when it is the same", async () => {
+  await update({
+    settings: { userName: "Nitoba", sections: [], theme: "system", timezone: "America/Fortaleza" },
+    tasksTimeZone: "Asia/Tokyo",
+  });
+  await render();
+  assert.match(todays().textContent, /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./);
+  await update({ tasksTimeZone: "America/Fortaleza" });
+  assert.ok(!todays().querySelector("[data-zone]"), "one clock is not named");
+  assert.doesNotMatch(todays().textContent, /Times are in/);
 });
 
 test("a card with no routine to come is left out, not invented", async () => {

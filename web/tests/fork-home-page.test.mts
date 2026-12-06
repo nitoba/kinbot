@@ -513,6 +513,33 @@ test("a first message that fails to send keeps the words and files on Home, and 
   assert.equal(attempts[1]!.commandId, attempts[0]!.commandId);
 });
 
+test("a retry whose chat was archived meanwhile starts a new chat instead of sending into it", async () => {
+  let failures = 1;
+  const dispatch = t3.dispatch;
+  t3.dispatch = async (command: { type: string }) => {
+    if (command.type === "message.dispatch" && failures-- > 0) throw new Error("T3 did not answer message.dispatch");
+    return dispatch(command);
+  };
+  await render();
+  await typeInto(box(), "Plan the trip");
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(creations.length, 1);
+  const first = creations[0].threadId;
+  await update({
+    threads: { ...useApp.getState().threads, [first]: { ...useApp.getState().threads[first], archivedAt: ago(0) } },
+  });
+
+  await click(page().querySelector('button[aria-label="Send"]'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(creations.length, 2, "a new chat for the draft");
+  const sent = dispatched.filter((command) => command.type === "message.dispatch");
+  assert.deepEqual(
+    sent.map((command) => command.threadId),
+    [creations[1].threadId],
+  );
+});
+
 test("a send that lands after the user left Home leaves them there and offers the chat", async () => {
   let land: (() => void) | undefined;
   const dispatch = t3.dispatch;

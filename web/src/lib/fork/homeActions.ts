@@ -38,6 +38,12 @@ export const useHeldAsk = () =>
     () => null,
   );
 
+/** A chat a retry can still send into: on this device, and neither archived nor deleted. */
+function stillOpen(threadId: string) {
+  const { threads, archivedThreads } = useApp.getState();
+  return !!threads[threadId] && !threads[threadId].archivedAt && !archivedThreads[threadId];
+}
+
 /**
  * Sends `text` as the first message of a new chat with the bot. A failed send keeps the message held, so the retry goes
  * to the same chat under the same id. The chat opens when the send lands only if the user is still on Home; anywhere
@@ -46,7 +52,8 @@ export const useHeldAsk = () =>
 export async function askBot(bot: Bot, text: string, attachments: Attachment[] = []) {
   if (held?.sending) return;
   const was = held?.slug === bot.slug ? held : null;
-  const reuse = !!was?.threadId;
+  const reuse = !!was?.threadId && stillOpen(was.threadId);
+  // A message never dispatched (its chat wasn't made) keeps its id; one aimed at a chat that's gone starts over.
   let ask: HeldAsk = {
     slug: bot.slug,
     text,

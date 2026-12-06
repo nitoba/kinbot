@@ -23,6 +23,7 @@ import { hasOpenOverlay } from "../../lib/fork/overlayExit";
 import { timeAgo } from "../../lib/projects";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
+import { StatusFace } from "./StatusFace";
 import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
 import { Pill } from "../ui";
@@ -262,13 +263,7 @@ function NeedsRow({
           selected ? "bg-active" : "hover:bg-hover",
         )}
       >
-        <Avatar
-          shape={item.bot.shape}
-          color={item.bot.color}
-          material={item.bot.material}
-          picture={item.bot.avatarImage}
-          size={32}
-        />
+        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={32} />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
             <span className="shrink-0 font-medium text-fg">{item.bot.name}</span>
@@ -380,13 +375,7 @@ function ItemDetail({
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
         )}
-        <Avatar
-          shape={item.bot.shape}
-          color={item.bot.color}
-          material={item.bot.material}
-          picture={item.bot.avatarImage}
-          size={28}
-        />
+        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={28} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px]">
             <span className="font-display font-semibold">{item.bot.name}</span>
@@ -506,13 +495,7 @@ function AllClear() {
                   }
                   className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] hover:bg-hover"
                 >
-                  <Avatar
-                    shape={row.bot.shape}
-                    color={row.bot.color}
-                    material={row.bot.material}
-                    picture={row.bot.avatarImage}
-                    size={24}
-                  />
+                  <StatusFace bot={row.bot} status="working" size={24} />
                   <span className="font-medium">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
                 </button>

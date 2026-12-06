@@ -254,6 +254,26 @@ test("every bot's main conversation and chats are listed, newest first, without 
   assert.ok(!page().textContent.includes("Black Friday"), "archived chats wait behind the State filter");
 });
 
+const badgeOf = (title: string) =>
+  rowEls()
+    .find((row) => row.querySelector("[role=option]")?.getAttribute("aria-label")?.startsWith(`${title},`))
+    ?.querySelector(".kin-face-badge")
+    ?.getAttribute("data-kind") ?? null;
+test("a chat's face wears the badge of its state: the hand, the dots, the cross, and none when it is quiet", async () => {
+  db = {
+    ...db,
+    monitor: { ...db.monitor, status: "running", activityRunStatus: "running" },
+    prod: { ...db.prod, pendingRuntimeRequest: { kind: "command_approval" } },
+    login: { ...db.login, status: "failed" },
+  };
+  useApp.setState({ threads: db });
+  await render();
+  assert.equal(badgeOf("Choose a monitor"), "working");
+  assert.equal(badgeOf("Production server"), "waiting");
+  assert.equal(badgeOf("Login refactor"), "failed");
+  assert.equal(badgeOf("Main"), null, "a quiet chat wears none");
+});
+
 test("the State and Bot filters show archived chats and one bot's chats", async () => {
   await render();
   await chooseFilter("State", "Archived");

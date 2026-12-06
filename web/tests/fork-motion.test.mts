@@ -212,3 +212,35 @@ test("the rail's column never takes over the sidebar's height, so the list scrol
   assert.match(rule(motion, /^\.compact-sidebar > \*$/), /width: 72px/);
   assert.match(rule(motion, /^\.kin-sidebar-expanding > \*$/), /width: var\(--kin-sidebar-w\)/);
 });
+
+/** The text of the first `@layer <name> { … }` block, braces balanced. */
+function layer(css: string, name: string): string {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const start = stripped.indexOf(`@layer ${name} {`);
+  if (start < 0) return "";
+  let depth = 0;
+  for (let at = stripped.indexOf("{", start); at < stripped.length; at++) {
+    if (stripped[at] === "{") depth++;
+    if (stripped[at] === "}" && --depth === 0) return stripped.slice(start, at + 1);
+  }
+  return assert.fail(`@layer ${name} never closes`);
+}
+
+test("a utility on the element wins over the base: the defaults sit in Tailwind's components layer", () => {
+  // Tailwind declares `theme, base, components, utilities`, so `components` comes before every utility. Two cases from
+  // the app: ProfileManager's radios are `opacity-0` inside a disabled fieldset (they must stay invisible while it
+  // saves), and the update button is `transition-[filter]` (its glow must not take the base's property list).
+  const defaults = layer(motion, "components");
+  assert.ok(defaults, "fork-motion.css has an @layer components block");
+  assert.match(defaults, /transition-property: background-color/, "the base transition");
+  assert.match(defaults, /opacity: 0\.45;\s*cursor: not-allowed/, "disabled");
+  assert.match(defaults, /outline: 2px solid var\(--focus\)/, "the focus ring");
+  assert.match(defaults, /cursor: progress/, "loading");
+  const outside = motion.replace(/\/\*[\s\S]*?\*\//g, "").replace(defaults, "");
+  assert.doesNotMatch(outside, /transition-property|opacity: 0\.45|cursor: progress/, "none of them is unlayered");
+  // Presses stay unlayered: they have to beat the `hover:` utility that is also on while the pointer is down.
+  assert.match(outside, /:active[^{]*\{\s*background-color: var\(--bg-press\)/);
+  assert.match(outside, /scale: 0\.98/);
+  assert.match(read("components/ProfileManager.tsx"), /type="radio" className="peer absolute inset-0 size-full cursor-pointer opacity-0"/);
+  assert.match(read("components/Sidebar.tsx"), /"update-button [^"]*transition-\[filter\]/);
+});

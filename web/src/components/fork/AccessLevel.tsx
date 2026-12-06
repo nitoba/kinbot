@@ -219,7 +219,15 @@ const STOPS_ASKING = [
 ];
 
 /** "Give Atlas full access?": what stops asking, and what the bot is only told to ask about (the Always Ask rules). */
-function FullAccessConfirm({ bot, onClose, onConfirm }: { bot: Bot; onClose: () => void; onConfirm: () => void }) {
+export function FullAccessConfirm({
+  bot,
+  onClose,
+  onConfirm,
+}: {
+  bot: Pick<Bot, "name">;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
   const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
   return (
     <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[440px] max-w-full">

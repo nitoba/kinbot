@@ -6,7 +6,8 @@ import { RemoteThread } from "./components/RemoteThread";
 import { ComputerOverlay } from "./components/Computer";
 import { ConnectApps } from "./components/ConnectApps";
 import { Details } from "./components/Details";
-import { DeleteBotDialog, NewBotDialog, RenameBotDialog } from "./components/NewBotDialog";
+import { DeleteBotDialog, RenameBotDialog } from "./components/NewBotDialog";
+import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
 import { SearchDialog } from "./components/SearchDialog";
 import { MobileDialog } from "./components/MobileDialog";
@@ -294,7 +295,7 @@ function Dialogs() {
   return (
     <>
       {typeof dialog === "object" && dialog?.kind === "computer" && <ComputerOverlay slug={dialog.slug} />}
-      {dialog === "new-bot" && <NewBotDialog />}
+      {dialog === "new-bot" && <NewBot />}
       {dialog === "adopt-project" && <AdoptProjectDialog />}
       {dialog === "search" && <SearchDialog />}
       {dialog === "mobile" && <MobileDialog />}

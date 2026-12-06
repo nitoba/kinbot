@@ -214,14 +214,15 @@ function mutateBots<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
-export async function createBot(input: { name: string; label?: string; instructions?: string; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarDefinition?: unknown; model?: ModelSelection | null; section?: string | null; primary?: boolean }) {
+export async function createBot(input: { requestId?: string; name: string; label?: string; instructions?: string; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarDefinition?: unknown; model?: ModelSelection | null; section?: string | null; primary?: boolean }) { // fork: requestId
   const model = input.model ?? defaultModel();
   if (!model) throw new Error("No agent provider is ready on T3");
   const bot = await mutateBots(async () => {
     const created = await api.createBot({ ...input, section: input.section ?? null, model });
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
-    if (!created.mainThreadId) throw new Error("The Bot was created but T3 didn't start its conversation");
+    // fork: the error carries the bot the gateway made, so a caller can keep it by its slug.
+    if (!created.mainThreadId) throw Object.assign(new Error("The Bot was created but T3 didn't start its conversation"), { bot: created });
     return created;
   });
   select(bot.slug);

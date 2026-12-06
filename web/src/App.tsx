@@ -9,7 +9,7 @@ import { Details } from "./components/Details";
 import { RenameBotDialog } from "./components/NewBotDialog";
 import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
-import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
+import { AdoptProjectDialog } from "./components/fork/AdoptProject"; // fork: Kinbot's "Make a bot from a project" (delivery 8)
 import { SearchDialog } from "./components/SearchDialog";
 import { WhatsNew } from "./components/fork/WhatsNew"; // fork
 import { OpenOnPhone as MobileDialog } from "./components/fork/OpenOnPhone"; // fork: Kinbot's Open on phone (the QR beside its routes)

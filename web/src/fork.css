@@ -1561,3 +1561,181 @@
     color: inherit;
   }
 }
+
+/* ---- Make a bot from a project (delivery 8): the projects, the main conversation, then the face. ---- */
+.kin-adopt-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(300px, 38dvh);
+  padding: 0 12px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-project {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-adopt-project:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-project[aria-checked="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+.kin-adopt-project:focus-visible,
+.kin-adopt-choice:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-adopt-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-adopt-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-adopt-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-tag {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.kin-adopt-path {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-count {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-adopt-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 20px 32px;
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  text-align: center;
+}
+.kin-adopt-main {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 20px 16px;
+}
+.kin-adopt-label {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-adopt-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-adopt-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+.kin-adopt-choice:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-choice[aria-checked="true"],
+.kin-adopt-other[data-picked] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot);
+}
+.kin-adopt-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+[aria-checked="true"] > .kin-adopt-radio {
+  box-shadow: inset 0 0 0 4px var(--bot);
+}
+.kin-adopt-other {
+  padding-left: 36px;
+}
+.kin-adopt-choice-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-adopt-choice-detail {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-other select {
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+  font-size: 13px;
+}
+.kin-adopt-face {
+  display: flex;
+  gap: 24px;
+  padding: 4px 20px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-keeps {
+  padding: 0 20px 16px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-adopt-face {
+    flex-direction: column;
+  }
+  .kin-adopt-list {
+    max-height: 34dvh;
+  }
+}

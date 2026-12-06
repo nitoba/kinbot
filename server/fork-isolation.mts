@@ -359,10 +359,22 @@ export function resolveClaude({
   return null;
 }
 
-/** Writes the wrapper atomically (mode 0755) and returns its path. */
-export function installWrapper({ binDir, script }: { binDir: string; script: string }): string {
+/** The wrapper for one T3 instance: `kinbot-claude` for the default one, `kinbot-claude-<id>` for each other. */
+export const wrapperName = (instanceId: string) =>
+  instanceId === "claudeAgent" ? WRAPPER_NAME : `${WRAPPER_NAME}-${instanceId.replaceAll(/[^\w.-]/g, "_")}`;
+
+/** Writes a wrapper atomically (mode 0755) and returns its path. */
+export function installWrapper({
+  binDir,
+  script,
+  name = WRAPPER_NAME,
+}: {
+  binDir: string;
+  script: string;
+  name?: string;
+}): string {
   mkdirSync(binDir, { recursive: true });
-  const target = path.join(binDir, WRAPPER_NAME);
+  const target = path.join(binDir, name);
   const temporary = `${target}.${process.pid}.tmp`;
   writeFileSync(temporary, script, { mode: 0o755 });
   chmodSync(temporary, 0o755);

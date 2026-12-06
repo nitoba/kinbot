@@ -67,7 +67,7 @@ test("turning it on writes the wrapper and points T3's Claude instance at it wit
   const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" }, codex: { driver: "codex" } });
   const isolation = make(t3);
   const status = await isolation.enable();
-  assert.deepEqual(status, { supported: true, enabled: true, active: true, wrapper, error: null });
+  assert.deepEqual(status, { supported: true, enabled: true, active: true, wrappers: [wrapper], error: null });
   assert.equal(t3.updates().length, 1);
   assert.deepEqual(t3.updates()[0].payload, {
     patch: {},
@@ -125,7 +125,7 @@ test("turning it on twice keeps the first binary path, and an instance the user 
   assert.equal(t3.providerInstances.claudeAgent.config.binaryPath, "/the/users/own/claude");
 });
 
-test("every claudeAgent instance gets the wrapper, and a T3 with none gets the default one", async (t) => {
+test("every claudeAgent instance gets a wrapper, and a T3 with none gets the default one", async (t) => {
   const { make, wrapper } = setup(t);
   const t3 = fakeT3({
     work: { driver: "claudeAgent", displayName: "Work" },
@@ -133,7 +133,7 @@ test("every claudeAgent instance gets the wrapper, and a T3 with none gets the d
     other: { driver: "codex" },
   });
   await make(t3).enable();
-  assert.equal(t3.providerInstances.work.config.binaryPath, wrapper);
+  assert.equal(t3.providerInstances.work.config.binaryPath, `${wrapper}-work`);
   assert.equal(t3.providerInstances.work.displayName, "Work");
   assert.equal(t3.providerInstances.claudeAgent.config.binaryPath, wrapper);
   const bare = fakeT3({});
@@ -248,4 +248,46 @@ test("while it is on, every Bot the gateway starts runs on a Claude instance tha
   assert.deepEqual(isolatedModel(undefined, instances, fallback), { instanceId: "work", model: "claude-opus-5-5" });
   const ours = { instanceId: "work", model: "claude-sonnet-5-5" };
   assert.equal(isolatedModel(ours, instances, fallback), ours);
+});
+
+/** The Claude a wrapper runs. */
+const runs = (file: string) => /^CLAUDE='(.*)'$/m.exec(readFileSync(file, "utf8"))?.[1];
+
+test("each instance's wrapper runs that instance's own Claude", async (t) => {
+  const { make, paths, claude, wrapper } = setup(t);
+  const other = path.join(paths.home, "claude-beta");
+  writeFileSync(other, "#!/bin/sh\n");
+  chmodSync(other, 0o755);
+  const t3 = fakeT3({
+    claudeAgent: { driver: "claudeAgent" },
+    beta: { driver: "claudeAgent", config: { binaryPath: other } },
+  });
+  const isolation = make(t3);
+  await isolation.enable();
+  assert.equal(runs(t3.providerInstances.claudeAgent.config.binaryPath), claude);
+  assert.equal(runs(t3.providerInstances.beta.config.binaryPath), other, "not the first instance's Claude");
+  // Turned on again, an instance already on its wrapper keeps its own Claude and isn't wrapped twice.
+  await isolation.enable();
+  assert.equal(runs(`${wrapper}-beta`), other);
+  await isolation.disable();
+  assert.deepEqual(t3.providerInstances.beta.config, { binaryPath: other });
+});
+
+test("on and off asked at once run one after the other, in the order asked", async (t) => {
+  const { make } = setup(t);
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
+  const slow = async () => {
+    const client = await t3.rpc();
+    return {
+      call: async (tag: string, payload: any) => (
+        await new Promise((r) => setTimeout(r, 5)),
+        client.call(tag, payload)
+      ),
+    };
+  };
+  const isolation = make({ ...t3, rpc: slow });
+  const [on, off] = await Promise.all([isolation.enable(), isolation.disable()]);
+  assert.equal(on.enabled, true);
+  assert.equal(off.enabled, false);
+  assert.equal(t3.providerInstances.claudeAgent.config, undefined, "off came last, so T3 runs the real Claude");
 });

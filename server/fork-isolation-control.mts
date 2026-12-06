@@ -16,6 +16,7 @@ import {
   renderWrapper,
   resolveClaude,
   WRAPPER_NAME,
+  wrapperName,
 } from "./fork-isolation.mts";
 
 type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
@@ -26,8 +27,8 @@ type State = {
   enabled: boolean;
   /** Each claudeAgent instance's `binaryPath` before the wrapper, `null` when it had none. */
   previous: Record<string, string | null>;
-  wrapper: string | null;
-  claude: string | null;
+  /** Each instance's wrapper, and the Claude it runs (the instance's own, so two instances can run two Claudes). */
+  wrappers: Record<string, { wrapper: string; claude: string }>;
   error: string | null;
 };
 
@@ -37,7 +38,7 @@ export type IsolationStatus = {
   enabled: boolean;
   /** Whether T3 launches the wrapper right now; `null` when T3 didn't answer. */
   active: boolean | null;
-  wrapper: string | null;
+  wrappers: string[];
   error: string | null;
 };
 
@@ -134,7 +135,7 @@ export function createIsolation({
 }) {
   const binDir = path.join(paths.threebotHome, "bin");
   const stateFile = stateFileOf(paths.threebotHome);
-  const blank: State = { enabled: false, previous: {}, wrapper: null, claude: null, error: null };
+  const blank: State = { enabled: false, previous: {}, wrappers: {}, error: null };
 
   const readState = (): State => {
     try {
@@ -157,7 +158,9 @@ export function createIsolation({
     if (state.enabled) {
       try {
         const found = await claudeInstances(await rpc());
-        active = Object.values(found).every((instance) => instance?.config?.binaryPath === state.wrapper);
+        active = Object.entries(found).every(
+          ([id, instance]) => !!state.wrappers[id] && instance?.config?.binaryPath === state.wrappers[id].wrapper,
+        );
       } catch {
         active = null;
       }
@@ -167,10 +170,16 @@ export function createIsolation({
       ...(supported.ok ? {} : { reason: supported.reason }),
       enabled: state.enabled,
       active,
-      wrapper: state.wrapper,
+      wrappers: Object.values(state.wrappers).map(({ wrapper }) => wrapper),
       error: state.error,
     };
   }
+
+  const install = (bwrap: string, id: string, claude: string) => {
+    const name = wrapperName(id);
+    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan: isolationPlan(paths) }) });
+    return path.join(binDir, name);
+  };
 
   async function enable(): Promise<IsolationStatus> {
     const state = readState();
@@ -182,28 +191,26 @@ export function createIsolation({
     try {
       client = await rpc();
       const instances = await claudeInstances(client);
-      const wrapper = path.join(binDir, WRAPPER_NAME);
+      const wrappers: State["wrappers"] = {};
       for (const [id, instance] of Object.entries(instances)) {
         const current: string | null = instance?.config?.binaryPath || null;
-        // Already ours: keep what the first run remembered.
-        previous[id] = current === wrapper ? (state.previous[id] ?? null) : current;
+        // Already one of ours: keep what the first run remembered, never wrap a wrapper.
+        const ours =
+          current !== null && path.dirname(current) === binDir && path.basename(current).startsWith(WRAPPER_NAME);
+        previous[id] = ours ? (state.previous[id] ?? null) : current;
+        const claude = resolveClaude({ configured: previous[id], searchPath: claudeSearchPath, home: paths.home });
+        if (!claude)
+          throw failure(
+            "Claude Code was not found, so there is nothing to wrap. Install it or set its Binary path in T3 Code first.",
+          );
+        wrappers[id] = { wrapper: install(bwrap.bwrap, id, claude), claude };
       }
-      const claude = resolveClaude({
-        configured: Object.values(previous).find(Boolean),
-        searchPath: claudeSearchPath,
-        home: paths.home,
-      });
-      if (!claude)
-        throw failure(
-          "Claude Code was not found, so there is nothing to wrap. Install it or set its Binary path in T3 Code first.",
-        );
-      installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
       installGuard(binDir);
       for (const [id, instance] of Object.entries(instances)) {
-        await upsert(client, id, withBinaryPath(instance, wrapper));
+        await upsert(client, id, withBinaryPath(instance, wrappers[id].wrapper));
         done.push(id);
       }
-      writeState({ enabled: true, previous, wrapper, claude, error: null });
+      writeState({ enabled: true, previous, wrappers, error: null });
     } catch (error) {
       // Put back what was already pointed at the wrapper, so a half-done change never leaves T3 on a half-installed one.
       for (const id of done) {
@@ -224,8 +231,8 @@ export function createIsolation({
       const client = await rpc();
       const instances = await claudeInstances(client);
       for (const [id, instance] of Object.entries(instances)) {
-        // Only an instance that still runs the wrapper goes back; one the user changed since is theirs.
-        if (instance?.config?.binaryPath !== state.wrapper) continue;
+        // Only an instance that still runs its wrapper goes back; one the user changed since is theirs.
+        if (!state.wrappers[id] || instance?.config?.binaryPath !== state.wrappers[id].wrapper) continue;
         await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null));
       }
       writeState({ ...state, enabled: false, error: null });
@@ -235,17 +242,30 @@ export function createIsolation({
     return settled();
   }
 
-  /** At startup: keeps the wrapper in step with the plan and the Claude on this machine, without touching T3. */
+  /** At startup: keeps each wrapper in step with the plan and the Claude on this machine, without touching T3. */
   function refresh() {
     const state = readState();
-    if (!state.enabled || !state.claude) return;
+    if (!state.enabled) return;
     const bwrap = checkBwrap(platform);
     if (!bwrap.ok) return;
-    const claude = resolveClaude({ configured: state.claude, searchPath: claudeSearchPath, home: paths.home });
-    if (!claude) return;
-    installWrapper({ binDir, script: renderWrapper({ bwrap: bwrap.bwrap, claude, plan: isolationPlan(paths) }) });
+    for (const [id, { claude: was }] of Object.entries(state.wrappers)) {
+      const claude = resolveClaude({
+        configured: state.previous[id] ?? was,
+        searchPath: claudeSearchPath,
+        home: paths.home,
+      });
+      if (claude) install(bwrap.bwrap, id, claude);
+    }
     installGuard(binDir);
   }
+
+  // One change at a time: an "off" sent while "on" is still running would read the old state and leave T3 on the wrapper.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = (change: () => Promise<IsolationStatus>) => {
+    const run = queue.then(change, change);
+    queue = run.catch(() => {});
+    return run;
+  };
 
   /** After the switch moved: every bot's Claude settings follow it, and a failure there is the change's error. */
   async function settled(): Promise<IsolationStatus> {
@@ -267,7 +287,7 @@ export function createIsolation({
     return { ...(await status()), error: message };
   }
 
-  return { status, enable, disable, refresh };
+  return { status, enable: () => serial(enable), disable: () => serial(disable), refresh };
 }
 
 export type Isolation = ReturnType<typeof createIsolation>;

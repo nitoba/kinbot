@@ -7,7 +7,7 @@ export type IsolationStatus = {
   reason?: string;
   enabled: boolean;
   active: boolean | null;
-  wrapper: string | null;
+  wrappers: string[];
   error: string | null;
 };
 

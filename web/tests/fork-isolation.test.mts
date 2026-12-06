@@ -30,7 +30,7 @@ const status = (extra: Partial<IsolationStatus> = {}): IsolationStatus => ({
   supported: true,
   enabled: false,
   active: false,
-  wrapper: null,
+  wrappers: [],
   error: null,
   ...extra,
 });

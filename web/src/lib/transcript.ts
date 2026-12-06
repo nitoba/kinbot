@@ -13,7 +13,7 @@ import type { McpSignInNotice } from "./mcp";
 
 export type Entry =
   | { kind: "date"; id: string; at: string }
-  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; chatRefs: ChatRef[]; runId: string | null }
+  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; chatRefs?: ChatRef[]; runId: string | null }
   | { kind: "peer"; id: string; text: string; at: string; fromBot: Bot | null; fromName: string }
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }

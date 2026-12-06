@@ -344,7 +344,7 @@ function EntryView({ entry, prev, bot, threadId, onOpenFile, onReply, onCite, ac
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
         <ChatMessageActions text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} side="user" className="flex w-full flex-col items-end">
-          {entry.chatRefs.length > 0 && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}{/* fork */}
+          {!!entry.chatRefs?.length && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}{/* fork */}
           {entry.replyTo && <ReplyChip quote={entry.replyTo} />}
           {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
           {entry.text && (

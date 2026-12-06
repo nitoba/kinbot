@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ADOPT_REPO, createFixture, gatewayInvocation, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
+import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { APPROVAL_OPTIONS, DUMMY_SECRET, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_SIGN_IN_URL, SECRET_FIELDS, fixtureReleases } from './fixture-scenarios.mts';
 import { T3Client } from '../server/t3rpc.mts';
 import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor.mts';
@@ -1800,4 +1801,40 @@ test('mcp: an older T3 without MCP settings shows nothing to manage', { timeout:
     assert.equal((await fixture.request('/api/mcp/servers/docs', 'PUT', { url: 'https://docs.example.invalid' })).status, 409);
     assert.deepEqual((await fixture.request('/api/mcp/projects/project-alpha/effective')).body, { servers: null });
   } finally { await fixture.close(); }
+});
+
+test('bot-map scenario: a lead, two sections, a bot with no section, and the timed Bot-to-Bot messages the map counts', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'bot-map' });
+  const talk = async () => (await fixture.request('/api/bot-talk')).body as { messages: { from: string; to: string; at: string; threadId: string }[]; unread: string[] };
+  try {
+    const bots = (await fixture.request('/api/bots')).body.bots as Json[];
+    assert.deepEqual(bots.map((bot) => [bot.slug, bot.section ?? null, bot.primary]).toSorted(), [
+      ['atlas', null, true], ['casa', 'Home & life', false], ['dev', 'Work', false], ['financas', 'Home & life', false], ['pesquisa', 'Work', false], ['saude', 'Home & life', false], ['test', null, false],
+    ]);
+    assert.deepEqual((await fixture.request('/api/settings')).body.sections, BOT_MAP_SECTIONS);
+    // The gateway reads each bot's conversation in the background: the first answer may still be counting.
+    let answer = await talk();
+    for (let i = 0; i < 100 && (answer.unread.length || !answer.messages.length); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      answer = await talk();
+    }
+    assert.deepEqual(answer.unread, [], 'every bot has been read');
+    const pairs = (since: number) => {
+      const counts: Record<string, number> = {};
+      for (const message of answer.messages) {
+        if (Date.parse(message.at) < Date.now() - since) continue;
+        const key = [message.from, message.to].toSorted().join('|');
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+      return counts;
+    };
+    const day = 24 * 3600_000;
+    assert.deepEqual(pairs(day), BOT_MAP_LAST_DAY, 'the design\'s last 24 h');
+    assert.deepEqual(Object.keys(pairs(7 * day)).toSorted(), [...Object.keys(BOT_MAP_LAST_DAY), 'atlas|saude'].toSorted(), '7 days brings in Saúde');
+    assert.deepEqual(Object.keys(pairs(30 * day)).toSorted(), [...Object.keys(BOT_MAP_LAST_DAY), 'atlas|saude', 'financas|saude'].toSorted(), '30 days brings in the older one');
+    assert.ok(!answer.messages.some((message) => message.from === 'test' || message.to === 'test'), 'Test bot talked to nobody');
+    assert.ok(answer.messages.every((message) => message.threadId.startsWith('thread-bm-')), 'each message names the thread that sent it');
+  } finally {
+    await fixture.close();
+  }
 });

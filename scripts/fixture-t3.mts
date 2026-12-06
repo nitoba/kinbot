@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
@@ -86,7 +87,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -123,7 +124,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     pendingRuntimeRequest: null, latestVisibleMessage: null, latestRunCompletedAt: STAMP, latestUserMessageAt: STAMP,
     lineage: { parentThreadId: child ? `thread-${slug}` : null, relationshipToParent: child ? 'subagent' : null, rootThreadId: `thread-${slug}` },
     archivedAt: null, settledOverride: null, settledAt: null, unsettledAt: null, snoozedUntil: null, autoSettleDisabledAt: null, lastVisitedAt: STAMP, createdAt: STAMP, updatedAt: STAMP });
-  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
+  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' || scenario === 'bot-map' /* fork */ ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
   // fork: chats — Alpha has more chats than its main conversation, tagged as Kinbot's.
   if (scenario === 'chats') {
     const chat = (id: string, title: string, text: string, at: string, extra: Partial<FixtureThread> = {}) => ({ ...makeThread('alpha'), id, title, tags: ['kinbot:chat'],
@@ -253,6 +254,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
   const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
   if (scenario === 'all-chats') seedAllChats({ threads, items }); // fork: the All chats page and ⌘K
+  if (scenario === 'bot-map') seedBotMap({ threads, items }); // fork: Bot-to-Bot messages the gateway counts for the Bot map
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
   const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? mcp;

@@ -5,7 +5,7 @@
 // remove without following. A link anywhere from the root down is refused. Links above the root (macOS's /var,
 // a symlinked ~/code) are the user's, not the bot's, and are followed.
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { closeSync, constants, promises as fs, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import path from "node:path";
 
 const refuse = (file: string, why: string, doing = "write") =>
@@ -83,6 +83,64 @@ export async function writeInside(root: string, file: string, content: string | 
     await renameReplacing(temp, target);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+// O_EXCL alone already refuses a link at the temp name; O_NOFOLLOW says so outright (Windows has neither link nor flag).
+const NEW_FILE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+const tempBeside = (file: string) => path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+
+/**
+ * Writes `file` whole without ever writing through a link: the content goes into a new temp file beside it (one that
+ * can't already exist, so a link planted there is refused), which is renamed over `file`. A link at `file` is replaced,
+ * not followed. For the gateway's own files in folders a bot can write (`.botapp`, THREEBOT_HOME): a fixed name there
+ * is one a bot can point at Kinbot's keys, or at any file the user can write. The folders above are not checked.
+ */
+export async function replaceFile(file: string, content: string | Uint8Array, mode = 0o644) {
+  const temp = tempBeside(file);
+  try {
+    const handle = await fs.open(temp, NEW_FILE, mode);
+    try {
+      await handle.writeFile(content);
+    } finally {
+      await handle.close();
+    }
+    await renameReplacing(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/** `replaceFile`, for the few writers that must stay synchronous. */
+export function replaceFileSync(file: string, content: string | Uint8Array, mode = 0o644) {
+  const temp = tempBeside(file);
+  try {
+    const fd = openSync(temp, NEW_FILE, mode);
+    try {
+      const bytes = typeof content === "string" ? Buffer.from(content) : content;
+      for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, file);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Makes `file` with `content` only when nothing is there, a link included (which a plain existence check follows: a
+ * dangling link reads as missing, and writing then makes the file it points to). Says whether it made it.
+ */
+export async function createFileOnce(file: string, content: string, mode = 0o644) {
+  try {
+    await fs.writeFile(file, content, { flag: NEW_FILE, mode });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw error;
   }
 }

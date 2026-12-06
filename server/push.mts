@@ -9,6 +9,7 @@ import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -200,8 +201,7 @@ export function createPushStore({
     writes = writes.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
       beforeWrite?.(); // fork
-      await fs.writeFile(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(`${file}.tmp`, file);
+      await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600); // fork
     });
     return writes;
   }

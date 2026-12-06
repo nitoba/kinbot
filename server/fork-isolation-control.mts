@@ -6,7 +6,7 @@
 //   GET /api/isolation                 -> { supported, reason?, enabled, active, wrappers, error, passwordSet }
 //   PUT /api/isolation { enabled }     -> the same, after the change; a failure answers it with `error` set (502), and
 //                                         turning it on without a password is refused (409, code "needs-password")
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -21,6 +21,7 @@ import {
   WRAPPER_NAME,
   wrapperName,
 } from "./fork-isolation.mts";
+import { replaceFileSync } from "./fork-safe-write.mts";
 
 type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
 type Instance = Record<string, any>;
@@ -212,9 +213,7 @@ export function createIsolation({
   };
   const writeState = (state: State) => {
     mkdirSync(binDir, { recursive: true });
-    const temporary = `${stateFile}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
-    renameSync(temporary, stateFile);
+    replaceFileSync(stateFile, JSON.stringify(state, null, 2) + "\n", 0o600);
   };
 
   async function status(): Promise<IsolationStatus> {

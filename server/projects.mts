@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ThreebotDb } from "./db.mts";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type Kind = "project" | "task" | "machine" | "service" | "repo" | "note" | "link";
 export type LinkType = "thread" | "bot" | "item" | "url" | "t3project";
@@ -289,10 +290,8 @@ export function createProjects({ file, now = () => new Date().toISOString(), db 
       });
       return;
     }
-    const tmp = `${file}.${process.pid}.tmp`;
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
-    await fs.rename(tmp, file);
+    await replaceFile(file, JSON.stringify(state), 0o600); // fork
   }
 
   /** Writes run one at a time, so two Bots saving together never lose each other's change. */

@@ -12,6 +12,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 // scrypt's overloads leave promisify without a result type; this is the three-argument form used here.
 const scrypt = promisify(scryptCb) as (password: BinaryLike, salt: BinaryLike, keylen: number) => Promise<Buffer>;
@@ -40,9 +41,7 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
   const write = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     beforeWrite?.(); // fork: the gateway refuses to write into a keys' folder a bot swapped for a link
-    const temp = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(temp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-    await fs.rename(temp, file);
+    await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600); // fork
     cache = next;
     return next;
   };
@@ -388,8 +387,9 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     tunnel = started;
     await store.update({ tunnel: { enabled: true } });
     // `threebot tunnel status` reads the link from here.
-    if (urlFile) await fs.writeFile(urlFile, tunnel.url + "\n");
-    log.log?.(`cloudflare tunnel at ${tunnel.url}`);
+    // fork: `.botapp` is the bots' to write, so a link there must be replaced, never written through
+    if (urlFile) await replaceFile(urlFile, tunnel.url + "\n");
+    log.log?.("cloudflare tunnel up; the link is in Settings → Remote access"); // fork: the log stays free of it
     return { url: tunnel.url };
   }
 

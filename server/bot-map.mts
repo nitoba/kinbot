@@ -4,6 +4,7 @@ import { botThreadOwner, type BotThread } from "./auto-update.mts";
 import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botMessages, recentTimes, TALK_WINDOW_MS } from "./fork-bot-talk.mts"; // fork: when each message arrived, for the Bot map's ranges
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 type MapBot = Pick<Bot, "slug" | "projectId" | "mainThreadId"> & { hidden?: boolean; adopted?: boolean };
 type MapThread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: readonly string[] | null }; // fork: tags tell a Bot's chat
@@ -139,10 +140,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
 
   async function save(next: State) {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    await fs.rm(tmp, { force: true });
-    await fs.writeFile(tmp, JSON.stringify(next) + "\n", { mode: 0o600, flag: "wx" });
-    await fs.rename(tmp, file);
+    await replaceFile(file, JSON.stringify(next) + "\n", 0o600); // fork
     state = Promise.resolve(next);
   }
 

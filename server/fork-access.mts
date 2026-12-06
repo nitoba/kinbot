@@ -12,6 +12,7 @@ import {
 } from "../shared/access-level.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 import { isT3Timeout } from "./t3rpc.mts";
+import { replaceFile } from "./fork-safe-write.mts";
 
 /** A bot's own level by slug. A Map, so a slug like `constructor` is never read off the prototype. */
 export type AccessLevels = ReadonlyMap<string, AccessLevel>;
@@ -49,8 +50,7 @@ export function createAccessLevelStore({ file }: { file: string }) {
 
   async function write(levels: ReadonlyMap<string, AccessLevel>) {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(`${file}.tmp`, JSON.stringify(Object.fromEntries(levels), null, 2) + "\n");
-    await fs.rename(`${file}.tmp`, file);
+    await replaceFile(file, JSON.stringify(Object.fromEntries(levels), null, 2) + "\n");
   }
 
   return {

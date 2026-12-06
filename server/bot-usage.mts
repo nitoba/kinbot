@@ -4,6 +4,7 @@
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
 export type UsageEntry = { key: string; day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number };
@@ -167,8 +168,7 @@ export function createUsageLedger({ file, now = Date.now }: { file: string; now?
     save: async () => {
       const s = await load();
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      await fs.writeFile(`${file}.tmp`, JSON.stringify(s) + "\n", { mode: 0o600 });
-      await fs.rename(`${file}.tmp`, file);
+      await replaceFile(file, JSON.stringify(s) + "\n", 0o600); // fork
     },
     /** Totals per day, Bot, source and model over the last 7 or 30 days in the zone. */
     async rows({ days, timeZone, include }: { days: number; timeZone?: string; include?: (entry: UsageEntry) => boolean }) {

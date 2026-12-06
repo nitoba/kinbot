@@ -8,6 +8,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type McpFetch = (url: string, init: RequestInit) => Promise<Response>;
 type Credential = { accessToken: string; expiresAt: number };
@@ -64,7 +65,7 @@ export function createT3Mcp({ baseUrl, token, file, fetcher = fetch, now = Date.
     if (!response.ok || typeof issued?.access_token !== "string") throw new T3ToolError("T3 didn't issue the gateway's access to linked machines.");
     const next = { accessToken: issued.access_token, expiresAt: now() + Math.max(60, Number(issued.expires_in) || 3600) * 1000 };
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, JSON.stringify(next) + "\n", { mode: 0o600 });
+    await replaceFile(file, JSON.stringify(next) + "\n", 0o600); // fork
     return next;
   }
 

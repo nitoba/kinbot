@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
-import { folderInside, mkdirInside, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
+import { folderInside, mkdirInside, removeInside, replaceFile, writeInside } from "./fork-safe-write.mts"; // fork
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
 export const LOCAL_ENVIRONMENT = "local";
@@ -73,8 +73,7 @@ export async function readAdopted(botsRoot: string): Promise<AdoptedBot[]> {
 async function writeAdopted(botsRoot: string, bots: AdoptedBot[]) {
   const file = adoptedRegistryFile(botsRoot);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(`${file}.tmp`, JSON.stringify({ version: 1, bots }, null, 2) + "\n");
-  await fs.rename(`${file}.tmp`, file);
+  await replaceFile(file, JSON.stringify({ version: 1, bots }, null, 2) + "\n"); // fork
 }
 
 export async function registerAdopted(botsRoot: string, entry: AdoptedBot) {
@@ -353,7 +352,7 @@ export async function archiveAdoptedData(botsRoot: string, entry: AdoptedBot, no
     await fs.cp(from, to, { recursive: true, errorOnExist: true });
     await removeInside(entry.path, from, "tree"); // fork
   }
-  await fs.writeFile(path.join(to, "adopted-from.json"), JSON.stringify({ path: entry.path, environmentId: entry.environmentId, projectId: entry.projectId, adoptedAt: entry.adoptedAt, releasedAt: new Date(now).toISOString() }, null, 2) + "\n");
+  await replaceFile(path.join(to, "adopted-from.json"), JSON.stringify({ path: entry.path, environmentId: entry.environmentId, projectId: entry.projectId, adoptedAt: entry.adoptedAt, releasedAt: new Date(now).toISOString() }, null, 2) + "\n");
   return to;
 }
 

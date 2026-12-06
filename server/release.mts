@@ -3,7 +3,7 @@
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -222,13 +222,15 @@ export async function installRelease(release: Pick<Release, "version" | "archive
  * `threebot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
  * line (the terminal); pass null to only write it down.
  */
+// fork: THREEBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
+const APPEND_NO_LINK = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0);
 export const updateLogFile = (home: string = homeDir()) => path.join(home, "logs", "update.log");
 export function updateLogger(home: string = homeDir(), { print = (line: string) => void process.stdout.write(line + "\n"), now = () => new Date() }: { print?: ((line: string) => void) | null; now?: () => Date } = {}) {
   const file = updateLogFile(home);
   return (line: string) => {
     print?.(line);
     // Written at once, so a line is down even when the process exits right after.
-    try { mkdirSync(path.dirname(file), { recursive: true }); appendFileSync(file, `${now().toISOString()} ${line}\n`); } catch {}
+    try { mkdirSync(path.dirname(file), { recursive: true }); const fd = openSync(file, APPEND_NO_LINK, 0o644); try { appendFileSync(fd, `${now().toISOString()} ${line}\n`); } finally { closeSync(fd); } } catch {}
   };
 }
 

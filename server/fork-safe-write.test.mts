@@ -7,9 +7,9 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { mergeJsonFile } from "./adopted-bots.mts";
+import { mergeJsonFile, readAdopted, registerAdopted } from "./adopted-bots.mts";
 import { ensureBotFavicon, renderBotAvatar } from "./bot-avatar.mts";
-import { removeInside, writeInside } from "./fork-safe-write.mts";
+import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { revisionOf, saveMemoryFile } from "./memory.mts";
 
@@ -163,4 +163,54 @@ test("removeInside removes an empty folder only, and a whole tree", async (t) =>
   await removeInside(bot, path.join(bot, ".codex"), "tree");
   assert.equal(existsSync(path.join(bot, ".codex")), false);
   await removeInside(bot, path.join(bot, ".codex"), "empty folder");
+});
+
+// The gateway's own files at fixed names in `.botapp` and THREEBOT_HOME, which a bot can write: a link there is replaced.
+test("replaceFile and replaceFileSync replace a link at the file, never write through it", async (t) => {
+  const { bot: root, target } = await setup(t);
+  for (const [name, write] of [
+    ["async", (file: string) => replaceFile(file, "gateway's", 0o600)],
+    ["sync", async (file: string) => replaceFileSync(file, "gateway's", 0o600)],
+  ] as const) {
+    const file = path.join(root, `${name}.json`);
+    await symlink(target, file);
+    await write(file);
+    assert.equal(await readFile(target, "utf8"), UNTOUCHED, name);
+    assert.equal(await readFile(file, "utf8"), "gateway's", name);
+    assert.equal((await stat(file)).mode & 0o777, 0o600, name);
+  }
+});
+
+test("createFileOnce makes a file only where nothing is, a dangling link included", async (t) => {
+  const { bot: root, outside } = await setup(t);
+  const file = path.join(root, "shared-memory.md");
+  await symlink(path.join(outside, "made-by-the-gateway"), file);
+  assert.equal(await createFileOnce(file, "# Shared"), false);
+  assert.ok(!existsSync(path.join(outside, "made-by-the-gateway")));
+  const fresh = path.join(root, "fresh.md");
+  assert.equal(await createFileOnce(fresh, "# Shared"), true);
+  assert.equal(await createFileOnce(fresh, "again"), false);
+  assert.equal(await readFile(fresh, "utf8"), "# Shared");
+});
+
+test("the adopted-projects list replaces a link a bot put at adopted.json", async (t) => {
+  const { botsRoot, outside } = await setup(t);
+  const decoy = path.join(outside, "decoy.json");
+  const empty = '{"version":1,"bots":[]}';
+  await writeFile(decoy, empty);
+  await mkdir(path.join(botsRoot, ".botapp"), { recursive: true });
+  await symlink(decoy, path.join(botsRoot, ".botapp", "adopted.json"));
+  const entry = {
+    slug: "site",
+    path: path.join(outside, "site"),
+    environmentId: "local",
+    projectId: "p",
+    adoptedAt: "2026-01-01T00:00:00Z",
+    git: null,
+    files: [],
+    createdDirs: [],
+  };
+  await registerAdopted(botsRoot, entry as unknown as Parameters<typeof registerAdopted>[1]);
+  assert.equal(await readFile(decoy, "utf8"), empty);
+  assert.equal((await readAdopted(botsRoot)).length, 1);
 });

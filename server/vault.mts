@@ -114,7 +114,7 @@ export function decrypt(key: Buffer, envelope: VaultEnvelope | null | undefined)
 export async function writeAtomic(file: string, text: string) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  const fh = await fs.open(tmp, "w", 0o600);
+  const fh = await fs.open(tmp, "wx", 0o600); // fork: a new file, never one (or a link) already there
   try {
     await fh.writeFile(text);
     await fh.sync();

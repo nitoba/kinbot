@@ -4,6 +4,7 @@
 // file decides whether now is a good time, and the gateway installs the same way its Update button does.
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
+import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 /** An update that hasn't restarted us by then failed (on Linux the gateway can't see the updater exit). */
 export const PENDING_MS = 30 * 60 * 1000;
@@ -83,8 +84,7 @@ export function createAutoUpdateStore(file: string) {
         const s = await read();
         state = { ...s, ...change(s) };
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await fs.writeFile(`${file}.tmp`, JSON.stringify(state, null, 2) + "\n");
-        await fs.rename(`${file}.tmp`, file);
+        await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
         return state;
       });
       chain = next.catch(() => {});

@@ -14,7 +14,7 @@
 //
 // It tries once: `trying` is written before anything else, and nothing starts it again for the same version.
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
@@ -29,6 +29,7 @@ import {
   serviceFile,
   serviceSupported,
 } from "./service.mts";
+import { replaceFileSync } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 /** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
 export const MIN_BUN = [1, 4, 4] as const;
@@ -50,7 +51,7 @@ export function readMigrationState(home: string): MigrationState | null {
 
 export function writeMigrationState(home: string, state: MigrationState): void {
   mkdirSync(home, { recursive: true });
-  writeFileSync(migrationStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
+  replaceFileSync(migrationStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
 }
 
 /** The statuses whose note someone may want to act on: Settings → Updates shows these. */

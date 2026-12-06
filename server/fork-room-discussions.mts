@@ -1,0 +1,436 @@
+// fork: discussions inside rooms. A discussion is a child room (`Room.parentId`) in the rooms store,
+// driven by the same turn engine. What the rooms store has no place for lives here: the title, the
+// message it hangs from, who resolved it, how the user follows it, and the "You added X" joins. That state is
+// `<botsRoot>/.botapp/room-discussions.json`, written atomically through fork-safe-write by this file only.
+//
+// "Needs you" is never stored: it is derived from the participants' pending requests (`discussionGroup`).
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
+import { writeInside } from "./fork-safe-write.mts";
+
+/** Every active discussion costs a thread, and a model session, per participant. */
+export const MAX_ACTIVE_DISCUSSIONS = 10;
+export const MAX_SUMMARY = 500;
+export const DISCUSSION_LIMIT_MESSAGE = `This room already has ${MAX_ACTIVE_DISCUSSIONS} open discussions; resolve one first.`;
+
+export type Actor = { kind: "user" } | { kind: "bot"; slug: string };
+
+/** A resolved discussion always says who, when and why; an active one never carries a summary. */
+export type DiscussionState =
+  { state: "active"; reopenedAt: string | null } | { state: "resolved"; by: Actor; at: string; summary: string };
+
+export const FOLLOW_LEVELS = ["following", "mentions", "muted"] as const;
+export type FollowLevel = (typeof FOLLOW_LEVELS)[number];
+
+export type Discussion = {
+  /** The id of the discussion's room. */
+  id: string;
+  parentRoomId: string;
+  /** At most 60 characters; the room's own name is derived from it. */
+  title: string;
+  openedBy: Actor;
+  openedAt: string;
+  /** The reply, in the channel, the discussion hangs from. Null when the user opened it with "New discussion". */
+  anchor: { turnId: string; slug: string } | null;
+  state: DiscussionState;
+  follow: FollowLevel;
+};
+
+/** "You added Pesquisa to #infra · Undo": a bot a message brought into the room from outside. */
+export type Join = {
+  id: string;
+  roomId: string;
+  slug: string;
+  at: string;
+  /** The user message that brought the bot. */
+  turnId: string;
+  undoneAt: string | null;
+};
+
+export type RoomDiscussionsFile = { version: 1; discussions: Record<string, Discussion>; joins: Join[] };
+
+export const emptyFile = (): RoomDiscussionsFile => ({ version: 1, discussions: {}, joins: [] });
+
+// --- Parsing at the read boundary: whatever the file holds, what comes out is legal. ---
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const word = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
+
+export const parseActor = (value: unknown): Actor | null => {
+  if (!record(value)) return null;
+  if (value.kind === "user") return { kind: "user" };
+  const slug = word(value.slug);
+  return value.kind === "bot" && slug ? { kind: "bot", slug } : null;
+};
+
+export function parseState(value: unknown): DiscussionState | null {
+  if (!record(value)) return null;
+  if (value.state === "active") return { state: "active", reopenedAt: word(value.reopenedAt) };
+  if (value.state !== "resolved") return null;
+  const by = parseActor(value.by);
+  const at = word(value.at);
+  const summary = word(value.summary);
+  // A resolved record missing any of these is damaged; it is dropped, so the room reads as active.
+  return by && at && summary ? { state: "resolved", by, at, summary } : null;
+}
+
+export function parseDiscussion(id: string, value: unknown): Discussion | null {
+  if (!record(value)) return null;
+  const parentRoomId = word(value.parentRoomId);
+  const title = word(value.title)?.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+  const openedBy = parseActor(value.openedBy);
+  const openedAt = word(value.openedAt);
+  const state = parseState(value.state);
+  if (!parentRoomId || !title || !openedBy || !openedAt || !state) return null;
+  const anchor =
+    record(value.anchor) && word(value.anchor.turnId) && word(value.anchor.slug)
+      ? { turnId: value.anchor.turnId as string, slug: value.anchor.slug as string }
+      : null;
+  const follow = FOLLOW_LEVELS.find((level) => level === value.follow) ?? "following";
+  return { id, parentRoomId, title, openedBy, openedAt, anchor, state, follow };
+}
+
+export function parseJoin(value: unknown): Join | null {
+  if (!record(value)) return null;
+  const [id, roomId, slug, at, turnId] = [value.id, value.roomId, value.slug, value.at, value.turnId].map(word);
+  if (!id || !roomId || !slug || !at || !turnId) return null;
+  return { id, roomId, slug, at, turnId, undoneAt: word(value.undoneAt) };
+}
+
+/** Anything unreadable becomes an empty file or a dropped entry; it never throws. */
+export function parseDiscussionsFile(raw: unknown): RoomDiscussionsFile {
+  if (!record(raw)) return emptyFile();
+  const file = emptyFile();
+  if (record(raw.discussions)) {
+    for (const [id, value] of Object.entries(raw.discussions)) {
+      const discussion = parseDiscussion(id, value);
+      if (discussion) file.discussions[id] = discussion;
+    }
+  }
+  if (Array.isArray(raw.joins)) {
+    for (const value of raw.joins) {
+      const join = parseJoin(value);
+      if (join) file.joins.push(join);
+    }
+  }
+  return file;
+}
+
+// --- Pure rules, one source of truth for the gateway and (through shared types) the app. ---
+
+export const isResolved = (discussion: Discussion) => discussion.state.state === "resolved";
+
+/** A discussion room with no record is active and followed: the missing state has a legal value. */
+export function discussionFor(room: Room, saved: Discussion | undefined): Discussion {
+  return (
+    saved ?? {
+      id: room.id,
+      parentRoomId: room.parentId ?? "",
+      title: room.name,
+      openedBy: { kind: "user" },
+      openedAt: room.createdAt,
+      anchor: null,
+      state: { state: "active", reopenedAt: null },
+      follow: "following",
+    }
+  );
+}
+
+export type DiscussionGroup = "needs-you" | "active" | "resolved";
+/** What T3's shell says about a participant's thread; a pending request is a question or an approval. */
+export type ParticipantThread = { pendingRuntimeRequest?: unknown };
+
+/** Panel order: Needs you, Active, Resolved. A pending request pulls a muted or resolved discussion up. */
+export function discussionGroup(
+  discussion: Discussion,
+  participantThreads: readonly ParticipantThread[],
+): DiscussionGroup {
+  if (participantThreads.some((thread) => !!thread.pendingRuntimeRequest)) return "needs-you";
+  return isResolved(discussion) ? "resolved" : "active";
+}
+
+/** The Undo of "You added X" lasts until the next user message in the channel after the join's turn. */
+export function canUndo(join: Join, room: Room): boolean {
+  if (join.undoneAt !== null) return false;
+  if (!room.members.some((member) => member.slug === join.slug)) return false;
+  return room.turns.at(-1)?.id === join.turnId;
+}
+
+/** Waiting for the user pierces every level, muted included; the rest only reaches a followed discussion. */
+export function shouldNotify(follow: FollowLevel, kind: "waiting" | "finished"): boolean {
+  return follow === "following" || kind === "waiting";
+}
+
+export function normalizeTitle(value: unknown): string {
+  const title = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  if (!title) throw new RoomsError("a discussion needs a title");
+  if (title.length > MAX_NAME) throw new RoomsError(`the title is longer than ${MAX_NAME} characters`);
+  return title;
+}
+
+const fits = (name: string, suffix: string) => `${name.slice(0, MAX_NAME - suffix.length).trimEnd()}${suffix}`;
+
+/** `<channel> › <title>`, cut to the store's name limit, with a suffix when the name is taken. */
+export function childRoomName(parentName: string, title: string, taken: ReadonlySet<string>): string {
+  const base = `${parentName} › ${title}`.replace(/\s+/g, " ").trim();
+  for (let attempt = 1; ; attempt += 1) {
+    const candidate = fits(base, attempt === 1 ? "" : ` (${attempt})`);
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+// --- The store and the transitions. ---
+
+export type RoomDiscussionsDeps = {
+  rooms: RoomsStore;
+  /** The folder the file lives in (`<botsRoot>/.botapp`): every write checks it. */
+  root: string;
+  file: string;
+  now?: () => string;
+  newId?: () => string;
+  /** Emitted after every write; the gateway turns it into the `rooms` event. */
+  onChange?: () => void;
+  log?: (line: string) => void;
+  /** Whether a participant of this room waits for the user (an approval or a question). */
+  hasPending?: (room: Room) => Promise<boolean>;
+};
+
+export type OpenDiscussionInput = {
+  parentRoomId: string;
+  title: unknown;
+  members: BotIdentity[];
+  opener: Actor;
+  /** Who answers when nobody is named; the member that opened it, or the first. */
+  lead?: string;
+  anchor?: Discussion["anchor"];
+  /** What the opening bot plans to do; shown to every participant in the room's guidance. */
+  plan?: string;
+};
+
+export function createRoomDiscussions({
+  rooms,
+  root,
+  file,
+  now = () => new Date().toISOString(),
+  newId = () => randomUUID(),
+  onChange,
+  log = () => {},
+  hasPending = async () => false,
+}: RoomDiscussionsDeps) {
+  let cache: RoomDiscussionsFile | null = null;
+  /** The file was there and unreadable: the first write keeps a copy of it before replacing it. */
+  let damaged = false;
+  let queue: Promise<unknown> = Promise.resolve();
+  let opening: Promise<unknown> = Promise.resolve();
+
+  async function load(): Promise<RoomDiscussionsFile> {
+    if (cache) return cache;
+    try {
+      cache = parseDiscussionsFile(JSON.parse(await fs.readFile(file, "utf8")));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        // A damaged file must not take the gateway down: discussions read as their defaults.
+        damaged = true;
+        log(`[rooms] ${file} is unreadable (${(err as Error).message}); discussions fall back to their defaults`);
+      }
+      cache = emptyFile();
+    }
+    return cache;
+  }
+
+  /** Every mutation runs after the previous one, on a copy, and replaces the cache only once written. */
+  function mutate<T>(work: (draft: RoomDiscussionsFile) => T): Promise<T> {
+    const run = queue.then(async () => {
+      const draft = structuredClone(await load());
+      const result = work(draft);
+      if (damaged) {
+        await fs.copyFile(file, `${file}.damaged`).catch(() => {});
+        damaged = false;
+      }
+      await writeInside(root, file, JSON.stringify(draft, null, 2) + "\n", 0o600);
+      cache = draft;
+      onChange?.();
+      return result;
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  const read = <T,>(pick: (state: RoomDiscussionsFile) => T): Promise<T> => queue.then(async () => pick(await load()));
+
+  const childrenOf = async (parentRoomId: string): Promise<Room[]> =>
+    (await rooms.list()).filter((room) => room.parentId === parentRoomId);
+
+  async function discussionOf(roomId: string): Promise<Discussion> {
+    const room = await rooms.get(roomId);
+    if (!room?.parentId) throw new RoomsError("no such discussion", 404);
+    return discussionFor(room, await read((state) => state.discussions[roomId]));
+  }
+
+  /** Writes the record of a room that has none yet; a transition on it starts from the default. */
+  const save = (next: Discussion) =>
+    mutate((draft) => {
+      draft.discussions[next.id] = next;
+      return next;
+    });
+
+  async function discussions(parentRoomId: string): Promise<{ room: Room; discussion: Discussion }[]> {
+    const [children, state] = await Promise.all([childrenOf(parentRoomId), read((current) => current.discussions)]);
+    return children.map((room) => ({ room, discussion: discussionFor(room, state[room.id]) }));
+  }
+
+  /** The room is gone (or about to be): its record and its joins go with it. */
+  async function forget(roomId: string): Promise<void> {
+    const known = await read(
+      (state) => roomId in state.discussions || state.joins.some((join) => join.roomId === roomId),
+    );
+    if (!known) return;
+    await mutate((draft) => {
+      delete draft.discussions[roomId];
+      draft.joins = draft.joins.filter((join) => join.roomId !== roomId);
+    });
+  }
+
+  return {
+    file,
+    childrenOf,
+    discussionOf,
+    discussions,
+    forget,
+
+    /** How the user follows the discussion this room is; a top-level room is always followed. */
+    async followOf(roomId: string): Promise<FollowLevel> {
+      return (await read((state) => state.discussions[roomId]?.follow)) ?? "following";
+    },
+
+    /**
+     * Opens a discussion: its room (named from the channel and the title), then its record. Opens are
+     * one at a time so the limit counts them all. The caller launches the member threads.
+     */
+    async open(input: OpenDiscussionInput): Promise<{ room: Room; discussion: Discussion }> {
+      const run = opening.then(async () => {
+        const parent = await rooms.get(input.parentRoomId);
+        if (!parent) throw new RoomsError("no such room", 404);
+        if (parent.parentId) throw new RoomsError("a discussion cannot open another discussion", 400);
+        const title = normalizeTitle(input.title);
+        const members = input.members;
+        if (members.length < 1 || members.length > MAX_MEMBERS)
+          throw new RoomsError(`a discussion holds 1 to ${MAX_MEMBERS} members`);
+        const open = (await discussions(parent.id)).filter(({ discussion }) => !isResolved(discussion));
+        if (open.length >= MAX_ACTIVE_DISCUSSIONS) throw new RoomsError(DISCUSSION_LIMIT_MESSAGE, 409);
+        const taken = new Set((await rooms.list()).map((room) => room.name.toLowerCase()));
+        const opener = input.opener.kind === "bot" ? input.opener.slug : null;
+        const lead =
+          opener && members.some((member) => member.slug === opener) ? opener : (input.lead ?? members[0].slug);
+        const plan = input.plan?.trim() ?? "";
+        const guidance = opener
+          ? `Opened by ${members.find((member) => member.slug === opener)?.name ?? opener} from #${parent.name}.${plan ? ` Plan: ${plan}` : ""}`
+          : "";
+        let room: Room | null = null;
+        // A name taken in the meantime is a conflict; the next suffix is tried until one is free.
+        for (let attempt = 0; !room; attempt += 1) {
+          const name = childRoomName(parent.name, title, taken);
+          try {
+            room = await rooms.create({
+              name,
+              description: `A discussion from #${parent.name}`.slice(0, 200),
+              guidance: guidance.slice(0, 2_000),
+              members,
+              settings: { mode: "roundtable", defaultResponder: "lead", lead },
+              parentId: parent.id,
+            });
+          } catch (err) {
+            if ((err as { status?: number }).status !== 409 || attempt >= 20) throw err;
+            taken.add(name.toLowerCase());
+          }
+        }
+        const discussion: Discussion = {
+          id: room.id,
+          parentRoomId: parent.id,
+          title,
+          openedBy: input.opener,
+          openedAt: now(),
+          anchor: input.anchor ?? null,
+          state: { state: "active", reopenedAt: null },
+          follow: "following",
+        };
+        await save(discussion);
+        return { room, discussion };
+      });
+      opening = run.catch(() => {});
+      return run;
+    },
+
+    /** Active → resolved, by the user or a bot. Refused while a participant waits for the user. */
+    async resolve(roomId: string, by: Actor, summary: unknown): Promise<Discussion> {
+      const text = typeof summary === "string" ? summary.replace(/\s+/g, " ").trim().slice(0, MAX_SUMMARY) : "";
+      if (!text) throw new RoomsError("a resolved discussion needs a summary");
+      const current = await discussionOf(roomId);
+      if (isResolved(current)) throw new RoomsError("this discussion is already resolved", 409);
+      const room = await rooms.get(roomId);
+      if (room && (await hasPending(room)))
+        throw new RoomsError("Someone in this discussion is waiting for you; answer them first.", 409);
+      return save({ ...current, state: { state: "resolved", by, at: now(), summary: text } });
+    },
+
+    /** Resolved → active again. */
+    async reopen(roomId: string): Promise<Discussion> {
+      const current = await discussionOf(roomId);
+      if (!isResolved(current)) throw new RoomsError("this discussion is not resolved", 409);
+      return save({ ...current, state: { state: "active", reopenedAt: now() } });
+    },
+
+    async setFollow(roomId: string, follow: unknown): Promise<Discussion> {
+      const level = FOLLOW_LEVELS.find((candidate) => candidate === follow);
+      if (!level) throw new RoomsError(`follow must be one of ${FOLLOW_LEVELS.join(", ")}`);
+      return save({ ...(await discussionOf(roomId)), follow: level });
+    },
+
+    async joinsOf(roomId: string): Promise<Join[]> {
+      return (await read((state) => state.joins)).filter((join) => join.roomId === roomId).map((join) => ({ ...join }));
+    },
+
+    async join(id: string): Promise<Join | null> {
+      const found = (await read((state) => state.joins)).find((join) => join.id === id);
+      return found ? { ...found } : null;
+    },
+
+    async addJoin(roomId: string, slug: string, turnId: string): Promise<Join> {
+      const added: Join = { id: newId(), roomId, slug, at: now(), turnId, undoneAt: null };
+      return mutate((draft) => {
+        draft.joins.push(added);
+        return added;
+      });
+    },
+
+    async markUndone(id: string): Promise<void> {
+      await mutate((draft) => {
+        for (const join of draft.joins) if (join.id === id) join.undoneAt = now();
+      });
+    },
+
+    /**
+     * Deletes every discussion of a channel: runs stopped, threads deleted, rooms and records removed. A
+     * reset or a delete of the channel calls it, because its turns, which the discussions hang from, are gone.
+     */
+    async removeAll(
+      parentRoomId: string,
+      ops: { stop: (roomId: string) => Promise<unknown>; deleteThreads: (room: Room) => Promise<unknown> },
+    ): Promise<number> {
+      const children = await childrenOf(parentRoomId);
+      for (const child of children) {
+        await ops.stop(child.id).catch(() => {});
+        await ops.deleteThreads((await rooms.get(child.id)) ?? child);
+        await rooms.remove(child.id).catch((err) => {
+          if ((err as { status?: number }).status !== 404) throw err;
+        });
+        await forget(child.id);
+      }
+      return children.length;
+    },
+  };
+}
+
+export type RoomDiscussions = ReturnType<typeof createRoomDiscussions>;

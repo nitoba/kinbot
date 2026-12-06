@@ -124,6 +124,8 @@ export type Room = {
   /** Members that were removed; their threads are read-only history, never addressed. */
   formerMembers: FormerMember[];
   turns: RoomTurn[];
+  /** fork: set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
+  parentId?: string | null;
 };
 
 /** What a route needs to validate a member list: the slug and the name the user will type. */
@@ -263,6 +265,8 @@ export type CreateRoomInput = {
   pinned?: unknown;
   members: BotIdentity[];
   settings?: unknown;
+  /** fork: the channel a discussion room belongs to; the fork's discussions module is the only caller that sets it. */
+  parentId?: string | null;
 };
 
 /**
@@ -379,6 +383,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           members,
           formerMembers: [],
           turns: [],
+          ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // fork: a discussion's room names its channel in the same write that creates it
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
           throw new RoomsError("a room with that name already exists", 409);

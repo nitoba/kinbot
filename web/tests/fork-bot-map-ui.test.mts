@@ -486,6 +486,15 @@ test("Edit sections adds, reorders and deletes sections through the settings and
   assert.deepEqual(putsTo("/api/settings"), [{ sections: [HOME, "Ops"] }]);
 });
 
+test("deleting a saved section never saves a section only a bot names", async () => {
+  // Work is not saved: it is on the map only because Dev and Pesquisa name it.
+  useApp.setState({ settings: { sections: [HOME], beta: {} } });
+  await render();
+  await click(byText("Edit sections"));
+  await click(host.querySelector(`[aria-label="Delete ${HOME}"]`));
+  assert.deepEqual(putsTo("/api/settings"), [{ sections: [] }]);
+});
+
 test("a reorder made while a new section is still saving keeps the new section", async () => {
   // The first settings save hangs until the test lets it through.
   let release!: () => void;

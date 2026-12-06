@@ -62,8 +62,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   const edit: SectionEdit = {
     add: (name) => report(addSection(name)),
     move: (name, offset) => report(moveSection(teamNames, name, offset)),
-    remove: (name) =>
-      report(deleteSection(teamNames, name, model.teams.find((team) => team.name === name)?.bots ?? [])),
+    remove: (name) => report(deleteSection(name, model.teams.find((team) => team.name === name)?.bots ?? [])),
   };
 
   return (

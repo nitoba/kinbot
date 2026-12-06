@@ -121,7 +121,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     setSectionBusy(true);
     try {
       // A section is organization only. Deleting it never deletes its Bots.
-      await deleteSavedSection(groups.map(group => group.name).filter(section => section && section !== "Unassigned"), deletingSection, Object.values(bots).filter(bot => bot.section === deletingSection)); // fork: the saved order is read inside the settings queue
+      await deleteSavedSection(deletingSection, Object.values(bots).filter(bot => bot.section === deletingSection)); // fork: the saved order is read inside the settings queue
       setDeletingSection(null);
     } catch (error) { toast(error instanceof Error ? error.message : "Couldn't update the Bot"); }
     finally { setSectionBusy(false); }

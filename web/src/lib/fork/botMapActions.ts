@@ -32,10 +32,13 @@ export function moveSection(shown: readonly string[], name: string, offset: -1 |
   });
 }
 
-/** A section is organization only: deleting one sends its bots to no section and never deletes them. */
-export async function deleteSection(shown: readonly string[], name: string, members: readonly Pick<Bot, "slug">[]) {
+/**
+ * A section is organization only: deleting one sends its bots to no section and never deletes them. Only the saved list
+ * changes, so a section that only a bot names is never saved and can't outlive that bot moving away.
+ */
+export async function deleteSection(name: string, members: readonly Pick<Bot, "slug">[]) {
   for (const bot of members) await updateBot(bot.slug, { section: null });
   await changeSettings((settings) => ({
-    sections: teamsNow(settings?.sections, shown).filter((entry) => entry !== name),
+    sections: (settings?.sections ?? []).filter((entry) => entry !== name),
   }));
 }

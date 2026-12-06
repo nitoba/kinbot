@@ -1,0 +1,93 @@
+// fork: one discussion, loaded the way the channel is. A discussion is a child room, so its room comes from
+// `GET /api/rooms/:id` and its replies live in its participants' own threads, read with the same line and card
+// functions the channel uses (`roomLines`, `roomCards`, `delegatedRows`) and watched the same way.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deadline, GATEWAY_PATIENCE_MS } from "../../store/context";
+import { useApp, watchThread } from "../../store";
+import { fetchRoom, sendRoomMessage as sendRoomMessageApi, type RoomView } from "../rooms";
+import { roomCards } from "../roomCards";
+import { delegatedRows, roomLines } from "../roomDelegation";
+
+export type DiscussionLoad =
+  | { status: "loading" }
+  | { status: "ready"; room: RoomView }
+  | { status: "gone" }
+  | { status: "error"; message: string; room: RoomView | null };
+
+/**
+ * `version` is anything that changes when the channel list says the discussion moved (a reply, a state): the room is
+ * read again then. While it has a turn in flight it is also read every 2 s, in case the list's event was missed.
+ */
+export function useDiscussion(id: string, version: string) {
+  const [load, setLoad] = useState<DiscussionLoad>({ status: "loading" });
+  const [reading, setReading] = useState(0);
+  const latest = useRef(0);
+  const room = load.status === "ready" ? load.room : load.status === "error" ? load.room : null;
+
+  const read = useCallback(async () => {
+    const mine = ++latest.current;
+    try {
+      const next = await fetchRoom(id, deadline(GATEWAY_PATIENCE_MS));
+      if (mine === latest.current) setLoad({ status: "ready", room: next });
+    } catch (cause) {
+      if (mine !== latest.current) return;
+      if ((cause as { status?: number })?.status === 404) return setLoad({ status: "gone" });
+      setLoad((previous) => ({
+        status: "error",
+        message: cause instanceof Error ? cause.message : "Couldn't load the discussion",
+        room: previous.status === "ready" ? previous.room : previous.status === "error" ? previous.room : null,
+      }));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    setLoad({ status: "loading" });
+  }, [id]);
+  useEffect(() => {
+    void read();
+  }, [read, version, reading]);
+
+  const busy = room?.turns.some((turn) => turn.status === "running" || turn.status === "queued") ?? false;
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => void read(), 2000);
+    return () => window.clearInterval(timer);
+  }, [busy, read]);
+
+  // The same subscription the channel holds: watchThread feeds threadData for every participant's thread.
+  const members = useMemo(() => (room ? [...room.members, ...(room.formerMembers ?? [])] : []), [room]);
+  const threadKey = members.flatMap((member) => (member.threadId ? [member.threadId] : [])).join("|");
+  useEffect(() => {
+    const unsubs = (threadKey ? threadKey.split("|") : []).map((threadId) => watchThread(threadId, false));
+    return () => {
+      for (const unsubscribe of unsubs) unsubscribe();
+    };
+  }, [threadKey]);
+
+  const threadData = useApp((s) => s.threadData);
+  const bots = useApp((s) => s.bots);
+  const lines = useMemo(() => roomLines(members, room?.turns ?? [], threadData), [members, room?.turns, threadData]);
+  const delegated = useMemo(
+    () => delegatedRows(members, room?.turns ?? [], threadData),
+    [members, room?.turns, threadData],
+  );
+  const knownRuns = useMemo(
+    () =>
+      new Set([
+        ...(room?.turns ?? []).flatMap((turn) => turn.runs.flatMap((run) => (run.runId ? [run.runId] : []))),
+        ...delegated.flatMap((row) => row.chain.runIds),
+      ]),
+    [room?.turns, delegated],
+  );
+  const cards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+
+  const send = useCallback(
+    async (text: string, mentions: string[]) => {
+      await sendRoomMessageApi(id, { text, mentions });
+      setReading((count) => count + 1);
+    },
+    [id],
+  );
+
+  return { load, room, lines, cards, send, retry: () => setReading((count) => count + 1) };
+}

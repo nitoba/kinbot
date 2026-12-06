@@ -7,10 +7,9 @@ import { startsDay, useLocalCalendar } from "../lib/messageTime";
 import { RichMarkdown } from "./RichMarkdown";
 import { RoomMembers } from "./RoomMembers";
 import { IconButton, Pill, Spinner } from "./ui";
-import { ChatAttachmentList, PendingAttachments } from "./ChatAttachments";
+import { PendingAttachments } from "./ChatAttachments"; // fork: ChatAttachmentList moved to RoomUserMessage
 import { ComposerActions } from "./ComposerActions";
 import { usePendingAttachments } from "../lib/pendingAttachments";
-import { UserMessageText } from "./UserMessageText";
 import { ensureRoom, loadRoom, resetRoom, sendRoomMessage, stopRoom, stopRoomPoll, toast, useApp, watchThread } from "../store";
 import { activeMentionQuery, mentionCaret, mentionEdit, type MentionBot } from "../lib/mentionMenu";
 import { replaceText } from "../lib/chatBehavior";
@@ -26,7 +25,10 @@ import { DiscussionCards } from "./fork/DiscussionCard"; // fork: discussions
 import { JoinLine } from "./fork/JoinLine"; // fork
 import { RoomActivity } from "./fork/RoomActivity"; // fork
 import { RoomMentionMenu } from "./fork/RoomMentionMenu"; // fork
-import { RoomPanelToggle } from "./fork/RoomWorkspace"; // fork
+import { RoomChannelHeader } from "./fork/RoomChannelHeader"; // fork: the channel header
+import { NewSinceDivider, RoomUserMessage } from "./fork/RoomUserMessage"; // fork: a channel, not a 1:1 chat
+import { useRoomVisit } from "./fork/useRoomVisit"; // fork
+import { newSinceIndex } from "../lib/fork/roomUnread"; // fork
 import { RoomWelcome } from "./fork/RoomWelcome"; // fork
 import { useComposerFill } from "../lib/fork/composerFill"; // fork
 import { needsYouCount, outsideBots, placeDiscussions, sectionedSuggestions, visibleJoins, type DiscussionSummary, type JoinSummary } from "../lib/fork/roomDiscussions"; // fork
@@ -71,6 +73,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   useEffect(() => {
     ensureRoom(roomId);
   }, [roomId]);
+  const since = useRoomVisit(roomId); // fork: where the "New since" divider goes
 
   // The poll belongs to the open view; unmounting the room must not leave an interval behind.
   useEffect(() => () => {
@@ -155,6 +158,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   }, [room?.turns, events, replies, delegated, cards, placed.loose, joinRows]);
 
+  const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]); // fork
+
   /** A member with a pending card is not "answering": it stopped and needs the user. */
   const waiting = useMemo(() => new Set(cards.map((card) => card.member.slug)), [cards]);
 
@@ -236,7 +241,6 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     );
   }
 
-  const modeLabel = room.settings.mode === "panel" ? "Panel" : "Roundtable";
   const modeHint = room.settings.mode === "panel"
     ? "Panel: each Bot answers on its own and doesn't see the others. @mention a Bot to choose who answers."
     : "Roundtable: they speak in order and hear each other. A member's @mention brings that teammate back in.";
@@ -246,26 +250,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
 
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
-      <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
-        {onBack && (
-          <IconButton onClick={onBack} className="chat-back pointer-events-auto absolute left-2" aria-label="Back">
-            <ChevronLeft size={24} />
-          </IconButton>
-        )}
-        <RoomPanelToggle count={needsYouCount(listed?.discussions ?? [], threads)} />{/* fork */}
-        <button
-          type="button"
-          onClick={() => setMembersOpen(true)}
-          className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover"
-          title="Room details and member threads"
-        >
-          <GroupAvatar members={room.members} size={onBack ? 26 : 24} />
-          <span className="chat-title-text min-w-0">
-            <span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]"><span className="truncate">{room.name}</span></span>
-            <span className="chat-status block truncate text-[11px] text-muted">{offline ? (stale ? "Offline · Saved copy" : "Offline") : stale ? "Saved copy" : `${modeLabel} · ${room.members.length} ${room.members.length === 1 ? "Bot" : "Bots"}`}</span>
-          </span>
-        </button>
-      </header>
+      <RoomChannelHeader
+        room={room}
+        note={offline ? (stale ? "Offline · Saved copy" : "Offline") : stale ? "Saved copy" : null}
+        needsYou={needsYouCount(listed?.discussions ?? [], threads)}
+        onBack={onBack}
+        onMembers={() => setMembersOpen(true)}
+      />{/* fork: replaces the centred pill; the mode is in its tooltip */}
 
       <div
         ref={scroller}
@@ -292,20 +283,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             </div>
           )}
 
-          {timeline.map((row, index) => <Fragment key={row.id}>{startsDay(row.at, timeline[index - 1]?.at) && <DateSep at={row.at} />}{row.kind === "user" ? (
-            <div className="fade-up mt-3 flex flex-col items-end">
-              {!!row.turn.attachments?.length && <ChatAttachmentList attachments={row.turn.attachments} align="end" owner={`room:${roomId}`} />}
-              {row.turn.text.trim() !== "" && (
-                <div data-message-body="plain" className="bubble rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap" style={{ background: "var(--bubble-user)", color: "var(--bubble-user-fg)" }}>
-                  <UserMessageText text={row.turn.text} muted />
-                </div>
-              )}
-              <MessageTime at={row.turn.at} align="end" className="mt-0.5 px-1" />
-              {row.turn.status === "queued" && <p className="chat-model-switch">Queued · the room is answering first</p>}
-              {row.turn.status !== "queued" && row.turn.status !== "running" && row.turn.attachments?.length && row.turn.attachments.every((attachment) => attachment.id.startsWith("pending-")) && (
-                <p className="pt-1 text-[11px] text-faint">No Bot received these files.</p>
-              )}
-            </div>
+          {timeline.map((row, index) => <Fragment key={row.id}>{startsDay(row.at, timeline[index - 1]?.at) && <DateSep at={row.at} />}{since && index === dividerAt && <NewSinceDivider since={since} />}{row.kind === "user" ? (
+            <RoomUserMessage turn={row.turn} roomId={roomId} /> /* fork: left-aligned, with an avatar and a header */
           ) : row.kind === "event" ? (
             <p role="status" className={`room-event ${row.tone === "danger" ? "room-event-danger" : ""}`}>{row.text}</p>
           ) : row.kind === "join" ? (

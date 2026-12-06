@@ -9,6 +9,7 @@ import {
 import { deletedRecords, forgetRoom, readRoom, readRooms, writeRoom, writeRooms } from "../lib/threadCache";
 import { deadline, GATEWAY_PATIENCE_MS, get, set, storeShared, useApp, type Attachment } from "./context";
 import { forgetThreadCopy } from "./threadsSlice";
+import { noteSeen } from "../lib/fork/roomUnread"; // fork
 
 export function noteRoomMembers(room: RoomView) {
   for (const member of [...(room.members ?? []), ...(room.formerMembers ?? [])]) {
@@ -89,6 +90,7 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
 }
 
 export function markRoomSeen(id: string) {
+  noteSeen(id, get().roomSeen[id]); // fork: what was seen before this visit, for the channel's "New since" divider
   const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
   try { localStorage.setItem("threebot.rooms.seen", JSON.stringify(roomSeen)); } catch { /* private mode */ }
   set({ roomSeen });

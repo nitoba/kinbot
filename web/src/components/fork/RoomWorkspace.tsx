@@ -1,7 +1,7 @@
 // fork: a room as three columns: its panel (members and discussions), the channel, and the open discussion. The channel
 // is Threebot's own RoomView; this wraps it. Opening a discussion's own link (`?room=<discussion>`, what a push notification
 // carries) lands on the channel with that discussion open.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { selectRoom, useApp } from "../../store";
 import {
@@ -11,6 +11,7 @@ import {
   useRoomPanelShown,
 } from "../../lib/fork/discussionPanel";
 import { RoomView } from "../RoomView";
+import { usePresence } from "../../lib/fork/presence";
 import { Spinner } from "../ui";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { RoomPanel } from "./RoomPanel";
@@ -20,6 +21,10 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
   const open = useOpenDiscussion(roomId);
   const shown = useRoomPanelShown();
   const parentId = room?.parentId ?? null;
+  // The discussion panel slides in and out: it stays mounted for the length of its leave, on the discussion it showed.
+  const { mounted: panelMounted, leaving: panelLeaving } = usePresence(!!open);
+  const [held, setHeld] = useState(open);
+  if (open && open !== held) setHeld(open);
   useEffect(() => {
     if (!parentId) return;
     openDiscussionPanel(parentId, roomId);
@@ -50,18 +55,20 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
       <div className="kin-room-channel">
         <RoomView roomId={roomId} onBack={onBack} />
       </div>
-      {room && open && <DiscussionPanel channel={room} discussionId={open} />}
+      {room && panelMounted && (open ?? held) && (
+        <DiscussionPanel channel={room} discussionId={(open ?? held)!} leaving={panelLeaving} />
+      )}
     </div>
   );
 }
 
-/** The header's way to the room panel where it does not fit beside the channel. */
+/** The header's way to the room panel (`RoomChannelHeader` places it) where it does not fit beside the channel. */
 export function RoomPanelToggle({ count }: { count: number }) {
   const shown = useRoomPanelShown();
   return (
     <button
       type="button"
-      className="kin-room-panel-toggle pointer-events-auto absolute right-3 z-10 grid size-8 place-items-center rounded-full border border-line bg-chat/80 text-muted backdrop-blur hover:bg-hover"
+      className="kin-room-panel-toggle pointer-events-auto relative grid size-8 place-items-center rounded-full border border-line bg-chat/80 text-muted backdrop-blur hover:bg-hover"
       aria-label={count > 0 ? `Members and discussions, ${count} waiting for you` : "Members and discussions"}
       title="Members and discussions"
       onClick={() => setRoomPanelShown(!shown)}

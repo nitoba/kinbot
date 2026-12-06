@@ -45,3 +45,72 @@
     animation: kin-map-panel-in var(--motion-panel-in) var(--ease-kin);
   }
 }
+
+/* ---- Room: the discussion card's chevron and hand, the new-messages divider, the discussion panel's slide. ---- */
+@keyframes kin-hand-wave {
+  0% {
+    rotate: 0deg;
+  }
+  30% {
+    rotate: 16deg;
+  }
+  60% {
+    rotate: -8deg;
+  }
+  100% {
+    rotate: 0deg;
+  }
+}
+@keyframes kin-rule-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes kin-disc-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes kin-disc-panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The chevron leans toward where the card goes; the hand waves once when an approval arrives. */
+  .kin-disc-chevron {
+    transition: translate var(--motion-fast) ease-out;
+  }
+  .kin-disc-card:hover .kin-disc-chevron,
+  .kin-disc-card:focus-visible .kin-disc-chevron {
+    translate: 2px 0;
+  }
+  .kin-disc-hand {
+    animation: kin-hand-wave 520ms var(--ease-kin) 160ms;
+    transform-origin: 70% 90%;
+  }
+  /* The divider's rules grow out from its words, and the words fade in after them. */
+  .kin-new-since > span:not(:nth-child(2)) {
+    animation: kin-rule-grow var(--motion-panel-in) var(--ease-kin) backwards;
+  }
+  .kin-new-since > span:first-child {
+    transform-origin: right;
+  }
+  .kin-new-since > span:last-child {
+    transform-origin: left;
+  }
+  .kin-new-since > span:nth-child(2) {
+    animation: kin-fade-in var(--motion-in) ease-out 120ms backwards;
+  }
+  /* Opening a discussion slides its panel in; closing it slides away faster. */
+  .kin-disc-panel {
+    animation: kin-disc-panel-in var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-disc-panel[data-leaving] {
+    pointer-events: none;
+    animation: kin-disc-panel-out var(--motion-panel-out) ease-in forwards;
+  }
+}

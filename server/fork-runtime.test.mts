@@ -1,0 +1,354 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { currentRuntime, requestedRuntime, runtimeArgs, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
+
+const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
+
+function sandbox() {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-runtime-"));
+  const binary = (...parts: string[]) => {
+    const file = path.join(dir, ...parts);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, "#!/bin/sh\n");
+    chmodSync(file, 0o755);
+    return file;
+  };
+  const link = (target: string, ...parts: string[]) => {
+    const file = path.join(dir, ...parts);
+    mkdirSync(path.dirname(file), { recursive: true });
+    symlinkSync(target, file);
+    return file;
+  };
+  return { dir, binary, link, join: (...dirs: string[]) => dirs.join(path.delimiter) };
+}
+
+test("a runtime is named by --runtime, then KINBOT_RUNTIME, and nothing asks for Node by default", () => {
+  assert.equal(requestedRuntime(undefined, {}), undefined);
+  assert.equal(requestedRuntime(undefined, { KINBOT_RUNTIME: "" }), undefined);
+  assert.equal(requestedRuntime(undefined, { KINBOT_RUNTIME: "bun" }), "bun");
+  assert.equal(requestedRuntime("node", { KINBOT_RUNTIME: "bun" }), "node");
+  assert.equal(requestedRuntime(" Bun ", {}), "bun");
+});
+
+test("an unknown runtime is refused, naming the value and where it came from", () => {
+  assert.throws(() => requestedRuntime("deno", {}), /Unknown runtime "deno" in --runtime\. Use node or bun\./);
+  assert.throws(
+    () => requestedRuntime(undefined, { KINBOT_RUNTIME: "nodejs" }),
+    /Unknown runtime "nodejs" in KINBOT_RUNTIME/,
+  );
+  assert.throws(() => requestedRuntime("", {}), /Unknown runtime/);
+  assert.throws(() => requestedRuntime(true, {}), /--runtime needs a value: node or bun/);
+  assert.throws(() => requestedRuntime(false, {}), /--runtime needs a value/);
+});
+
+test("the running runtime is told apart by process.versions.bun", () => {
+  assert.equal(currentRuntime({ bun: "1.4.5" }), "bun");
+  assert.equal(currentRuntime({}), "node");
+});
+
+test("Bun gets --no-env-file, so it reads the same .env as Node (the CLI's own); Node gets nothing", () => {
+  assert.deepEqual(runtimeArgs("node"), []);
+  assert.deepEqual(runtimeArgs("bun"), ["--no-env-file"]);
+});
+
+test("the running runtime is written as its PATH entry, not the versioned folder", symlinks, () => {
+  const s = sandbox();
+  const versioned = s.binary("Cellar", "bun", "1.4.5", "bin", "bun");
+  const entry = s.link(versioned, "bin", "bun");
+  const pathEnv = s.join("/nowhere", path.join(s.dir, "bin"));
+  assert.equal(stableRuntime("bun", { execPath: versioned, pathEnv, current: "bun" }), entry);
+  assert.equal(stableRuntime("bun", { execPath: versioned, pathEnv: "/nowhere", current: "bun" }), versioned);
+});
+
+test("Bun is found on PATH when Node runs the CLI, and Node when Bun does", () => {
+  const s = sandbox();
+  const node = s.binary("node-install", "bin", "node");
+  const bun = s.binary("bun-install", "bin", "bun");
+  const pathEnv = s.join(path.dirname(node), path.dirname(bun));
+  assert.equal(stableRuntime("bun", { execPath: node, pathEnv, current: "node" }), bun);
+  assert.equal(stableRuntime("node", { execPath: bun, pathEnv, current: "bun" }), node);
+});
+
+test("a `node` that is only Bun's temporary link to itself is not a Node", symlinks, () => {
+  const s = sandbox();
+  const bun = s.binary("bun-install", "bin", "bun");
+  const temporary = s.link(bun, "bun-node-abc", "node");
+  const node = s.binary("node-install", "bin", "node");
+  const only = s.join(path.dirname(temporary));
+  assert.throws(() => stableRuntime("node", { execPath: bun, pathEnv: only, current: "bun" }), /Couldn't find node/);
+  const both = s.join(path.dirname(temporary), path.dirname(node));
+  assert.equal(stableRuntime("node", { execPath: bun, pathEnv: both, current: "bun" }), node);
+});
+
+test("Bun falls back to its own install folder, and a missing Bun is an error, never Node", () => {
+  const s = sandbox();
+  const node = s.binary("node-install", "bin", "node");
+  const installed = s.binary("bun-home", "bin", process.platform === "win32" ? "bun.exe" : "bun");
+  const bunInstall = path.join(s.dir, "bun-home");
+  assert.equal(stableRuntime("bun", { execPath: node, pathEnv: "/nowhere", current: "node", bunInstall }), installed);
+  assert.throws(
+    () =>
+      stableRuntime("bun", {
+        execPath: node,
+        pathEnv: path.dirname(node),
+        current: "node",
+        bunInstall: path.join(s.dir, "none"),
+      }),
+    /Couldn't find bun on PATH or in ~\/\.bun\/bin\. Install it from https:\/\/bun\.sh, or use --runtime node\./,
+  );
+});
+
+// What the service files were at 5b574da, before the runtime was chosen here. With nothing set, they must stay
+// byte for byte this (Node).
+const home = "/home/me/.threebot";
+const cli = `${home}/runtime/current/server/cli.mjs`;
+const log = path.join(home, "logs", "gateway.log");
+const servicePath = ["/usr/bin", "/opt/bin", ...(process.platform === "win32" ? [] : ["/usr/local/bin", "/bin"])].join(
+  path.delimiter,
+);
+const pathEnv = ["/opt/bin", "/usr/bin"].join(path.delimiter);
+
+const nodePlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key><string>tools.threebot.gateway</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/usr/bin/node</string>
+      <string>${cli}</string>
+      <string>serve</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>PATH</key><string>${servicePath}</string>
+      <key>THREEBOT_HOME</key><string>${home}</string>
+      <key>THREEBOT_SERVICE</key><string>1</string>
+    </dict>
+    <key>WorkingDirectory</key><string>${home}</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>5</integer>
+    <key>ProcessType</key><string>Interactive</string>
+    <key>StandardOutPath</key><string>${log}</string>
+    <key>StandardErrorPath</key><string>${log}</string>
+  </dict>
+</plist>
+`;
+
+const nodeUnit = `[Unit]
+Description=Kinbot
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node ${cli} serve
+WorkingDirectory=${home}
+Environment=PATH=${servicePath}
+Environment=THREEBOT_HOME=${home}
+Environment=THREEBOT_SERVICE=1
+Restart=always
+RestartSec=5
+StandardOutput=append:${log}
+StandardError=append:${log}
+
+[Install]
+WantedBy=default.target
+`;
+
+const nodeCmd = [
+  "@echo off",
+  "setlocal",
+  `set "PATH=${servicePath}"`,
+  `set "THREEBOT_HOME=${home}"`,
+  'set "THREEBOT_SERVICE=1"',
+  `"/usr/bin/node" "${cli}" serve >> "${log}" 2>&1`,
+  "endlocal",
+  "",
+].join("\r\n");
+
+test("with nothing set, the launchd plist, systemd unit and Windows .cmd are byte for byte what they were", () => {
+  const spec = serviceSpec({ bin: "/usr/bin/node", cli, home, pathEnv });
+  assert.equal(launchdPlist(spec), nodePlist);
+  assert.equal(systemdUnit(spec), nodeUnit);
+  assert.equal(windowsRunnerScript(spec), nodeCmd);
+});
+
+const bun = "/home/me/.bun/bin/bun";
+const bunPath = [
+  path.dirname(bun),
+  "/opt/bin",
+  "/usr/bin",
+  ...(process.platform === "win32" ? [] : ["/usr/local/bin", "/bin"]),
+].join(path.delimiter);
+
+test("with runtime bun, the plist, unit and .cmd run bun with --no-env-file and keep bun's folder first on PATH", () => {
+  const spec = serviceSpec({ runtime: "bun", bin: bun, cli, home, pathEnv });
+  assert.equal(spec.env.PATH, bunPath);
+  assert.equal(
+    systemdUnit(spec),
+    nodeUnit
+      .replace(`ExecStart=/usr/bin/node ${cli} serve`, `ExecStart=${bun} --no-env-file ${cli} serve`)
+      .replaceAll(servicePath, bunPath),
+  );
+  assert.equal(
+    launchdPlist(spec),
+    nodePlist
+      .replace(
+        "      <string>/usr/bin/node</string>",
+        `      <string>${bun}</string>\n      <string>--no-env-file</string>`,
+      )
+      .replaceAll(servicePath, bunPath),
+  );
+  assert.equal(
+    windowsRunnerScript(spec),
+    nodeCmd.replace('"/usr/bin/node" ', `"${bun}" "--no-env-file" `).replaceAll(servicePath, bunPath),
+  );
+});
+
+test("a path with spaces is quoted for bun the same way as for node", () => {
+  const spec = serviceSpec({
+    runtime: "bun",
+    bin: "/Users/A B/.bun/bin/bun",
+    cli: "/Users/A & B/cli.mjs",
+    home: "/Users/A & B/.threebot",
+    pathEnv: "",
+  });
+  assert.match(
+    systemdUnit(spec),
+    /^ExecStart="\/Users\/A B\/\.bun\/bin\/bun" --no-env-file "\/Users\/A & B\/cli\.mjs" serve$/m,
+  );
+  assert.match(
+    launchdPlist(spec),
+    /<string>\/Users\/A B\/\.bun\/bin\/bun<\/string>\s*<string>--no-env-file<\/string>\s*<string>\/Users\/A &amp; B\/cli\.mjs<\/string>/,
+  );
+});
+
+test("an installed service file says which runtime it runs, so a reinstall without --runtime keeps it", () => {
+  const where = "/home/me/My Home/.threebot";
+  for (const [runtime, bin] of [
+    ["bun", bun],
+    ["node", "/home/me/.bun/bin/node"],
+    ["node", "/usr/bin/node"],
+    ["bun", "C:\\Users\\Me\\.bun\\bin\\bun.exe"],
+    ["node", "C:\\Program Files\\nodejs\\node.exe"],
+  ] as const) {
+    const spec = serviceSpec({ runtime, bin, cli: path.join(where, "cli.mjs"), home: where, pathEnv });
+    for (const text of [systemdUnit(spec), launchdPlist(spec), windowsRunnerScript(spec)]) {
+      assert.equal(runtimeInServiceFile(text), runtime, `${bin} in ${text.slice(0, 40)}`);
+    }
+  }
+  assert.equal(runtimeInServiceFile("[Unit]\nDescription=x\n"), undefined);
+});
+
+test("`service install --runtime node` writes Node again over a Bun unit", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-way-back-"));
+  const config = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.join(dir, "config");
+  try {
+    const calls: string[] = [];
+    const exec = async (command: string, args: string[]) => (calls.push(`${command} ${args.join(" ")}`), "");
+    const options = { platform: "linux", exec } as const;
+    const where = path.join(dir, ".threebot");
+    const asBun = serviceSpec({ runtime: "bun", bin: bun, cli: path.join(where, "cli.mjs"), home: where, pathEnv });
+    const asNode = serviceSpec({
+      runtime: "node",
+      bin: "/usr/bin/node",
+      cli: path.join(where, "cli.mjs"),
+      home: where,
+      pathEnv,
+    });
+    const file = await installService(asBun, options);
+    assert.match(readFileSync(file, "utf8"), /^ExecStart=\/home\/me\/\.bun\/bin\/bun --no-env-file /m);
+    assert.equal(await installService(asNode, options), file);
+    assert.equal(readFileSync(file, "utf8"), systemdUnit(asNode));
+    assert.doesNotMatch(readFileSync(file, "utf8"), /bun/);
+    assert.deepEqual(
+      calls.filter((call) => call.includes("enable")),
+      Array(2).fill("systemctl --user enable --now threebot.service"),
+    );
+  } finally {
+    if (config === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = config;
+  }
+});
+
+const cliMjs = new URL("./cli.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+function kinbot(args: string[], extra: Record<string, string> = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-cli-"));
+  const env = {
+    PATH: path.dirname(process.execPath),
+    THREEBOT_HOME: path.join(dir, "home"),
+    XDG_CONFIG_HOME: path.join(dir, "config"),
+    HOME: dir,
+    ...extra,
+  };
+  return new Promise<{ code: unknown; stdout: string; stderr: string; dir: string }>((resolve) =>
+    execFile(process.execPath, [cliMjs, ...args], { env, timeout: 20000 }, (error, stdout, stderr) =>
+      resolve({ code: error ? ((error as { code?: unknown }).code ?? 1) : 0, stdout, stderr, dir }),
+    ),
+  );
+}
+
+test("an unknown runtime is refused by the CLI, and nothing is written", async () => {
+  for (const [args, extra, message] of [
+    [["service", "install", "--runtime", "deno"], {}, /Unknown runtime "deno" in --runtime\. Use node or bun\./],
+    [["service", "install", "--runtime=deno"], {}, /Unknown runtime "deno"/],
+    [["service", "install", "--runtime"], {}, /--runtime needs a value/],
+    [["service", "install", "--no-runtime"], {}, /--runtime needs a value/],
+    [["service", "install"], { KINBOT_RUNTIME: "deno" }, /Unknown runtime "deno" in KINBOT_RUNTIME/],
+    [["up", "--runtime", "deno", "--port", "3999"], {}, /Unknown runtime "deno"/],
+    [["up", "--no-service", "--runtime", "deno", "--port", "3999"], {}, /Unknown runtime "deno"/],
+  ] as const) {
+    const result = await kinbot([...args], { ...extra });
+    assert.equal(result.code, 1, args.join(" "));
+    assert.match(result.stderr, message);
+    assert.equal(existsSync(path.join(result.dir, "config")), false, `${args.join(" ")} wrote a service file`);
+    assert.deepEqual(
+      existsSync(path.join(result.dir, "home")) ? readdirSync(path.join(result.dir, "home")) : [],
+      [],
+      `${args.join(" ")} wrote settings`,
+    );
+  }
+});
+
+test("looking the service up needs no runtime besides the one running (Bun without Node on PATH)", async () => {
+  const result = await kinbot(["service", "status"]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Not installed/);
+});
+
+const configOf = (gemini: string): { command: string } =>
+  JSON.parse(readFileSync(path.join(gemini, "config", "mcp_config.json"), "utf8")).mcpServers.threebot;
+
+test("`bridge install` writes the runtime asked for, and `node` when nothing asks", async () => {
+  const other = currentRuntime() === "node" ? "bun" : "node"; // the one this test is not running on, so PATH has to be searched
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-bridge-"));
+  const fake = path.join(dir, "tools", process.platform === "win32" ? `${other}.exe` : other);
+  mkdirSync(path.dirname(fake), { recursive: true });
+  writeFileSync(fake, "#!/bin/sh\n");
+  chmodSync(fake, 0o755);
+  const PATH = [path.dirname(process.execPath), path.dirname(fake)].join(path.delimiter);
+  const asked = path.join(dir, "gemini-bun");
+  assert.equal((await kinbot(["bridge", "install", "--runtime", other], { PATH, GEMINI_HOME: asked })).code, 0);
+  assert.equal(configOf(asked).command, fake);
+  const viaEnv = path.join(dir, "gemini-env");
+  assert.equal((await kinbot(["bridge", "install"], { PATH, GEMINI_HOME: viaEnv, KINBOT_RUNTIME: other })).code, 0);
+  assert.equal(configOf(viaEnv).command, fake);
+  const plain = path.join(dir, "gemini-plain");
+  assert.equal((await kinbot(["bridge", "install"], { PATH, GEMINI_HOME: plain })).code, 0);
+  assert.equal(configOf(plain).command, "node");
+});

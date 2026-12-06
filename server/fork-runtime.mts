@@ -1,0 +1,121 @@
+// The runtime the gateway runs on, chosen in one place (docs/design/BUN.md, slice 2). Node is the
+// default until the last slice; `--runtime` and KINBOT_RUNTIME pick Bun for what is written to disk
+// (the systemd unit, the launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+export const RUNTIMES = ["node", "bun"] as const;
+export type RuntimeName = (typeof RUNTIMES)[number];
+export const DEFAULT_RUNTIME: RuntimeName = "node";
+export const RUNTIME_ENV = "KINBOT_RUNTIME";
+
+const isRuntime = (value: string): value is RuntimeName => (RUNTIMES as readonly string[]).includes(value);
+
+/**
+ * The runtime asked for, or undefined when nothing asks. `flag` is a `--runtime` value (it wins), then
+ * KINBOT_RUNTIME. A value that is not a runtime throws; it never falls back to Node, because a typo
+ * that quietly installs the other runtime is worse than an error.
+ */
+export function requestedRuntime(
+  flag?: string | boolean,
+  env: Record<string, string | undefined> = process.env,
+): RuntimeName | undefined {
+  if (flag !== undefined) {
+    if (typeof flag !== "string") throw new Error(`--runtime needs a value: ${RUNTIMES.join(" or ")}.`);
+    return parseRuntime(flag, "--runtime");
+  }
+  const fromEnv = env[RUNTIME_ENV];
+  return fromEnv?.trim() ? parseRuntime(fromEnv, RUNTIME_ENV) : undefined;
+}
+
+function parseRuntime(value: string, source: string): RuntimeName {
+  const name = value.trim().toLowerCase();
+  if (isRuntime(name)) return name;
+  throw new Error(`Unknown runtime "${value}" in ${source}. Use ${RUNTIMES.join(" or ")}.`);
+}
+
+/**
+ * The runtime an installed service file runs (systemd unit, launchd plist or Windows .cmd), or undefined when the
+ * text names neither. Only the executable counts: a path like `~/.bun/bin/node` is Node.
+ */
+export function runtimeInServiceFile(text: string): RuntimeName | undefined {
+  const exec =
+    /^ExecStart=("(?:[^"\\]|\\.)*"|\S+)/m.exec(text)?.[1] ??
+    /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(text)?.[1] ??
+    /^"([^"]+)"[^\r\n]* serve >> /m.exec(text)?.[1];
+  if (!exec) return undefined;
+  const name = path
+    .basename(exec.replace(/^"|"$/g, "").replace(/\\/g, "/"))
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  return isRuntime(name) ? name : undefined;
+}
+
+/** The runtime this process runs on. */
+export const currentRuntime = (versions: Record<string, string | undefined> = process.versions): RuntimeName =>
+  versions.bun ? "bun" : "node";
+
+/** Flags the service puts between the runtime and the CLI. Node needs none. */
+export function runtimeArgs(name: RuntimeName): string[] {
+  // Bun also loads .env, .env.local and .env.<NODE_ENV> from the working directory (the service's
+  // THREEBOT_HOME); the CLI reads THREEBOT_HOME/.env itself, and Node reads nothing else.
+  return name === "bun" ? ["--no-env-file"] : [];
+}
+
+const binaryNames = (name: RuntimeName, platform: NodeJS.Platform) =>
+  platform === "win32" ? [`${name}.exe`, name] : [name, `${name}.exe`];
+
+const real = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+
+export type StableRuntimeOptions = {
+  /** The running binary. Default: process.execPath. */
+  execPath?: string;
+  pathEnv?: string;
+  platform?: NodeJS.Platform;
+  /** The runtime `execPath` is. Default: whichever this process runs on. */
+  current?: RuntimeName;
+  /** Where Bun's own installer puts it when it isn't on PATH. Default: BUN_INSTALL or ~/.bun. */
+  bunInstall?: string;
+};
+
+/**
+ * The path to write for a runtime: the PATH entry, not the versioned folder it resolves to, which
+ * disappears when Homebrew or nvm upgrades it (/opt/homebrew/bin/node, not Cellar/node/26.0.0).
+ * When `name` is the runtime running now, that is the PATH entry for this same binary. Otherwise it
+ * is the first `name` on PATH that is not this process's own binary (Bun puts a `node` link to
+ * itself in a temporary folder of PATH while it runs scripts), then Bun's own install folder.
+ * Throws when there is none; it never hands back a different runtime.
+ */
+export function stableRuntime(name: RuntimeName, options: StableRuntimeOptions = {}): string {
+  const execPath = options.execPath ?? process.execPath;
+  const platform = options.platform ?? process.platform;
+  const own = real(execPath);
+  const sameRuntime = name === (options.current ?? currentRuntime());
+  const dirs = (options.pathEnv ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const binary of binaryNames(name, platform)) {
+      const candidate = path.join(dir, binary);
+      if (!existsSync(candidate)) continue;
+      const target = real(candidate);
+      if (sameRuntime ? target === own : target !== own) return candidate;
+    }
+  }
+  if (sameRuntime) return execPath;
+  if (name === "bun") {
+    const root = options.bunInstall ?? process.env.BUN_INSTALL ?? path.join(homedir(), ".bun");
+    const installed = path.join(root, "bin", platform === "win32" ? "bun.exe" : "bun");
+    if (existsSync(installed)) return installed;
+  }
+  throw new Error(
+    name === "bun"
+      ? "Couldn't find bun on PATH or in ~/.bun/bin. Install it from https://bun.sh, or use --runtime node."
+      : "Couldn't find node on PATH. Install Node.js 22.18 or newer, or use --runtime bun.",
+  );
+}

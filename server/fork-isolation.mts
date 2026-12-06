@@ -7,13 +7,23 @@
 // `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { keysRootOf } from "./fork-app-keys.mts";
+import { findBinary } from "./fork-binaries.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
-import { removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
+import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
@@ -81,6 +91,12 @@ export type IsolationPlan = {
    */
   noSwappableLinks: string[];
   /**
+   * Hidden files the gateway or the CLI read, as they read them: the wrapper hides one by binding `/dev/null` over what
+   * it points to, so a link among them, in a folder a bot writes, is not held itself and a bot could swap it for a file
+   * of its own (`.env` with `BOT_PASSWORD`). The wrapper refuses to start while one is a link there.
+   */
+  noLinkFiles: string[];
+  /**
    * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
    */
@@ -129,7 +145,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // be swapped from inside.
   const keysRoot = keysRootOf(p.home);
   const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
-  const hideFiles = [
+  const kinbotFiles = [
     p.vaultFile,
     p.vaultKeyFile,
     ...[
@@ -142,6 +158,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
+  ];
+  const hideFiles = [
+    ...kinbotFiles,
     // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
     // it takes to point T3 back at the real `claude`.
     ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(
@@ -205,6 +224,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     toolLockedFiles: [path.join(p.home, ".claude.json")],
     appDataDirs: [configDir],
     noSwappableLinks: [p.threebotHome, keysRoot],
+    noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
@@ -334,6 +354,7 @@ export function renderWrapper({
     toolLockedFiles: real(plan.toolLockedFiles),
     appDataDirs: real(plan.appDataDirs),
     noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
+    noLinkFiles: plan.noLinkFiles.map((file) => path.resolve(file)),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
@@ -407,8 +428,12 @@ export function renderWrapper({
     .toSorted(([a], [b]) => a.length - b.length)
     .map(
       ([dir, parent]) =>
-        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings (or \`kinbot isolation off\`).`)}`,
     );
+  const links = c.noLinkFiles.map(
+    (file) =>
+      `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
+  );
   const checks = c.required.map(
     (file) =>
       `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
@@ -423,6 +448,7 @@ fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
 ${swappable.join("\n")}
+${links.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
@@ -433,13 +459,49 @@ exec "$BWRAP" "$@"
 `;
 }
 
-/** The first `bwrap` on `searchPath`, then /usr/bin. */
-export function findBwrap(searchPath: string = process.env.PATH ?? ""): string | null {
-  for (const dir of [...searchPath.split(path.delimiter), "/usr/bin"]) {
-    const candidate = path.join(dir, "bwrap");
-    if (dir && existsSync(candidate)) return candidate;
+const linkedSecretMessage = (file: string) =>
+  `${file} is a link, and a bot could swap it for a file of its own. Replace the link with the file it points to, or turn off "Isolate bots from Kinbot's secrets" (\`kinbot isolation off\`).`;
+
+/** A hidden file the gateway reads that is a link a bot could swap (`noLinkFiles`), as a sentence, or null. */
+export function linkedSecret(plan: IsolationPlan, writable: (dir: string) => boolean = canWrite): string | null {
+  for (const file of plan.noLinkFiles) {
+    let link = false;
+    try {
+      link = lstatSync(file).isSymbolicLink();
+    } catch {}
+    if (link && writable(path.dirname(file))) return linkedSecretMessage(file);
   }
   return null;
+}
+
+/**
+ * What a hidden file holds when the gateway makes it, read by its reader as "nothing set". The wrapper hides only what
+ * exists, so one that isn't there yet would be the bot's to make (a `profiles.json` naming a gateway of its own).
+ */
+const HIDDEN_PLACEHOLDERS: Record<string, string> = {
+  ".env": "# Kinbot settings (docs/self-hosting.md)\n",
+  "profiles.json": "[]\n",
+  "personal-profile.json": '{"name":"Personal"}\n',
+};
+
+/**
+ * Makes each hidden file and folder the gateway reads that a bot could otherwise create first: before the switch goes
+ * on, and when the gateway starts with it on, so every wrapped session finds them there and hides them. Never replaces
+ * what is there, a link included.
+ */
+export async function makeHiddenPaths(p: IsolationPaths) {
+  const dirs = [path.join(p.threebotHome, "profiles"), path.join(path.dirname(p.vaultKeyFile), "bot-secrets")];
+  for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
+    await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
+}
+
+/**
+ * The first `bwrap` on `searchPath`, then /usr/bin, that no bot can change: the wrapper runs it on every session, so one
+ * in a PATH folder a bot writes (`~/.bun/bin`) would be the bot's sandbox (`findBinary`, strict).
+ */
+export function findBwrap(searchPath: string = process.env.PATH ?? ""): string | null {
+  return findBinary("bwrap", { pathEnv: searchPath, strict: true });
 }
 
 export type BwrapStatus = { ok: true; bwrap: string } | { ok: false; reason: string };

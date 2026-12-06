@@ -40,7 +40,7 @@ import { createAlertPost } from "./fork-alert-post.mts"; // fork
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
-import { createVault } from "./vault.mts";
+import { createVault, loadOrCreateKey } from "./vault.mts"; // fork: loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
@@ -99,7 +99,7 @@ import { createDatabase } from "./db.mts";
 import { createT3Adapter } from "./t3-adapter.mts";
 import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
-import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
@@ -107,7 +107,8 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
-import { configHome, guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
@@ -183,10 +184,10 @@ await fs.mkdir(appDir, { recursive: true });
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
  */
 async function holdClosed(error: unknown): Promise<never> {
-  console.error(`[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts.`);
+  console.error(`[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`);
   const closed = http.createServer((_req, res) => {
     res.writeHead(503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why.` }));
+    res.end(JSON.stringify({ error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.` }));
   });
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
@@ -208,6 +209,20 @@ const isolationPaths: IsolationPaths = {
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
 };
+// fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
+guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
+/**
+ * fork: what the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
+ * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
+ */
+async function prepareHidden() {
+  const linked = linkedSecret(isolationPlan(isolationPaths));
+  if (linked) throw new Error(linked);
+  await makeHiddenPaths(isolationPaths);
+  // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
+  if (!existsSync(cfg.vaultFile)) await loadOrCreateKey(cfg.vaultKeyFile);
+}
+if (isolatedAtStart) await prepareHidden().catch(holdClosed);
 // Direct routes to other machines: T3_ENVIRONMENTS_FILE wins over the ones paired in Settings → Machines.
 const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)];
 const environmentRouter = createEnvironmentRouter({ local: { baseUrl: cfg.t3Url, token }, file: routeFiles });
@@ -1507,10 +1522,11 @@ const accessRoutes = createAccessRoutes({
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
   // fork: a link a bot could swap on the way to the keys or THREEBOT_HOME refuses the switch (fork-app-keys.mts)
-  check: () => {
+  check: async () => {
     const problem = isolationTrustProblem(homedir(), dataRoot);
     if (problem) throw new Error(problem);
     assertAppKeys(keysDir, { isolated: true });
+    await prepareHidden(); // fork: a linked `.env` refuses the switch; absent hidden files are made first
   },
   beforeOn: async () => {
     assertAppKeys(keysDir, { isolated: true }); // fork: a link planted while the switch was off fails the change

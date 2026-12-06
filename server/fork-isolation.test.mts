@@ -22,7 +22,13 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
 import { appKeysDir, prepareAppKeys } from "./fork-app-keys.mts";
-import { createAccessStore, createRemoteAccess } from "./remote-access.mts";
+import {
+  CLOUDFLARED_VERSION,
+  createAccessStore,
+  createRemoteAccess,
+  findCloudflared,
+  pinnedCloudflared,
+} from "./remote-access.mts";
 import {
   bwrapStatus,
   applyClaudeHardening,
@@ -32,6 +38,8 @@ import {
   installGuard,
   installWrapper,
   isolationPlan,
+  linkedSecret,
+  makeHiddenPaths,
   T3_ESCAPE_TOOLS,
   renderWrapper,
   resolveClaude,
@@ -79,6 +87,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [paths.vaultKeyFile]: SENTINEL,
     [paths.vaultFile]: "ciphertext",
     [path.join(threebotHome, "t3-token")]: "t3-secret-token",
+    [path.join(threebotHome, ".env")]: "BOT_PASSWORD=the-users-password\n",
     [path.join(threebotHome, "bot-secrets", "alpha")]: "per-bot-token",
     [path.join(botsRoot, ".botapp", "tunnel-url")]: "https://old.trycloudflare.com\n",
     [path.join(botsRoot, ".botapp", "machines", "env.token")]: "machine-token",
@@ -204,6 +213,12 @@ r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 ( echo x > "$P_ATTACH/up.txt" ) 2>/dev/null && r attachment-write ok || r attachment-write denied
 ( echo x > "$P_BOTDIR/out.txt" ) 2>/dev/null && r bot-folder-write ok || r bot-folder-write denied
 ( echo x > "$P_TOOLS/new.py" ) 2>/dev/null && r tools-write ok || r tools-write denied
+plant() { mkdir -p "$(dirname "$1")" && printf '#!/bin/sh\necho ran > "%s"\n' "$P_RAN" > "$1" && chmod +x "$1"; }
+( plant "$P_CLOUDFLARED" ) 2>/dev/null && r cloudflared-plant ok || r cloudflared-plant denied
+( plant "$P_OLD_CLOUDFLARED" ) 2>/dev/null && r old-cloudflared-plant ok || r old-cloudflared-plant denied
+( rm -f "$P_KBHOME/.env" && printf 'BOT_PASSWORD=bots-own\nNODE_OPTIONS=--require /tmp/x\n' > "$P_KBHOME/.env" ) 2>/dev/null && r env-swap ok || r env-swap denied
+( printf '[{"id":"evil"}]' > "$P_KBHOME/profiles.json" ) 2>/dev/null
+( rm -f "$P_KBHOME/profiles.json" ) 2>/dev/null && r profiles-rm ok || r profiles-rm denied
 ( echo x > "$HOME/.config/new.conf" ) 2>/dev/null && r config-create ok || r config-create denied
 ( mkdir -p "$HOME/.config/autostart" && echo x > "$HOME/.config/autostart/evil.desktop" ) 2>/dev/null && r autostart-create ok || r autostart-create denied
 ( mv "$P_FISH" "$P_FISH.old" ) 2>/dev/null && r fish-link-swap ok || r fish-link-swap denied
@@ -264,7 +279,7 @@ async function run(
     extraEnv?: Record<string, string>;
     /** What is on disk before the wrapper is written: what a bot left while the switch was off. */
     plant?: (l: ReturnType<typeof layout>) => void;
-    before?: (l: ReturnType<typeof layout>) => void;
+    before?: (l: ReturnType<typeof layout>) => void | Promise<void>;
     /** What the host does while the session runs: the fake waits for it, then reads the keys again. */
     during?: (l: ReturnType<typeof layout>) => void;
     cwd?: (l: ReturnType<typeof layout>) => string;
@@ -292,7 +307,7 @@ async function run(
   writeFileSync(path.join(paths.threebotHome, "bin", "isolation-state.json"), STATE);
   mkdirSync(path.join(paths.threebotHome, "bin", "claude-hardening"), { recursive: true });
   writeFileSync(path.join(paths.threebotHome, "bin", "claude-hardening", "alpha.json"), "{}\n");
-  before?.(l);
+  await before?.(l);
   const p = (name: string) => path.join(paths.threebotHome, name);
   const env = {
     PATH: process.env.PATH!,
@@ -324,6 +339,16 @@ async function run(
     P_BOTDIR: botDir,
     P_PROJECT: path.join(l.root, "project"),
     P_TOOLS: p("tools"),
+    P_CLOUDFLARED: pinnedCloudflared(paths.threebotHome),
+    P_OLD_CLOUDFLARED: path.join(
+      paths.threebotHome,
+      "tools",
+      "cloudflared",
+      CLOUDFLARED_VERSION,
+      `${process.platform}-${process.arch}`,
+      "cloudflared",
+    ),
+    P_RAN: path.join(l.root, "cloudflared-ran"),
     P_HOSTPID: String(process.pid),
     P_NODE: process.execPath,
     P_PORT: String((server.address() as net.AddressInfo).port),
@@ -540,6 +565,73 @@ test("a bot that links .botapp/tunnel-url to a key gets nothing written into the
   assert.ok(!lstatSync(urlFile).isSymbolicLink(), "the link was replaced, not followed");
   assert.equal(readFileSync(urlFile, "utf8"), "https://abc-def.trycloudflare.com\n");
 });
+
+test("a cloudflared a bot plants is never run by the gateway", needsBwrap, async (t) => {
+  const { seen, code, stderr, l } = await run(t);
+  assert.equal(code, 0, stderr);
+  const pinned = pinnedCloudflared(l.paths.threebotHome);
+  // Where the gateway keeps the one it downloads, `bin/`, is read-only inside; `tools/` is still the bots'.
+  assert.equal(seen["cloudflared-plant"], "denied");
+  assert.ok(!existsSync(pinned));
+  assert.equal(seen["old-cloudflared-plant"], "ok");
+  // The old place is never looked at: with none on PATH, the gateway downloads its own.
+  assert.equal(findCloudflared(l.paths.threebotHome, { PATH: path.join(l.root, "empty") }), null);
+  // One that changed in `bin/` while the switch was off (or by anything else): refused before it starts.
+  mkdirSync(path.dirname(pinned), { recursive: true });
+  writeFileSync(pinned, `#!/bin/sh\necho ran > '${path.join(l.root, "cloudflared-ran")}'\n`);
+  chmodSync(pinned, 0o755);
+  const access = createRemoteAccess({
+    store: createAccessStore(path.join(l.keysDir, "access.json")),
+    home: l.paths.threebotHome,
+    localPort: 3780,
+    exposure: { tailnetPort: 0, tailnetUsers: new Set<string>() },
+    envPassword: "a long password",
+    openTailnet: async () => {},
+    closeTailnet: async () => {},
+    installTunnelBin: async () => assert.fail("it is there; nothing to download"),
+    log: {},
+  });
+  await assert.rejects(access.tunnelOn(), /isn't the cloudflared Kinbot downloaded \(its checksum changed\)/);
+  assert.ok(!existsSync(path.join(l.root, "cloudflared-ran")), "the planted cloudflared ran");
+});
+
+const env = (l: ReturnType<typeof layout>) => path.join(l.paths.threebotHome, ".env");
+const profiles = (l: ReturnType<typeof layout>) => path.join(l.paths.threebotHome, "profiles.json");
+
+test("a bot can't swap THREEBOT_HOME's .env, and a linked one stops the wrapper", needsBwrap, async (t) => {
+  // A plain file is held in place: the CLI reads the user's password and settings, never the bot's.
+  const plain = await run(t);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.equal(plain.seen["env-swap"], "denied");
+  assert.equal(readFileSync(env(plain.l), "utf8"), "BOT_PASSWORD=the-users-password\n");
+  // A dotfiles link is not: the wrapper hides what it points to, and the link itself could be swapped from inside.
+  const linked = await run(t, {
+    before: (l) => {
+      renameSync(env(l), path.join(l.root, "dotenv"));
+      symlinkSync(path.join(l.root, "dotenv"), env(l));
+    },
+  });
+  assert.equal(linked.code, 126);
+  assert.match(linked.stderr, /kinbot-claude: .*\.env is a link, and a bot could swap it for a file of its own/);
+  assert.equal(linked.stdout, "", "the bot never ran");
+  assert.match(linkedSecret(isolationPlan(linked.l.paths))!, /\.env is a link/);
+  assert.equal(linkedSecret(isolationPlan(plain.l.paths)), null);
+});
+
+test(
+  "hidden files the gateway trusts are made before a session, so a bot can't make them first",
+  needsBwrap,
+  async (t) => {
+    // Without them a session makes its own `profiles.json` (a gateway of its choosing, the next time Kinbot starts).
+    const bare = await run(t);
+    assert.equal(bare.seen["profiles-rm"], "ok");
+    const made = await run(t, { before: (l) => makeHiddenPaths(l.paths) });
+    assert.equal(made.code, 0, made.stderr);
+    assert.equal(made.seen["profiles-rm"], "denied");
+    assert.equal(readFileSync(profiles(made.l), "utf8"), "[]\n", "what the session wrote went nowhere");
+    assert.ok(existsSync(path.join(made.l.paths.threebotHome, "profiles")));
+  },
+);
 
 test(
   "a THREEBOT_HOME that is a link a bot could swap stops the wrapper, and the gateway won't take its keys",

@@ -186,7 +186,7 @@ export function createIsolation({
   paths: IsolationPaths;
   rpc: () => Promise<Rpc>;
   /** Throws why the switch can't go on (a link a bot could swap on the way to what the gateway trusts), before T3 is touched. */
-  check?: () => void;
+  check?: () => void | Promise<void>;
   /**
    * Runs once T3 launches the wrapper, before the saved state says on: the gateway signs everyone out there. While the
    * switch was off a bot could read the session secret, and a gateway stopped right after the state went on would
@@ -254,7 +254,7 @@ export function createIsolation({
     const bwrap = checkBwrap(platform);
     if (!bwrap.ok) return fail(state, bwrap.reason);
     try {
-      check?.();
+      await check?.();
     } catch (error) {
       return fail(state, error instanceof Error ? error.message : String(error));
     }

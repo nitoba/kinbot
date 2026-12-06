@@ -16,6 +16,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { trackedPaths } from "./adopted-bots.mts";
 import { binary, findBinary, guardBinaries, lockedFromBots } from "./fork-binaries.mts";
+import { findBwrap } from "./fork-isolation.mts";
 
 /** A name no system folder has, so `/usr/bin` never answers for it. */
 const TOOL = "kinbot-test-tool";
@@ -89,4 +90,12 @@ test("the gateway's git never runs the fsmonitor a project's .git/config or ~/.g
     assert.deepEqual([...tracked], ["a.txt"]);
     assert.ok(!existsSync(marker), "the project's fsmonitor ran");
   });
+});
+
+test("the bwrap written into the wrapper is never one in a folder a bot writes, isolated or not", (t) => {
+  const root = folders(t);
+  const planted = program(path.join(root, ".bun", "bin"), "bwrap");
+  const found = findBwrap(path.dirname(planted));
+  assert.notEqual(found, planted);
+  assert.ok(found === null || !found.startsWith(root));
 });

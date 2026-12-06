@@ -1,0 +1,24 @@
+// fork: the line above the composer's input (frame 01 · Conversation): what the bot is doing about this conversation,
+// in words, with the number of messages waiting in line. Pure: the component reads the thread and the queue.
+export type ComposerStatusInput = {
+  botName: string;
+  /** The conversation has a request waiting on the user: "approval" or "question". */
+  asking: "approval" | "question" | null;
+  working: boolean;
+  /** Messages queued behind the active run. */
+  queued: number;
+};
+
+export type ComposerStatus = { text: string; tone: "waiting" | "working"; stop: boolean };
+
+export const inLine = (count: number) => `${count} ${count === 1 ? "message" : "messages"} waiting in line`;
+
+/** Null when the bot is not busy with this conversation: nothing to say, no line. */
+export function composerStatus({ botName, asking, working, queued }: ComposerStatusInput): ComposerStatus | null {
+  if (asking) {
+    const what = asking === "approval" ? "your approval" : "your answer";
+    return { text: `${botName} is waiting for ${what} above`, tone: "waiting", stop: true };
+  }
+  if (!working && queued === 0) return null;
+  return { text: `${botName} is working${queued > 0 ? ` · ${inLine(queued)}` : ""}`, tone: "working", stop: true };
+}

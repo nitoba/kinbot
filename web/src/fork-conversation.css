@@ -38,7 +38,28 @@
   }
 }
 
+/* ---- A request that waits on you: its card arrives with one soft amber ring that fades out. ---- */
+@keyframes kin-ask-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--warn) 0%, transparent);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .kin-approval[data-state="pending"] {
+    animation:
+      fade-up var(--motion-in) ease-out,
+      kin-ask-ring 900ms ease-out 120ms;
+  }
+  .kin-composer-status {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-composer-status[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
   .kin-swap {
     animation: kin-swap-in var(--motion-fast) ease-out;
   }
@@ -69,6 +90,8 @@
 @media (prefers-reduced-motion: reduce) {
   .kin-swap,
   .kin-chip,
+  .kin-composer-status,
+  .kin-approval,
   .kin-details-wrap > .bot-details {
     animation: none;
   }
@@ -85,4 +108,18 @@
 }
 .kin-chat-live {
   color: var(--success-text);
+}
+
+/* ---- The approval's buttons: the amber one brightens, the others tint (the press is fork-motion's). ---- */
+.kin-approval-btn {
+  transition:
+    filter var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.kin-approval-btn[data-role="yes"]:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+.kin-approval-btn:not(:disabled):active {
+  scale: 0.97;
 }

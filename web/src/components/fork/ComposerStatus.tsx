@@ -1,0 +1,89 @@
+// fork: the status line at the top of the composer (frame 01 · Conversation): the bot's face, what it is doing about this
+// conversation ("Atlas is waiting for your approval above", "Atlas is working · 1 message waiting in line") and Stop
+// with its key, Esc. It comes and goes with the work; Esc stops the run from the composer, unless a menu took the key.
+import { clsx } from "clsx";
+import { Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { composerStatus } from "../../lib/fork/composerStatus";
+import { usePresence } from "../../lib/fork/presence";
+import { requestKindOf } from "../../lib/fork/needsYou";
+import { queuedWork, useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
+import { useApp } from "../../store";
+import type { Bot } from "../../lib/types";
+import { StatusFace } from "./StatusFace";
+
+const RUNNING = new Set(["preparing", "starting", "running", "waiting"]);
+
+export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId: string; working: boolean }) {
+  const state = useRuntimeWork(threadId);
+  const shell = useApp((s) => s.threads[threadId]);
+  const request = shell?.pendingRuntimeRequest;
+  const queued = queuedWork(state).length;
+  const status = composerStatus({
+    botName: bot.name,
+    asking: request ? requestKindOf(request.kind) : null,
+    working: working || !!shell?.activeRunId || RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
+    queued,
+  });
+  // The line keeps its last words while it fades out.
+  const [last, setLast] = useState(status);
+  if (status && (last?.text !== status.text || last.tone !== status.tone)) setLast(status);
+  const { mounted, leaving } = usePresence(!!status);
+  // The same command Stop in the controls sends: it stops the run and the tasks it delegated.
+  const stop = useWorkCommand(
+    `${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs
+      .filter((run) => RUNNING.has(run.status))
+      .map((run) => `${run.id}:${run.status}`)
+      .join(",")}:${state.background}`,
+  );
+  const send = () => void stop.send({ type: "thread.stop", threadId, stopDelegatedTasks: true });
+  const stopRef = useRef({ send, disabled: stop.disabled });
+  useEffect(() => {
+    stopRef.current = { send, disabled: stop.disabled };
+  });
+  const shown = !!status && !leaving;
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || stopRef.current.disabled) return;
+      // Only while the composer has the focus: Esc elsewhere closes what is open there.
+      const composer = root.current?.closest(".chat-composer");
+      if (!composer || !document.activeElement || !composer.contains(document.activeElement)) return;
+      event.preventDefault();
+      stopRef.current.send();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shown]);
+  const view = status ?? last;
+  if (!mounted || !view) return null;
+  return (
+    <div
+      ref={root}
+      role="status"
+      data-tone={view.tone}
+      data-leaving={leaving ? "" : undefined}
+      className="kin-composer-status flex min-h-9 items-center gap-2 border-b border-line px-3 py-1.5 text-[12.5px] text-muted"
+    >
+      <StatusFace bot={bot} status={view.tone === "waiting" ? "waiting" : "working"} size={18} badge={false} />
+      <span key={view.text} className="kin-swap min-w-0 flex-1 truncate">
+        {view.text}
+      </span>
+      {view.stop && (
+        <button
+          type="button"
+          onClick={send}
+          disabled={stop.disabled}
+          aria-keyshortcuts="Escape"
+          className={clsx(
+            "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",
+          )}
+        >
+          <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
+          <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted">Esc</kbd>
+        </button>
+      )}
+    </div>
+  );
+}

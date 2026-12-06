@@ -13,13 +13,21 @@ type Mod = {
     setState: (patch: object) => void;
   };
   status: typeof import("../src/lib/fork/chatStatus.ts");
+  composer: typeof import("../src/lib/fork/composerStatus.ts");
+  ComposerStatus: unknown;
+  ChildApprovals: unknown;
+  t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
 const env = await forkEnv<Mod>(
   "conversation-frames",
   (path) => `export { ConversationHeader } from ${path("components/fork/ConversationHeader.tsx")};
              export { ChatList } from ${path("components/fork/ChatList.tsx")};
              export { useApp } from ${path("store.ts")};
-             export * as status from ${path("lib/fork/chatStatus.ts")};`,
+             export * as status from ${path("lib/fork/chatStatus.ts")};
+             export * as composer from ${path("lib/fork/composerStatus.ts")};
+             export { ComposerStatus } from ${path("components/fork/ComposerStatus.tsx")};
+             export { ChildApprovals } from ${path("components/RunControls.tsx")};
+             export { t3 } from ${path("lib/t3.ts")};`,
 );
 const { h, mod } = env;
 // The default of the details panel is read before any test touches the store.
@@ -308,4 +316,174 @@ test("a run in progress shows the live Working… in the title", async () => {
   assert.ok(status.querySelector(".shimmer"), "with the live shimmer");
   await env.render(headerFor("prod", false, "Offline"));
   assert.equal(text(".chat-status"), "Offline");
+});
+
+// ---- slice 2: the composer's status line and the approval card ----
+
+test("the composer's line says what the bot is doing about this conversation", () => {
+  const { composerStatus } = mod.composer;
+  const base = { botName: "Atlas", asking: null, working: false, queued: 0 } as const;
+  assert.equal(composerStatus(base), null, "quiet: no line");
+  assert.equal(composerStatus({ ...base, asking: "approval" })?.text, "Atlas is waiting for your approval above");
+  assert.equal(composerStatus({ ...base, asking: "question" })?.text, "Atlas is waiting for your answer above");
+  assert.equal(composerStatus({ ...base, working: true })?.text, "Atlas is working");
+  assert.equal(
+    composerStatus({ ...base, working: true, queued: 1 })?.text,
+    "Atlas is working · 1 message waiting in line",
+  );
+  assert.equal(
+    composerStatus({ ...base, working: true, queued: 3 })?.text,
+    "Atlas is working · 3 messages waiting in line",
+  );
+});
+
+const dispatched: { type: string; [key: string]: unknown }[] = [];
+function stubT3() {
+  dispatched.length = 0;
+  const t3 = mod.t3 as { call: unknown; dispatch: unknown; stream: unknown };
+  t3.call = async () => ({ sequence: 1 });
+  t3.dispatch = async (command: { type: string }) => {
+    dispatched.push(command);
+    return { sequence: 1 };
+  };
+  t3.stream = () => ({ cancel() {}, done: new Promise(() => {}) });
+}
+const withComposer = (node: unknown) => h("div", { className: "chat-composer" }, h("textarea", null), node);
+
+test("the line shows while the bot waits or works, with Stop; it is gone when the bot is idle", async () => {
+  stubT3();
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(withComposer(h(mod.ComposerStatus, { bot, threadId: "prod", working: false })));
+  assert.ok(!document.querySelector(".kin-composer-status"), "nothing to say");
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: {
+        main: thread("main", "Atlas", { tags: [] }),
+        prod: thread("prod", "Production server", { pendingRuntimeRequest: approval }),
+      },
+    });
+  });
+  assert.equal(text(".kin-composer-status .kin-swap"), "Atlas is waiting for your approval above");
+  assert.equal(document.querySelector(".kin-composer-status")!.getAttribute("data-tone"), "waiting");
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) },
+    });
+  });
+  assert.equal(text(".kin-composer-status .kin-swap"), "Atlas is working");
+  assert.equal(document.querySelector(".kin-composer-status")!.getAttribute("data-tone"), "working");
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") },
+    });
+  });
+  const leaving = document.querySelector(".kin-composer-status");
+  assert.ok(!leaving || leaving.hasAttribute("data-leaving"), "it leaves with an animation, or already left");
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.ok(!document.querySelector(".kin-composer-status"));
+});
+
+test("Stop, and Esc from the composer, stop the run and what it delegated", async () => {
+  stubT3();
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+  await env.mount(withComposer(h(mod.ComposerStatus, { bot, threadId: "prod", working: true })));
+  const stop = env.buttonNamed(/Stop/);
+  assert.ok(stop, "Stop is in the line");
+  assert.ok(stop.textContent!.includes("Esc"), "with its key");
+  await env.click(stop);
+  assert.deepEqual(
+    dispatched.map((command) => [command.type, command.stopDelegatedTasks]),
+    [["thread.stop", true]],
+  );
+  // Esc, with the focus in the composer. A fresh mount: the first stop is still being confirmed.
+  await env.unmount();
+  stubT3();
+  await env.mount(withComposer(h(mod.ComposerStatus, { bot, threadId: "prod", working: true })));
+  const field = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
+  field.focus();
+  await env.act(async () => {
+    field.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(dispatched.length, 1, "Esc stopped it");
+  await env.act(async () => {
+    document.body.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(dispatched.length, 1, "Esc outside the composer does nothing");
+});
+
+const approvalThread = (id: string) =>
+  thread(id, "Run it", {
+    status: "running",
+    tags: [],
+    pendingRuntimeRequest: { id: `${id}-request`, kind: "command", blocking: true },
+    lineage: { parentThreadId: "main", relationshipToParent: "subagent", rootThreadId: "main" },
+  });
+const approvalData = (id: string) => ({
+  loaded: true,
+  runs: {},
+  subagents: {},
+  items: {
+    [`${id}-item`]: {
+      id: `${id}-item`,
+      threadId: id,
+      runId: "run",
+      ordinal: 1,
+      status: "waiting",
+      title: "Revert the commit",
+      reason: "Reverts only the pool line.",
+      prompt: "git revert a3f9c21 --no-edit && deploy --hot prod",
+      type: "approval_request",
+      requestKind: "command",
+      requestId: `${id}-request`,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: ago(1),
+      parentItemId: null,
+    },
+  },
+  requests: {
+    [`${id}-request`]: {
+      id: `${id}-request`,
+      kind: "command",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: "s" },
+    },
+  },
+});
+
+test("an approval waits in amber, names the bot and the command, and its buttons send the existing decisions", async () => {
+  stubT3();
+  seed({ main: thread("main", "Atlas", { tags: [] }), a: approvalThread("a") });
+  mod.useApp.setState({ threadData: { a: approvalData("a") } });
+  await env.mount(h(mod.ChildApprovals, { bot, threadId: "main" }));
+  const card = document.querySelector(".kin-approval");
+  assert.ok(card, "the card");
+  assert.equal(card.getAttribute("data-state"), "pending");
+  assert.ok(card.textContent!.includes("Atlas wants to run a command"));
+  assert.ok(card.textContent!.includes("Reverts only the pool line."));
+  assert.ok(card.querySelector(".kin-approval-command")!.textContent!.includes("$ git revert a3f9c21"));
+  const approve = env.buttonNamed("Approve and run", card);
+  assert.ok(approve, "the main button reads Approve and run");
+  assert.ok(approve.className.includes("bg-warn"), "amber");
+  assert.ok(approve.className.includes("max-sm:h-12"), "48 px on a phone");
+  assert.ok(env.buttonNamed("Deny", card)!.className.includes("max-sm:h-12"), "so is the other");
+  await env.click(approve);
+  assert.deepEqual(
+    dispatched.map((command) => [command.type, command.decision, command.threadId]),
+    [["runtime-request.respond", "accept", "a"]],
+  );
+});
+
+test("declining sends the decline decision", async () => {
+  stubT3();
+  seed({ main: thread("main", "Atlas", { tags: [] }), a: approvalThread("a") });
+  mod.useApp.setState({ threadData: { a: approvalData("a") } });
+  await env.mount(h(mod.ChildApprovals, { bot, threadId: "main" }));
+  await env.click(env.buttonNamed("Deny"));
+  assert.deepEqual(
+    dispatched.map((command) => command.decision),
+    ["decline"],
+  );
 });

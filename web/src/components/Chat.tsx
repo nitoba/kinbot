@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCirc
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
+import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent } from "./BotMention";
 import { BotExchange } from "./BotExchange";
@@ -838,6 +839,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
               extra={<ConversationOptions chats={chatSuggestions} offset={suggestions.length} activeIndex={mention.index} id={mentionListId} onPick={pickChat} onHover={(index) => setMention((current) => current ? { ...current, index } : null)} />}
             />
           )}
+          {threadId && !embedded && !archived && <ComposerStatus bot={bot} threadId={threadId} working={working} />}{/* fork */}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
           {sending && <p role="status" className="px-3 text-[12px] text-muted">Sending…</p>}
           {failed.map((message) => (
@@ -962,7 +964,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
             {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${voiceLang(settings)})`}>
               {transcribing ? <Spinner /> : <Mic size={16} />}
             </IconButton>}
-            {threadId && <ComposerRunAction threadId={threadId} working={working} hasDraft={!!text.trim() || atts.length > 0} inVoiceChat={inVoiceChat || embedded} onVoiceChat={onVoiceChat} />}
+            {threadId && <ComposerRunAction threadId={threadId} working={working} hasDraft={!!text.trim() || atts.length > 0} inVoiceChat={inVoiceChat || embedded} onVoiceChat={onVoiceChat} stopInStatus={!embedded && !archived} />}
             {(text.trim() || atts.length > 0) && <IconButton onClick={submit} disabled={offline || sending || specialSend.disabled || atts.some((item) => item.state === "uploading")} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title={offline ? "You're offline. Reconnect to send." : "Send"}>
               <ArrowUp size={17} />
             </IconButton>}
@@ -974,12 +976,12 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
 }
 
 /** A receipt clears the draft, but only work state decides whether Stop disappears. */
-function ComposerRunAction({ threadId, working, hasDraft, inVoiceChat, onVoiceChat }: { threadId: string; working: boolean; hasDraft: boolean; inVoiceChat: boolean; onVoiceChat: () => void }) {
+function ComposerRunAction({ threadId, working, hasDraft, inVoiceChat, onVoiceChat, stopInStatus }: { threadId: string; working: boolean; hasDraft: boolean; inVoiceChat: boolean; onVoiceChat: () => void; stopInStatus: boolean }) {
   const state = useRuntimeWork(threadId);
   const shell = useApp(s => s.threads[threadId]);
   const status = shell?.activityRunStatus ?? shell?.status;
   const running = working || !!shell?.activeRunId || !!activeWork(state) || state.background || !!shell?.pendingRuntimeRequest || ["preparing", "starting", "running", "waiting"].includes(status ?? "");
-  if (running) return <StopAllButton threadId={threadId} />;
+  if (running) return stopInStatus ? null : <StopAllButton threadId={threadId} />; // fork: Stop lives in the composer's status line
   if (hasDraft || inVoiceChat) return null;
   return <IconButton onClick={onVoiceChat} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Start voice chat"><AudioLines size={17} /></IconButton>;
 }

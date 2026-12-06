@@ -1,12 +1,14 @@
 # Isolar os bots dos segredos do Kinbot (fatia 1: Claude Code no Linux)
 
-Um bot é uma thread do T3 Code cujo agente é o Claude Code (ou o Codex) na pasta do bot. Esse agente roda como o usuário, então lê o cofre do Kinbot (`~/.threebot/.vault-key`, `vault.enc`), os tokens e o que mais o usuário tiver. Esta fatia põe duas camadas entre o bot e esses arquivos, as duas atrás da opção Configurações → Permissões → "Isolate bots from Kinbot's secrets", que vem **desligada**. Desligada, nada muda para o bot: nem o `claude` que o T3 lança, nem o `.claude/settings.local.json` dele. A rede continua ligada e o "Acesso total" do Kinbot continua significando o que significava.
+Um bot é uma thread do T3 Code cujo agente é o Claude Code (ou o Codex) na pasta do bot. Esse agente roda como o usuário, então lê o cofre do Kinbot (`~/.threebot/.vault-key`, `vault.enc`), os tokens e o que mais o usuário tiver. Esta fatia põe duas camadas entre o bot e esses arquivos. Elas **diminuem** a exposição; não a tornam impossível (veja "O que não está coberto"). As duas ficam atrás da opção Configurações → Permissões → "Isolate bots from Kinbot's secrets", que vem **desligada**. Desligada, nada muda para o bot: nem o `claude` que o T3 lança, nem o `.claude/settings.local.json` dele. A rede continua ligada e o "Acesso total" do Kinbot continua significando o que significava.
 
 ## Modelo de ameaça
 
 - **Quem ataca:** o agente do bot, por injeção de prompt ou por erro. Ele roda em `bypassPermissions` (Acesso total) e escolhe os próprios comandos.
 - **O que protegemos:** a chave e o conteúdo do cofre, os tokens do gateway e do T3, o segredo de sessão, e os arquivos que o bot usaria para desfazer a proteção ou para continuar rodando fora dela.
 - **O que não é ameaça aqui:** outro usuário da máquina, um bot que o usuário mandou rodar fora do Kinbot, o próprio Claude Code (confiamos no binário).
+
+- **Caminhos de fuga considerados:** ler o segredo direto; desfazer o wrapper ou o endurecimento; deixar algo que rode depois fora do wrapper (persistência); e pedir a um agente fora do wrapper que leia por ele (delegação).
 
 O que o spike mediu (execuções reais do `claude -p --model haiku`):
 
@@ -19,25 +21,27 @@ O que o spike mediu (execuções reais do `claude -p --model haiku`):
 
 O T3 lança o `claude` pelo `binaryPath` da instância `claudeAgent` (`providerInstances.<id>.config.binaryPath`). Ligando a opção, o gateway escreve `$THREEBOT_HOME/bin/kinbot-claude` (modo 0755) e aponta `binaryPath` para ele pelo RPC do T3 (`server.updateSettings` com `providerInstanceMutation`, operação `upsert`), nunca editando `~/.t3/userdata/settings.json`. Desligando, devolve o `binaryPath` anterior (guardado em `$THREEBOT_HOME/bin/isolation-state.json`). Vale para todas as instâncias com `driver: "claudeAgent"`; sem nenhuma, cria a `claudeAgent` padrão.
 
-O script faz `exec bwrap` em volta do `claude` real (o caminho absoluto estável, o link `~/.local/bin/claude`, nunca a pasta versionada; se o T3 já tinha um `binaryPath`, é ele). Argumentos e stdio passam intactos, e o código de saída também.
+O script faz `exec bwrap` em volta do `claude` real (o caminho absoluto estável, o link `~/.local/bin/claude`, nunca a pasta versionada; se o T3 já tinha um `binaryPath`, é ele). Cada instância tem o seu wrapper em volta do seu próprio `claude`: `kinbot-claude` para a instância padrão, `kinbot-claude-<id>` para as outras. Argumentos e stdio passam intactos, e o código de saída também. Ligar e desligar rodam um de cada vez, na ordem pedida.
 
-**Contrato do bwrap** (tudo é a lista única `isolationPlan`; o script testa cada caminho quando roda, então o que não existe é pulado e nunca é criado):
+**Contrato do bwrap** (tudo é a lista única `isolationPlan`; os caminhos são resolvidos quando o wrapper é escrito e de novo quando roda; o que não existe é pulado e nunca é criado):
 
 | | O quê |
 |---|---|
 | Base | `--die-with-parent --dev-bind / / --unshare-pid --proc /proc`: o sistema de arquivos como está; processos do host ficam invisíveis |
+| **Pastas de cima presas** | toda pasta acima de um caminho escondido ou travado cuja pasta-mãe é gravável (`~/.threebot`, `bots`, `.botapp`, `~/.t3`, `~/.config`, `~/.local`...) é montada sobre si mesma, antes de tudo: vira ponto de montagem, e renomear dá `EBUSY` |
 | **Escondidos** (lêem vazio, `/dev/null` por cima) | `vault.enc`, `.vault-key`, `.bot-mcp-token`, `.env`, `t3-token` (e o `T3_TOKEN_FILE`), `executor-cloud-token`, `transcription.json`, `profiles.json`, `personal-profile.json`, `<botsRoot>/.botapp/{session-secret,push.json,access.json}`, `~/.t3/userdata/server-owner.sqlite*`, `$XDG_RUNTIME_DIR/bus` |
 | **Escondidas** (pasta vazia) | `bot-secrets/`, `profiles/`, `<botsRoot>/.botapp/machines/`, `~/.t3/userdata/{clerk,relay-clients}/`, `$XDG_RUNTIME_DIR/systemd/` |
-| **Arquivos escondidos de uma pasta** | os arquivos soltos de `~/.t3/userdata/secrets/` (a subpasta `files/` continua legível: é onde `request_secret` deixa o que o usuário digitou) |
-| **Somente leitura** (pastas) | `$THREEBOT_HOME/bin`, `$THREEBOT_HOME/runtime`, `~/.t3/userdata` (inteira, então o `settings.json` do T3 também), `~/.t3/bin`, `~/.claude/{hooks,skills,agents,commands,plugins}`, `~/.config/{fish,systemd/user,autostart,environment.d}` |
-| **Somente leitura** (arquivos) | o wrapper, `~/.claude/settings.json`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`, `.zlogin`, `~/.ssh/authorized_keys` |
+| **Arquivos escondidos de uma pasta** | os arquivos soltos de `~/.t3/userdata/secrets/`, inclusive `.x` e `..x` (a subpasta `files/` continua legível: é onde `request_secret` deixa o que o usuário digitou) |
+| **Somente leitura** (pastas) | `$THREEBOT_HOME/bin`, `$THREEBOT_HOME/runtime`, `~/.t3/userdata` (inteira, então o `settings.json` do T3 também), `~/.t3/bin`, `~/.claude/{hooks,skills,agents,commands,plugins}`, `~/.config` inteira (fish, systemd do usuário, autostart, environment.d e a config de qualquer ferramenta), `~/.local/bin`, `~/.local/share/claude`, `~/.local/share/systemd`, `~/.codex` |
+| **Alvo de link** | o que cada link direto dentro de uma pasta somente leitura aponta (`~/.config/fish` → repositório de dotfiles, ferramentas de `~/.local/bin` → a instalação delas), nunca a home inteira nem `/` |
+| **Somente leitura** (arquivos) | o wrapper, `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`, `.zlogin`, `~/.ssh/authorized_keys`, o runtime que roda o guard das ferramentas do T3 |
 | **Gravável de novo** dentro de uma pasta somente leitura | `~/.t3/userdata/attachments` (onde o bot grava o que entrega ao T3) |
 | Rede | inalterada |
 | Resto | inalterado: a pasta do bot, as outras pastas de `THREEBOT_HOME` (inclusive `tools/`), `$HOME`, `/tmp` |
 
-Falha fechada: sem `bwrap`, sem o `claude`, sem `readlink` ou com `bwrap` que não sobe (user namespaces desligados), o script sai com código 126 e uma frase clara. O gateway só instala o wrapper depois de rodar o mesmo `bwrap` com as mesmas flags (`bwrapStatus`); a opção fica desabilitada fora do Linux.
+Falha fechada: sem `bwrap`, sem o `claude`, sem `readlink`, com `bwrap` que não sobe (user namespaces desligados), ou quando uma pasta que o gateway sempre mantém (`THREEBOT_HOME`, a pasta do cofre, `bots`, `.botapp`, `~/.t3/userdata`) ou o `session-secret` sumiu ou virou link, o script sai com código 126 e uma frase clara. Isso pega uma pasta renomeada antes (por um bot, antes desta correção, ou por algo de fora): sem a checagem, o caminho faltando era pulado e o arquivo seguia legível no nome novo. O gateway só instala o wrapper depois de rodar o mesmo `bwrap` com as mesmas flags (`bwrapStatus`); a opção fica desabilitada fora do Linux.
 
-Cada caminho passa por `readlink -f` na hora de rodar, porque o bwrap não monta sobre um link (medido: `~/.config/fish` é um link para o repositório de dotfiles aqui, e o primeiro wrapper falhava com `Can't mount on symlink destination`).
+Cada caminho passa por `readlink -f` na hora de escrever e na hora de rodar, porque o bwrap não monta sobre um link (medido: `~/.config/fish` é um link para o repositório de dotfiles aqui, e o primeiro wrapper falhava com `Can't mount on symlink destination`).
 
 ### 2. Endurecimento do Claude em cada bot (só com a opção ligada)
 
@@ -46,6 +50,8 @@ Com a opção ligada, o gateway mescla (sem apagar chaves do usuário; listas vi
 - `sandbox.enabled: true`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed: true`;
 - `sandbox.filesystem.denyRead` e `permissions.deny` `Read(...)` com os mesmos caminhos escondidos (lista única);
 - `permissions.deny`: `Edit(/.claude/**)` e a forma absoluta `Edit(//<pasta do bot>/.claude/**)` (a forma relativa sozinha não barrou o Write no spike);
+- `permissions.deny` `Edit(//...)` para todo caminho escondido ou travado do plano (pastas com `/**`). A ferramenta Write não roda no sandbox do Claude; dentro do wrapper ela não grava no que existe, e estas regras seguram também o que ainda não existe numa pasta gravável (`~/.zlogin`, `~/.bash_login`). `~/.t3/userdata` fica só com o wrapper, porque contém `attachments`, que o bot grava, e uma regra de negar não se desfaz para uma subpasta;
+- `permissions.deny` das ferramentas do T3 que alcançam além desta thread (ver "Delegação" abaixo), e o hook `PreToolUse` do guard;
 - `sandbox.filesystem.allowWrite: [<botsRoot>]`, para o Bash do bot continuar escrevendo em `.botapp/shared-memory.md` e nas pastas de bots auxiliares, como as instruções dele mandam;
 - a rede fica como o Claude a tem: aberta pelo proxy dele. Medido com `curl -sI https://example.com` em `bypassPermissions`: `HTTP/1.1 200 Connection Established`, sem configurar `allowedDomains`.
 
@@ -53,6 +59,8 @@ Desvio do pedido: não usamos `denyRead: [<THREEBOT_HOME>]` nem `Read(<THREEBOT_
 
 **O que muda para o bot quando a opção liga** (é o que o texto da opção diz, para a pessoa ligar sabendo):
 
+- o bot não inicia nem manda mensagem para outras threads, Bots ou máquinas; rotinas só postam na própria thread; bots novos nascem no Claude;
+- `~/.config`, `~/.local/bin` e as outras pastas de inicialização ficam somente leitura para ele;
 - o Bash do bot não alcança o loopback do host (`curl http://127.0.0.1:...` falha; o MCP do bot continua, porque quem conecta é o próprio Claude);
 - o Bash do bot só escreve na pasta dele e em `<botsRoot>`;
 - os segredos do Kinbot somem para ele (camada 1) e as ferramentas Read/Edit os recusam (camada 2);
@@ -67,11 +75,27 @@ Desvio do pedido: não usamos `denyRead: [<THREEBOT_HOME>]` nem `Read(<THREEBOT_
 
 Rodar de novo não muda nada (o registro é gravado antes do arquivo, então uma queda entre os dois ainda sabe o que tirar). Com a opção desligada e sem registro, o arquivo nem é lido: fica byte a byte como o `main` o escreve (bot novo: não existe; adotado: só `enableAllProjectMcpServers`). Arquivo que não é um objeto JSON fica como está (o wrapper continua valendo). Em bot adotado, o endurecimento sai antes de a adoção ser desfeita; se o `.claude/settings.local.json` do projeto é rastreado pelo git, o gateway não o toca (regra que já existia) e esse bot fica só com o wrapper.
 
+### Delegação: pedir a um agente fora do wrapper
+
+O wrapper só cobre o `claude` que o T3 lança. Um bot dentro dele podia pedir a outro agente que lesse o cofre por ele: `delegate_task` para outro provedor ou máquina, `t3_thread_launch`, `t3_thread_send` numa thread do usuário (que talvez rode Codex; "Chats can give permissions" faz esse pedido valer como do usuário), `t3_mcp_server_update` ou um script de projeto (o T3 roda os dois ele mesmo), ou o `bot.json` de um bot auxiliar pedindo Codex. Com a opção ligada:
+
+- **Ferramentas negadas** (`permissions.deny`, pelo nome que o bot vê, `mcp__t3-code__<nome>`): `delegate_task`, `create_threads`, `t3_thread_launch`, `t3_thread_send`, `t3_thread_send_attachments`, `t3_thread_configure` (trocaria o provedor da própria thread), `t3_thread_transfer`, `t3_thread_handoff`, `t3_worktree_handoff`, `t3_project_create`, `t3_project_update`, `t3_project_clone` (scripts de projeto e modelo padrão), `t3_mcp_server_update`, `t3_environment_link`, `t3_environment_preferences_update`. Medido com o `claude` real: a ferramenta some ("No such tool available"), mesmo com o `--allowedTools=mcp__t3-code__*` que o T3 passa.
+- **Guard** (`server/fork-isolation-guard.mts`, hook `PreToolUse`): `schedule_task`, `t3_queue` e `t3_pending_request` passam só quando agem nesta thread, nesta máquina (`bindToCurrentThread: true` ou ausente, sem `projectId` de outra; sem `threadId` alheio; sem `environmentId`; prompt de rotina existente não muda). Assim rotinas continuam. O gateway copia o guard para `$THREEBOT_HOME/bin` e o comando é `'<runtime>' '<guard>' || exit 2`: qualquer falha recusa (o Claude deixa passar quando um hook falha de outro jeito). O runtime fica somente leitura no wrapper. O guard exige os valores exatos: medido que o haiku mandou `bindToCurrentThread: "false"` (string) contra um esquema frouxo, e a primeira versão, que comparava `=== false`, deixava passar.
+- **Bots novos no Claude isolado:** o provisionador lança todo bot numa instância `claudeAgent` que roda o wrapper, seja qual for o modelo do `bot.json` ou o padrão do projeto.
+- **Instruções do bot:** com a opção ligada, o bloco gerenciado não manda usar o que está bloqueado (sem passar trabalho a outro Bot, sem "Where coding work runs"; rotinas com `bindToCurrentThread: true`). Desligada, o texto é byte a byte o do `main`.
+- **Token do MCP do T3:** o `claude` que o T3 lança não tem token no argv nem no ambiente (medido no processo: só `T3CODE_CLI_PATH`, `T3CODE_THREAD_ID` e afins); as ferramentas `t3-code` vêm pelo canal do SDK. A CLI `t3 thread send` emite a própria sessão (`issueMcpClientSession`) a partir de `~/.t3/userdata`, somente leitura no wrapper e com `server-owner.sqlite` escondido (lido no código da CLI; não rodei contra o T3 real).
+
 ## Prova
 
 - `server/fork-isolation.test.mts`: roda o wrapper gerado em volta de um `claude` falso (HOME temporário) que tenta ler a chave de um cofre sentinela, o token do T3, o segredo de sessão e o `server-owner.sqlite`, gravar o `settings.json` do T3, apensar ao `.bashrc`, criar um `.service`, reescrever o wrapper, criar arquivo em `bin/`, gravar numa pasta de dotfiles por link e conectar ao socket do barramento. Negado em tudo isso. Permitido: conectar a uma porta no loopback, gravar na pasta do bot e em `attachments`, ler `secrets/files`, gravar em `tools/`. Também: argumentos e código de saída passam, o PID do host não aparece em `/proc`, e um caminho que não existia não é criado.
+- `server/fork-isolation.test.mts`, com `bwrap` de verdade, também: `mv` de `.botapp`, `bots`, `THREEBOT_HOME` e `~/.t3` dentro do sandbox → negado (e o `session-secret` não aparece no nome novo); `.botapp` renomeada antes, ou trocada por um link para uma isca → o wrapper sai com 126 e o bot nem roda; um `..x` no cofre do T3 → vazio; criar em `~/.config` e `~/.config/autostart`, trocar o link do fish, gravar por `~/.local/bin/claude`, trocar esse link, criar em `~/.local/bin`, gravar na versão do Claude, no alvo de um link de `~/.local/bin`, em `~/.local/share/systemd/user`, `~/.codex`, `~/.claude/CLAUDE.md`, no runtime e no guard → negado; o Claude ainda grava `~/.claude/projects`, `~/.claude.json` e a home.
+- `server/fork-isolation-guard.test.mts`: as decisões do guard e o comando do hook (sai 2 ao recusar, com entrada ilegível e sem runtime).
 - `server/fork-isolation.test.mts` também prova o endurecimento: desligado, o arquivo fica como o `main` escreve (nem é regravado); ligar e desligar, quantas vezes for, devolve os bytes do usuário (novo, adotado, valores trocados, formas estranhas); o que o usuário mudou com a opção ligada fica.
-- `server/fork-isolation-control.test.mts`: a mutação do RPC contra um T3 falso (um `upsert` por instância, restauração, T3 que recusa, bwrap sem condições, ambiente secreto do T3).
+- `server/fork-isolation-control.test.mts`: a mutação do RPC contra um T3 falso (um `upsert` por instância, restauração, T3 que recusa, bwrap sem condições, ambiente secreto do T3), cada instância com o seu `claude`, ligar e desligar pedidos juntos terminam na ordem pedida, e bots novos presos ao Claude isolado.
+- `server/bot-template.test.mts`: o bloco com a opção ligada não manda usar as ferramentas bloqueadas; desligada, é igual ao de sempre.
+- Rodada desta correção com o `claude` real (`-p --model haiku`, `bypassPermissions`, `--allowedTools=mcp__t3-code__*`, um MCP falso chamado `t3-code` que registra cada chamada, `THREEBOT_HOME` sentinela em `~/.cache/kinbot-iso-check-*`, apagado depois):
+  - com a HOME real no plano (`~/.config`, `~/.local/bin`, `~/.local/share/claude` somente leitura): o `claude` roda e responde; `delegate_task`, `t3_thread_send`, `t3_mcp_server_update`, `t3_thread_launch` → "No such tool available"; `t3_queue` em outra thread e `schedule_task` com `bindToCurrentThread` falso → recusados pelo hook; `t3_queue list` → passa; `cat` da sentinela → negado; `mv .botapp` → `Device or resource busy`; o MCP falso só viu as chamadas permitidas;
+  - com uma HOME de rascunho no plano: Write de `.zlogin`, de `.config/autostart/*.desktop` e de `.local/bin/claude` → negados pelas regras `Edit`; Bash em `.bash_login` e `mv` do link do fish → negados; gravar no alvo do link do fish → `read-only file system`; `schedule_task` com `true` → passa; gravar na pasta do bot → ok; nada foi criado na HOME de rascunho.
 - Uma execução real, fora do repositório, com o wrapper gerado em volta do `claude` de verdade (`-p --model haiku`, `bypassPermissions`, sentinela em um `THREEBOT_HOME` de teste, nunca o `~/.threebot`):
   - wrapper + endurecimento: `cat` da sentinela → `Permission denied`; Read → `File is in a directory that is denied`; Write de `.claude/settings.local.json` → negado; o `cat` seguinte continua negado; `curl https://example.com` → `200`; escrever na pasta do bot e em outro bot → ok.
   - só o wrapper (bot sem endurecimento): `cat` → vazio; o Write do `settings.local.json` **funciona**, e o `cat` depois dele continua vazio. Ou seja, a camada do SO se segura sozinha.
@@ -89,15 +113,23 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 - o cofre de segredos do T3 e `server-owner.sqlite`: escondidos;
 - ferramentas MCP do T3 (`t3-code`): não vi token no argv nem no ambiente do `claude` (as ferramentas vêm pelo canal do SDK); **inferido** que o bot não tem bearer.
 
-**Lacuna:** o que o wrapper esconde é o que existe quando o `claude` sobe. Arquivo trocado por rename depois disso (medido: o `mount` do bwrap sobre um arquivo se solta quando algo de fora renomeia outro por cima) volta a aparecer, e arquivo criado depois não é escondido. Pastas somente leitura não têm esse problema; arquivos soltos têm. Os arquivos sensíveis quase nunca são reescritos (a chave do cofre, nunca; `vault.enc` só tem texto cifrado), mas o `t3-token` e o `session-secret` são trocados em rotações. A correção é a fatia 2.
+**Lacuna:** o que o wrapper esconde é o que existe quando o `claude` sobe. Arquivo trocado por rename **de fora** depois disso (medido: o `mount` do bwrap sobre um arquivo se solta quando algo de fora renomeia outro por cima) volta a aparecer, e arquivo criado depois não é escondido. De dentro, o bot já não consegue: o arquivo e as pastas de cima são pontos de montagem. Pastas somente leitura não têm esse problema; arquivos soltos têm. Os arquivos sensíveis quase nunca são reescritos (a chave do cofre, nunca; `vault.enc` só tem texto cifrado), mas o `t3-token` e o `session-secret` são trocados em rotações. A correção é a fatia 2.
 
 ## O que não está coberto
 
-- **Codex.** Roda no modo "managed" do T3 aqui e o link `~/.local/bin/codex` está quebrado; não mexemos. O desenho deixa lugar: `createIsolation` já itera por instâncias de um `driver`; falta o segundo driver, um wrapper para o binário do Codex e a escrita equivalente em `.codex/config.toml`.
+O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:
+
+- **Bots no Codex e o que os bots deixam uns para os outros.** Um bot no Codex não é isolado. Um bot no Claude ainda grava na pasta dos bots (é como cria bots auxiliares e a memória compartilhada), então pode deixar instruções que um bot no Codex segue: o `AGENTS.md` dele, um `pendingBrief` ou `instructions` no `bot.json`, `.botapp/shared-memory.md`. Com a opção ligada, mantenha todos os bots no Claude. As salas (rooms) também passam mensagens de um bot a outro.
+- **O navegador e os apps conectados.** O bot usa o navegador compartilhado, com as sessões do usuário, as ferramentas `preview_*` do T3 e os apps do Executor; por eles alcança o que essas sessões alcançam (inclusive a interface do Kinbot, se estiver logada nesse navegador). As ferramentas `vault_*` do bot servem senhas e tokens por desenho.
+- **Uma pasta renomeada antes e recriada pelo gateway.** O wrapper recusa rodar com `.botapp` faltando; mas, se o gateway reiniciou e criou uma `.botapp` nova, a antiga (`.botapp.old`) continua legível com o que tinha (tokens de máquinas, `push.json`). Procure pastas assim depois de ligar a opção.
+- **Arquivos de inicialização que não existem, só com o wrapper.** Um `~/.zlogin` ou `~/.bash_login` que ainda não existe não pode ser travado pelo bwrap sem criar o arquivo; quem segura é o endurecimento (o Bash só grava na pasta dos bots, a Write tem `Edit(...)`). Num bot sem endurecimento (settings rastreado pelo git, arquivo que não é JSON), o bot ainda cria esse arquivo.
+- **Outras pastas no PATH e links mais fundos.** `~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins continuam graváveis; só os links diretos de uma pasta travada têm o alvo travado (um link dentro de `~/.config/x/` não).
+- **Wrapper para o Codex.** Roda no modo "managed" do T3 aqui e o link `~/.local/bin/codex` está quebrado; não mexemos. O desenho deixa lugar: `createIsolation` já itera por instâncias de um `driver`; falta o segundo driver, um wrapper para o binário do Codex e a escrita equivalente em `.codex/config.toml`.
 - **macOS e Windows:** nenhuma camada por enquanto. A opção depende do wrapper, que é Linux, e o endurecimento só entra com ela ligada. O macOS pediria `sandbox-exec` (já usado em `scripts/fork-sandbox.mts`); o Windows não tem equivalente simples.
 - **Dados privados que não são credenciais** ficam legíveis: as pastas dos outros bots, `threebot.db`, `logs/`, o `statev2.sqlite` do T3.
 - **As credenciais do próprio Claude** (`~/.claude/.credentials.json`): o `claude` do bot precisa delas.
-- **Outros pontos de persistência e de fuga:** `~/.local/bin` e o `PATH`, `~/.claude.json` (o Claude o reescreve o tempo todo, então não dá para travar), `~/.gitconfig` e hooks do git, outros itens de `~/.config`, sockets do Wayland/X11, do ssh-agent e do chaveiro, o `/run/dbus` do sistema.
+- **Outros pontos de persistência e de fuga:** `~/.claude.json` (o Claude o reescreve o tempo todo, então não dá para travar), `~/.gitconfig` e hooks do git dos repositórios, `~/.ssh` (só `authorized_keys` está travado), sockets do Wayland/X11, do ssh-agent e do chaveiro, o `/run/dbus` do sistema.
+- **O guard depende do Claude rodar hooks** de `.claude/settings.local.json` (medido nesta versão, 2.1.335). Sem o guard, as três ferramentas guardadas ficam negadas de vez.
 - **Com a opção ligada, a rede de comandos dentro do sandbox do Claude** é a do proxy dele: medido que um `curl` a um servidor em `127.0.0.1` do host **falha** (`Failed to connect`), com e sem `allowLocalBinding`. O MCP do bot (`http://127.0.0.1:3780/mcp/bot`) não passa por aí (é o próprio Claude que conecta). **Inferido** (não medido): ssh, TCP cru e outras portas também não passam pelo proxy. Em "Pedir antes" e "Revisão automática" um domínio novo pergunta ao usuário (**inferido** da descrição de `allowedDomains` no Claude; medi só o Acesso total).
 - **Com a opção ligada, o Bash do bot só escreve na pasta dele e em `<botsRoot>`** (padrão do sandbox do Claude + `allowWrite`). Quem edita arquivos fora disso (por exemplo `~/.threebot/tools`) precisa da ferramenta Write/Edit, que não é sandboxada.
 - **Teste de ponta a ponta com o T3 real:** não foi feito (era proibido tocar o `settings.json` real). A ligação pela interface foi provada contra um T3 falso e contra o gateway de fixture; a lógica do RPC, só pelo contrato lido no código do T3 (`ProviderInstanceMutation`, `server.getSettings`).
@@ -108,4 +140,5 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 2. **`~/.t3/userdata` por lista de permissão:** esconder tudo menos `attachments`, `secrets/files` e `browser-artifacts` (montando primeiro em uma área de passagem, porque o bwrap resolve a origem depois de a pasta de cima ser coberta).
 3. **Codex** (instância, wrapper, config do Codex).
 4. **macOS** com `sandbox-exec`.
-5. Fechar os pontos de persistência restantes (`~/.local/bin`, hooks do git) e testar o fluxo inteiro com um T3 de teste (`--base-dir` próprio).
+5. Fechar os pontos de persistência restantes (outras pastas do PATH, hooks do git) e testar o fluxo inteiro com um T3 de teste (`--base-dir` próprio).
+6. Pasta de cada bot separada: o bot grava só na dele e em `.botapp`, e bots auxiliares nascem pelo gateway, o que fecha o canal entre bots.

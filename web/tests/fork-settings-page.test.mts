@@ -626,7 +626,7 @@ test("a switch and a select save on change and show their own state", async () =
 });
 
 test("the isolation switch turns the sandbox on through the gateway and says when the gateway can't", async () => {
-  let state: Record<string, unknown> = { supported: true, enabled: false, active: false, wrapper: null, error: null };
+  let state: Record<string, unknown> = { supported: true, enabled: false, active: false, wrappers: [], error: null };
   const isolation = async (req: Req) => {
     if (req.url !== "/api/isolation") return defaultHandler(req);
     if (req.method === "PUT") {
@@ -647,6 +647,10 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
     row("permissions.isolation").parentElement!.textContent!,
     /can't reach servers on this computer \(localhost\) and can only write inside the bots folder/,
   );
+  // And what it doesn't do: it lowers the risk, it doesn't make reaching the secrets impossible.
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /It lowers the risk, it doesn't remove it/);
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /bots on Codex aren't isolated/);
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /bots can't start or message other threads/);
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
   assert.equal(status("permissions.isolation"), "✓ Saved");

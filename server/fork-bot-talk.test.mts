@@ -1,0 +1,114 @@
+// fork: the Bot map's timed messages: what the gateway saves about when each Bot-to-Bot message arrived.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { botMessages } from "./fork-bot-talk.mts";
+import { createBotMap, readBotMapThread } from "./bot-map.mts";
+
+const alpha = { slug: "alpha", projectId: "project-a", mainThreadId: "main-a" };
+const beta = { slug: "beta", projectId: "project-b", mainThreadId: "main-b" };
+
+test("botMessages lists who sent what to whom, with the time, and leaves out what it can't prove", () => {
+  const senders = {
+    "side-a": { id: "side-a", projectId: "project-a" },
+    stranger: { id: "stranger", projectId: "project-x" },
+  };
+  const receivers = {
+    "main-a": {
+      messages: { m1: "main-b", m2: "main-a", m3: "stranger", m4: "main-b", m5: "main-b" },
+      times: {
+        m1: "2026-12-05T10:00:00Z",
+        m2: "2026-12-05T10:01:00Z",
+        m3: "2026-12-05T10:02:00Z",
+        m4: "not a time",
+        m5: "2026-11-01T00:00:00Z",
+      },
+    },
+    "main-b": { messages: { m6: "side-a", m7: "main-a" }, times: { m6: "2026-12-05T09:00:00Z" } },
+  };
+  const since = Date.parse("2026-12-01T00:00:00Z");
+  assert.deepEqual(botMessages([alpha, beta], senders, receivers, since), [
+    { id: "m6", from: "alpha", to: "beta", at: "2026-12-05T09:00:00.000Z", threadId: "side-a" },
+    { id: "m1", from: "beta", to: "alpha", at: "2026-12-05T10:00:00.000Z", threadId: "main-b" },
+  ]);
+});
+
+test("botMessages skips a receiver saved without times", () => {
+  assert.deepEqual(botMessages([alpha, beta], {}, { "main-a": { messages: { m1: "main-b" } } }), []);
+});
+
+test("an incremental thread read keeps the time of each message it saw", async () => {
+  const message = {
+    id: "item",
+    messageId: "message",
+    type: "user_message",
+    senderThreadId: "sender",
+    startedAt: "2026-12-05T08:00:00Z",
+    updatedAt: "2026-12-05T08:05:00Z",
+  };
+  const frames = [
+    {
+      kind: "snapshot",
+      snapshotSequence: 3,
+      projection: { turnItems: [message, { ...message, messageId: "second", startedAt: undefined }] },
+    },
+  ];
+  const result = await readBotMapThread(
+    {
+      stream(_tag, _payload, onItem) {
+        queueMicrotask(() => frames.forEach(onItem));
+        return { done: new Promise(() => {}), cancel: () => {} };
+      },
+    },
+    "receiver",
+  );
+  assert.deepEqual(result.times, { message: "2026-12-05T08:00:00Z", second: "2026-12-05T08:05:00Z" });
+});
+
+test("Bot map saves the times, serves them from talk(), and reads a state saved before times once in full", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "kinbot-talk-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "bot-map.json");
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  // A state from before times existed: it has the counts but not the clock.
+  await writeFile(
+    file,
+    JSON.stringify({ receivers: { "main-a": { sequence: 4, messages: { old: "main-b" } } }, senders: {} }) + "\n",
+  );
+  const reads: (number | undefined)[] = [];
+  const map = createBotMap({
+    file,
+    bots: async () => [alpha, beta],
+    threads: async () => [],
+    readThread: async (threadId, afterSequence) => {
+      if (threadId === "main-b")
+        return { sequence: 1, full: true, messages: {} as Record<string, string>, times: {} as Record<string, string> };
+      reads.push(afterSequence);
+      return {
+        sequence: 6,
+        full: true,
+        messages: { old: "main-b", fresh: "main-b" },
+        times: { old: "2026-12-05T12:00:00Z", fresh: "2026-12-06T11:00:00Z" },
+      };
+    },
+  });
+  // Before the first pass the old state has no times: nothing is listed and the Bot is still being counted.
+  assert.deepEqual(await map.talk(now), { messages: [], unread: ["alpha", "beta"] });
+  await map.refresh();
+  assert.deepEqual(reads, [undefined], "the old state is read from the start, not from its cursor");
+  assert.deepEqual(await map.talk(now), {
+    messages: [
+      { id: "old", from: "beta", to: "alpha", at: "2026-12-05T12:00:00.000Z", threadId: "main-b" },
+      { id: "fresh", from: "beta", to: "alpha", at: "2026-12-06T11:00:00.000Z", threadId: "main-b" },
+    ],
+    unread: [],
+  });
+  assert.equal(JSON.parse(await readFile(file, "utf8")).version, 2);
+  // The next pass goes back to the cursor.
+  await map.refresh();
+  assert.deepEqual(reads, [undefined, 6]);
+  // A message older than 31 days is not served.
+  assert.deepEqual((await map.talk(now + 40 * 24 * 60 * 60 * 1000)).messages, []);
+});

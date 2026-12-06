@@ -3,15 +3,19 @@ import path from "node:path";
 import { botThreadOwner, type BotThread } from "./auto-update.mts";
 import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
+import { botMessages, TALK_WINDOW_MS } from "./fork-bot-talk.mts"; // fork: when each message arrived, for the Bot map's ranges
 
 type MapBot = Pick<Bot, "slug" | "projectId" | "mainThreadId"> & { hidden?: boolean; adopted?: boolean };
 type MapThread = Pick<BotThread, "id" | "projectId" | "lineage">;
-type MapItem = { id?: string; messageId?: string; type?: string; senderThreadId?: unknown };
+type MapItem = { id?: string; messageId?: string; type?: string; senderThreadId?: unknown; startedAt?: unknown; updatedAt?: unknown };
 type ItemRow = (MapItem & { item?: MapItem | null }) | null;
 type Messages = Record<string, string>;
-type Receiver = { sequence: number; messages: Messages };
+/** fork: `times` is when each message arrived (message id to ISO time); older state files have none. */
+type Receiver = { sequence: number; messages: Messages; times?: Messages };
 type ThreadRead = Receiver & { full: boolean };
-type State = { receivers: Record<string, Receiver>; senders: Record<string, MapThread> };
+type State = { receivers: Record<string, Receiver>; senders: Record<string, MapThread>; version?: number };
+/** fork: 2 added `times`. A state saved before it re-reads each thread in full once, so old messages get their time. */
+const STATE_VERSION = 2;
 type Edge = { from: string; to: string; count: number };
 
 const REFRESH_MS = 60_000;
@@ -29,7 +33,8 @@ function isState(value: unknown): value is State {
   return isRecord(value) && isRecord(value.receivers) && isRecord(value.senders)
     && Object.values(value.receivers).every((receiver) => isRecord(receiver)
       && Number.isSafeInteger(receiver.sequence) && isRecord(receiver.messages)
-      && Object.values(receiver.messages).every((id) => typeof id === "string"))
+      && Object.values(receiver.messages).every((id) => typeof id === "string")
+      && (receiver.times === undefined || (isRecord(receiver.times) && Object.values(receiver.times).every((at) => typeof at === "string"))))
     && Object.values(value.senders).every((sender) => isRecord(sender) && typeof sender.id === "string"
       && isOptionalString(sender.projectId) && (sender.lineage == null || (isRecord(sender.lineage)
         && isOptionalString(sender.lineage.rootThreadId) && isOptionalString(sender.lineage.parentThreadId))));
@@ -53,11 +58,13 @@ export function aggregateBotEdges(bots: MapBot[], senders: State["senders"], rec
   return [...edges.values()];
 }
 
-function collectMessage(messages: Map<string, string>, row: ItemRow) {
+function collectMessage(messages: Map<string, string>, times: Map<string, string>, row: ItemRow) {
   const item = row?.item ?? row;
   const messageId = item?.messageId ?? item?.id;
   if (item?.type === "user_message" && typeof messageId === "string" && typeof item.senderThreadId === "string") {
     messages.set(messageId, item.senderThreadId);
+    const at = item.startedAt ?? item.updatedAt; // fork: the same time the exchange view shows
+    if (typeof at === "string") times.set(messageId, at);
   }
 }
 
@@ -68,6 +75,7 @@ export async function readBotMapThread(client: Pick<T3Client, "stream">, threadI
     return await new Promise<ThreadRead>((resolve, reject) => {
       let sequence = afterSequence;
       const messages = new Map<string, string>();
+      const times = new Map<string, string>();
       timer = setTimeout(() => reject(new Error("T3 thread read timed out")), READ_TIMEOUT_MS);
       stream = client.stream("orchestration.subscribeThread", {
         threadId, afterSequence, requestCompletionMarker: true, acceptBoundedSnapshot: false,
@@ -79,13 +87,14 @@ export async function readBotMapThread(client: Pick<T3Client, "stream">, threadI
             return;
           }
           messages.clear();
-          for (const row of rows) collectMessage(messages, row);
-          resolve({ sequence: frame.snapshotSequence, full: true, messages: Object.fromEntries(messages) });
+          times.clear();
+          for (const row of rows) collectMessage(messages, times, row);
+          resolve({ sequence: frame.snapshotSequence, full: true, messages: Object.fromEntries(messages), times: Object.fromEntries(times) });
         } else if (frame.kind === "event" && sequence !== undefined && Number.isSafeInteger(frame.sequence)) {
           sequence = Math.max(sequence, frame.sequence);
-          if (frame.event?.type === "turn-item.updated") collectMessage(messages, frame.event.payload);
+          if (frame.event?.type === "turn-item.updated") collectMessage(messages, times, frame.event.payload);
         } else if (frame.kind === "synchronized" && sequence !== undefined) {
-          resolve({ sequence, full: false, messages: Object.fromEntries(messages) });
+          resolve({ sequence, full: false, messages: Object.fromEntries(messages), times: Object.fromEntries(times) });
         }
       });
       void stream.done.then(() => reject(new Error("T3 ended the thread read before catch-up")), reject);
@@ -104,6 +113,8 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
   log?: (message: string, error: unknown) => void;
 }) {
   let state: Promise<State> | undefined;
+  /** fork: threads whose saved state predates `times`; each is read in full once (and never from a cursor). */
+  const unmarked = new Set<string>();
   let pending: Promise<void> | undefined;
   let refreshedAt = 0;
 
@@ -111,7 +122,10 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
     return state ??= fs.readFile(file, "utf8").then((raw) => {
       let parsed: unknown;
       try { parsed = JSON.parse(raw); } catch {}
-      if (isState(parsed)) return parsed;
+      if (isState(parsed)) {
+        if (parsed.version !== STATE_VERSION) for (const id of Object.keys(parsed.receivers)) unmarked.add(id); // fork
+        return parsed;
+      }
       log("Bot Map could not load its saved state", "Invalid JSON or state shape");
       return { receivers: {}, senders: {} };
     }, (error: NodeJS.ErrnoException) => {
@@ -125,6 +139,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     await fs.rm(tmp, { force: true });
+    next = { ...next, version: STATE_VERSION }; // fork
     await fs.writeFile(tmp, JSON.stringify(next) + "\n", { mode: 0o600, flag: "wx" });
     await fs.rename(tmp, file);
     state = Promise.resolve(next);
@@ -155,12 +170,14 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
       for (const threadId of mainThreads) {
         try {
           const previous = current.receivers[threadId];
-          const next = await readThread(threadId, previous?.sequence);
+          const next = await readThread(threadId, unmarked.has(threadId) ? undefined : previous?.sequence); // fork: unmarked
           if (!next.full && next.sequence === previous?.sequence && !Object.keys(next.messages).length) continue;
           const messages = next.full ? next.messages : { ...previous?.messages, ...next.messages };
-          const receivers = { ...current.receivers, [threadId]: { sequence: next.sequence, messages } };
+          const times = next.full ? next.times : { ...previous?.times, ...next.times }; // fork
+          const receivers = { ...current.receivers, [threadId]: { sequence: next.sequence, messages, ...(times ? { times } : {}) } };
           const updated = { receivers, senders: senderDetails(receivers) };
           await save(updated);
+          unmarked.delete(threadId); // fork
           current = updated;
         } catch (error) {
           log(`Bot Map could not refresh thread ${threadId}`, error);
@@ -174,15 +191,27 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
     });
   }
 
+  async function snapshot() {
+    const [visible, current] = await Promise.all([visibleBots(), load()]);
+    if (Date.now() - refreshedAt >= REFRESH_MS) void refresh(visible);
+    // fork: a Bot is still being counted until its thread has been read, and again when it only has the old, untimed state.
+    const unread = visible.filter((bot) => bot.mainThreadId && (!current.receivers[bot.mainThreadId] || unmarked.has(bot.mainThreadId)));
+    return { visible, current, unread: unread.map((bot) => bot.slug) };
+  }
+
   return {
     refresh: () => refresh(),
     async read() {
-      const [visible, current] = await Promise.all([visibleBots(), load()]);
-      if (Date.now() - refreshedAt >= REFRESH_MS) void refresh(visible);
+      const { visible, current } = await snapshot();
       return {
         edges: aggregateBotEdges(visible, current.senders, current.receivers),
         unread: visible.filter((bot) => bot.mainThreadId && !current.receivers[bot.mainThreadId]).map((bot) => bot.slug),
       };
+    },
+    /** fork: every Bot-to-Bot message of the last 31 days with the time it arrived, for the Bot map's 24 h, 7 and 30 day ranges. */
+    async talk(now = Date.now()) {
+      const { visible, current, unread } = await snapshot();
+      return { messages: botMessages(visible, current.senders, current.receivers, now - TALK_WINDOW_MS), unread };
     },
   };
 }

@@ -239,13 +239,17 @@ test('with isolation on, the API on this computer needs a signed-in session, and
     assert.equal(removal.status, 409);
     assert.equal(JSON.parse(removal.body).code, 'isolation-on');
     assert.equal(JSON.parse((await call('/api/access', { cookie })).body).password.set, true);
-    // fork: a program on this computer spends the loopback's five tries; the known device still signs in, and a new
-    // password leaves it known.
+    // fork: a program on this computer spends the loopback's five tries; the known device still signs in. A new password
+    // retires every device cookie minted with the old one and hands the browser that changed it a fresh one.
     for (let i = 0; i < 5; i++) assert.equal((await call('/api/login', { method: 'POST', body: { password: 'wrong' } })).status, 401);
     assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' } })).status, 429);
-    assert.equal((await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-2' }, cookie })).status, 200);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-1' }, cookie: device })).status, 200);
+    const change = await call('/api/access/password', { method: 'PUT', body: { password: 'fixture-password-2' }, cookie });
+    assert.equal(change.status, 200, change.body);
+    assert.ok(change.device, 'changing the password hands out a new device cookie');
     assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' } })).status, 429);
-    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: device })).status, 200);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: device })).status, 429);
+    assert.equal((await call('/api/login', { method: 'POST', body: { password: 'fixture-password-2' }, cookie: change.device })).status, 200);
   } finally { await fixture.close(); }
 });
 

@@ -12,6 +12,7 @@ import { importDefinition, isLegacyDefinition, isObjectShape, OBJECT_AVATARS, ob
 import type { Drawing, DrawingOption } from "../lib/avatarDrawing";
 import "./avatar-editor.css";
 import { Skeleton } from "./fork/Shimmer"; // fork: shimmer instead of spinners
+import { DrawView } from "./fork/AvatarDraw"; // fork: the Draw view (delivery 8)
 
 export type AvatarDraft = { shape: string; color: string; material?: AvatarMaterialName; avatarImage?: string | null; avatarDefinition?: unknown };
 export const resetAvatar = (): AvatarDraft => ({ ...DEFAULT_AVATAR, material: "flat", avatarImage: null, avatarDefinition: null });
@@ -28,6 +29,8 @@ export type DrawControls = {
   /** The model that draws, by name, and a way to change it in Settings. */
   model?: string | null;
   changeModel?: () => void;
+  /** fork: the bot's name, for "Draw a face for <bot>". */
+  botName?: string;
 };
 
 type PickerProps = {
@@ -41,11 +44,13 @@ type PickerProps = {
   labels?: boolean;
   /** The drawn option being looked at before Use, or null when the choice is the shape itself. */
   onPreview?: (definition: AvatarDefinition | null) => void;
+  /** fork: open the editor's Draw view instead of drawing in place. */
+  onOpenDraw?: () => void;
 };
 
 const busyOption = (option: DrawingOption) => option.status === "drawing" || option.status === "checking" || option.status === "fixing";
 
-export function AvatarPicker({ shape, color, onChange, disabled = false, shared = [], draw, labels = false, onPreview }: PickerProps) {
+export function AvatarPicker({ shape, color, onChange, disabled = false, shared = [], draw, labels = false, onPreview, onOpenDraw }: PickerProps) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState(0);
   // A drawn option is selected until another shape is picked: the shape it was picked over, or null.
@@ -86,9 +91,9 @@ export function AvatarPicker({ shape, color, onChange, disabled = false, shared 
         {shared.map(object => tile(object, true))}
         {draw && (drawing ? (options.length ? options : [{ status: "drawing" } as DrawingOption]).map((option, index) =>
           <OptionTile key={option.thread?.id ?? index} option={option} index={index} count={Math.max(options.length, 1)} color={color} chosen={!!previewed && index === pick} disabled={disabled} onChoose={() => { setChosen(index); setOptionOver(shape); }} />)
-          : <button type="button" disabled={disabled} className="avatar-tile avatar-object avatar-object-new" aria-label="Draw a new object" title="Draw a new object" aria-expanded={open} onClick={() => setOpen(value => !value)}><Plus size={20} aria-hidden="true" /></button>)}
+          : <button type="button" disabled={disabled} className="avatar-tile avatar-object avatar-object-new" aria-label="Draw a new object" title="Draw a new object" aria-expanded={open} onClick={() => onOpenDraw ? onOpenDraw() : setOpen(value => !value)}><Plus size={20} aria-hidden="true" /></button>)}
       </div>
-      {drawControls && (drawing || open) && <DrawPanel draw={drawControls} chosen={picked} color={color} disabled={disabled} onClose={() => setOpen(false)} />}
+      {drawControls && (drawing || open) && <DrawPanel draw={drawControls} chosen={picked} color={color} disabled={disabled} onClose={() => setOpen(false)} view={onOpenDraw} />}
     </>}
     {labels && <p className="avatar-section-title" aria-hidden="true">Colour</p>}
     <div className="avatar-colors">
@@ -121,7 +126,7 @@ function useElapsed(since: string | undefined, running: boolean) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function DrawPanel({ draw, chosen, color, disabled, onClose }: { draw: DrawControls; chosen?: DrawingOption; color: string; disabled: boolean; onClose: () => void }) {
+function DrawPanel({ draw, chosen, color, disabled, onClose, view }: { draw: DrawControls; chosen?: DrawingOption; color: string; disabled: boolean; onClose: () => void; view?: () => void }) {
   const { drawing } = draw;
   const [description, setDescription] = useState("");
   const [using, setUsing] = useState(false);
@@ -160,6 +165,7 @@ function DrawPanel({ draw, chosen, color, disabled, onClose }: { draw: DrawContr
       {busy && <span className="avatar-draw-progress" aria-hidden="true" />}
     </span>
     <span className="avatar-draw-actions">
+      {view && <Pill variant="ghost" disabled={disabled} onClick={view}>Open</Pill>}{/* fork: the card opens the Draw view */}
       {busy && !ready ? <Pill variant="ghost" disabled={disabled || !options.length} onClick={draw.discard}>Stop</Pill> : <>
         <Pill variant="ghost" disabled={disabled || using} onClick={draw.discard}>Discard</Pill>
         {drawing.description && <Pill variant="soft" disabled={disabled || using} onClick={draw.retry}>Try again</Pill>}
@@ -190,7 +196,7 @@ function AvatarImport({ color, disabled, onImport }: { color: string; disabled: 
   </details>;
 }
 
-export function AvatarEditor({ value, onChange, disabled = false, onPendingChange, shared, draw, actions }: { value: AvatarDraft; onChange: (value: AvatarDraft) => void; disabled?: boolean; onPendingChange?: (pending: boolean) => void; shared?: AvatarDefinition[]; draw?: DrawControls; /** Done and close, at the end of the header row on desktop. */ actions?: ReactNode }) {
+export function AvatarEditor({ value, onChange, disabled = false, onPendingChange, shared, draw, actions, onOpenDraw }: { onOpenDraw?: () => void; value: AvatarDraft; onChange: (value: AvatarDraft) => void; disabled?: boolean; onPendingChange?: (pending: boolean) => void; shared?: AvatarDefinition[]; draw?: DrawControls; /** Done and close, at the end of the header row on desktop. */ actions?: ReactNode }) {
   const [tab, setTab] = useState<"bot" | "upload">("bot");
   const [crop, setCrop] = useState<Crop | null>(null);
   const [error, setError] = useState("");
@@ -263,7 +269,7 @@ export function AvatarEditor({ value, onChange, disabled = false, onPendingChang
         <legend className="avatar-section-title !mt-0">Material</legend>
         {materialNames.map(material => <Pill key={material} variant={avatarMaterial(previewMaterial) === material ? "primary" : "soft"} aria-pressed={avatarMaterial(previewMaterial) === material} onClick={() => drawn ? setDrawingMaterial({ startedAt, material }) : onChange({ ...value, material })}>{MATERIALS[material]}</Pill>)}
       </fieldset>}
-      {tab === "bot" ? <AvatarPicker labels shape={value.shape} color={value.color} disabled={disabled} shared={shared} draw={drawWithMaterial} onPreview={setDrawn} onChange={(shape, color, definition) => onChange({ ...value, shape, color, avatarImage: null, avatarDefinition: definition ?? (shape === value.shape ? value.avatarDefinition : null) })} /> : <div className={clsx("avatar-upload", loading && "opacity-50")} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void load(e.dataTransfer.files[0]); }}>
+      {tab === "bot" ? <AvatarPicker labels onOpenDraw={onOpenDraw} shape={value.shape} color={value.color} disabled={disabled} shared={shared} draw={drawWithMaterial} onPreview={setDrawn} onChange={(shape, color, definition) => onChange({ ...value, shape, color, avatarImage: null, avatarDefinition: definition ?? (shape === value.shape ? value.avatarDefinition : null) })} /> : <div className={clsx("avatar-upload", loading && "opacity-50")} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void load(e.dataTransfer.files[0]); }}>
         {crop ? <>
           <div className="avatar-crop" aria-label="Drag to reposition" onPointerDown={e => { if (disabled) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, startX: crop.x, startY: crop.y }; }} onPointerMove={e => { if (!drag.current) return; const size = e.currentTarget.clientWidth; setCrop(limitCrop({ ...crop, x: drag.current.startX + (e.clientX - drag.current.x) / size, y: drag.current.startY + (e.clientY - drag.current.y) / size })); }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
             <img draggable={false} alt="" src={crop.source.src} style={{ width: `${100 * crop.source.naturalWidth / Math.min(crop.source.naturalWidth, crop.source.naturalHeight) * crop.zoom}%`, maxWidth: "none", transform: `translate(calc(-50% + ${crop.x * 240}px), calc(-50% + ${crop.y * 240}px))` }} />
@@ -291,6 +297,7 @@ export function AvatarEditorDialog({ initial, onSave, onClose, shared, draw }: {
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [drawView, setDrawView] = useState(false); // fork: the Draw view is open
   const changed = draft.shape !== initial.shape || draft.color !== initial.color || avatarMaterial(draft.material) !== avatarMaterial(initial.material) || (draft.avatarImage ?? null) !== (initial.avatarImage ?? null) || (draft.avatarDefinition ?? null) !== (initial.avatarDefinition ?? null);
   const close = () => { if (!saving) onClose(); };
   const save = async () => {
@@ -308,8 +315,12 @@ export function AvatarEditorDialog({ initial, onSave, onClose, shared, draw }: {
     draw?.discard();
   };
   const done = <Pill disabled={saving || pending} onClick={() => void save()}>Done</Pill>;
+  // fork: the Draw view takes the dialog's place (title, body) without remounting it; Back returns to the editor
+  const controls = draw && { ...draw, use };
+  const drawing = drawView && controls;
+  const leaveDraw = () => { if (!saving) setDrawView(false); };
   // Mobile keeps the sheet's own header (Back, title, Done); desktop puts Done and close on the editor's header row.
-  return <Modal title="Avatar" className="avatar-editor-sheet w-[560px]" onClose={close} onBack={close} headerActions={done}>
-    <div className="dialog-body"><AvatarEditor value={draft} onChange={setDraft} disabled={saving} onPendingChange={setPending} shared={shared} draw={draw && { ...draw, use }} actions={<>{done}<IconButton className="avatar-editor-close" onClick={close} aria-label="Close"><X size={16} /></IconButton></>} />{error && <p role="alert" className="avatar-editor-error">{error}</p>}</div>
+  return <Modal title={drawing ? (draw.botName ? `Draw a face for ${draw.botName}` : "Draw a face") : "Avatar"} className={drawing ? "kin-draw w-full sm:w-[720px]" : "avatar-editor-sheet w-[560px]"} onClose={drawing ? leaveDraw : close} onBack={drawing ? leaveDraw : close} headerActions={drawing ? undefined : done}>
+    {drawing ? <DrawView draw={controls} color={draft.color} material={draft.material} saving={saving} onBack={leaveDraw} onUsed={() => setDrawView(false)} /> : <div className="dialog-body"><AvatarEditor value={draft} onChange={setDraft} disabled={saving} onPendingChange={setPending} shared={shared} draw={controls} onOpenDraw={controls ? () => setDrawView(true) : undefined} actions={<>{done}<IconButton className="avatar-editor-close" onClick={close} aria-label="Close"><X size={16} /></IconButton></>} />{error && <p role="alert" className="avatar-editor-error">{error}</p>}</div>}
   </Modal>;
 }

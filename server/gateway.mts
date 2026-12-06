@@ -74,6 +74,7 @@ import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // fork: the Bot view type
 import { createRoomDiscussions, roomHasPending } from "./fork-room-discussions.mts"; // fork
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts"; // fork
+import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
@@ -246,6 +247,13 @@ const roomDiscussionFlow = createRoomDiscussionFlow({
   rpc: roomRpc,
   bots: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
   launch: launchDefaults,
+  log: (line) => console.log(line),
+});
+const roomMcpTools = createRoomMcpTools({
+  rooms,
+  discussions: roomDiscussions,
+  flow: roomDiscussionFlow,
+  roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -1369,7 +1377,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null),
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools), // fork: the room_discussion_* tools
 });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 // fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.

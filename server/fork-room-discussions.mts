@@ -181,6 +181,14 @@ export function childRoomName(parentName: string, title: string, taken: Readonly
   }
 }
 
+/** The one line the fork adds to a room prompt: how a bot hands long work to a discussion, and how it closes one. */
+export function discussionHint(room: Room): string {
+  if (room.parentId) {
+    return "This room is a discussion: keep the work here. When it is done, call room_discussion_resolve (if you have it) with a one-line summary.";
+  }
+  return `If the answer will take more than one message and you have room_discussion_open, call it (room "${room.name}") with a short title and your plan, then reply in this channel with one short line. Otherwise answer here.`;
+}
+
 /** What the channel list carries about each discussion, so the app needs no second request per channel. */
 export type DiscussionSummary = {
   id: string;

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
+import { discussionHint } from "./fork-room-discussions.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
 
 export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
@@ -113,7 +114,7 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
   const asked = message.text.trim()
     ? `The user's message:\n${message.text.trim()}`
     : files.length > 0 ? "The user sent these files without a message." : "";
-  return [header, intro, about, mode, body, quote, attached, asked, `It's your turn, ${nameOf(member.slug)}.`]
+  return [header, intro, about, mode, discussionHint(room), body, quote, attached, asked, `It's your turn, ${nameOf(member.slug)}.`] // fork: one line on discussions
     .filter((part) => part !== "")
     .join("\n\n");
 }

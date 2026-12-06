@@ -302,7 +302,8 @@ export function createRoomDiscussions({
   /** The text of a file that was there and unreadable: the first write keeps a copy of it before replacing it. */
   let damaged: string | null = null;
   let queue: Promise<unknown> = Promise.resolve();
-  let opening: Promise<unknown> = Promise.resolve();
+  /** Opening a discussion and removing a channel's discussions run one at a time per channel. */
+  const channelQueues = new Map<string, Promise<unknown>>();
 
   async function load(): Promise<RoomDiscussionsFile> {
     if (cache) return cache;
@@ -343,6 +344,16 @@ export function createRoomDiscussions({
   }
 
   const read = <T,>(pick: (state: RoomDiscussionsFile) => T): Promise<T> => queue.then(async () => pick(await load()));
+
+  function inChannel<T>(channelId: string, work: () => Promise<T>): Promise<T> {
+    const run = (channelQueues.get(channelId) ?? Promise.resolve()).then(work);
+    const settled = run.catch(() => {});
+    channelQueues.set(channelId, settled);
+    void settled.then(() => {
+      if (channelQueues.get(channelId) === settled) channelQueues.delete(channelId);
+    });
+    return run;
+  }
 
   const childrenOf = async (parentRoomId: string): Promise<Room[]> =>
     (await rooms.list()).filter((room) => room.parentId === parentRoomId);
@@ -416,11 +427,16 @@ export function createRoomDiscussions({
     },
 
     /**
-     * Opens a discussion: its room (named from the channel and the title), then its record. Opens are
-     * one at a time so the limit counts them all. The caller launches the member threads.
+     * Opens a discussion: its room (named from the channel and the title), then its record, then `settle`
+     * (the caller launches the member threads there). Opens and cleanups of one channel run one at a time,
+     * so the limit counts every open and a reset or a delete sees every discussion. The store creates the
+     * room only while its channel exists.
      */
-    async open(input: OpenDiscussionInput): Promise<{ room: Room; discussion: Discussion }> {
-      const run = opening.then(async () => {
+    async open(
+      input: OpenDiscussionInput,
+      settle: (room: Room) => Promise<Room> = async (room) => room,
+    ): Promise<{ room: Room; discussion: Discussion }> {
+      return inChannel(input.parentRoomId, async () => {
         const parent = await rooms.get(input.parentRoomId);
         if (!parent) throw new RoomsError("no such room", 404);
         if (parent.parentId) throw new RoomsError("a discussion cannot open another discussion", 400);
@@ -469,10 +485,8 @@ export function createRoomDiscussions({
         await mutate((draft) => {
           draft.discussions[discussion.id] = discussion;
         });
-        return { room, discussion };
+        return { room: await settle(room), discussion };
       });
-      opening = run.catch(() => {});
-      return run;
     },
 
     /** Active → resolved, by the user or a bot. Refused while a participant waits for the user. */
@@ -538,19 +552,21 @@ export function createRoomDiscussions({
         settleMs?: number;
       },
     ): Promise<number> {
-      const children = await childrenOf(parentRoomId);
-      await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
-      // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
-      const settleMs = ops.settleMs ?? 300;
-      if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
-      for (const child of children) {
-        await ops.deleteThreads((await rooms.get(child.id)) ?? child);
-        await rooms.remove(child.id).catch((err) => {
-          if ((err as { status?: number }).status !== 404) throw err;
-        });
-        await forget(child.id);
-      }
-      return children.length;
+      return inChannel(parentRoomId, async () => {
+        const children = await childrenOf(parentRoomId);
+        await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
+        // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
+        const settleMs = ops.settleMs ?? 300;
+        if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
+        for (const child of children) {
+          await ops.deleteThreads((await rooms.get(child.id)) ?? child);
+          await rooms.remove(child.id).catch((err) => {
+            if ((err as { status?: number }).status !== 404) throw err;
+          });
+          await forget(child.id);
+        }
+        return children.length;
+      });
     },
   };
 }

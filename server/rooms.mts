@@ -388,6 +388,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
           throw new RoomsError("a room with that name already exists", 409);
         }
+        if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId)) throw new RoomsError("no such room", 404); // fork: a discussion is created only while its channel exists, in the same write
         state.rooms.push(room);
         return save(state).then(() => clone(room));
       });

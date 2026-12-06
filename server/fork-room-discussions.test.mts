@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createRooms, type Room } from "./rooms.mts";
+import { createRooms, type CreateRoomInput, type Room } from "./rooms.mts";
 import {
   MAX_ACTIVE_DISCUSSIONS,
   followNotify,
@@ -370,4 +370,62 @@ test("transitions that run at once all land: none overwrites another, and one re
   );
   const final = await discussions.discussionOf(room.id);
   assert.ok(final.state.state === "resolved" && final.state.summary === "first");
+});
+
+/** A rooms store whose next discussion create waits until the test lets it through. */
+function heldCreates(rooms: ReturnType<typeof createRooms>) {
+  let hold: { entered: () => void; gate: Promise<void> } | null = null;
+  return {
+    store: {
+      ...rooms,
+      async create(input: CreateRoomInput) {
+        const held = input.parentId ? hold : null;
+        hold = null;
+        if (held) {
+          held.entered();
+          await held.gate;
+        }
+        return rooms.create(input);
+      },
+    },
+    /** Holds the next create; resolves once it is waiting, with the function that lets it go. */
+    next(): Promise<() => void> {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      return new Promise((resolve) => {
+        hold = { gate, entered: () => resolve(release) };
+      });
+    },
+  };
+}
+
+test("a reset or a delete during an open: the new discussion goes too, or the open is refused", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "room-discussions-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
+  const rooms = createRooms({ file: path.join(dir, "rooms.json") });
+  const held = heldCreates(rooms);
+  const discussions = createRoomDiscussions({ rooms: held.store, root: dir, file: path.join(dir, "d.json") });
+  const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  const cleanup = { settleMs: 0, stop: async () => {}, deleteThreads: async () => ({ failed: [] }) };
+
+  const waiting = held.next();
+  const opening = open(discussions, channel.id, "During a reset");
+  const release = await waiting;
+  const resetting = discussions.removeAll(channel.id, cleanup);
+  release();
+  await opening;
+  await resetting;
+  assert.deepEqual(
+    (await rooms.list()).map((room) => room.name),
+    ["infra"],
+    "the reset removed the discussion that opened under it",
+  );
+
+  const waitingAgain = held.next();
+  const orphan = open(discussions, channel.id, "During a delete");
+  const releaseAgain = await waitingAgain;
+  await rooms.remove(channel.id);
+  releaseAgain();
+  await assert.rejects(orphan, /no such room/);
+  assert.deepEqual(await rooms.list(), [], "no discussion points at a missing channel");
 });

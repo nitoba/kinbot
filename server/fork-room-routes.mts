@@ -177,18 +177,23 @@ export function createRoomDiscussionFlow({
           : input.members;
       const slugs = Array.isArray(wanted) && input.opener.kind === "bot" ? [input.opener.slug, ...wanted] : wanted;
       const members = discussionMembers(slugs, roster);
-      const opened = await discussions.open({
-        parentRoomId: parent.id,
-        title: input.title,
-        members,
-        opener: input.opener,
-        anchor: input.anchor,
-        plan: input.plan,
-      });
-      const room = await launchMembers(opened.room, roster);
       const text = input.text?.trim();
-      if (text) await engine.send(room.id, { text });
-      return { room, discussion: opened.discussion };
+      // Launched and started inside the open, so a reset or a delete of the channel waits for the threads.
+      return discussions.open(
+        {
+          parentRoomId: parent.id,
+          title: input.title,
+          members,
+          opener: input.opener,
+          anchor: input.anchor,
+          plan: input.plan,
+        },
+        async (room) => {
+          const launched = await launchMembers(room, roster);
+          if (text) await engine.send(launched.id, { text });
+          return launched;
+        },
+      );
     },
   };
 }

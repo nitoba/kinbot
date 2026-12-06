@@ -218,10 +218,10 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             await engine.stop(id).catch(() => {});
             // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
             await new Promise((resolve) => setTimeout(resolve, 300));
-            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: its discussions go with it
             // Read again: a member thread may have been launched while the stop settled.
             const threads = await deleteThreads((await rooms.get(id)) ?? room);
             await rooms.remove(id);
+            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: its discussions go with it, after the channel, so none can open under it meanwhile
             await discussions?.forget(id); // fork
             return send(res, 200, { ok: true, threads }), true;
           }

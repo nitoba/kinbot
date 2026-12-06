@@ -146,7 +146,9 @@ test("the sidebar animates open and closed, and the collapsed faces get a hover 
   );
   // The rail's width animation (72 ↔ 264 px) is tested in fork-motion.test.mts.
   const sidebar = read("../src/components/Sidebar.tsx");
-  assert.match(sidebar, /<BotPeek key=\{bot\.slug\} bot=\{bot\}>/);
+  // fork: the rail's faces (and their hover card) moved to fork/SidebarBots.tsx; Sidebar.tsx renders them.
+  assert.match(sidebar, /<RailBots /);
+  assert.match(read("../src/components/fork/SidebarBots.tsx"), /<BotPeek key=\{bot\.slug\} bot=\{bot\}>/);
   assert.match(sidebar, /"compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion\.className/);
   assert.match(sidebar, /"bot-sidebar flex h-full shrink-0 flex-col bg-sidebar"/);
 });

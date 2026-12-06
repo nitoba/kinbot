@@ -1,0 +1,276 @@
+/* fork: the sidebar's contents (Guide · Sidebar): the BOTS and ROOMS lists, nav counts, the footer, the rail's scroll
+ * and the hover card. Imported by fork.css after fork-conversation.css, on the same tokens (--motion-*, --ease-kin), so
+ * reduced motion (every duration 0 s) stops all of it. The rail's width animation is fork-motion.css's.
+ * Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, up to 320 ms on panels, opening slower than
+ * closing, ease-out. Rows move only by opacity and transform; a fold is the one place a height follows its content. */
+
+/* ---- A fold: a section's rows open and close as a grid row goes from 0fr to 1fr. Opens in --motion-in, closes in
+ * --motion-out; the hidden rows are `inert`, and `visibility` flips after the close so nothing is read or focused. ---- */
+.kin-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-in) var(--ease-kin);
+}
+.kin-fold[data-open="false"] {
+  grid-template-rows: 0fr;
+  transition-duration: var(--motion-out);
+}
+/* Only the height is clipped (what the fold animates): the selected row's bar at -8 px and the focus ring stay whole.
+ * `clip`, unlike `hidden`, lets the other axis stay visible. */
+.kin-fold-inner {
+  min-height: 0;
+  overflow-x: visible;
+  overflow-y: clip;
+  overflow-clip-margin: 4px;
+  opacity: 1;
+  transition: opacity var(--motion-in) ease-out;
+}
+.kin-fold[data-open="false"] > .kin-fold-inner {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-out) ease-in,
+    visibility 0s linear var(--motion-out);
+}
+
+.kin-section-chevron {
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) ease-out;
+}
+
+/* ---- A bot's row ---- */
+.kin-bot-button {
+  position: relative;
+}
+/* The selected row's bar at the sidebar's edge grows in from the middle. */
+.kin-bot-button[data-selected]::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+}
+/* Live work in the bot's own colour (the row sets the bot's tokens on the line), toned toward the text colour so a
+ * light hue still reads on the sidebar: measured on --bg-sidebar, every named colour is >= 3.7:1 in light (green 4.3,
+ * purple 5.2) and >= 7:1 in dark. Doubled so it outranks .kin-shimmer-text, declared later in fork.css. */
+.kin-bot-live,
+.kin-shimmer-text.kin-bot-live {
+  color: color-mix(in srgb, var(--bot-text) 60%, var(--fg));
+}
+/* "…" appears on hover or focus, over the bubble's place, and stays out of the way otherwise. */
+.kin-row-options {
+  opacity: 0;
+  pointer-events: none;
+}
+.kin-bot-row:hover > .kin-row-options,
+.kin-bot-row:focus-within > .kin-row-options {
+  opacity: 1;
+  pointer-events: auto;
+}
+.kin-bot-row:hover .kin-bubble,
+.kin-bot-row:focus-within .kin-bubble {
+  opacity: 0;
+}
+.kin-bubble {
+  display: inline-block;
+  min-width: 20px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-bubble[data-tone="waiting"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.kin-bubble[data-tone="unread"] {
+  background: var(--bg-press);
+  color: var(--text-subtle);
+}
+/* "+ New bot": the dashed circle brightens and turns a quarter on hover. */
+.kin-add-bot-mark {
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-add-bot:hover .kin-add-bot-mark,
+.kin-add-bot:focus-visible .kin-add-bot-mark {
+  color: var(--fg);
+  border-color: var(--text-subtle);
+  transform: rotate(90deg);
+}
+
+@keyframes kin-bar-in {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bot-button[data-selected]::before {
+    animation: kin-bar-in var(--motion-in) var(--ease-kin);
+  }
+}
+
+/* ---- Navigation: the icon leans in on hover; the selected item's icon is full-strength ---- */
+.kin-nav-row .kin-nav-icon {
+  transition:
+    color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-nav-row:hover .kin-nav-icon,
+.kin-nav-row:focus-visible .kin-nav-icon {
+  transform: scale(1.08);
+}
+.kin-nav-row:hover:not([data-current]) .kin-nav-icon {
+  color: var(--fg);
+}
+
+/* ---- Brand row: the ball; on the rail it turns into the Expand button on hover or focus ---- */
+.kin-brand-ball {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
+}
+.kin-brand-toggle .kin-brand-face,
+.kin-brand-toggle .kin-brand-expand {
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-brand-toggle .kin-brand-expand {
+  opacity: 0;
+  transform: scale(0.85);
+}
+.kin-brand-toggle:hover .kin-brand-expand,
+.kin-brand-toggle:focus-visible .kin-brand-expand {
+  opacity: 1;
+  transform: none;
+}
+.kin-brand-toggle:hover .kin-brand-face,
+.kin-brand-toggle:focus-visible .kin-brand-face {
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+/* ---- Rooms: "#", the name, the faces; the room answering shimmers; a new room arrives like a new bot ---- */
+.kin-room-button {
+  position: relative;
+}
+.kin-room-button[data-selected]::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+}
+.kin-room-hash {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-room-button:hover .kin-room-hash {
+  color: var(--fg);
+}
+.kin-member-face {
+  display: inline-block;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-room-button:hover .kin-member-face:nth-child(2) {
+  transform: translateX(2px);
+}
+.kin-room-button:hover .kin-member-face:nth-child(3) {
+  transform: translateX(4px);
+}
+
+/* ---- Footer ---- */
+.kin-gear svg {
+  transition: transform var(--motion-in) var(--ease-kin);
+}
+.kin-gear:hover svg,
+.kin-gear:focus-visible svg {
+  transform: rotate(60deg);
+}
+
+/* ---- Expanding: counts, faces and the connection dot arrive last, after the labels (fork-motion.css §6) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .kin-sidebar-expanding .kin-bubble,
+  .kin-sidebar-expanding .kin-member-faces,
+  .kin-sidebar-expanding .kin-conn-dot,
+  .kin-sidebar-expanding .kin-room-dot {
+    animation: kin-count-pop var(--motion-in) var(--ease-kin) calc(var(--motion-panel-in) * 0.6) backwards;
+  }
+}
+
+/* ---- The rail's scroll area: edge fades say there is more above or below; each shows only on its own side ---- */
+.kin-rail-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-rail-fade-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--bg-sidebar), transparent);
+}
+.kin-rail-fade-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg-sidebar), transparent);
+}
+.kin-rail-scroll[data-top="true"] > .kin-rail-fade-top,
+.kin-rail-scroll[data-bottom="true"] > .kin-rail-fade-bottom {
+  opacity: 1;
+}
+/* The scrollbar stays out of the 72 px column: the fades and the wheel say it scrolls. */
+.kin-rail-list {
+  scrollbar-width: none;
+}
+.kin-rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---- The hover card's contents: the ask arrives with a small rise, live work pulses, the chips answer the pointer ---- */
+.kin-peek-row[data-kind="working"] .kin-peek-icon {
+  color: var(--success-text);
+  background: color-mix(in srgb, var(--success-text) 14%, transparent);
+}
+.kin-peek-row[data-kind="failed"] .kin-peek-icon {
+  color: var(--danger-text);
+}
+@keyframes kin-peek-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-peek-ask {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-peek-row[data-kind="working"] .kin-peek-icon {
+    animation: kin-peek-pulse 1.6s ease-in-out infinite;
+  }
+  /* A quick answer that went: "Sent" pops in where the chips were. */
+  .kin-peek-sent {
+    animation: kin-count-pop var(--motion-in) var(--ease-kin);
+  }
+}
+.kin-peek-chip {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    opacity var(--motion-fast) ease-out;
+}

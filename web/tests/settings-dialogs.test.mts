@@ -1012,9 +1012,12 @@ test("New Bot saves chosen and new sections, and the sidebar menu toggles Bot Cr
   await act(async () => window.dispatchEvent(new Event("pointerdown")));
   await click(labeled("Options for Beta")); await click(button("More"));
   await click(button("Make Bot Creator"));
-  assert.deepEqual(Array.from(document.querySelectorAll(".pinned-bot .pinned-name"), (label) => label.textContent), ["AlphaMain Bot", "BetaBot Creator", "Gamma"]);
+  // fork: pinned bots are BOTS rows now (main bot first, then the creator, then pinned); the role is a tag on the row.
+  const rows = () => Array.from(document.querySelectorAll(".kin-bot-row"), (row) => [row.querySelector(".bot-row-name")?.textContent, row.querySelector(".kin-role-tag")?.textContent ?? null]);
+  assert.deepEqual(rows().slice(0, 3), [["Alpha", "Main Bot"], ["Beta", "Bot Creator"], ["Gamma", null]]);
   await click(labeled("Options for Beta")); await click(button("More"));
   await click(button("Remove Bot Creator"));
-  assert.equal(host.querySelectorAll(".pinned-bot").length, 2);
+  assert.deepEqual(rows().slice(0, 2), [["Alpha", "Main Bot"], ["Gamma", null]]);
+  assert.ok(rows().some(([name, role]) => name === "Beta" && role === null));
   assert.deepEqual(requests.filter(({ url }) => url === "/api/bots/beta").map(({ body }) => JSON.parse(body)), [{ creator: true }, { creator: false }]);
 });

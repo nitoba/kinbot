@@ -657,6 +657,12 @@ export function seedActivity({ threads, items, runs, model }: { threads: Fixture
   for (const slug of ['beta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'zeta']) start(thread(slug));
   start(thread('gamma'), 'starting');
   Object.assign(thread('delta'), { pendingRuntimeRequest: { id: 'fixture-activity-question', kind: 'user_input', blocking: true } });
+  // fork: Delta's question is also an item of its thread, so once the chat has been opened the sidebar's hover card can
+  // offer its options inline (Guide · Sidebar). The scenario has no answer handler: choosing one changes nothing here.
+  items.get(thread('delta').id)!.push({ id: 'thread-delta-activity-question', threadId: thread('delta').id, ordinal: 1, type: 'user_input_request', runId: null,
+    status: 'waiting', title: null, startedAt: now(), completedAt: null, updatedAt: now(), parentItemId: null, requestId: 'fixture-activity-question', nodeId: 'node-fixture-activity-question',
+    questions: [{ id: 'library', header: 'Generic library', question: 'Which generic library should the sample use?', multiSelect: false, allowCustomAnswer: true,
+      options: [{ label: 'Library one', value: 'one' }, { label: 'Library two', value: 'two' }] }] });
   Object.assign(thread('epsilon'), { status: 'failed', lastErrorClass: 'provider_error', lastError: 'Synthetic failure for the fixture.' });
   Object.assign(thread('eta'), { latestRunCompletedAt: ago(40 * 60_000), latestUserMessageAt: ago(40 * 60_000) });
   Object.assign(thread('theta'), { latestRunCompletedAt: ago(5 * 3_600_000), latestUserMessageAt: ago(5 * 3_600_000) });

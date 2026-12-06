@@ -198,8 +198,8 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
     /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count(?:,\s*\.[\w-]+)* \{\s*animation: none;/,
   );
   // The badges are keyed on their number, so a new number is a new element.
-  assert.match(read("components/fork/NeedsYouRow.tsx"), /key=\{count\}[\s\S]{0,40}"kin-count /);
-  assert.match(read("components/Sidebar.tsx"), /<span key=\{count\} className=\{clsx\("kin-count /);
+  // fork: every count of the sidebar's navigation (Needs you, All chats, Routines, Work) is one NavRow, keyed on its number.
+  assert.match(read("components/fork/NavRow.tsx"), /key=\{badge\.value\}[\s\S]{0,60}"kin-count /);
   const index = readFileSync(fileURLToPath(new URL("../src/index.css", import.meta.url)), "utf8");
   assert.match(index, /@keyframes fade-up/, "the keyframe being reused is still Threebot's");
 });

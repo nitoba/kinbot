@@ -82,7 +82,7 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
 }
 
 /** What the working chat's latest step says ("Searching the web"), read from the thread if the app holds it. */
-function useWorkingPhrase(threadId: string, on: boolean) {
+export function useWorkingPhrase(threadId: string, on: boolean) {
   // Two narrow reads: the row works the phrase out again only when this chat's own runs or items change.
   const runs = useApp((state) =>
     on && state.threadData[threadId]?.loaded ? state.threadData[threadId]!.runs : undefined,

@@ -188,10 +188,14 @@ const assertNewBot = () => {
   assert.ok(!document.querySelector(".new-bot-sheet"), "Threebot's single sheet did not");
 };
 
-test("the sidebar's + menu opens it", async () => {
+// fork: the desktop sidebar's header Create menu is gone (Guide · Sidebar): BOTS has its own + and a "New bot" row.
+test("the sidebar's BOTS + and its New bot row open it", async () => {
   await render();
-  await click(host.querySelector('button[aria-label="Create"]'));
-  await click(byText(/^New Bot/));
+  await click(host.querySelector('.kin-section-title button[aria-label="New bot"]'));
+  assertNewBot();
+  useApp.setState({ dialog: null });
+  await render();
+  await click(byText("New bot"));
   assertNewBot();
 });
 

@@ -28,3 +28,19 @@ jobs:
           bun-version: 1.4.4
       - run: bun run setup
       - run: node scripts/check.mts ${{ matrix.part }}
+  # fork: the server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3). The same Bun the other jobs
+  # install, which is also the oldest this was measured on.
+  bun:
+    name: bun test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun run setup
+      - run: node scripts/check.mts bun

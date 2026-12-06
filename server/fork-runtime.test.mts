@@ -13,7 +13,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { currentRuntime, requestedRuntime, runtimeArgs, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import {
+  currentRuntime,
+  preloadFlag,
+  requestedRuntime,
+  runtimeArgs,
+  runtimeInServiceFile,
+  stableRuntime,
+} from "./fork-runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 
 const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
@@ -63,6 +70,35 @@ test("the running runtime is told apart by process.versions.bun", () => {
 test("Bun gets --no-env-file, so it reads the same .env as Node (the CLI's own); Node gets nothing", () => {
   assert.deepEqual(runtimeArgs("node"), []);
   assert.deepEqual(runtimeArgs("bun"), ["--no-env-file"]);
+});
+
+test("a module preloaded before the entry file is --import on Node and --preload on Bun", () => {
+  assert.equal(preloadFlag("node"), "--import");
+  assert.equal(preloadFlag("bun"), "--preload");
+});
+
+test("a child started with the runtime's flags loads the preload, and --no-env-file keeps Bun out of the working directory's .env files", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-runtime-"));
+  writeFileSync(path.join(dir, "preload.mjs"), "globalThis.preloaded = 'yes';\n");
+  writeFileSync(
+    path.join(dir, "entry.mjs"),
+    "console.log(JSON.stringify([globalThis.preloaded, process.env.KINBOT_DOTENV_CANARY ?? null]));\n",
+  );
+  writeFileSync(path.join(dir, ".env.local"), "KINBOT_DOTENV_CANARY=leaked\n");
+  const name = currentRuntime();
+  const run = (...flags: string[]) =>
+    new Promise<string>((resolve, reject) =>
+      execFile(
+        process.execPath,
+        [...flags, path.join(dir, "entry.mjs")],
+        { cwd: dir, env: { PATH: process.env.PATH, HOME: dir } },
+        (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
+      ),
+    );
+  const withPreload = [preloadFlag(name), path.join(dir, "preload.mjs")];
+  // Node never reads .env files by itself; without the flag Bun does.
+  assert.equal(await run(...runtimeArgs(name), ...withPreload), '["yes",null]');
+  if (name === "bun") assert.equal(await run(...withPreload), '["yes","leaked"]');
 });
 
 test("the running runtime is written as its PATH entry, not the versioned folder", symlinks, () => {

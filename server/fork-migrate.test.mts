@@ -355,6 +355,29 @@ test("the gateway listens once gateway.pid holds this process's pid; another pid
   assert.equal(await wait(1000), false, "a pid that never shows up gives up after the time");
 });
 
+test("macOS: the helper runs as a launchd job of its own, so booting the gateway's job out can't take it down", async () => {
+  const r = recorder();
+  const s = start({ platform: "darwin", start: undefined, exec: r.exec });
+  assert.equal((await s.run()).action, "migrate");
+  const plist = path.join(s.deps.home, "runtime-migrate.plist");
+  assert.deepEqual(
+    r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
+    [
+      "launchctl bootout gui/UID/tools.threebot.gateway.migrate",
+      "launchctl print gui/UID/tools.threebot.gateway.migrate",
+      "launchctl enable gui/UID/tools.threebot.gateway.migrate",
+      `launchctl bootstrap gui/UID ${plist}`,
+    ],
+  );
+  const text = readFileSync(plist, "utf8");
+  assert.match(
+    text,
+    /<string>\/usr\/bin\/node<\/string>\s*<string>[^<]*cli\.mjs<\/string>\s*<string>service<\/string>\s*<string>migrate<\/string>/,
+  );
+  assert.match(text, /<key>KeepAlive<\/key><false\/>/);
+  assert.equal(readMigrationState(s.deps.home)?.status, "trying");
+});
+
 test("the state file is read back, and anything else in it is no state", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "kb-state-"));
   assert.equal(readMigrationState(dir), null);
@@ -443,6 +466,21 @@ test("helper: a service that can't be written for Bun goes straight back to Node
   );
 });
 
+test("helper: when Node can't be put back, it says so loudly, with launchctl's own way to load it", async () => {
+  const h = helper({ bun: false });
+  const loadIt = "launchctl bootstrap gui/501 '/Users/me/Library/LaunchAgents/tools.threebot.gateway.plist'";
+  h.deps.apply = async (spec) => {
+    if (spec.runtime === "node") throw new Error(`Nothing is loaded for tools.threebot.gateway, so it won't start until you run: ${loadIt}`);
+  };
+  assert.equal(await migrateService(h.deps), "fell-back");
+  assert.ok(
+    h.lines.some((line) => line.startsWith("ERROR: couldn't put Node.js back") && line.includes(loadIt)),
+    h.lines.join("\n"),
+  );
+  const note = readMigrationState(h.deps.home)?.note ?? "";
+  assert.ok(note.includes(loadIt), note);
+});
+
 test("helper: when Node can't be put back, or doesn't answer, it says Kinbot isn't answering and how to fix it", async () => {
   for (const h of [helper({ bun: false }, { applyFails: "node" }), helper({ bun: false, node: false })]) {
     assert.equal(await migrateService(h.deps), "fell-back");
@@ -492,9 +530,17 @@ function withFolders<T>(fn: (dir: string) => Promise<T>, { needsHome = false } =
       else process.env[key] = value;
   });
 }
+/** Records each command; `launchctl print` finds no job, as after a bootout that is done. */
 const recorder = () => {
   const calls: string[] = [];
-  return { calls, exec: async (command: string, args: string[]) => (calls.push(`${command} ${args.join(" ")}`), "") };
+  return {
+    calls,
+    exec: async (command: string, args: string[]) => {
+      calls.push(`${command} ${args.join(" ")}`);
+      if (args[0] === "print") throw new Error(`launchctl print ${args[1]} failed (113): Could not find service`);
+      return "";
+    },
+  };
 };
 
 test("Linux: the unit is written, enabled and restarted (enable --now leaves a running unit alone)", () =>
@@ -524,10 +570,11 @@ test(
       async (dir) => {
         const r = recorder();
         await applyService(specFor("bun", path.join(dir, ".threebot")), { platform: "darwin", exec: r.exec });
-        assert.equal(r.calls.length, 3);
+        assert.equal(r.calls.length, 4);
         assert.match(r.calls[0], /^launchctl bootout gui\/\d+\/tools\.threebot\.gateway$/);
-        assert.match(r.calls[1], /^launchctl enable /);
-        assert.match(r.calls[2], /^launchctl bootstrap gui\/\d+ .*tools\.threebot\.gateway\.plist$/);
+        assert.match(r.calls[1], /^launchctl print gui\/\d+\/tools\.threebot\.gateway$/, "waits until bootout is done");
+        assert.match(r.calls[2], /^launchctl enable /);
+        assert.match(r.calls[3], /^launchctl bootstrap gui\/\d+ .*tools\.threebot\.gateway\.plist$/);
         const plist = readFileSync(path.join(dir, "Library", "LaunchAgents", "tools.threebot.gateway.plist"), "utf8");
         assert.match(plist, /<string>\/home\/me\/\.bun\/bin\/bun<\/string>\s*<string>--no-env-file<\/string>/);
       },

@@ -8,6 +8,7 @@ import path from "node:path";
 import { run } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { DEFAULT_RUNTIME, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
+import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
 export const SYSTEMD_UNIT = "threebot.service";
@@ -162,10 +163,8 @@ export async function installService(spec: ServiceSpec, { platform = process.pla
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.mkdir(path.dirname(spec.log), { recursive: true });
   if (platform === "darwin") {
-    await exec("launchctl", ["bootout", `${domain()}/${spec.label}`]).catch(() => {});
     await fs.writeFile(file, launchdPlist(spec));
-    await exec("launchctl", ["enable", `${domain()}/${spec.label}`]).catch(() => {});
-    await exec("launchctl", ["bootstrap", domain(), file]);
+    await loadLaunchAgent({ domain: domain(), label: spec.label, file, exec }); // fork: bootout, wait until it's gone, bootstrap with retries
   } else if (platform === "linux") {
     await fs.writeFile(file, systemdUnit(spec));
     await exec("systemctl", ["--user", "daemon-reload"]);

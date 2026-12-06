@@ -8,7 +8,7 @@
 //    Bun) and either records why it stays or, once the gateway listens and has written gateway.pid, records `trying`
 //    and starts the helper. Not before: on Windows the helper stops the gateway by that pid.
 //  - `migrateService` is the helper (`kinbot service migrate`). It runs outside the service (systemd-run on Linux,
-//    a detached process elsewhere), so it survives the restart it causes: writes the service for Bun, waits for the
+//    a launchd job of its own on macOS, a detached process on Windows), so it survives the restart it causes: writes the service for Bun, waits for the
 //    gateway to answer on Bun, and if it never does, writes Node back. Bun itself can't do that: a gateway that
 //    crashes at start can't put anything right.
 //
@@ -20,7 +20,8 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
 import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
 import { run } from "./release.mts";
-import { installService, restartService, type ServiceSpec, serviceSupported } from "./service.mts";
+import { startLaunchdJob } from "./fork-launchd.mts";
+import { installService, LAUNCHD_LABEL, restartService, type ServiceSpec, serviceSupported } from "./service.mts";
 
 /** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
 export const MIN_BUN = [1, 4, 4] as const;
@@ -149,9 +150,13 @@ export function migrationCommand(
     execPath = process.execPath,
   }: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; execPath?: string } = {},
 ): string[] {
-  const keys = ["PATH", "HOME", "THREEBOT_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL"];
-  return detachedCommand([execPath, cli, "service", "migrate"], { env, platform, keys });
+  return detachedCommand([execPath, cli, "service", "migrate"], { env, platform, keys: HELPER_ENV });
 }
+
+/** What the helper needs from the gateway's environment. */
+const HELPER_ENV = ["PATH", "HOME", "THREEBOT_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL"];
+/** The helper's launchd job on macOS, beside the gateway's. */
+export const HELPER_LABEL = `${LAUNCHD_LABEL}.migrate`;
 
 const readTextOrNull = (file: string) => {
   try {
@@ -178,8 +183,10 @@ export type ConsiderDeps = {
   now?: () => Date;
   /** One line for gateway.log and logs/update.log. */
   log?: (line: string) => void;
-  /** Starts the helper. */
+  /** Starts the helper. Default: a launchd job of its own on macOS, a detached process elsewhere. */
   start?: (command: string[]) => void | Promise<void>;
+  /** Runs launchctl for the macOS default `start`. */
+  exec?: typeof run;
   /** Resolves true once this gateway listens (default: gateway.pid holds this process's pid); false gives up. */
   ready?: () => Promise<boolean>;
 };
@@ -232,6 +239,27 @@ const explicitRuntime = (env: NodeJS.ProcessEnv): RuntimeName | undefined => {
   return value === "node" || value === "bun" ? value : undefined;
 };
 
+/**
+ * macOS: launchd kills what is left of a job when it boots the job out. The documented rule is the job's process group
+ * (launchd.plist(5), AbandonProcessGroup), which a detached (setsid) child leaves; but that rule isn't checked here on
+ * a real Mac, and the helper must outlive the bootout it does. So it runs as a launchd job of its own, outside the
+ * gateway's job altogether.
+ */
+function startHelper(deps: ConsiderDeps, platform: NodeJS.Platform, env: NodeJS.ProcessEnv) {
+  return (command: string[]) =>
+    platform === "darwin"
+      ? startLaunchdJob({
+          label: HELPER_LABEL,
+          file: path.join(deps.home, "runtime-migrate.plist"),
+          args: command,
+          env: Object.fromEntries(HELPER_ENV.flatMap((key) => (env[key] ? [[key, env[key]]] : []))),
+          workdir: deps.home,
+          log: path.join(deps.home, "logs", "runtime-migrate.log"),
+          exec: deps.exec ?? run,
+        })
+      : detach(command);
+}
+
 function detach(command: string[]): void {
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", windowsHide: true });
   child.on("error", () => {}); // a helper that can't start leaves `trying` behind; the gateway keeps running on Node
@@ -278,7 +306,7 @@ export async function considerMigration(deps: ConsiderDeps): Promise<Decision> {
   } catch {
     return stay(); // can't write down that it tried, so it doesn't try
   }
-  await (deps.start ?? detach)(migrationCommand(deps.cli, { env, platform, execPath }));
+  await (deps.start ?? startHelper(deps, platform, env))(migrationCommand(deps.cli, { env, platform, execPath }));
   return decision;
 }
 
@@ -349,18 +377,20 @@ export async function migrateService(d: MigrateDeps): Promise<MigrateResult> {
   }
   d.log(`${failure}; going back to Node.js`);
   let restored = true;
+  let backError = "";
   try {
     await d.apply(node);
     restored = await d.answers("node", timeouts.node);
   } catch (error) {
-    d.log(`Couldn't put Node.js back: ${error instanceof Error ? error.message : String(error)}`);
+    backError = error instanceof Error ? error.message : String(error);
+    d.log(`ERROR: couldn't put Node.js back, so ${PRODUCT_NAME} may not be running at all: ${backError}`);
     restored = false;
   }
   record(
     "fell-back",
     restored
       ? `${failure}, so ${PRODUCT_NAME} went back to Node.js. Logs: ${d.gatewayLog}. It tries Bun again with the next version; \`${CLI_NAME} service install --runtime bun\` tries now.${backup ? ` Your earlier service file is at ${backup}.` : ""}`
-      : `${failure}, and ${PRODUCT_NAME} isn't answering on Node.js either. Logs: ${d.gatewayLog}. \`${CLI_NAME} service install --runtime node\` writes the service for Node.js again.${backup ? ` Your earlier service file is at ${backup}.` : ""}`,
+      : `${failure}, and ${PRODUCT_NAME} isn't answering on Node.js either.${backError ? ` Putting Node.js back failed: ${backError}` : ""} Logs: ${d.gatewayLog}. \`${CLI_NAME} service install --runtime node\` writes the service for Node.js again.${backup ? ` Your earlier service file is at ${backup}.` : ""}`,
   );
   return "fell-back";
 }

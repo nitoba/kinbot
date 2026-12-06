@@ -1495,6 +1495,48 @@ test('all-chats scenario: chats in every state, a search that finds them, and re
   } finally { rpc.close(); await fixture.close(); }
 });
 
+// fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a
+// worktree that doesn't, delegates on two machines) and what finished, today, this week and this month.
+test('work scenario: every column of the Work board has its cards, and the linked machines are online and asleep', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'work' });
+  const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+  const live = async () => {
+    let snapshot: Json;
+    const stream = rpc.stream('orchestration.subscribeShell', {}, (event: Json) => { if (event.kind === 'snapshot') snapshot = event.snapshot; });
+    for (let i = 0; i < 40 && !snapshot; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return snapshot.threads as Json[];
+  };
+  const projection = async (threadId: string) => (await bounded(rpc.call('orchestration.getThreadProjection', { threadId }))) as Json;
+  try {
+    await bounded(rpc.connect());
+    const threads = await live();
+    const by = (id: string) => threads.find((t) => t.id === id)!;
+    const ids = (pick: (t: Json) => boolean) => threads.filter(pick).map((t) => t.id).toSorted();
+    assert.deepEqual(ids((t) => !!t.pendingRuntimeRequest), ['thread-alpha-child', 'thread-work-side'], 'an approval and a question wait on you');
+    assert.equal(by('thread-gamma').status, 'failed', "and Gamma's own conversation failed");
+    assert.deepEqual(ids((t) => t.id.startsWith('thread-work-') && t.status === 'running'), ['thread-work-measure', 'thread-work-personal', 'thread-work-routine', 'thread-work-tests']);
+    const tests = by('thread-work-tests');
+    assert.deepEqual([tests.branch, tests.worktreePath], ['feat/iron-session', '/tmp/fixture-worktrees/feat-iron-session']);
+    assert.equal(by('thread-work-backups').lastError, 'disk full', 'a failed routine says why');
+    assert.deepEqual(ids((t) => t.id.startsWith('thread-work-') && t.status === 'completed' && t.lineage.relationshipToParent === 'subagent'),
+      ['thread-work-changelog', 'thread-work-ci', 'thread-work-debian', 'thread-work-keys', 'thread-work-library', 'thread-work-monitors', 'thread-work-receipts', 'thread-work-tls'], 'finished work, enough to page');
+    const age = (id: string) => Math.round((Date.now() - Date.parse(by(id).updatedAt)) / 86_400_000);
+    assert.deepEqual([age('thread-work-debian'), age('thread-work-keys'), age('thread-work-receipts')], [0, 3, 12], 'today, this week and this month');
+
+    // The subagent's own status text and each delegate's, as T3's projections carry them.
+    const alpha = (await projection('thread-alpha')).subagents as Json[];
+    assert.equal(alpha.find((agent) => agent.id === 'work-measure').progress, '6 of ~10 routes');
+    const delegates = [...(await projection('thread-beta')).subagents, ...(await projection('thread-gamma')).subagents].filter((agent: Json) => agent.remoteChild);
+    assert.deepEqual(delegates.map((agent: Json) => [agent.title, agent.progress, agent.remoteChild.label]), [['Read 12 RAG eval papers', 'Reading paper 7 of 12', 'mac-studio'], ['Index the photo archive', 'Indexed 4,200 photos', 'mac-mini']]);
+
+    const { machines } = (await fixture.request('/api/machines?fresh=1')).body;
+    assert.deepEqual(machines.map((m: Json) => [m.label, m.status, m.route]), [['Disposable local fixture (fake T3)', 'online', 'local'], ['mac-studio', 'online', 'linked'], ['mac-mini', 'unreachable', 'linked']]);
+    const asleep = Date.now() - Date.parse(machines[2].lastSeenAt);
+    assert.ok(asleep > 10 * 60_000 && asleep < 15 * 60_000, 'the asleep machine was last seen about 12 minutes ago');
+  } finally { rpc.close(); await fixture.close(); }
+});
+
 // fork: each bot's access level is the gateway's own state. The app changes it through one route, the gateway applies it
 // to the fake T3's threads, and nothing the bot writes in its own bot.json counts.
 test("per-bot-access scenario: a level is saved by the gateway, applied to every thread, and a bot can't raise its own", { timeout: 60000 }, async () => {

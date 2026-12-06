@@ -22,13 +22,14 @@ const run = (command: string, args: string[], cwd = root) => {
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
 //   node scripts/check.mts [web-tests[:<index>/<total>] | fixture | rest | bun]
-// fork: `bun` is the server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3). It is not part of `all` yet.
+// fork: `bun` is the server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3), part of `all`: merges
+// are gated on the local check, so Bun breaking shows there.
 const [part = 'all', shard] = (process.argv[2] ?? 'all').split(':');
 if (!['all', 'web-tests', 'fixture', 'rest', 'bun'].includes(part) || (shard && !/^\d+\/\d+$/.test(shard))) {
   console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], fixture, rest or bun.`);
   process.exit(2);
 }
-const runs = (name: string) => (part === 'all' && name !== 'bun') || part === name; // fork: `bun` only when asked for
+const runs = (name: string) => part === 'all' || part === name;
 
 if (runs('web-tests')) {
   const files = readdirSync(path.join(root, 'web', 'tests')).filter((name) => name.endsWith('.test.mts')).map((name) => `tests/${name}`);

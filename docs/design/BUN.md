@@ -61,7 +61,7 @@ Environment=PATH=/home/me/.bun/bin:<o seu PATH>:/usr/local/bin:/usr/bin:/bin
 
 ## Fatia 3: testes nos dois runtimes (feita)
 
-Um comando para cada runtime, na raiz: `bun run check` (Node, o portão de sempre) e `bun run check:bun` (`node scripts/check.mts bun`: `bun test --timeout=120000` nos `server/*.test.mts`, depois em `scripts/fixture.test.mts`). A parte `bun` **não** está em `all`: `bun run check` não a roda.
+Um comando para cada runtime, na raiz: `bun run check` (Node, o portão de sempre) e `bun run check:bun` (`node scripts/check.mts bun`: `bun test --timeout=120000` nos `server/*.test.mts`, depois em `scripts/fixture.test.mts`). A parte `bun` está em `all`: `bun run check` roda os dois runtimes, porque o merge depende da checagem local.
 
 - **Medido (2026-12-06, Linux, 4 GB de teto):** suíte do servidor sob `bun test` com 20 s: 737 passam, 0 falham, 0 puladas (77 arquivos; a primeira rodada, antes dos ajustes abaixo, dava 732 e 2 falhas). Fixture (`scripts/fixture.test.mts`): 46 passam, 3 puladas, 0 falham, 54 s. O mesmo resultado no Bun 1.4.4 e no 1.4.5. No Node o fixture passa 47 e pula 2 (as duas do macOS).
 - **O que falhava sob Bun, e por quê:** (1) as duas de `avatar-images.test.mts` ("gateway upload persists through restart…" e "notification images come from the drawn avatar…") e os outros 43 do fixture, porque `gatewayInvocation` lançava "Use Node >= 22.13 with --permission support." Sem `--permission`, o gateway do fixture agora sobe sem sandbox sob Bun. (2) Com isso o gateway subia mas não respondia: o `PORT=0` do fixture usa `server.listen(netServer)`, que o Bun não implementa (ver a tabela). Corrigido com `listenOnHeld`. Não eram as "3 falhas" da prova de permissões do plano, que eram uma só.
@@ -71,7 +71,7 @@ Um comando para cada runtime, na raiz: `bun run check` (Node, o portão de sempr
 - **Timeout:** o `bun test` para um teste em 5 s. "profile CLI and managed gateways…" leva 4,8 s sozinho no Bun (6 rodadas, 4,81 a 4,84 s), então qualquer carga o derruba. O passe `bun` usa `--timeout=120000`, o mesmo limite do `node --test`.
 - **Bun fixo:** continua o 1.4.4 (CI, `packageManager`), que é também o mínimo medido: o passe `bun` dá o mesmo resultado no 1.4.4 e no 1.4.5. O job `bun` de `.github/workflows/check.yml` usa o 1.4.4 e só no Ubuntu (o Windows e o fd 3 seguem sem medida).
 - **`.env` do filho de perfis:** sim, `--no-env-file` sob Bun. O filho herda o diretório de trabalho do gateway (a `THREEBOT_HOME` do serviço) e o Bun leria `.env.local` e `.env.<NODE_ENV>` de lá, coisa que o Node nunca fez e que o CLI e o gateway não leem. `spawn(process.execPath, [...runtimeArgs(currentRuntime()), gateway])`; no Node a lista é vazia, como antes. O teste de `fork-runtime.test.mts` prova a diferença (sem a flag o Bun lê o `.env.local`, com ela não).
-- **`check:bun` entra no `check`?** Recomendação: sim, logo, porque não há mais falha sob Bun e custa 74 s a mais. Fica separado nesta fatia, para a decisão ser do dono do portão: é só tirar `&& name !== 'bun'` em `scripts/check.mts`.
+- **`check:bun` entra no `check`?** Sim, já nesta fatia: não há falha sob Bun, custa 74 s a mais, e sem CI é a checagem local que pega o Bun quebrando.
 
 ## Fatias, em ordem
 

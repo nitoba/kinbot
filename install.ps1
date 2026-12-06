@@ -10,13 +10,16 @@ $BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL 
 function Say($msg) { Write-Host $msg }
 function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
 
-# fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "bun"; irm <url> | iex`), then the one an
-# earlier install left in the launcher (so running this again keeps it), else node (docs/design/BUN.md, slice 5).
+# fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "node"; irm <url> | iex`), then the one an
+# earlier install chose on purpose (%THREEBOT_HOME%\runtime-choice, so running this again keeps it), else bun
+# (docs/design/BUN.md, slices 5 and 7).
 $Runtime = "$env:KINBOT_RUNTIME".Trim().ToLower()
 if ($Runtime -and $Runtime -ne "node" -and $Runtime -ne "bun") { Die "Unknown runtime `"$env:KINBOT_RUNTIME`" in KINBOT_RUNTIME. Use node or bun." }
+$RuntimeAsked = [bool]$Runtime
+$ChoiceFile = Join-Path $HomeDir "runtime-choice"
 if (-not $Runtime) {
-  $earlier = Join-Path $BinDir "kinbot.cmd"
-  $Runtime = if ((Test-Path $earlier) -and (Select-String -Path $earlier -Pattern "KINBOT_RUNTIME=bun" -SimpleMatch -Quiet)) { "bun" } else { "node" }
+  $chosen = if (Test-Path $ChoiceFile) { (Get-Content -Raw $ChoiceFile).Trim().ToLower() } else { "" }
+  $Runtime = if ($chosen -eq "node") { "node" } else { "bun" }
 }
 # fork: with Bun as the runtime Node isn't needed at all, and Bun has to be one Kinbot was measured on.
 if ($Runtime -eq "bun") {
@@ -89,6 +92,15 @@ try {
   cmd /c "mklink /J `"$current`" `"$target`"" | Out-Null
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+  # fork: a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
+  # (Bun is only written over an earlier choice).
+  if ($RuntimeAsked -and ($Runtime -eq "node" -or (Test-Path $ChoiceFile))) {
+    New-Item -ItemType Directory -Force -Path $HomeDir | Out-Null
+    Set-Content -Path $ChoiceFile -Value $Runtime -Encoding ASCII
+  }
+  # fork: an install that ran on Node before gets Bun now: say so, and how to stay.
+  $earlier = Join-Path $BinDir "kinbot.cmd"
+  $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "KINBOT_RUNTIME=bun" -SimpleMatch -Quiet)
   # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
   if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
   # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
@@ -118,6 +130,7 @@ set THREEBOT_HOME=$HomeDir
   if (($env:Path -split ';') -notcontains $BinDir) { $env:Path = "$BinDir;$env:Path" }
   Say ""
   Say "Kinbot $Version is installed." # fork
+  if ($MovedToBun) { Say "It ran on Node.js before and runs on Bun now. To stay on Node.js: `$env:KINBOT_RUNTIME = `"node`", then run this again." } # fork
   Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background." # fork
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

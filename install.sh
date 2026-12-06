@@ -10,8 +10,8 @@
 #   THREEBOT_HOME              data and installs (default: ~/.threebot)
 #   THREEBOT_INSTALL_BIN_DIR   where the `threebot` command goes (default: ~/.local/bin)
 #   THREEBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
-#   KINBOT_RUNTIME             node (default) or bun: what runs Kinbot. Or pass it to the script:
-#                              curl -fsSL <this file's url> | sh -s -- --runtime bun
+#   KINBOT_RUNTIME             bun (default) or node: what runs Kinbot. Or pass it to the script:
+#                              curl -fsSL <this file's url> | sh -s -- --runtime node
 set -eu
 
 REPO="nitoba/kinbot"
@@ -33,8 +33,8 @@ sha256() {
   else die "needs sha256sum or shasum"; fi
 }
 
-# fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install left in the
-# wrapper (so running this again keeps it), else node (docs/design/BUN.md, slice 5).
+# fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install chose on purpose
+# (THREEBOT_HOME/runtime-choice, so running this again keeps it), else bun (docs/design/BUN.md, slices 5 and 7).
 trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 RUNTIME=""; RUNTIME_SOURCE=""
 if [ -n "$(trim "${KINBOT_RUNTIME:-}")" ]; then RUNTIME="$KINBOT_RUNTIME"; RUNTIME_SOURCE="KINBOT_RUNTIME"; fi
@@ -48,11 +48,11 @@ done
 if [ -n "$RUNTIME_SOURCE" ]; then
   RUNTIME_NAME="$(trim "$RUNTIME" | tr 'A-Z' 'a-z')"
   case "$RUNTIME_NAME" in node|bun) ;; *) die "Unknown runtime \"$RUNTIME\" in $RUNTIME_SOURCE. Use node or bun." ;; esac
-elif grep -qF 'KINBOT_RUNTIME:-bun}' "$BIN_DIR/kinbot" 2>/dev/null; then RUNTIME_NAME=bun
-else RUNTIME_NAME=node; fi
+elif [ -f "$HOME_DIR/runtime-choice" ] && [ "$(tr -d '[:space:]' < "$HOME_DIR/runtime-choice" | tr 'A-Z' 'a-z')" = node ]; then RUNTIME_NAME=node
+else RUNTIME_NAME=bun; fi
 
-# Threebot runs on Node next to T3 Code; Bun installs its dependencies.
-# fork: with Bun as the runtime, Node isn't needed at all, and Bun has to be one Kinbot was measured on.
+# fork: Kinbot runs on Bun, which also installs its dependencies. With Node as the runtime (--runtime node) Node has to
+# be there too; with Bun, Node isn't needed at all, and Bun has to be one Kinbot was measured on.
 [ "$RUNTIME_NAME" != bun ] || command -v bun >/dev/null 2>&1 || die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh"
 [ "$RUNTIME_NAME" != bun ] || bun -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' \
   || die "Bun 1.4.4 or newer is required to run Kinbot; this is $(bun --version)"
@@ -102,6 +102,15 @@ fi
 ln -sfn "$TARGET" "$RUNTIME/current"
 
 mkdir -p "$BIN_DIR"
+# fork: a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
+# (Bun is only written over an earlier choice or when --runtime says it).
+if [ -n "$RUNTIME_SOURCE" ] && { [ "$RUNTIME_NAME" = node ] || [ "$RUNTIME_SOURCE" = "--runtime" ] || [ -f "$HOME_DIR/runtime-choice" ]; }; then
+  printf '%s\n' "$RUNTIME_NAME" > "$HOME_DIR/runtime-choice"
+fi
+# fork: an install that ran on Node before gets Bun now: say so, and how to stay.
+if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF 'KINBOT_RUNTIME:-bun}' "$BIN_DIR/kinbot"; then
+  MOVED_TO_BUN=1
+fi
 # fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
 if [ "$RUNTIME_NAME" = bun ]; then BUN="$(command -v bun)"; else NODE="$(command -v node)"; fi
 # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
@@ -127,5 +136,6 @@ done
 
 say ""
 say "Kinbot $VERSION is installed."
+[ -z "${MOVED_TO_BUN:-}" ] || say "It ran on Node.js before and runs on Bun now. To stay on Node.js: install.sh --runtime node."
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Add $BIN_DIR to your PATH, or run $BIN_DIR/kinbot directly." ;; esac
 say "Next: run \`kinbot up\` to connect it to T3 Code and start it in the background."

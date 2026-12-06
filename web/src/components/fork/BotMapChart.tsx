@@ -19,7 +19,9 @@ const sameSpots = (a: Spots, b: Spots) =>
   a.size === b.size &&
   [...a].every(([slug, spot]) => {
     const other = b.get(slug);
-    return other && other.x === spot.x && other.top === spot.top && other.bottom === spot.bottom;
+    return (
+      other && other.x === spot.x && other.top === spot.top && other.bottom === spot.bottom && other.foot === spot.foot
+    );
   });
 
 export type SectionEdit = {
@@ -83,10 +85,13 @@ export function BotMapChart({
       const next: Spots = new Map();
       for (const face of element.querySelectorAll<HTMLElement>("[data-map-face]")) {
         const rect = face.getBoundingClientRect();
+        // The whole bot, its caption included: a line down from it starts under the caption, not across it.
+        const whole = (face.closest("[data-bot]") ?? face).getBoundingClientRect();
         next.set(face.dataset.mapFace!, {
           x: rect.left - base.left + rect.width / 2,
           top: rect.top - base.top,
           bottom: rect.bottom - base.top,
+          foot: Math.max(rect.bottom, whole.bottom) - base.top,
         });
       }
       setSpots((previous) => (sameSpots(previous, next) ? previous : next));

@@ -3,8 +3,11 @@
 // spots in; nothing here reads the DOM.
 import type { TalkEdge } from "./botTalk.ts";
 
-/** A face's box on the chart: its centre column and its top and bottom edge, in the chart's own pixels. */
-export type Spot = { x: number; top: number; bottom: number };
+/**
+ * A bot's place on the chart, in the chart's own pixels: its face's centre column and top and bottom edge, and `foot`,
+ * the bottom of the whole bot with its caption ("Lead · role" under a lead), where a line down from it starts.
+ */
+export type Spot = { x: number; top: number; bottom: number; foot: number };
 
 const round = (value: number) => Math.round(value * 10) / 10;
 const sameRow = (a: Spot, b: Spot) => Math.abs(a.top - b.top) < Math.max(12, a.bottom - a.top);
@@ -12,7 +15,7 @@ const sameRow = (a: Spot, b: Spot) => Math.abs(a.top - b.top) < Math.max(12, a.b
 /** How high an arc between two faces in one row rises over them: more for a longer reach, never more than 56 px. */
 const lift = (a: Spot, b: Spot) => Math.min(56, Math.max(22, Math.abs(a.x - b.x) / 4));
 
-/** One curve between two faces: a soft S from the upper face down to the lower one, or an arc over a row. */
+/** One curve between two bots: a soft S from under the upper bot's caption to the lower face, or an arc over a row. */
 export function linePath(a: Spot, b: Spot): string {
   if (sameRow(a, b)) {
     const [left, right] = a.x <= b.x ? [a, b] : [b, a];
@@ -20,15 +23,15 @@ export function linePath(a: Spot, b: Spot): string {
     return `M ${round(left.x)} ${round(y)} Q ${round((left.x + right.x) / 2)} ${round(y - lift(a, b) * 2)} ${round(right.x)} ${round(y)}`;
   }
   const [upper, lower] = a.top <= b.top ? [a, b] : [b, a];
-  const half = Math.max(0, lower.top - upper.bottom) / 2;
-  return `M ${round(upper.x)} ${round(upper.bottom)} C ${round(upper.x)} ${round(upper.bottom + half)} ${round(lower.x)} ${round(lower.top - half)} ${round(lower.x)} ${round(lower.top)}`;
+  const half = Math.max(0, lower.top - upper.foot) / 2;
+  return `M ${round(upper.x)} ${round(upper.foot)} C ${round(upper.x)} ${round(upper.foot + half)} ${round(lower.x)} ${round(lower.top - half)} ${round(lower.x)} ${round(lower.top)}`;
 }
 
 /** The middle of that curve, where its count sits. */
 export function linePoint(a: Spot, b: Spot): { x: number; y: number } {
   if (sameRow(a, b)) return { x: round((a.x + b.x) / 2), y: round((a.top + a.bottom) / 2 - lift(a, b)) };
   const [upper, lower] = a.top <= b.top ? [a, b] : [b, a];
-  return { x: round((upper.x + lower.x) / 2), y: round((upper.bottom + lower.top) / 2) };
+  return { x: round((upper.x + lower.x) / 2), y: round((upper.foot + lower.top) / 2) };
 }
 
 export type LineKind = "a-lot" | "talked" | "reports";

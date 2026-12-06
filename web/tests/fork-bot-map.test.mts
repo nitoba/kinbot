@@ -442,19 +442,30 @@ test("with 3 bots every talk line shows its count", () => {
   assert.ok(lines.filter((l) => l.kind !== "reports").every((l) => l.chip));
 });
 
-test("a curve runs from the upper face down to the lower one, or arcs over a row", () => {
-  const upper = { x: 100, top: 20, bottom: 80 };
-  const lower = { x: 300, top: 220, bottom: 280 };
+test("a curve runs from under the upper bot down to the lower face, or arcs over a row", () => {
+  const upper = { x: 100, top: 20, bottom: 80, foot: 80 };
+  const lower = { x: 300, top: 220, bottom: 280, foot: 300 };
   assert.equal(linePath(upper, lower), "M 100 80 C 100 150 300 150 300 220");
   assert.equal(linePath(lower, upper), linePath(upper, lower), "whichever way it is read");
   assert.deepEqual(linePoint(upper, lower), { x: 200, y: 150 });
-  const left = { x: 100, top: 200, bottom: 260 };
-  const right = { x: 260, top: 200, bottom: 260 };
+  const left = { x: 100, top: 200, bottom: 260, foot: 290 };
+  const right = { x: 260, top: 200, bottom: 260, foot: 290 };
   assert.equal(linePath(left, right), "M 100 230 Q 180 150 260 230");
   assert.deepEqual(linePoint(left, right), { x: 180, y: 190 });
   assert.match(
-    linePath({ x: 0, top: 0, bottom: 50 }, { x: 0, top: 10, bottom: 60 }),
+    linePath({ x: 0, top: 0, bottom: 50, foot: 70 }, { x: 0, top: 10, bottom: 60, foot: 80 }),
     /^M 0 25 Q/,
     "faces on nearly one row arc instead of folding",
   );
+});
+
+test("a lead's line to its team starts under the lead's caption, not under its face", () => {
+  // The lead's face ends at 80; its name and "Lead · role" run on to 124.
+  const lead = { x: 200, top: 10, bottom: 80, foot: 124 };
+  const member = { x: 120, top: 260, bottom: 320, foot: 356 };
+  const start = /^M ([\d.]+) ([\d.]+) /.exec(linePath(lead, member));
+  assert.ok(start, "the path starts with a move");
+  assert.equal(Number(start[1]), lead.x);
+  assert.ok(Number(start[2]) >= lead.foot, `starts at y ${start[2]}, below the caption's bottom ${lead.foot}`);
+  assert.deepEqual(linePoint(lead, member), { x: 160, y: 192 }, "its count sits halfway along what is drawn");
 });

@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } fro
 import { clsx } from "clsx";
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import type { BotMapModel, Team } from "../../lib/fork/botMap";
-import { linePath, linePoint, type MapLine, type Spot } from "../../lib/fork/botMapLayout";
+import { chipPoints, linePath, type MapLine, type Spot } from "../../lib/fork/botMapLayout";
 import { botTokens } from "../../lib/fork/botTokens";
 import { edgesOf, type TalkEdge } from "../../lib/fork/botTalk";
 import type { Bot } from "../../lib/types";
@@ -20,7 +20,16 @@ const sameSpots = (a: Spots, b: Spots) =>
   [...a].every(([slug, spot]) => {
     const other = b.get(slug);
     return (
-      other && other.x === spot.x && other.top === spot.top && other.bottom === spot.bottom && other.foot === spot.foot
+      other &&
+      other.x === spot.x &&
+      other.top === spot.top &&
+      other.bottom === spot.bottom &&
+      other.foot === spot.foot &&
+      other.box === spot.box &&
+      other.label?.left === spot.label?.left &&
+      other.label?.right === spot.label?.right &&
+      other.label?.top === spot.label?.top &&
+      other.label?.bottom === spot.label?.bottom
     );
   });
 
@@ -87,11 +96,25 @@ export function BotMapChart({
         const rect = face.getBoundingClientRect();
         // The whole bot, its caption included: a line down from it starts under the caption, not across it.
         const whole = (face.closest("[data-bot]") ?? face).getBoundingClientRect();
+        // Its section's top border and the name on it: lines and counts keep to the gap above, and around the name.
+        const section = face.closest("section");
+        const name = section?.querySelector("[data-section-label]")?.getBoundingClientRect();
         next.set(face.dataset.mapFace!, {
           x: rect.left - base.left + rect.width / 2,
           top: rect.top - base.top,
           bottom: rect.bottom - base.top,
           foot: Math.max(rect.bottom, whole.bottom) - base.top,
+          ...(section ? { box: section.getBoundingClientRect().top - base.top } : {}),
+          ...(name
+            ? {
+                label: {
+                  left: name.left - base.left,
+                  right: name.right - base.left,
+                  top: name.top - base.top,
+                  bottom: name.bottom - base.top,
+                },
+              }
+            : {}),
         });
       }
       setSpots((previous) => (sameSpots(previous, next) ? previous : next));
@@ -104,6 +127,15 @@ export function BotMapChart({
   }, [layout]);
 
   const others = [...spots.values()];
+  // The busiest lines take their places first.
+  const chips = chipPoints(
+    lines.toReversed().flatMap((line) => {
+      const from = spots.get(line.from);
+      const to = spots.get(line.to);
+      return line.chip && from && to ? [{ id: line.id, from, to }] : [];
+    }),
+    others,
+  );
 
   const handlers: NodeHandlers = {
     onPick,
@@ -169,7 +201,7 @@ export function BotMapChart({
           narrow && "w-full",
         )}
       >
-        <div className="absolute -top-3 left-4 flex items-center gap-1 bg-chat px-2">
+        <div data-section-label className="absolute -top-3 left-4 z-[2] flex items-center gap-1 bg-chat px-2">
           <h2 className="text-[11.5px] font-semibold text-muted">{name}</h2>
           {editing && (
             <span className="flex items-center">
@@ -254,10 +286,8 @@ export function BotMapChart({
         })}
       </svg>
       {lines.map((line, index) => {
-        const from = spots.get(line.from);
-        const to = spots.get(line.to);
-        if (!line.chip || !from || !to) return null;
-        const point = linePoint(from, to, others);
+        const point = chips.get(line.id);
+        if (!point) return null;
         return (
           // Keyed on the count: a new number is a new element, and it pops (fork-screens.css).
           <span

@@ -3,11 +3,15 @@
 // spots in; nothing here reads the DOM.
 import type { TalkEdge } from "./botTalk.ts";
 
+type Rect = { left: number; right: number; top: number; bottom: number };
+
 /**
  * A bot's place on the chart, in the chart's own pixels: its face's centre column and top and bottom edge, and `foot`,
- * the bottom of the whole bot with its caption ("Lead · role" under a lead), where a line down from it starts.
+ * the bottom of the whole bot with its caption ("Lead · role" under a lead), where a line down from it starts. A bot in
+ * a section also has the section's top border (`box`) and, when the section's name sits on that border, the name's box
+ * (`label`): a line comes into the section through the border, never through its name.
  */
-export type Spot = { x: number; top: number; bottom: number; foot: number };
+export type Spot = { x: number; top: number; bottom: number; foot: number; box?: number; label?: Rect };
 
 const round = (value: number) => Math.round(value * 10) / 10;
 const sameRow = (a: Spot, b: Spot) => Math.abs(a.top - b.top) < Math.max(12, a.bottom - a.top);
@@ -17,13 +21,28 @@ const CORNER = 10;
 /** How far under the upper bot's caption the line runs before it turns, and how far it keeps from a face it ends on. */
 const BUS_MIN = 12;
 const BUS_MAX = 28;
-/** The count sits this far above the face a line ends on, on its last vertical. */
-const CHIP_RISE = 12;
-/** A line over a row climbs this far above the faces it jumps. */
+/** A line over a row of bots outside a section climbs this far above the faces it jumps. */
 const BRIDGE = 26;
+/** How far a line keeps from the side of a section's name it goes around. */
+const LABEL_GAP = 8;
+/** A count's box ("⇆ 12", mono 11 px, 20 px line, border), and the room kept around it. */
+const CHIP_W = 52;
+const CHIP_H = 22;
+/** Candidate spots for a count are tried this far apart along its own line. */
+const STEP = 6;
 
 type Point = [number, number];
-type Route = { points: Point[]; chip: { x: number; y: number } };
+
+/** Where a line coming down into `spot` must already be above: its section's name, or its border, or its face. */
+const gateOf = (spot: Spot) => Math.min(spot.label?.top ?? Infinity, spot.box ?? Infinity, spot.top);
+/** The lane inside a section between its name (or border) and the faces, where a line runs sideways. */
+const laneOf = (spot: Spot) => {
+  const ceiling = Math.max(spot.label?.bottom ?? -Infinity, spot.box ?? -Infinity);
+  return Number.isFinite(ceiling) && ceiling < spot.top ? (ceiling + spot.top) / 2 : null;
+};
+/** The section's name stands over this column. */
+const underLabel = (spot: Spot, x: number) =>
+  !!spot.label && x >= spot.label.left - LABEL_GAP && x <= spot.label.right + LABEL_GAP;
 
 /** Another bot in the same row, between the two, would sit on a straight line from one to the other. */
 const blocked = (a: Spot, b: Spot, others: readonly Spot[]) => {
@@ -32,49 +51,54 @@ const blocked = (a: Spot, b: Spot, others: readonly Spot[]) => {
 };
 
 /**
- * The elbow between two bots, as the corners of a polyline: down from under the upper bot's caption to a bus, across to
- * the lower bot's column and down to its face; a row-mate is a straight line between the two faces, or, with a bot in
- * between, a bridge over the row. Which end is "upper" never matters: the route reads the same both ways.
+ * The elbow between two bots, as the corners of a polyline: down from under the upper bot's caption to a bus in the gap
+ * above the lower bot's section, across to the lower bot's column and down to its face; when the section's name stands
+ * on that column, the line comes in beside the name and runs over to the face in the lane under it. A row-mate is a
+ * straight line between the two faces, or, with a bot in between, a bridge over the row (inside a section, in the lane
+ * under its name). Which end is "upper" never matters: the route reads the same both ways.
  */
-function route(a: Spot, b: Spot, others: readonly Spot[]): Route {
+function route(a: Spot, b: Spot, others: readonly Spot[]): Point[] {
   const half = Math.max(a.bottom - a.top, b.bottom - b.top) / 2;
   // Two faces side by side, with room for a line between them (faces stacked on one column take the elbow below).
   if (sameRow(a, b) && Math.abs(a.x - b.x) > 2 * half + 8) {
     const [left, right] = a.x <= b.x ? [a, b] : [b, a];
     if (blocked(left, right, others)) {
-      const top = Math.min(left.top, right.top);
-      const y = top - BRIDGE;
-      return {
-        points: [
-          [left.x, left.top],
-          [left.x, y],
-          [right.x, y],
-          [right.x, right.top],
-        ],
-        chip: { x: (left.x + right.x) / 2, y },
-      };
+      const lanes = [laneOf(left), laneOf(right)].filter((lane): lane is number => lane !== null);
+      const y = lanes.length ? Math.min(...lanes) : Math.min(left.top, right.top) - BRIDGE;
+      return [
+        [left.x, left.top],
+        [left.x, y],
+        [right.x, y],
+        [right.x, right.top],
+      ];
     }
     const y = (left.top + left.bottom) / 2;
-    return {
-      points: [
-        [left.x + half, y],
-        [right.x - half, y],
-      ],
-      chip: { x: (left.x + right.x) / 2, y },
-    };
+    return [
+      [left.x + half, y],
+      [right.x - half, y],
+    ];
   }
   const [upper, lower] = a.top <= b.top ? [a, b] : [b, a];
-  const room = Math.max(0, lower.top - upper.foot);
-  const bus = upper.foot + Math.min(BUS_MAX, Math.max(BUS_MIN, room * 0.3));
-  return {
-    points: [
+  const room = Math.max(0, gateOf(lower) - upper.foot);
+  const bus = upper.foot + Math.min(BUS_MAX, Math.max(BUS_MIN, room * 0.3), room / 2);
+  const lane = laneOf(lower);
+  if (lane !== null && underLabel(lower, lower.x)) {
+    const side = lower.label!.right + LABEL_GAP;
+    return [
       [upper.x, upper.foot],
       [upper.x, bus],
-      [lower.x, bus],
+      [side, bus],
+      [side, lane],
+      [lower.x, lane],
       [lower.x, lower.top],
-    ],
-    chip: { x: lower.x, y: lower.top - CHIP_RISE },
-  };
+    ];
+  }
+  return [
+    [upper.x, upper.foot],
+    [upper.x, bus],
+    [lower.x, bus],
+    [lower.x, lower.top],
+  ];
 }
 
 /** A polyline with its corners rounded; points on one line, or the same point twice, add no corner. */
@@ -112,13 +136,98 @@ function rounded(corners: Point[]): string {
  * with one of them between draws a bridge over the row instead of a line through it.
  */
 export function linePath(a: Spot, b: Spot, others: readonly Spot[] = []): string {
-  return rounded(route(a, b, others).points);
+  return rounded(route(a, b, others));
 }
 
-/** Where that connector's count sits: just above the lower face, or mid-way along a peer line. */
-export function linePoint(a: Spot, b: Spot, others: readonly Spot[] = []): { x: number; y: number } {
-  const { chip } = route(a, b, others);
-  return { x: round(chip.x), y: round(chip.y) };
+const chipBox = ([x, y]: Point): Rect => ({
+  left: x - CHIP_W / 2,
+  right: x + CHIP_W / 2,
+  top: y - CHIP_H / 2,
+  bottom: y + CHIP_H / 2,
+});
+const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const faceBox = (spot: Spot): Rect => {
+  const half = (spot.bottom - spot.top) / 2;
+  return { left: spot.x - half, right: spot.x + half, top: spot.top, bottom: spot.bottom };
+};
+/** The point lies on one of the polyline's runs. */
+const onRoute = ([x, y]: Point, points: Point[]) =>
+  points.slice(1).some(([x2, y2], index) => {
+    const [x1, y1] = points[index]!;
+    return (
+      Math.abs((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / Math.max(1, Math.hypot(x2 - x1, y2 - y1)) < 2 &&
+      x >= Math.min(x1, x2) - 1 && x <= Math.max(x1, x2) + 1 && y >= Math.min(y1, y2) - 1 && y <= Math.max(y1, y2) + 1
+    );
+  });
+
+/**
+ * Where a count may sit on its own line, best first: the middle of its sideways run, then out from there along it, then
+ * the rest of the line in the open, never on the very corner or across the faces at its ends.
+ */
+function candidates(points: Point[]): Point[] {
+  const runs = points.slice(1).map((end, index) => [points[index]!, end] as const);
+  const horizontal = runs.filter(([from, to]) => from[1] === to[1]).toSorted(
+    (a, b) => Math.abs(b[1][0] - b[0][0]) - Math.abs(a[1][0] - a[0][0]),
+  );
+  const vertical = runs.filter(([from, to]) => from[0] === to[0]).toReversed();
+  const along = ([from, to]: readonly [Point, Point], margin: number): Point[] => {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (length < 2 * margin) return [[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]];
+    const mid = length / 2;
+    const out: Point[] = [];
+    for (let offset = 0; offset <= mid - margin; offset += STEP) {
+      for (const at of offset ? [mid - offset, mid + offset] : [mid]) {
+        const t = at / length;
+        out.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
+      }
+    }
+    return out;
+  };
+  return [
+    ...horizontal.flatMap((run) => along(run, CHIP_W / 2)),
+    ...vertical.flatMap((run) => along(run, CHIP_H / 2)),
+  ];
+}
+
+/**
+ * Where each line's count sits: on a stretch of its own line that no other line runs along, clear of every other
+ * count, every face and every section name; failing that, clear of the other counts on any stretch of its line;
+ * failing that, the middle of its sideways run. Placed in the order given.
+ */
+export function chipPoints(
+  lines: readonly { id: string; from: Spot; to: Spot }[],
+  others: readonly Spot[] = [],
+): Map<string, { x: number; y: number }> {
+  const routes = new Map(lines.map((line) => [line.id, route(line.from, line.to, others)]));
+  const faces = others.map(faceBox);
+  const labels = others.flatMap((spot) => (spot.label ? [spot.label] : []));
+  // A count never sits on a section's top border: it belongs in the gap above it or inside the box.
+  const borders = [...new Set(others.flatMap((spot) => (spot.box === undefined ? [] : [spot.box])))].map((y) => ({
+    left: -Infinity,
+    right: Infinity,
+    top: y - 1,
+    bottom: y + 1,
+  }));
+  const blockers = [...faces, ...labels, ...borders];
+  const taken: Rect[] = [];
+  const placed = new Map<string, { x: number; y: number }>();
+  for (const line of lines) {
+    const own = routes.get(line.id)!;
+    const options = candidates(own);
+    const clear = (point: Point) => {
+      const box = chipBox(point);
+      return !taken.some((other) => overlaps(box, other)) && !blockers.some((other) => overlaps(box, other));
+    };
+    const alone = (point: Point) => ![...routes].some(([id, points]) => id !== line.id && onRoute(point, points));
+    const point =
+      options.find((option) => clear(option) && alone(option)) ??
+      options.find((option) => clear(option)) ??
+      options.find((option) => !taken.some((other) => overlaps(chipBox(option), other))) ??
+      options[0]!;
+    taken.push(chipBox(point));
+    placed.set(line.id, { x: round(point[0]), y: round(point[1]) });
+  }
+  return placed;
 }
 
 export type LineKind = "a-lot" | "talked" | "reports";

@@ -254,6 +254,7 @@ const roomMcpTools = createRoomMcpTools({
   discussions: roomDiscussions,
   flow: roomDiscussionFlow,
   roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
+  projection: (threadId) => withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");

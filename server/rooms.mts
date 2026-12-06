@@ -85,6 +85,8 @@ export type RoomTurnStatus = "queued" | "running" | "done" | "stopped" | "interr
 export type RoomRun = {
   slug: string;
   runId: string | null;
+  /** fork: the message the member was sent, so the room tools can tell its run from an older one on the thread. */
+  messageId?: string;
   /** The wake-up run that produced the published answer. */
   replyRunId?: string;
   /** The exact assistant item published, even if a device has only seen earlier rows. */

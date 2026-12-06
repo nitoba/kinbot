@@ -3,11 +3,12 @@
 //   room_discussion_resolve  close the discussion the Bot is working in
 // The Bot is the one its workspace bearer names; the shared legacy bearer is refused. A Bot may only act in
 // a room where it is answering right now: the store says so (a running turn with a run of its own that
-// has no outcome yet), not the Bot.
+// has no outcome yet), and T3 says no older run of its is still active on its thread, not the Bot.
 import { RoomsError, type Room, type RoomTurn, type RoomsStore } from "./rooms.mts";
 import type { RoomBotView } from "./rooms-routes.mts";
 import type { RoomDiscussionFlow } from "./fork-room-routes.mts";
 import { isResolved, type RoomDiscussions } from "./fork-room-discussions.mts";
+import { ROOM_RUN_OVER, type ChainRun } from "./room-lines.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -70,6 +71,33 @@ export function answeringTurn(room: Room, slug: string): RoomTurn | null {
   );
 }
 
+/**
+ * The turn in which this bot's run on its room thread is the one answering. A member's message waits in
+ * T3's queue behind the thread's active run, which must not act for it: any run still active there that
+ * began before the bot's own (or before its message, while T3 has no run for it yet) means it is not.
+ */
+async function answeringNow(
+  room: Room,
+  slug: string,
+  projection: (threadId: string) => Promise<unknown>,
+): Promise<RoomTurn | null> {
+  const turn = answeringTurn(room, slug);
+  const threadId = room.members.find((member) => member.slug === slug)?.threadId;
+  if (!turn || !threadId) return turn;
+  const part = turn.runs.find((run) => run.slug === slug && run.status === undefined)!;
+  const runs = ((await projection(threadId)) as { runs?: ChainRun[] | null } | null)?.runs ?? [];
+  const order = (index: number) => runs[index].ordinal ?? index;
+  const mine = runs.findIndex(
+    (run) =>
+      (part.messageId !== undefined && run.userMessageId === part.messageId) ||
+      (part.runId !== null && run.id === part.runId),
+  );
+  const older = runs.some(
+    (run, index) => index !== mine && !ROOM_RUN_OVER.has(run.status ?? "") && (mine < 0 || order(index) < order(mine)),
+  );
+  return older ? null : turn;
+}
+
 const botOf = (auth: McpAuth): string | ToolResult =>
   auth.botSlug && !auth.legacy
     ? auth.botSlug
@@ -80,14 +108,22 @@ export function createRoomMcpTools({
   discussions,
   flow,
   roster,
+  projection,
   log = () => {},
 }: {
   rooms: RoomsStore;
   discussions: RoomDiscussions;
   flow: RoomDiscussionFlow;
   roster: () => Promise<RoomBotView[]>;
+  /** T3's projection of a thread: which runs are active on a member's room thread. */
+  projection: (threadId: string) => Promise<unknown>;
   log?: (line: string) => void;
 }): ExtraTools {
+  const answeringIn = async (candidates: Room[], slug: string) =>
+    (
+      await Promise.all(candidates.map(async (room) => ((await answeringNow(room, slug, projection)) ? room : null)))
+    ).filter((room) => room !== null);
+
   async function open(slug: string, args: Record<string, unknown>): Promise<ToolResult> {
     const all = await rooms.list();
     const mine = all.filter((room) => room.members.some((member) => member.slug === slug));
@@ -97,8 +133,9 @@ export function createRoomMcpTools({
       if (!named) return toolError(`You are not a member of a room called ${wanted}.`);
       if (named.parentId) return toolError("A discussion can't open another discussion; keep the work in this one.");
     }
-    const answering = mine.filter(
-      (room) => !room.parentId && (!wanted || same(room.name, wanted)) && answeringTurn(room, slug),
+    const answering = await answeringIn(
+      mine.filter((room) => !room.parentId && (!wanted || same(room.name, wanted))),
+      slug,
     );
     if (answering.length === 0)
       return toolError(
@@ -162,8 +199,9 @@ export function createRoomMcpTools({
 
   async function resolve(slug: string, args: Record<string, unknown>): Promise<ToolResult> {
     const wanted = typeof args.discussion === "string" && args.discussion.trim() ? args.discussion : null;
-    const mine = (await rooms.list()).filter(
-      (room) => room.parentId && room.members.some((member) => member.slug === slug) && answeringTurn(room, slug),
+    const mine = await answeringIn(
+      (await rooms.list()).filter((room) => room.parentId && room.members.some((member) => member.slug === slug)),
+      slug,
     );
     if (mine.length === 0)
       return toolError(

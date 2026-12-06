@@ -505,7 +505,7 @@ test("the turn records who is answering before the reply arrives", async () => {
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs[0]?.runId === "run-1", "the run to be recorded");
   const live = (await rooms.get(room.id))!.turns[0];
   assert.equal(live.status, "running");
-  assert.deepEqual(live.runs, [{ slug: "alpha", runId: "run-1" }]);
+  assert.deepEqual(live.runs.map(({ slug, runId }) => ({ slug, runId })), [{ slug: "alpha", runId: "run-1" }]);
   runtime.complete("thread-alpha", "ok");
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
   await done();

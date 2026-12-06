@@ -313,6 +313,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
         const messageId = randomUUID();
+        part.messageId = messageId; // fork: the room tools tell this member's run by it
         state.threads.set(member.slug, member.threadId);
         // The member's own unseen user messages, then — in a roundtable — what was said before it.
         const floor = roundtable ? spoken.filter((line) => line.slug !== member.slug).map((line) => `${nameOf(line.slug)}: ${line.text}`) : [];

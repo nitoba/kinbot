@@ -20,7 +20,13 @@ const [ALPHA, BETA] = bots;
 const prompt = (room: Room) => promptFor({ room, member: room.members[0], message: { text: "hi" }, lines: [] });
 const BOT = (slug: string | null) => ({ botSlug: slug, legacy: slug === null });
 
-async function setup(t: TestContext, options: { hasPending?: () => Promise<boolean> } = {}) {
+async function setup(
+  t: TestContext,
+  {
+    projection,
+    ...options
+  }: { hasPending?: () => Promise<boolean>; projection?: (threadId: string) => Promise<unknown> } = {},
+) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-room-mcp-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const launched: any[] = [];
@@ -56,7 +62,13 @@ async function setup(t: TestContext, options: { hasPending?: () => Promise<boole
     bots: async () => bots,
     launch: async () => ({}),
   });
-  const tools = createRoomMcpTools({ rooms, discussions, flow, roster: async () => bots });
+  const tools = createRoomMcpTools({
+    rooms,
+    discussions,
+    flow,
+    roster: async () => bots,
+    projection: projection ?? ((threadId) => rpc.call("orchestration.getThreadProjection", { threadId })),
+  });
   const call = async (
     name: string,
     args: Record<string, unknown>,
@@ -317,5 +329,74 @@ test("a Bot can open a discussion as soon as its message is dispatched, before t
   t.after(() => engine.stop(channel.id));
   await engine.send(channel.id, { text: "@Alpha update the server" });
   const opened = await answer;
+  assert.equal(opened.error, false, opened.text);
+});
+
+/** A channel whose Alpha thread T3 describes with `runs`, and an engine whose dispatch lets Alpha call the tool. */
+async function queuedBehind(
+  t: TestContext,
+  runs: (messageId: string) => object[],
+  dispatch: (opened: Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["call"]>>) => void,
+) {
+  let messageId = "";
+  const context = await setup(t, { projection: async () => ({ runs: runs(messageId) }) });
+  const { call, rooms } = context;
+  const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  for (const slug of ["alpha", "beta"])
+    await rooms.setMember(channel.id, slug, { threadId: `thread-${slug}`, status: "ready" });
+  const engine = createRoomEngine({
+    rooms,
+    rpc: {
+      async call() {
+        return { runs: [], turnItems: [] };
+      },
+      async dispatch(command: any) {
+        if (command.type !== "message.dispatch") return { ok: true };
+        messageId = command.messageId;
+        dispatch(await call("room_discussion_open", { title: "Server update" }));
+        throw new Error("T3 refused the message");
+      },
+    },
+    bots: async () => new Map(bots.map((bot) => [bot.slug, bot])),
+    defaults: async () => ({}),
+    pollMs: 5,
+  });
+  t.after(() => engine.stop(channel.id));
+  await engine.send(channel.id, { text: "@Alpha update the server" });
+  const settled = async () => {
+    for (let tries = 0; (await rooms.get(channel.id))!.turns[0].status === "running"; tries += 1) {
+      assert.ok(tries < 400, "the turn to end");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  return { ...context, channel, settled };
+}
+
+test("a run still busy with an earlier message can't open a discussion for the message queued behind it", async (t) => {
+  let opened!: { error: boolean; text: string };
+  const { call, channel, discussions, settled } = await queuedBehind(
+    t,
+    () => [{ id: "run-earlier", status: "running", userMessageId: "earlier-message", ordinal: 1 }],
+    (result) => (opened = result),
+  );
+  await settled();
+  assert.equal(opened.error, true, "the earlier run is not the one answering");
+  assert.match(opened.text, /not answering a message in a room/);
+  assert.equal((await discussions.discussions(channel.id)).length, 0, "nothing was opened");
+  const after = await call("room_discussion_open", { title: "Server update" });
+  assert.match(after.text, /not answering a message in a room/, "a failed dispatch leaves nobody answering");
+});
+
+test("the Bot's own run counts as answering before the room has recorded it", async (t) => {
+  let opened!: { error: boolean; text: string };
+  const { settled } = await queuedBehind(
+    t,
+    (messageId) => [
+      { id: "run-earlier", status: "completed", userMessageId: "earlier-message", ordinal: 1 },
+      { id: "run-mine", status: "running", userMessageId: messageId, ordinal: 2 },
+    ],
+    (result) => (opened = result),
+  );
+  await settled();
   assert.equal(opened.error, false, opened.text);
 });

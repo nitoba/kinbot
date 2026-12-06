@@ -3,14 +3,16 @@
 // before the answer. Chat.tsx wraps its transcript in WorkLogProvider once, with the items and runs it already holds, so
 // no message subscribes to the thread on its own. The data is lib/fork/workLog.ts's; this draws it.
 import { clsx } from "clsx";
-import { Check, FilePen, GitBranch, Globe, Search, Terminal, Wrench, X } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, FilePen, GitBranch, Globe, Search, Terminal, Wrench, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
+import { usePhone } from "../../lib/fork/usePhone";
 import {
   elapsed,
   runElapsed,
   runIsActive,
   stepsByRun,
+  stepsSummary,
   workedLine,
   type StepKind,
   type WorkStep,
@@ -124,8 +126,12 @@ export function BotMessageHead({
   const run = runId ? log?.runs[runId] : undefined;
   const live = runIsActive(run);
   const now = useNow(live);
-  const worked = workedLine(run, now);
   const list = runId ? (log?.steps.get(runId) ?? []) : [];
+  // On a phone a finished run folds into one row; the duration moves into it.
+  const phone = usePhone();
+  const fold = phone && !live && list.length > 0;
+  const [open, setOpen] = useState(false);
+  const worked = fold ? null : workedLine(run, now);
   return (
     <div className="kin-msg-head fade-up">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -156,7 +162,26 @@ export function BotMessageHead({
           )}
         </span>
       </div>
-      {steps && list.length > 0 && (
+      {steps && list.length > 0 && fold && (
+        <div className="pt-1.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            className="kin-steps-fold flex min-h-11 w-full items-center gap-2 rounded-xl bg-fill-1 px-3 text-left text-[13px] text-muted hover:bg-hover"
+          >
+            <CircleCheck size={15} aria-hidden="true" className="shrink-0 text-success-text" />
+            <span className="tabular min-w-0 flex-1 truncate">{stepsSummary(list, runElapsed(run, now))}</span>
+            <ChevronRight size={15} aria-hidden="true" className="kin-steps-caret shrink-0" />
+          </button>
+          <div className="kin-fold" data-open={open ? "" : undefined}>
+            <div className="min-h-0 overflow-hidden px-1">
+              <StepTimeline steps={list} />
+            </div>
+          </div>
+        </div>
+      )}
+      {steps && list.length > 0 && !fold && (
         <div className="pt-1 pl-[38px]">
           <StepTimeline steps={list} />
         </div>

@@ -16,7 +16,7 @@ globalThis.MessageChannel = class extends MessageChannel {
   constructor() { super(); channels.push(this); }
 };
 const window = domWindow(new Window({ url: "http://drafts.test", width: 390, height: 844 }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "localStorage", "File", "requestAnimationFrame", "cancelAnimationFrame"]) {
+for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "localStorage", "File", "requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver"]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

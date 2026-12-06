@@ -75,6 +75,8 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
           type="button"
           onClick={send}
           disabled={stop.disabled}
+          aria-label="Stop"
+          title="Stop"
           aria-keyshortcuts="Escape"
           className={clsx(
             "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",

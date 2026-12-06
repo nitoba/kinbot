@@ -8,6 +8,7 @@ import { forkEnv } from "./fork-harness.mts";
 
 type Mod = {
   ConversationHeader: unknown;
+  PhoneHeader: unknown;
   ChatList: unknown;
   useApp: {
     getState: () => { detailsOpen: boolean };
@@ -25,7 +26,7 @@ type Mod = {
 };
 const env = await forkEnv<Mod>(
   "conversation-frames",
-  (path) => `export { ConversationHeader } from ${path("components/fork/ConversationHeader.tsx")};
+  (path) => `export { ConversationHeader, PhoneHeader } from ${path("components/fork/ConversationHeader.tsx")};
              export { ChatList } from ${path("components/fork/ChatList.tsx")};
              export { useApp } from ${path("store.ts")};
              export * as status from ${path("lib/fork/chatStatus.ts")};
@@ -317,12 +318,12 @@ test("details are closed until the header's toggle opens them", async () => {
 test("a run in progress shows the live Working… in the title", async () => {
   seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
   await env.mount(headerFor("prod", true));
-  const status = document.querySelector(".chat-status");
+  const status = document.querySelector(".kin-conv-status");
   assert.ok(status);
   assert.equal(status.textContent, "Working…");
   assert.ok(status.querySelector(".shimmer"), "with the live shimmer");
   await env.render(headerFor("prod", false, "Offline"));
-  assert.equal(text(".chat-status"), "Offline");
+  assert.equal(text(".kin-conv-status"), "Offline");
 });
 
 // ---- slice 2: the composer's status line and the approval card ----
@@ -658,4 +659,102 @@ test("every motion of the timeline and the header is off under reduced motion", 
     !/animation(-name)?:/.test(outside.replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}\n/g, "")),
     "no animation outside the no-preference block",
   );
+});
+
+// ---- slice 4: the phone ----
+
+/** Runs `body` as a phone: the media query the app reads for "phone" answers yes. */
+async function asPhone(body: () => Promise<void>) {
+  const media = env.window.matchMedia.bind(env.window);
+  env.window.matchMedia = ((query: string) =>
+    query.includes("max-width: 760px")
+      ? { matches: true, media: query, addEventListener() {}, removeEventListener() {} }
+      : media(query)) as never;
+  try {
+    await body();
+  } finally {
+    env.window.matchMedia = media as never;
+  }
+}
+const phoneHeader = (id: string, status = "idle") =>
+  h(mod.PhoneHeader, {
+    bot,
+    identity: { ...bot, shape: "ball", avatarImage: null },
+    threadId: id,
+    status,
+    statusText: "",
+    onBack() {},
+  });
+
+test("the phone's header names the chat, the bot and what it waits for; the title opens the switcher", async () => {
+  seed(
+    {
+      main: thread("main", "Atlas", { tags: [] }),
+      prod: thread("prod", "Production server", { pendingRuntimeRequest: approval }),
+    },
+    "prod",
+  );
+  await env.mount(phoneHeader("prod", "waiting"));
+  const title = document.querySelector<HTMLButtonElement>(".kin-crumb")!;
+  assert.ok(title.textContent!.includes("Production server"), "the chat's title, not the bot's name");
+  assert.ok(title.textContent!.includes("Atlas"));
+  assert.equal(text(".kin-phone-head .kin-conv-status"), "· waits for you");
+  assert.ok(document.querySelector(".kin-phone-head .kin-face-badge"), "the face wears its status");
+  await env.click(title);
+  assert.ok(document.querySelector('[role="dialog"]')!.textContent!.includes("Atlas’s chats"));
+});
+
+test("the phone's header says nothing extra when the bot is quiet, and New chat starts a chat", async () => {
+  const requests: unknown[] = [];
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/bots/atlas/chats" && init.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      requests.push(body);
+      mod.useApp.setState((state: { threads: object }) => ({
+        threads: { ...state.threads, [body.threadId]: thread(body.threadId, "New chat") },
+      }));
+      return Response.json({ threadId: body.threadId }, { status: 201 });
+    }
+    return Response.json([]);
+  }) as typeof fetch;
+  await env.mount(phoneHeader("prod"));
+  assert.ok(!document.querySelector(".kin-phone-head .kin-conv-status"));
+  const create = document.querySelector<HTMLButtonElement>('button[aria-label="New chat"]')!;
+  assert.ok(create.className.includes("bg-bot-bg"), "in the bot's colour");
+  await env.click(create);
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+  assert.equal(requests.length, 1, "one chat was asked for");
+});
+
+test("on a phone a finished work log folds into one row that opens and closes", async () => {
+  await asPhone(async () => {
+    seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+    await env.mount(head("completed"));
+    const fold = document.querySelector<HTMLButtonElement>(".kin-steps-fold")!;
+    assert.ok(fold, "the folded row");
+    assert.ok(fold.textContent!.includes("5 steps · 1 subagent · 1 min 3 s"));
+    assert.equal(fold.getAttribute("aria-expanded"), "false");
+    assert.ok(!document.querySelector(".kin-fold[data-open]"));
+    assert.ok(
+      !document.querySelector(".kin-msg-head")!.textContent!.includes("worked for"),
+      "the duration is in the row",
+    );
+    await env.click(fold);
+    assert.equal(fold.getAttribute("aria-expanded"), "true");
+    assert.ok(document.querySelector(".kin-fold[data-open] ol"), "the steps");
+    await env.click(fold);
+    assert.ok(!document.querySelector(".kin-fold[data-open]"));
+  });
+});
+
+test("on a phone a run in progress keeps its timeline open", async () => {
+  await asPhone(async () => {
+    seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
+    await env.mount(head("running", 38, null));
+    assert.ok(!document.querySelector(".kin-steps-fold"), "no fold while it works");
+    assert.equal(document.querySelectorAll(".kin-step").length, 5);
+  });
 });

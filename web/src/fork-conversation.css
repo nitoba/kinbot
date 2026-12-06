@@ -183,3 +183,32 @@
     animation: none;
   }
 }
+
+/* ---- The phone's folded work log: one row; it opens like a drawer (the grid row grows), faster closing than opening. ---- */
+.kin-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-panel-out) ease-in,
+    opacity var(--motion-out) ease-in;
+}
+.kin-fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--motion-panel-in) var(--ease-kin),
+    opacity var(--motion-in) ease-out;
+}
+.kin-steps-caret {
+  transition: rotate var(--motion-fast) ease-out;
+}
+.kin-steps-fold[aria-expanded="true"] .kin-steps-caret {
+  rotate: 90deg;
+}
+.kin-fold:not([data-open]) {
+  pointer-events: none;
+  visibility: hidden;
+  transition-property: grid-template-rows, opacity, visibility;
+  transition-delay: 0s, 0s, var(--motion-panel-out);
+}

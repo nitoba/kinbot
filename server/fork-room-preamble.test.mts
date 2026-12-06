@@ -139,6 +139,18 @@ test("the snippets the review found leaking show nothing", () => {
     "…he user attached: plan.pdf (file). The …",
   ])
     assert.equal(roomSnippetWords(snippet), "", snippet);
+  // A big room's names push the frame's long wording out of the window that opens the message.
+  const crowd = ["beta", "atlas", "devops", "saude", "finance", "writer", "research", "marketing", "legal"];
+  const big = prompt(words, { room: room({ members: [member("alpha"), ...crowd.map(member)] }) }).replace(/\s+/g, " ");
+  assert.equal(roomSnippetWords(snippetAt(big, 0).snippet), "", snippetAt(big, 0).snippet);
+});
+
+test("words that start with the end of a frame label stay found", () => {
+  for (const snippet of [
+    "…room: the big one on the third floor, not the small one by the kitchen. It's your turn, Alpha.",
+    "…attached: the logs from last night and the crash dump from the worker. It's your turn, Alpha.",
+  ])
+    assert.equal(roomSnippetWords(snippet), snippet.slice(0, snippet.indexOf(" It's your turn")), snippet);
 });
 
 test("room threads are every member thread of every room, discussions and former members included", () => {

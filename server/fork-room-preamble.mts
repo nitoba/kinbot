@@ -102,7 +102,7 @@ function turnStart(text: string, cutEnd: boolean) {
 function framed(text: string, cutStart: boolean, cutEnd: boolean) {
   for (let at = 0; at + EVIDENCE <= text.length; at++) if (WORDING.includes(text.slice(at, at + EVIDENCE))) return true;
   if (text.includes(RECENT_ROOM)) return true;
-  if (cutStart && LABELS.some((label) => startsWithEndOf(text, label))) return true;
+  if (cutStart && LABELS.some((label) => startsWithEndOf(text, label, true))) return true;
   return (
     cutStart &&
     cutEnd &&
@@ -115,9 +115,13 @@ const LINES = PIECES.map((piece) => piece.trim()).filter((piece) => piece.length
 /** The frame's labels ("Recent room:", "The user attached:"): a window cut inside one is the frame, not prose. */
 const LABELS = LINES.filter((piece) => piece.endsWith(":") && piece.length > 6);
 
-/** `text` starts with the end of `line` (at least 5 characters of it), followed by a space or nothing. */
-function startsWithEndOf(text: string, line: string) {
+/**
+ * `text` starts with the end of `line` (at least 5 characters of it), followed by a space or nothing. With `midWord`,
+ * only a cut inside one of the line's words counts: "room: the big one" is a person's sentence, "ecent room:" the frame.
+ */
+function startsWithEndOf(text: string, line: string, midWord = false) {
   for (let from = 1; line.length - from >= 5; from++) {
+    if (midWord && line[from - 1] === " ") continue;
     const rest = line.slice(from);
     if (text === rest || text.startsWith(`${rest} `)) return true;
   }
@@ -149,6 +153,9 @@ export function roomSnippetWords(snippet: string): string {
   const cut = cutStart ? MARKERS.find((marker) => text === marker || text.startsWith(`${marker} `)) : undefined;
   if (cut) return until(text.slice(cut.length).trim());
   // Otherwise the window started after it, in the words, or holds the frame alone: its wording, history, files.
+  // A window from the message's start that never reaches the marker is the header and intro alone (a big room's names
+  // can push every long piece of wording out of it).
+  if (!cutStart && text.startsWith(HEADER)) return "";
   const body = until(text);
   const open = body.endsWith("…");
   if (!body || framed(open ? body.slice(0, -1) : body, cutStart, open) || (cutStart && FILES_ONLY.endsWith(body)))

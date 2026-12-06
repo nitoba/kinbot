@@ -56,11 +56,12 @@ export async function loadLaunchAgent({ domain = guiDomain(), label, file, exec,
     if (!RACE.test(message(failure))) throw failure;
     if (attempt >= BACKOFF_MS.length) {
       const stillLoaded = !(await unloaded(target, exec, sleep, 1));
+      const quoted = shellQuote(file);
       throw new Error(
         `launchctl couldn't load ${file} after ${attempt + 1} tries (${message(failure)}). ` +
           (stillLoaded
-            ? `launchd still has the earlier ${label} loaded. To load this file: launchctl bootout ${target}; launchctl bootstrap ${domain} '${file}'`
-            : `Nothing is loaded for ${label}, so it won't start until you run: launchctl bootstrap ${domain} '${file}'`),
+            ? `launchd still has the earlier ${label} loaded. To load this file: launchctl bootout ${target}; launchctl bootstrap ${domain} ${quoted}`
+            : `Nothing is loaded for ${label}, so it won't start until you run: launchctl bootstrap ${domain} ${quoted}`),
       );
     }
     await sleep(BACKOFF_MS[attempt]);
@@ -109,3 +110,6 @@ ${env}
   );
   await loadLaunchAgent(job);
 }
+
+/** `value` as one word for a POSIX shell, so a recovery command pasted into Terminal works for any path. */
+export const shellQuote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;

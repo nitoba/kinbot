@@ -102,6 +102,7 @@ function input(extra: Partial<HomeInput> & { threads?: ChatShell[]; bots?: Bot[]
     bots,
     chats: allChatRows(bots, Object.fromEntries(threads.map((t) => [t.id, t]))),
     needs: [],
+    work: [],
     tasks: [],
     ...extra,
   };
@@ -319,6 +320,27 @@ test("all calm: nothing waits and nothing runs, and the strip names the next rou
     detail: `Next routine tomorrow ${clockOf(7, 30)} (Daily brief)`,
   });
   assert.deepEqual(homeModel(input()).calm, { title: "You're all caught up", detail: "Nothing is scheduled." });
+});
+
+test("a routine running on its own thread counts as its bot working, as Work shows it", () => {
+  const model = homeModel(
+    input({
+      work: [
+        { bot: dev, title: "Check backups", group: "working" },
+        { bot: atlas, title: "Daily brief", group: "done" },
+      ],
+    }),
+  );
+  assert.equal(model.mode, "active");
+  assert.equal(model.calm, null);
+  assert.equal(model.workingCount, 1);
+  assert.equal(model.greeting.summary, "1 bot is working and nothing needs you.");
+  assert.deepEqual(
+    model.stats.find((s) => s.id === "working")!.faces.map((b) => b.slug),
+    ["dev"],
+  );
+  const card = model.bots.find((b) => b.bot.slug === "dev")!;
+  assert.deepEqual([card.mood, card.line], ["working", "Working · Check backups"]);
 });
 
 test("a bot at work is not calm, and nothing waiting with a bot working keeps the stats", () => {

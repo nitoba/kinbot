@@ -1,11 +1,12 @@
 // fork: the Home page's data (delivery 7; "06 · Home" in docs/design). One typed model, `homeModel`, built by a pure
-// function from what the app already holds: the bots, their chats (`allChatRows`), what waits on the user (`needsItems`)
-// and the routines (`ScheduledTask`). Nothing here reads the store or calls an RPC. A number that has no source in that
+// function from what the app already holds: the bots, their chats (`allChatRows`), what waits on the user (`needsItems`),
+// what Work shows (`WorkRow`) and the routines (`ScheduledTask`). Nothing here reads the store or calls an RPC. A number that has no source in that
 // data is not in the model: the design's "Last approval 2 h ago", a bot's "Asleep until Sun 8:00 AM" and its "Reading
 // 12 papers" have none, so the page doesn't show them.
 import { rowTime, type AllChatRow } from "./allChats.ts";
 import type { NeedsItem, NeedsKind } from "./needsYou.ts";
 import type { Bot, ScheduledTask } from "../types.ts";
+import type { WorkRow } from "../workOverview.ts";
 
 export type HomeInput = {
   now: number;
@@ -16,6 +17,8 @@ export type HomeInput = {
   /** Every chat of those bots (`allChatRows`), archived ones included. */
   chats: readonly AllChatRow[];
   needs: readonly NeedsItem[];
+  /** What the Work page lists: a routine run or a subagent at work counts as its bot working. */
+  work: readonly Pick<WorkRow, "bot" | "title" | "group">[];
   tasks: readonly ScheduledTask[];
 };
 
@@ -220,16 +223,22 @@ export function homeModel(input: HomeInput): HomeModel {
     const was = waiting.get(item.bot.slug);
     if (!was || URGENCY[item.kind] < URGENCY[was]) waiting.set(item.bot.slug, item.kind);
   }
-  const running = new Map<string, AllChatRow>();
-  for (const row of open) if (row.state === "running" && !running.has(row.slug)) running.set(row.slug, row);
+  // What each working bot is doing: a chat first (its main conversation says nothing more), else what Work shows.
+  const running = new Map<string, string | null>();
+  for (const row of open) if (row.state === "running" && !running.has(row.slug)) running.set(row.slug, row.main ? null : row.title);
+  for (const row of input.work) {
+    if (row.group === "working" && slugs.has(row.bot.slug) && !running.has(row.bot.slug)) running.set(row.bot.slug, row.title);
+  }
   const chatCount = (slug: string) => open.filter((row) => row.slug === slug).length;
 
   const cards = bots.map<HomeBot>((bot) => {
     const kind = waiting.get(bot.slug);
     const base = { bot, ready: !!bot.projectId };
     if (kind) return { ...base, mood: "waiting", line: botLine(kind), tone: "warn" };
-    const run = running.get(bot.slug);
-    if (run) return { ...base, mood: "working", line: run.main ? "Working" : `Working · ${run.title}`, tone: "muted" };
+    if (running.has(bot.slug)) {
+      const doing = running.get(bot.slug);
+      return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "muted" };
+    }
     if (!bot.mainThreadId) return { ...base, mood: "idle", line: "Getting ready…", tone: "muted" };
     const count = chatCount(bot.slug);
     return {

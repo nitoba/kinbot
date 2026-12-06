@@ -1,7 +1,7 @@
 // fork: the access picker on the rendered component, against a gateway that answers like the real one: the Full access
 // confirmation opens for the access route's own 409 (code `confirm-full-access`) and for no other 409.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -174,6 +174,15 @@ test("the full-access confirmation wears the bot's face and its confirm button i
   assert.equal(dialog(), true);
   const confirm = button("Give full access");
   assert.ok(confirm.className.includes("bg-warn"), "an action that stops asking is amber");
+  // Its ink is on-warn, a colour Tailwind only builds when the theme names it; without it the button keeps the pill's
+  // white text (#fff on amber, unreadable in the light theme).
+  const theme = await readFile(new URL("../src/fork-theme.css", import.meta.url), "utf8");
+  const inks: string[] = confirm.className.match(/\b(?:text|bg|border)-on-[a-z-]+/g) ?? [];
+  assert.ok(inks.includes("text-on-warn"), "dark ink on amber");
+  for (const ink of inks) {
+    const token = ink.replace(/^(?:text|bg|border)-/, "");
+    assert.match(theme, new RegExp(`--color-${token}: var\\(--${token}\\);`), `${ink} is built from the theme`);
+  }
   const sheet = confirm.closest("[role=dialog]") ?? document.body;
   assert.ok(sheet.querySelector(".kin-state-in"), "the bot's face is on top");
   assert.ok(sheet.textContent.includes("Purchases over $50"), "the rules it will still ask about");

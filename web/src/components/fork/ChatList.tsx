@@ -25,7 +25,7 @@ export function ChatList({ bot }: { bot: Bot }) {
           type="button"
           onClick={() => void chats.startChat()}
           disabled={chats.creating || !chats.canCreate}
-          className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--bot)] px-3 text-[13px] font-semibold text-[var(--on-bot)] disabled:opacity-50"
+          className="flex h-8 items-center gap-1.5 rounded-lg bg-bot px-3 text-[13px] font-semibold text-on-bot disabled:opacity-50"
         >
           {chats.creating ? <Spinner size={13} /> : <SquarePen size={14} aria-hidden="true" />} New chat
         </button>

@@ -17,35 +17,6 @@
   }
 }
 
-@theme inline {
-  --font-display: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
-
-  --color-surface-raised: var(--surface-raised);
-  --color-fill-1: var(--fill-1);
-  --color-fill-2: var(--fill-2);
-  --color-text-subtle: var(--text-subtle);
-  --color-text-placeholder: var(--text-placeholder);
-  --color-warn: var(--warn);
-  --color-warn-bg: var(--warn-bg);
-  --color-warn-text: var(--warn-text);
-  --color-danger-bg: var(--danger-bg);
-  --color-danger-text: var(--danger-text);
-  --color-success-bg: var(--success-bg);
-  --color-success-text: var(--success-text);
-  --color-bot: var(--bot);
-  --color-bot-bg: var(--bot-bg);
-  --color-bot-text: var(--bot-text);
-  --color-bot-ring: var(--bot-ring);
-  --color-on-bot: var(--on-bot);
-  --color-focus: var(--focus);
-
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-}
-
 /* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
 :root {
   /* Neutrals in the 12-step pattern, mixed from the palette's text and canvas. */

@@ -47,7 +47,7 @@ export function ChatPreview({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
-            <span className="font-display font-semibold text-[var(--bot-text)]">{row.botName}</span>
+            <span className="font-display font-semibold text-bot-text">{row.botName}</span>
             {loaded && total > 0 ? ` · ${more}${total} ${total === 1 && !more ? "message" : "messages"}` : ""}
             {row.archived ? " · archived" : started}
           </p>
@@ -70,7 +70,7 @@ export function ChatPreview({
         )}
         {loaded && !messages.length && <p className="text-[13px] text-muted">No messages yet.</p>}
         {data?.hasMoreHistory && total > messages.length && (
-          <p className="text-[11.5px] text-[var(--text-subtle)]">Earlier messages are in the chat.</p>
+          <p className="text-[11.5px] text-text-subtle">Earlier messages are in the chat.</p>
         )}
         {messages.map((message) =>
           message.role === "user" ? (
@@ -83,7 +83,7 @@ export function ChatPreview({
             <div key={message.id} className="flex gap-2.5">
               <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={24} />
               <div className="min-w-0 flex-1">
-                <p className="font-display text-[12.5px] font-semibold text-[var(--bot-text)]">{bot.name}</p>
+                <p className="font-display text-[12.5px] font-semibold text-bot-text">{bot.name}</p>
                 <p className="line-clamp-[12] text-[13px] break-words whitespace-pre-wrap text-fg">{message.text}</p>
               </div>
             </div>
@@ -108,7 +108,7 @@ export function ChatPreview({
             type="button"
             onClick={onReopen}
             disabled={offline}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--bot)] px-3.5 text-[13px] font-semibold text-[var(--on-bot)] disabled:opacity-50"
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
           >
             <ArchiveRestore size={14} aria-hidden="true" /> Reopen
           </button>
@@ -116,7 +116,7 @@ export function ChatPreview({
           <button
             type="button"
             onClick={onOpen}
-            className="flex h-9 items-center rounded-lg bg-[var(--bot)] px-3.5 text-[13px] font-semibold text-[var(--on-bot)]"
+            className="flex h-9 items-center rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot"
           >
             Open chat
           </button>

@@ -113,7 +113,7 @@ test("fork.css loads after Threebot's styles and defines the role tokens", () =>
   }
   assert.match(css, /--font-sans: "Geist Variable"/);
   assert.match(css, /--font-mono: "Geist Mono Variable"/);
-  assert.match(css, /--font-display: "Bricolage Grotesque Variable"/);
+  assert.match(read("../src/fork-theme.css"), /--font-display: "Bricolage Grotesque Variable"/);
   // Tailwind only builds utilities imported beside "tailwindcss", so tw-shimmer is imported there.
   assert.match(read("../src/index.css"), /^@import "tailwindcss";\r?\n@import "tw-shimmer";/);
 });

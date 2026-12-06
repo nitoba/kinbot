@@ -374,7 +374,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         : shownGroups.map((group) => (
             <section key={group.id} aria-label={group.label}>
               <h2 className="flex items-baseline gap-2 px-2.5 pt-3 pb-1.5 text-[11.5px] font-semibold text-muted md:sticky md:top-0 md:z-10 md:bg-chat">
-                {group.label} <span className="tabular font-normal text-[var(--text-subtle)]">{group.rows.length}</span>
+                {group.label} <span className="tabular font-normal text-text-subtle">{group.rows.length}</span>
               </h2>
               <ul className="flex flex-col gap-px">{group.rows.map((row) => rowFor(row))}</ul>
             </section>
@@ -557,7 +557,7 @@ function SearchBox({
   return (
     <label
       className={clsx(
-        "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 focus-within:border-[var(--focus)]",
+        "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 focus-within:border-focus",
         narrow ? "h-11 w-full" : "h-9 w-[380px] max-w-[40vw]",
       )}
     >
@@ -579,7 +579,7 @@ function SearchBox({
         maxLength={200}
         autoComplete="off"
         spellCheck={false}
-        className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-[var(--text-placeholder)]"
+        className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-text-placeholder"
       />
       {text ? (
         <button
@@ -591,9 +591,7 @@ function SearchBox({
           <X size={14} aria-hidden="true" />
         </button>
       ) : (
-        !narrow && (
-          <kbd className="rounded border border-line px-1.5 font-mono text-[10.5px] text-[var(--text-subtle)]">/</kbd>
-        )
+        !narrow && <kbd className="rounded border border-line px-1.5 font-mono text-[10.5px] text-text-subtle">/</kbd>
       )}
     </label>
   );

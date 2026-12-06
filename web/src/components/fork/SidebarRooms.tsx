@@ -107,7 +107,7 @@ export function RoomsSection() {
               aria-current={selected(room) ? "page" : undefined}
               aria-label={label(room, unread(room))}
               className={clsx(
-                "kin-room-button flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left",
+                "kin-room-button flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left",
                 selected(room) ? "bg-active" : "hover:bg-hover",
               )}
               data-selected={selected(room) || undefined}
@@ -143,7 +143,7 @@ export function RoomsRail() {
   useRoomsRefresh();
   if (!list.length) return null;
   return (
-    <div className="kin-rail-rooms flex w-full flex-col items-center gap-2 border-t border-line pt-3 pb-1">
+    <div className="kin-rail-rooms flex w-full flex-col items-center gap-0.5 border-t border-line pt-3 pb-1">
       {list.map((room) => (
         <HoldButton
           key={room.id}
@@ -155,7 +155,7 @@ export function RoomsRail() {
           aria-label={label(room, unread(room))}
           aria-current={selected(room) ? "page" : undefined}
           className={clsx(
-            "relative flex size-[54px] flex-col items-center justify-center gap-0.5 rounded-[14px]",
+            "relative flex size-10 flex-col items-center justify-center gap-0.5 rounded-[12px]",
             selected(room) ? "bg-active" : "hover:bg-hover",
           )}
         >
@@ -163,7 +163,7 @@ export function RoomsRail() {
           <MemberFaces members={room.members} size={14} />
           {unread(room) && (
             <span
-              className="kin-room-dot kin-count absolute top-1.5 right-1.5 size-2 rounded-full bg-fg ring-2 ring-[var(--bg-sidebar)]"
+              className="kin-room-dot kin-count absolute top-0.5 right-0.5 size-2 rounded-full bg-fg ring-2 ring-[var(--bg-sidebar)]"
               role="img"
               aria-label="Unread"
             />

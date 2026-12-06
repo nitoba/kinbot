@@ -291,7 +291,10 @@ test("Home is the first item of the navigation", async () => {
   assert.ok(row);
   const items = [...row.parentElement!.children].map((el) => el.textContent!);
   assert.equal(items[0], "Home", "Home leads the navigation");
-  assert.ok(items[1]!.startsWith("Bot Map") && items[2]!.startsWith("Needs you"), "the rest follows");
+  assert.ok(
+    items[1]!.startsWith("Needs you") && items.at(-1)!.startsWith("Bot map"),
+    "the rest follows, in the guide's order",
+  );
   assert.equal(row.getAttribute("aria-current"), "page");
 });
 

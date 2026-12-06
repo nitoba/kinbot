@@ -1,22 +1,32 @@
 // fork: the expanded sidebar's BOTS list (Guide · Sidebar): one row per bot with its face (and status badge), its name and
 // the live line from lib/fork/sidebar.ts, a count bubble, then "New bot". The section folds with an animation, and a row
 // arrives once. Threebot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";
-import { botStatus, openDialog, select, useApp } from "../../store";
+import { openDialog, select } from "../../store";
 import { botRole } from "../../lib/botRoles";
+import { botTokens } from "../../lib/fork/botTokens";
 import { enterOnce } from "../../lib/fork/enter";
-import { rosterBubble, rosterLine, rosterOf, type RosterTone } from "../../lib/fork/sidebar";
+import {
+  ROSTER_SPOKEN,
+  rosterBubble,
+  rosterLine,
+  rosterState,
+  type BotRoster,
+  type RosterTone,
+} from "../../lib/fork/sidebar";
 import type { Bot } from "../../lib/types";
-import { ActivityAvatar } from "../ActivityAvatar";
 import { HoldButton, type MenuPoint } from "../ui";
+import { BotPeek } from "./BotPeek";
 import { useWorkingPhrase } from "./ChatItems";
+import { RosterFace } from "./RosterFace";
 import { ShimmerText } from "./Shimmer";
-import { useNow } from "./useNeedsYou";
+import { useRosters } from "./useRosters";
 
+// Live work is in the bot's own colour (fork-sidebar.css, .kin-bot-live), the way the guide draws it.
 const TONE_CLASS: Record<RosterTone, string> = {
-  working: "text-success-text",
+  working: "kin-bot-live",
   waiting: "text-warn-text",
   failed: "text-danger-text",
   sleeping: "text-text-subtle",
@@ -111,59 +121,46 @@ export function SectionHeader({
 }
 
 /** One bot. Its line says what the bot is doing (or what waits on you); a change cross-fades. */
-export function SidebarBotRow({
+export const SidebarBotRow = memo(function SidebarBotRow({
   bot,
+  roster,
   selected,
   onMenu,
 }: {
   bot: Bot;
+  roster: BotRoster;
   selected: boolean;
   onMenu: (point: MenuPoint, bot: Bot) => void;
 }) {
-  const status = useApp(() => botStatus(bot));
-  const threads = useApp((state) => state.threads);
-  const openId = useApp((state) => (selected ? (state.selectedThreadId ?? bot.mainThreadId ?? null) : null));
-  // Asleep follows the clock: a minute is as fine as the face's own drowsiness needs.
-  const now = useNow(60_000);
-  const roster = useMemo(() => rosterOf(bot, threads, openId, now), [bot, threads, openId, now]);
   const watched = roster.only && !roster.only.open ? roster.only.id : "";
   const phrase = useWorkingPhrase(watched, !!watched);
+  const state = rosterState(roster);
   const line = rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
   const role = botRole(bot);
   return (
-    <div ref={enterOnce} className="kin-bot-row roster-row relative" data-status={status} data-tone={line.tone}>
+    <div ref={enterOnce} className="kin-bot-row roster-row relative" data-status={state} data-tone={line.tone}>
       <HoldButton
-        aria-label={`Chat with ${bot.name}${role ? `, ${role.toLowerCase()}` : ""}${status === "unread" ? ", unread" : status === "waiting" ? ", waiting for you" : ""}`}
+        aria-label={`Chat with ${bot.name}${role ? `, ${role.toLowerCase()}` : ""}${ROSTER_SPOKEN[state]}`}
         aria-description={`${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}`}
         aria-current={selected ? "page" : undefined}
         onClick={() => select(bot.slug)}
         onMenu={(point) => onMenu(point, bot)}
         className={clsx(
-          "bot-row kin-bot-button flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left",
+          "bot-row kin-bot-button flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left",
           selected ? "bg-active" : "hover:bg-hover",
         )}
         data-selected={selected || undefined}
       >
-        <ActivityAvatar
-          threadId={bot.mainThreadId}
-          status={status}
-          shape={bot.shape}
-          color={bot.color}
-          material={bot.material}
-          picture={bot.avatarImage}
-          size={36}
-          role={role}
-          badge
-          badgeSurface="sidebar"
-        />
+        <RosterFace bot={bot} roster={roster} size={36} />
         <span className="min-w-0 flex-1">
           <span className="bot-row-name block truncate text-[13.5px] leading-5 font-medium text-fg">{bot.name}</span>
           <span
             key={`${line.tone}:${line.text}`}
             className={clsx("kin-swap kin-bot-line block truncate text-[12px] leading-[17px]", TONE_CLASS[line.tone])}
+            style={line.tone === "working" ? botTokens(bot.color) : undefined}
           >
-            {line.tone === "working" ? <ShimmerText>{line.text}</ShimmerText> : line.text}
+            {line.tone === "working" ? <ShimmerText className="kin-bot-live">{line.text}</ShimmerText> : line.text}
           </span>
         </span>
         {bubble && (
@@ -188,7 +185,7 @@ export function SidebarBotRow({
       </button>
     </div>
   );
-}
+});
 
 /** The dashed "+" row at the end of the bots. */
 export function NewBotRow() {
@@ -196,7 +193,7 @@ export function NewBotRow() {
     <button
       type="button"
       onClick={() => openDialog("new-bot")}
-      className="kin-add-bot flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left hover:bg-hover"
+      className="kin-add-bot flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left hover:bg-hover"
     >
       <span className="kin-add-bot-mark grid size-9 shrink-0 place-items-center rounded-full border border-dashed border-line text-text-subtle">
         <Plus size={16} aria-hidden="true" />
@@ -214,7 +211,7 @@ export function NewBotRail() {
       onClick={() => openDialog("new-bot")}
       title="New bot"
       aria-label="New bot"
-      className="kin-add-bot kin-rail-add grid size-[54px] place-items-center rounded-[14px] hover:bg-hover"
+      className="kin-add-bot kin-rail-add grid size-10 place-items-center rounded-[12px] hover:bg-hover"
     >
       <span className="kin-add-bot-mark grid size-9 place-items-center rounded-full border border-dashed border-line text-text-subtle">
         <Plus size={16} aria-hidden="true" />
@@ -224,6 +221,59 @@ export function NewBotRail() {
 }
 
 type Group = { name: string; bots: Bot[] };
+
+/**
+ * The rail's bots: a 36 px face on a 40 px tile (45 px apart, the guide's pitch), in the same column as the expanded
+ * rows' faces. The face is the BOTS row's (`RosterFace`), so the rail and the row never disagree; unread keeps a dot.
+ */
+export function RailBots({
+  pinned,
+  groups,
+  selected,
+  onMenu,
+}: {
+  pinned: Bot[];
+  groups: Group[];
+  selected: string | null;
+  onMenu: (point: MenuPoint, bot: Bot) => void;
+}) {
+  const all = useMemo(() => [...pinned, ...groups.flatMap((group) => group.bots)], [pinned, groups]);
+  const rosters = useRosters(all, selected);
+  return [pinned, ...groups.map((group) => group.bots)]
+    .filter((list) => list.length)
+    .map((list, index) => (
+      <div key={index} className="flex flex-col items-center gap-[5px] border-b border-line py-3 last:border-0">
+        {list.map((bot) => {
+          const roster = rosters[bot.slug];
+          const state = rosterState(roster);
+          const role = botRole(bot);
+          return (
+            <BotPeek key={bot.slug} bot={bot}>
+              <HoldButton
+                aria-label={bot.name}
+                aria-description={`${role ?? ""}${ROSTER_SPOKEN[state]}`.replace(/^, /, "") || undefined}
+                aria-current={selected === bot.slug ? "page" : undefined}
+                onClick={() => select(bot.slug)}
+                onMenu={(point) => onMenu(point, bot)}
+                className={clsx(
+                  "kin-rail-bot relative grid size-10 place-items-center rounded-[12px]",
+                  selected === bot.slug ? "bg-active" : "hover:bg-hover",
+                )}
+              >
+                <RosterFace bot={bot} roster={roster} size={36} />
+                {state === "unread" && (
+                  <span
+                    className="kin-count absolute top-0 right-0 size-2 rounded-full bg-accent ring-2 ring-[var(--bg-sidebar)]"
+                    aria-hidden="true"
+                  />
+                )}
+              </HoldButton>
+            </BotPeek>
+          );
+        })}
+      </div>
+    ));
+}
 
 /**
  * BOTS: the pinned bots (the main bot first), then the bots of each section, all as rows. A named section keeps its
@@ -244,13 +294,22 @@ export function BotsSection({
 }) {
   const [open, toggle] = useFolded("bots");
   const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const total = pinned.length + groups.reduce((sum, group) => sum + group.bots.length, 0);
-  const row = (bot: Bot) => <SidebarBotRow key={bot.slug} bot={bot} selected={selected === bot.slug} onMenu={onMenu} />;
+  const all = useMemo(() => [...pinned, ...groups.flatMap((group) => group.bots)], [pinned, groups]);
+  const rosters = useRosters(all, selected);
+  const row = (bot: Bot) => (
+    <SidebarBotRow
+      key={bot.slug}
+      bot={bot}
+      roster={rosters[bot.slug]}
+      selected={selected === bot.slug}
+      onMenu={onMenu}
+    />
+  );
   return (
     <section aria-label="Bots" className="kin-bots mb-1">
       <SectionHeader
         title="Bots"
-        count={total}
+        count={all.length}
         open={open}
         onToggle={toggle}
         addLabel="New bot"

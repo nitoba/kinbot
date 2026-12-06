@@ -15,7 +15,7 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
   return (
     <nav
       aria-label="Navigation"
-      className={clsx("kin-nav", compact ? "flex flex-col items-center" : "mb-1 grid gap-0.5")}
+      className={clsx("kin-nav", compact ? "flex flex-col items-center gap-0.5 pt-1" : "mb-1 grid gap-0.5")}
     >
       <HomeRow compact={compact} current={page === "home"} />
       {extra}

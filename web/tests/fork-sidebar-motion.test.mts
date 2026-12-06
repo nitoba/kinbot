@@ -121,3 +121,20 @@ test("the Sidebar keeps its upstream shape: the fork's pieces are called, not co
     assert.ok(sidebar.includes(`<${piece}`), `${piece} is rendered`);
   assert.ok(sidebar.split("\n").length < 560, "no logic grew back into the upstream file");
 });
+
+test("a fold clips only its height, so the selected bar at -8 px and the focus ring are never cut", () => {
+  const block = /\.kin-fold-inner\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(!/overflow\s*:\s*hidden/.test(block), "no overflow: hidden on the fold's rows");
+  assert.match(block, /overflow-x\s*:\s*visible/);
+  assert.match(block, /overflow-y\s*:\s*clip/, "clip, unlike hidden, leaves the other axis visible");
+  const bar = /\.kin-bot-button\[data-selected\]::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(bar, /left\s*:\s*-8px/, "the bar sits outside the row, which the fold must not clip");
+});
+
+test("the gear turns at an element's speed, not a panel's", () => {
+  const gear = /\.kin-gear svg\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(!gear.includes("--motion-panel"), gear);
+  const token = /var\((--motion-[\w-]+)\)/.exec(gear)?.[1] ?? "";
+  const ms = tokenValue(token);
+  assert.ok(ms >= 120 && ms <= 200, `${token} is ${ms} ms`);
+});

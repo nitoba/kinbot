@@ -4,8 +4,10 @@
 import { useMemo } from "react";
 import { routineOwner } from "../../lib/routineAlerts";
 import { allChatRows } from "../../lib/fork/allChats";
+import { columnOf } from "../../lib/fork/workBoard";
 import { useApp } from "../../store";
 import { useWorkRows } from "../useWorkOverview";
+import { useNow } from "./useNeedsYou";
 
 /** Open chats of every visible bot: its main conversation and its chats, archived ones apart. */
 export function useChatCount() {
@@ -28,7 +30,9 @@ export function useRoutineCount() {
   }, [tasks, bots, records]);
 }
 
-/** Work running now: the Work board's Working column. */
+/** Work running now: the Work board's Working column, by the board's own rule (a bot chat is the user's conversation,
+ * not work, and is on its bot's row instead). */
 export function useWorkingCount() {
-  return useWorkRows().filter((row) => row.group === "working").length;
+  const now = useNow();
+  return useWorkRows().filter((row) => columnOf(row, now) === "working").length;
 }

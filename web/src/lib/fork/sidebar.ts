@@ -8,6 +8,12 @@ import { chatLive, requestLine } from "./chatStatus.ts";
 import { requestKindOf } from "./needsYou.ts";
 
 export type RosterTone = "working" | "waiting" | "failed" | "sleeping" | "idle";
+
+/**
+ * The one status a bot's row shows, in the one order every part of the row reads (the line, the face's pose and
+ * badge, what a screen reader hears): what waits on you, a failure, work, something unread, sleep, rest.
+ */
+export type RosterState = "waiting" | "failed" | "working" | "unread" | "sleeping" | "idle";
 export type RosterLine = { text: string; tone: RosterTone };
 
 /** What the bot's chats are doing, before any wording. */
@@ -53,35 +59,92 @@ export function rosterOf(bot: Bot, threads: Threads, openThreadId: string | null
     if (live.unread && row.threadId !== openThreadId) unread += 1;
   }
   if (working !== 1) only = null;
-  // Asleep is the face's own rule: a quiet main conversation, with nothing new to show, for a long time.
+  // Asleep is the face's own rule: a quiet main conversation for a long time. Something unread keeps the bot awake.
   const mainShell = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
-  const mainUnread = !!mainShell && chatLive(mainShell).unread && bot.mainThreadId !== openThreadId;
   const sleeping =
     !!mainShell &&
-    !mainUnread &&
+    unread === 0 &&
     deriveActivity({ shell: mainShell as never, status: undefined }, now).state === "sleeping";
   return { chats: rows.length, waiting, waitingKind, working, only, failed, sleeping, unread, fresh: !main };
 }
 
-/** The words under the bot's name, in the order of what matters: what waits on you, work, failure, sleep, rest. */
+/** The bot's one status, by RosterState's order. */
+export function rosterState(roster: BotRoster): RosterState {
+  if (roster.waiting > 0) return "waiting";
+  if (roster.failed) return "failed";
+  if (roster.working > 0) return "working";
+  if (roster.unread > 0) return "unread";
+  if (roster.sleeping) return "sleeping";
+  return "idle";
+}
+
+/**
+ * The status the face is told (ActivityAvatar's resolved `status`), so its pose and its badge follow the same state as
+ * the line, from every chat of the bot. Undefined lets the main conversation's own clock pick rest, drowsy or asleep,
+ * the same rule `rosterOf` reads for "Asleep".
+ */
+export function rosterFace(state: RosterState): "waiting" | "failed" | "working" | "unread" | undefined {
+  return state === "sleeping" || state === "idle" ? undefined : state;
+}
+
+/** What a screen reader hears after the bot's name; rest (asleep or ready) is only the line, in the description. */
+export const ROSTER_SPOKEN: Record<RosterState, string> = {
+  waiting: ", waiting for you",
+  failed: ", something went wrong",
+  working: ", working",
+  unread: ", unread",
+  sleeping: "",
+  idle: "",
+};
+
+/** The words under the bot's name, in RosterState's order. */
 export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLine {
-  if (roster.waiting > 0) {
+  const state = rosterState(roster);
+  if (state === "waiting") {
     // A question is "Waits on your answer" here (the guide's words); an approval says what it wants to do.
     const text =
       requestKindOf(roster.waitingKind) === "question" ? "Waits on your answer" : requestLine(roster.waitingKind);
     return { text, tone: "waiting" };
   }
-  if (roster.working > 0) {
+  if (state === "failed") return { text: "Something went wrong", tone: "failed" };
+  if (state === "working") {
     if (roster.only?.open) return { text: "Working in this chat", tone: "working" };
     if (roster.only && phrase) return { text: `${phrase}…`, tone: "working" };
     if (roster.only && !roster.only.main) return { text: `Working on ${roster.only.title}`, tone: "working" };
     if (roster.working > 1) return { text: `Working in ${roster.working} chats`, tone: "working" };
     return { text: "Working…", tone: "working" };
   }
-  if (roster.failed) return { text: "Something went wrong", tone: "failed" };
   if (roster.fresh) return { text: "No chats yet", tone: "idle" };
-  if (roster.sleeping) return { text: "Asleep", tone: "sleeping" };
+  if (state === "sleeping") return { text: "Asleep", tone: "sleeping" };
   return { text: `Ready · ${roster.chats} ${roster.chats === 1 ? "chat" : "chats"}`, tone: "idle" };
+}
+
+/**
+ * Every bot's roster at once: the threads are split by project in one pass, so a shell change costs one walk over the
+ * threads, not one per bot. The chat on screen (the selected bot's selected chat, else its main conversation) is the
+ * only one that is never "unread".
+ */
+export function rostersOf(
+  bots: readonly Bot[],
+  threads: Threads,
+  selected: { slug: string | null; threadId: string | null },
+  now: number,
+): Record<string, BotRoster> {
+  const byProject = new Map<string, Threads>();
+  for (const [id, thread] of Object.entries(threads)) {
+    const bucket = byProject.get(thread.projectId) ?? {};
+    bucket[id] = thread;
+    byProject.set(thread.projectId, bucket);
+  }
+  const result: Record<string, BotRoster> = {};
+  for (const bot of bots) {
+    const own: Threads = { ...(bot.projectId ? byProject.get(bot.projectId) : undefined) };
+    const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
+    if (main && bot.mainThreadId) own[bot.mainThreadId] = main;
+    const open = bot.slug === selected.slug ? (selected.threadId ?? bot.mainThreadId ?? null) : null;
+    result[bot.slug] = rosterOf(bot, own, open, now);
+  }
+  return result;
 }
 
 /** The bubble at the row's right: what waits on you (amber), else what is unread (neutral). Null when neither. */

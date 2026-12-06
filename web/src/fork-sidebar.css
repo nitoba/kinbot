@@ -15,9 +15,13 @@
   grid-template-rows: 0fr;
   transition-duration: var(--motion-out);
 }
+/* Only the height is clipped (what the fold animates): the selected row's bar at -8 px and the focus ring stay whole.
+ * `clip`, unlike `hidden`, lets the other axis stay visible. */
 .kin-fold-inner {
   min-height: 0;
-  overflow: hidden;
+  overflow-x: visible;
+  overflow-y: clip;
+  overflow-clip-margin: 4px;
   opacity: 1;
   transition: opacity var(--motion-in) ease-out;
 }
@@ -49,6 +53,13 @@
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--fg);
+}
+/* Live work in the bot's own colour (the row sets the bot's tokens on the line), toned toward the text colour so a
+ * light hue still reads on the sidebar: measured on --bg-sidebar, every named colour is >= 3.7:1 in light (green 4.3,
+ * purple 5.2) and >= 7:1 in dark. Doubled so it outranks .kin-shimmer-text, declared later in fork.css. */
+.kin-bot-live,
+.kin-shimmer-text.kin-bot-live {
+  color: color-mix(in srgb, var(--bot-text) 60%, var(--fg));
 }
 /* "…" appears on hover or focus, over the bubble's place, and stays out of the way otherwise. */
 .kin-row-options {
@@ -186,7 +197,7 @@
 
 /* ---- Footer ---- */
 .kin-gear svg {
-  transition: transform var(--motion-panel-in) var(--ease-kin);
+  transition: transform var(--motion-in) var(--ease-kin);
 }
 .kin-gear:hover svg,
 .kin-gear:focus-visible svg {
@@ -253,4 +264,13 @@
   .kin-peek-row[data-kind="working"] .kin-peek-icon {
     animation: kin-peek-pulse 1.6s ease-in-out infinite;
   }
+  /* A quick answer that went: "Sent" pops in where the chips were. */
+  .kin-peek-sent {
+    animation: kin-count-pop var(--motion-in) var(--ease-kin);
+  }
+}
+.kin-peek-chip {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    opacity var(--motion-fast) ease-out;
 }

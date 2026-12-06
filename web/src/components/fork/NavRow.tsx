@@ -26,7 +26,7 @@ export function NavRow({
   description?: string;
 }) {
   const shown = count && count.value > 0 ? count : null;
-  // The rail keeps only what is waiting: a neutral total would be noise on a 54 px tile.
+  // The rail keeps only what is waiting: a neutral total would be noise on a 36 px tile.
   const badge = compact && shown?.tone !== "warn" ? null : shown;
   return (
     <button
@@ -38,7 +38,7 @@ export function NavRow({
       aria-current={current ? "page" : undefined}
       className={clsx(
         "kin-nav-row relative flex min-w-0 items-center rounded-[10px] text-left",
-        compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2",
+        compact ? "size-9 justify-center" : "col-span-full w-full gap-3 px-2.5",
         !compact && (large ? "py-[9px]" : "py-[7px]"),
         current ? "bg-active" : "hover:bg-hover",
       )}
@@ -57,7 +57,7 @@ export function NavRow({
       {badge && (
         <span
           key={badge.value}
-          className={clsx("kin-count kin-bubble tabular", compact && "absolute top-1 right-1")}
+          className={clsx("kin-count kin-bubble tabular", compact && "absolute -top-1.5 -right-1.5")}
           data-tone={badge.tone === "warn" ? "waiting" : "unread"}
           aria-hidden="true"
         >

@@ -19,7 +19,7 @@ function Ball({ size }: { size: number }) {
 /** Expanded: the ball, the name and what sits at the right (search, collapse). */
 export function SidebarBrand({ children, profile }: { children: ReactNode; profile?: ReactNode }) {
   return (
-    <div className="sidebar-header kin-brand flex h-[52px] shrink-0 items-center gap-2.5 px-3">
+    <div className="sidebar-header kin-brand flex h-[52px] shrink-0 items-center gap-2.5 pr-3 pl-[22px]">
       <Ball size={28} />
       <span className="font-display min-w-0 flex-1 truncate text-[15px] font-semibold text-fg">{PRODUCT_NAME}</span>
       {profile}

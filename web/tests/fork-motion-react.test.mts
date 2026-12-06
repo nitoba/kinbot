@@ -234,3 +234,32 @@ test("a ghost sits under a dialog that opens in the same moment, and carries no 
     stop();
   }
 });
+
+test("Pill: a loading submit button does not submit, and its width is locked to the idle one", async () => {
+  let submits = 0;
+  const proto = env.window.HTMLElement.prototype;
+  const offsetWidth = Object.getOwnPropertyDescriptor(proto, "offsetWidth");
+  Object.defineProperty(proto, "offsetWidth", { configurable: true, get: () => 72 });
+  const form = (loading: boolean) =>
+    h(
+      "form",
+      {
+        onSubmit: (event: Event) => {
+          event.preventDefault();
+          submits++;
+        },
+      },
+      h(mod.Pill, { type: "submit", loading }, loading ? "Saving…" : "Save"),
+    );
+  try {
+    await env.mount(form(false));
+    await env.click(button());
+    assert.equal(submits, 1, "an idle submit pill submits");
+    await env.render(form(true));
+    await env.click(button());
+    assert.equal(submits, 1, "a loading one does not submit again");
+    assert.equal(button().style.width, "72px", "the width, not only a minimum, so the new label cannot widen it");
+  } finally {
+    if (offsetWidth) Object.defineProperty(proto, "offsetWidth", offsetWidth);
+  }
+});

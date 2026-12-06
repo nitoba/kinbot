@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import "../mobile-settings.css";
 import { modalShape } from "../lib/fork/modalShape"; // fork: a phone shows most modals as a bottom sheet
 import { modalPanels } from "../lib/fork/overlayExit"; // fork: a dialog fading out is not the top dialog
+import { usePillLoading } from "../lib/fork/pillLoading"; // fork: Pill's `loading`
 
 export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return (
@@ -34,22 +35,16 @@ export function RoundButton({ className, children, ...rest }: ButtonHTMLAttribut
   );
 }
 
-// fork: `loading` keeps the pill's exact size while its label turns into the verb in progress ("Save" → "Saving…"):
-// it pins the width measured on the last idle render, shows the busy state (aria-busy, progress cursor, no hover) and
-// swallows clicks. A caller that only sets `disabled` keeps working as before.
+// fork: `loading` (lib/fork/pillLoading.ts) keeps the pill's exact size and swallows clicks while the label is the verb
+// in progress, with no hover. A caller that only sets `disabled` keeps working as before.
 export function Pill({ variant = "primary", className, children, loading, style, onClick, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; variant?: "primary" | "soft" | "ghost" | "danger"; loading?: boolean }) {
-  const own = useRef<HTMLButtonElement | null>(null);
-  const idleWidth = useRef<number>(0);
-  useLayoutEffect(() => { if (!loading && own.current) idleWidth.current = own.current.offsetWidth; });
+  const busy = usePillLoading({ loading, style, onClick, ref });
   const enabled = !loading && !rest.disabled;
   return (
     <button
       type="button"
       {...rest}
-      ref={(element) => { own.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }}
-      aria-busy={loading || undefined}
-      onClick={loading ? undefined : onClick}
-      style={loading && idleWidth.current ? { ...style, minWidth: idleWidth.current } : style}
+      {...busy}
       data-pill={variant}
       className={clsx(
         "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40",
@@ -98,9 +93,9 @@ export function Modal({ onClose, onBack, children, className, title, label = "Di
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
-    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus();
+    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
     const onKey = (e: KeyboardEvent) => {
-      if (modalPanels().at(-1) !== panel.current) return;
+      if (modalPanels().at(-1) !== panel.current) return; // fork: modalPanels() skips a ghost
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close.current(); }
       if (e.key !== "Tab") return;
       const list = elements();

@@ -36,7 +36,7 @@ function parseRuntime(value: string, source: string): RuntimeName {
 }
 
 /** The runtime this process runs on. */
-export const currentRuntime = (versions: { bun?: string } = process.versions): RuntimeName =>
+export const currentRuntime = (versions: Record<string, string | undefined> = process.versions): RuntimeName =>
   versions.bun ? "bun" : "node";
 
 /** Flags the service puts between the runtime and the CLI. Node needs none. */

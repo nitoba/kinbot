@@ -13,6 +13,7 @@ export const PAGE_MODALS = [
   "workspace-page-sheet",
   "mermaid-preview",
   "search-dialog",
+  "instructions-editor",
 ] as const;
 
 /** "sheet" on a phone is a bottom sheet; "page" stays full height. Desktop shows both as a centered dialog. */

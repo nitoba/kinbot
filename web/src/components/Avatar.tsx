@@ -10,6 +10,7 @@ import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./fork/FaceBadge"; // fork: status badge
 import { badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
+import { engineState, useShake } from "../lib/fork/faceMotion"; // fork: state motion
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -56,7 +57,9 @@ export function Avatar({
   const player = useRef<AvatarPlayer | null>(null);
   // An object nobody can resolve, such as one a Bot wrote badly, falls back to the ball.
   const engineShape = isObjectShape(shape) ? "ball" : shape;
-  const props = { shape: engineShape, fill: botColor(color), size, state };
+  const pose = engineState(state); // fork: waiting glances, failed sits sad
+  const shaking = useShake(state); // fork: one shake as a face fails
+  const props = { shape: engineShape, fill: botColor(color), size, state: pose };
   const wearing = badge === true ? badgeForState(state) : badge || null; // fork
   const latest = useRef(props);
   latest.current = props;
@@ -72,11 +75,11 @@ export function Avatar({
   }, [picture, !object]);
 
   useLayoutEffect(() => {
-    player.current?.update({ shape: engineShape, fill: botColor(color), size, state });
-  }, [engineShape, color, size, state, picture]);
+    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose });
+  }, [engineShape, color, size, pose, picture]);
 
   return (
-    <span className={clsx("kin-face relative inline-block shrink-0", className)} style={{ width: size, height: size, "--face-fill": botColor(color) } as CSSProperties} data-avatar-state={state} data-lit={glow && size >= GLOW_MIN_SIZE ? "" : undefined}>{/* fork: halo and shading */}
+    <span className={clsx("kin-face relative inline-block shrink-0", className)} style={{ width: size, height: size, "--face-fill": botColor(color) } as CSSProperties} data-avatar-state={state} data-avatar-pose={pose} data-face-shake={shaking ? "" : undefined} data-lit={glow && size >= GLOW_MIN_SIZE ? "" : undefined}>{/* fork: halo and shading */}
       {picture ? <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" /> : object ? <ObjectAvatar key={object.id} definition={object} color={color} size={size} state={state} material={material} still={still} /> : <svg ref={svg} width={size} height={size} className="overflow-visible" aria-hidden="true" />}
       {role && (
         <span

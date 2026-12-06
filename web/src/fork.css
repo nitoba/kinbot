@@ -1966,3 +1966,34 @@ button.kin-draw-card:hover {
 .kin-face[data-lit] .kin-shade {
   display: inline;
 }
+
+/* ---- Faces: the one-shot shake as a bot fails (Guide · Characters). ----
+ * lib/fork/faceMotion.ts sets [data-face-shake] for 480 ms when a face moves into failure. `translate` (a percentage
+ * of the face's own box, so it reads the same at 24 px and at 120) leaves the engine's transforms alone.
+ * Reduced motion: no shake; the red badge says it. */
+@keyframes kin-face-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  15% {
+    translate: -9% 0;
+  }
+  35% {
+    translate: 9% 0;
+  }
+  55% {
+    translate: -6% 0;
+  }
+  75% {
+    translate: 4% 0;
+  }
+  90% {
+    translate: -2% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-face[data-face-shake] {
+    animation: kin-face-shake 480ms var(--ease-kin) 1;
+  }
+}

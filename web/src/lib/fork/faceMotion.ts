@@ -55,7 +55,7 @@ export function useShake(state: AvatarState) {
 }
 
 /** The cheer a status that is hand-fed (Home, Work, Needs you…) earns when its run finishes; null otherwise. */
-export function useFinishCheer(status: FaceStatus): "happy" | "celebrate" | null {
+export function useFinishCheer(status: FaceStatus, cheerMs = CHEER_MS): "happy" | "celebrate" | null {
   const previous = useRef(status);
   const startedAt = useRef<number | null>(null);
   const [cheer, setCheer] = useState<"happy" | "celebrate" | null>(null);
@@ -70,8 +70,8 @@ export function useFinishCheer(status: FaceStatus): "happy" | "celebrate" | null
     if (status !== "working") startedAt.current = null;
     // A timer, even for "now": the cheer is a one-shot that starts on this change and ends by itself.
     const timers = [window.setTimeout(() => setCheer(next), 0)];
-    if (next) timers.push(window.setTimeout(() => setCheer(null), CHEER_MS));
+    if (next) timers.push(window.setTimeout(() => setCheer(null), cheerMs));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [status]);
+  }, [status, cheerMs]);
   return cheer;
 }

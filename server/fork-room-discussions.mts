@@ -322,10 +322,10 @@ export function createRoomDiscussions({
   }
 
   /** Every mutation runs after the previous one, on a copy, and replaces the cache only once written. */
-  function mutate<T>(work: (draft: RoomDiscussionsFile) => T): Promise<T> {
+  function mutate<T>(work: (draft: RoomDiscussionsFile) => T | Promise<T>): Promise<T> {
     const run = queue.then(async () => {
       const draft = structuredClone(await load());
-      const result = work(draft);
+      const result = await work(draft);
       if (damaged !== null) {
         // The copy is written like the file: a link planted at its name is refused, never followed.
         await writeInside(root, `${file}.damaged`, damaged, 0o600).catch((err) =>
@@ -353,10 +353,13 @@ export function createRoomDiscussions({
     return discussionFor(room, await read((state) => state.discussions[roomId]));
   }
 
-  /** Writes the record of a room that has none yet; a transition on it starts from the default. */
-  const save = (next: Discussion) =>
-    mutate((draft) => {
-      draft.discussions[next.id] = next;
+  /** Reads, checks and writes a discussion in one mutation; a room with no record starts from the default. */
+  const transition = (roomId: string, change: (current: Discussion) => Discussion) =>
+    mutate(async (draft) => {
+      const room = await rooms.get(roomId);
+      if (!room?.parentId) throw new RoomsError("no such discussion", 404);
+      const next = change(discussionFor(room, draft.discussions[roomId]));
+      draft.discussions[roomId] = next;
       return next;
     });
 
@@ -463,7 +466,9 @@ export function createRoomDiscussions({
           state: { state: "active", reopenedAt: null },
           follow: "following",
         };
-        await save(discussion);
+        await mutate((draft) => {
+          draft.discussions[discussion.id] = discussion;
+        });
         return { room, discussion };
       });
       opening = run.catch(() => {});
@@ -474,25 +479,28 @@ export function createRoomDiscussions({
     async resolve(roomId: string, by: Actor, summary: unknown): Promise<Discussion> {
       const text = typeof summary === "string" ? summary.replace(/\s+/g, " ").trim().slice(0, MAX_SUMMARY) : "";
       if (!text) throw new RoomsError("a resolved discussion needs a summary");
-      const current = await discussionOf(roomId);
-      if (isResolved(current)) throw new RoomsError("this discussion is already resolved", 409);
+      // T3 is asked first, outside the write queue; the state is checked again inside it.
       const room = await rooms.get(roomId);
-      if (room && (await hasPending(room)))
+      if (room?.parentId && (await hasPending(room)))
         throw new RoomsError("Someone in this discussion is waiting for you; answer them first.", 409);
-      return save({ ...current, state: { state: "resolved", by, at: now(), summary: text } });
+      return transition(roomId, (current) => {
+        if (isResolved(current)) throw new RoomsError("this discussion is already resolved", 409);
+        return { ...current, state: { state: "resolved", by, at: now(), summary: text } };
+      });
     },
 
     /** Resolved → active again. */
     async reopen(roomId: string): Promise<Discussion> {
-      const current = await discussionOf(roomId);
-      if (!isResolved(current)) throw new RoomsError("this discussion is not resolved", 409);
-      return save({ ...current, state: { state: "active", reopenedAt: now() } });
+      return transition(roomId, (current) => {
+        if (!isResolved(current)) throw new RoomsError("this discussion is not resolved", 409);
+        return { ...current, state: { state: "active", reopenedAt: now() } };
+      });
     },
 
     async setFollow(roomId: string, follow: unknown): Promise<Discussion> {
       const level = FOLLOW_LEVELS.find((candidate) => candidate === follow);
       if (!level) throw new RoomsError(`follow must be one of ${FOLLOW_LEVELS.join(", ")}`);
-      return save({ ...(await discussionOf(roomId)), follow: level });
+      return transition(roomId, (current) => ({ ...current, follow: level }));
     },
 
     async joinsOf(roomId: string): Promise<Join[]> {

@@ -346,3 +346,28 @@ test("the damaged copy is never written through a link planted at its name", asy
     "the file is still written",
   );
 });
+
+/** T3 answers "nobody is waiting" after a while, so a transition is still on its way when the next starts. */
+const slowNoPending = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  return false;
+};
+
+test("transitions that run at once all land: none overwrites another, and one resolve wins", async (t) => {
+  const { discussions, channel } = await setup(t, { hasPending: slowNoPending });
+  const { room } = await open(discussions, channel.id, "Race");
+  await Promise.all([discussions.resolve(room.id, { kind: "user" }, "done"), discussions.setFollow(room.id, "muted")]);
+  const after = await discussions.discussionOf(room.id);
+  assert.deepEqual([after.state.state, after.follow], ["resolved", "muted"]);
+  await discussions.reopen(room.id);
+  const twice = await Promise.allSettled([
+    discussions.resolve(room.id, { kind: "user" }, "first"),
+    discussions.resolve(room.id, { kind: "user" }, "second"),
+  ]);
+  assert.deepEqual(
+    twice.map((outcome) => outcome.status),
+    ["fulfilled", "rejected"],
+  );
+  const final = await discussions.discussionOf(room.id);
+  assert.ok(final.state.state === "resolved" && final.state.summary === "first");
+});

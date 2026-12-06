@@ -95,3 +95,11 @@
   scale: 0.98;
 }
 
+/* ---- 3. Focus ring: 2 px, the focus colour, from the keyboard only (:focus-visible), outside the box so it never
+ * covers the label. It replaces the browser's `outline: auto 1px`. A piece that sets its own ring (a class rule, or
+ * Tailwind's `outline-none` because a wrapper draws the focus) keeps it: those are more specific, or opted out. ---- */
+:where(:focus-visible):not(:where([class~="outline-none"])) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+

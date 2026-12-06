@@ -62,3 +62,14 @@ test("pressed: primary 80 % of the fill (hover 90 %), tinted pieces darker, a su
   );
 });
 
+test("focus ring: 2 px, the focus colour, keyboard only, outside the box, and it replaces the browser default", () => {
+  const ring = rule(motion, /^:where\(:focus-visible\)/);
+  assert.match(ring, /outline: 2px solid var\(--focus\)/);
+  assert.match(ring, /outline-offset: 2px/);
+  assert.doesNotMatch(
+    motion.replace(/\/\*[\s\S]*?\*\//g, ""),
+    /(^|[^-]):focus\b(?!-)/,
+    "never a mouse-driven :focus ring",
+  );
+});
+

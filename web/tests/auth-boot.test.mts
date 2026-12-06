@@ -106,7 +106,7 @@ test('Cloudflare remains primary when both sign-in modes are enabled', async () 
 test('failed bootstrap is caught and retry reaches ready without duplicate setup', async () => {
  const original = handler; let failing = true; handler = (url, init) => url === '/api/settings' && failing ? Promise.reject(new Error('private settings failure')) : original(url, init);
  await app.act(async () => { await app.boot(); }); await render(); assert.match(document.body.textContent, /Couldn't load Bot/); assert.equal(runtime.connects, 0);
- failing = false; await click('Try again'); assert.equal(app.useApp.getState().auth, 'ready'); assert.match(document.body.textContent, /Meet your first Bot/);
+ failing = false; await click('Try again'); assert.equal(app.useApp.getState().auth, 'ready'); assert.match(document.body.textContent, /Meet your first bot/);
  await app.boot(); assert.deepEqual(runtime, { states: 1, reconnects: 1, connects: 1 }); assert.equal(sources.filter(s => s.url === '/api/events').length, 1);
 });
 test('overlapping boot and StrictMode mounts share startup', async () => {

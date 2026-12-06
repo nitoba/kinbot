@@ -15,10 +15,16 @@ import { isBotChat } from "./chats";
  * so every chat of the same bot starts with them.
  */
 export async function createChat(bot: Bot) {
+  const threadId = await makeChat(bot);
+  selectThread(bot, threadId);
+  return threadId;
+}
+
+/** The new chat, made and on this device, without opening it. */
+export async function makeChat(bot: Bot) {
   if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
   const threadId = await createChatOnce(bot);
   if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
-  selectThread(bot, threadId);
   return threadId;
 }
 

@@ -1496,6 +1496,66 @@ test('all-chats scenario: chats in every state, a search that finds them, and re
   } finally { rpc.close(); await fixture.close(); }
 });
 
+// fork: the Home page reads these. Things waiting, a chat working, routines that ran and are due, and a chat started
+// from Home's composer (the gateway makes it, T3 takes the first message). Answering, archiving the failed chat and
+// stopping the working one leave nothing waiting and nothing running: the all-calm frame.
+test('home scenario: every block has data, a chat can start from the composer, and the all-calm state is reachable', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'home' });
+  const rpc = new T3Client({ baseUrl: fixture.url + '/t3', token: 'fixture-only' });
+  const live = async () => {
+    let snapshot: Json;
+    const stream = rpc.stream('orchestration.subscribeShell', {}, (event: Json) => { if (event.kind === 'snapshot') snapshot = event.snapshot; });
+    for (let i = 0; i < 40 && !snapshot; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return snapshot.threads as Json[];
+  };
+  const tasks = async () => {
+    let list: Json[] | undefined;
+    const stream = rpc.stream('scheduledTasks.subscribe', {}, (event: Json) => { list ??= event.tasks; });
+    for (let i = 0; i < 40 && !list; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return list as Json[];
+  };
+  const dispatch = (command: Record<string, unknown>) => bounded(rpc.call('orchestration.dispatchCommand', { commandId: crypto.randomUUID(), ...command }));
+  const waiting = (threads: Json[]) => threads.filter((t) => t.pendingRuntimeRequest).map((t) => t.id).toSorted();
+  try {
+    await bounded(rpc.connect());
+    const threads = await live();
+    assert.deepEqual(waiting(threads), ['thread-alpha', 'thread-beta', 'thread-chat-backups']);
+    assert.deepEqual(threads.filter((t) => t.status === 'failed' && !t.archivedAt).map((t) => [t.id, t.tags]), [['thread-home-health', ['kinbot:chat']]], 'the failed run is a chat, so it can be put away');
+    assert.deepEqual(threads.filter((t) => t.status === 'running').map((t) => t.id), ['thread-chat-papers']);
+    assert.ok(threads.filter((t) => t.tags?.includes('kinbot:chat') || ['thread-alpha', 'thread-beta'].includes(t.id)).every((t) => t.latestVisibleMessage), 'every chat has the last words Home shows');
+    const list = await tasks();
+    assert.deepEqual(list.map((t) => t.title), ['Daily brief', 'Check backups', 'Weekly health', 'Afternoon inbox sweep', 'Monitor price watch']);
+    assert.ok(Date.parse(list.find((t) => t.id === 'home-sweep')!.nextRunAt) > Date.now(), 'the next routine is still to come');
+    assert.equal(list.find((t) => t.id === 'home-health')!.lastRunStatus, 'failed');
+
+    // The composer: the gateway creates the chat in the bot's project, then the first message goes in.
+    const made = await fixture.request('/api/bots/beta/chats', 'POST', { threadId: crypto.randomUUID() });
+    assert.equal(made.status, 201);
+    await dispatch({ type: 'message.dispatch', threadId: made.body.threadId, messageId: crypto.randomUUID(), text: 'Check the login tests' });
+    await dispatch({ type: 'thread.metadata.update', threadId: made.body.threadId, title: 'Check the login tests' });
+    const started = (await live()).find((t) => t.id === made.body.threadId);
+    assert.deepEqual([started.projectId, started.tags, started.title, started.status], ['project-beta', ['kinbot:chat'], 'Check the login tests', 'running']);
+    await dispatch({ type: 'thread.stop', threadId: made.body.threadId });
+
+    // All calm: answer what waits, put the failed chat away, stop the working one.
+    for (const threadId of ['thread-alpha', 'thread-beta', 'thread-chat-backups']) await dispatch({ type: 'runtime-request.respond', threadId, requestId: `request-${threadId}`, decision: 'accept' });
+    await dispatch({ type: 'thread.archive', threadId: 'thread-home-health' });
+    await dispatch({ type: 'thread.stop', threadId: 'thread-chat-papers' });
+    const calm = await live();
+    assert.deepEqual([waiting(calm), calm.filter((t) => t.status === 'failed' && !t.archivedAt).length, calm.filter((t) => t.status === 'running').length], [[], 0, 0]);
+  } finally { rpc.close(); await fixture.close(); }
+});
+
+// fork: the first-time frame of Home: no bot has been made yet.
+test('home-first-time scenario: the gateway starts with no bots', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'home-first-time' });
+  try {
+    assert.deepEqual((await fixture.request('/api/bots')).body.bots, []);
+  } finally { await fixture.close(); }
+});
+
 // fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a
 // worktree that doesn't, delegates on two machines) and what finished, today, this week and this month.
 test('work scenario: every column of the Work board has its cards, and the linked machines are online and asleep', { timeout: 60000 }, async () => {

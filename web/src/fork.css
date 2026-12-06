@@ -9,6 +9,7 @@
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
+@import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -1693,7 +1694,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.kin-adopt-other select {
+.kin-adopt-other .kin-select {
   width: 100%;
   height: 32px;
   margin-top: 4px;

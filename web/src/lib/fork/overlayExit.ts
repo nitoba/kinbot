@@ -13,6 +13,7 @@ const OVERLAYS: ReadonlyArray<{ selector: string; kind: Kind }> = [
   { selector: ".bot-modal-backdrop", kind: "backdrop" }, // Modal (dialogs, the ⌘K palette, phone sheets)
   { selector: ".kin-sheet-backdrop", kind: "backdrop" }, // the phone's chat switcher
   { selector: ".app-menu", kind: "popover" },
+  { selector: ".kin-popup", kind: "popover" }, // Select's list, the calendar and the time list (components/fork/Popup.tsx)
   { selector: ".kin-peek", kind: "popover" }, // the collapsed rail's hover card
   { selector: ".update-popover", kind: "popover" },
   { selector: '[role="status"].pop-in.fixed', kind: "popover" }, // the toast

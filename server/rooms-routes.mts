@@ -16,6 +16,7 @@ import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import type { RemoveOps, RoomDiscussions } from "./fork-room-discussions.mts"; // fork
 import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
+import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -184,7 +185,9 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             const roster = await bySlug();
             const list = await rooms.list();
             const nested = discussions ? await discussions.listing(list, engine.isBusy) : null; // fork: discussion rooms are listed under their channel
-            return send(res, 200, { rooms: await Promise.all((nested?.channels ?? list).map(async (candidate) => ({ ...(await summary(candidate, roster)), ...nested?.extras(candidate) }))) }, { "cache-control": "no-store" }), true;
+            // fork: `threadIds`, every thread holding this room's prompts (its discussions' too), so search and previews read them as such
+            const threadIds = (channel: Room) => roomThreadIds(list.filter((room) => room.id === channel.id || room.parentId === channel.id));
+            return send(res, 200, { rooms: await Promise.all((nested?.channels ?? list).map(async (candidate) => ({ ...(await summary(candidate, roster)), ...nested?.extras(candidate), threadIds: threadIds(candidate) }))) }, { "cache-control": "no-store" }), true;
           }
           if (method === "POST") {
             const body = (await readBody(req)) ?? {};

@@ -1,9 +1,11 @@
 // fork: runs the shared chat search (chatSearch.ts) for a typed query, for the All chats page. Messages and files are
 // asked at once; whichever answers first shows first, and an answer to an older query is dropped.
 import { useCallback, useEffect, useState } from "react";
+import { useApp } from "../../store";
 import { t3 } from "../t3";
 import {
   foldHits,
+  roomThreadsOf,
   searchFiles,
   searchMessages,
   searchQuery,
@@ -57,7 +59,7 @@ export function useChatSearch(text: string, workspaces: readonly SearchWorkspace
         return { ...next, pending: base.pending - 1 };
       });
     const timer = window.setTimeout(() => {
-      void searchMessages(t3Search, query).then(({ matches, failures }) =>
+      void searchMessages(t3Search, query, roomThreadsOf(useApp.getState().rooms)).then(({ matches, failures }) =>
         arrive((was) => ({ hits: foldHits(matches), failures: [...was.failures, ...failures] })),
       );
       void searchFiles(t3Search, bots, query).then(({ files, failures }) =>

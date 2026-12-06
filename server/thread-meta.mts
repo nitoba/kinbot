@@ -2,6 +2,7 @@
 // projection always nulls, plus reactions and the voice call log.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { roomMessageWords } from "./fork-room-preamble.mts"; // fork
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -83,8 +84,11 @@ function routineForRun(projection: ThreadProjection | null | undefined, run: Pro
   return typeof message?.scheduledTaskId === "string" ? { taskId: message.scheduledTaskId, runId: run.id } : null;
 }
 
-/** The newest thing a person would recognize in this conversation, or null when it has none. */
-export function latestPreview(projection: ThreadProjection | null | undefined, nameFor: NameFor = () => null): Preview | null {
+/**
+ * The newest thing a person would recognize in this conversation, or null when it has none. `room`: a room member's
+ * thread, whose user messages are the room's framed prompts (fork).
+ */
+export function latestPreview(projection: ThreadProjection | null | undefined, nameFor: NameFor = () => null, room = false): Preview | null {
   const rows = projection?.visibleTurnItems ?? projection?.turnItems ?? [];
   const items = (rows.map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort((a, b) => b.ordinal - a.ordinal);
   const runs = (projection?.runs ?? []).filter((run) => typeof run?.id === "string" && run.id)
@@ -107,7 +111,7 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
-      const text = previewText(item.text);
+      const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text); // fork
       if (text) return withRoutine({ kind: "text", role, text, at });
       if (item.attachments?.length) return withRoutine({ kind: "attachment", role, text: "Attachment", at });
     } else if (item.type === "user_input_request") {
@@ -123,10 +127,16 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
 }
 
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
-export function createThreadPreviews({ projection, nameFor, concurrency = 4 }: { projection: (threadId: string) => Promise<ThreadProjection | null | undefined>; nameFor: () => Promise<NameFor>; concurrency?: number }): (stamps: unknown) => Promise<Record<string, Preview>> {
+export function createThreadPreviews({ projection, nameFor, roomThreads = async () => new Set(), concurrency = 4 }: {
+  projection: (threadId: string) => Promise<ThreadProjection | null | undefined>;
+  nameFor: () => Promise<NameFor>;
+  /** fork: the room member threads (fork-room-preamble.mts `roomThreadIds`). */
+  roomThreads?: () => Promise<ReadonlySet<string>>;
+  concurrency?: number;
+}): (stamps: unknown) => Promise<Record<string, Preview>> {
   const cache = new Map<string, { stamp: string; preview: Preview | null }>();
   const load = async (threadId: string, stamp: string) => {
-    const preview = latestPreview(await projection(threadId), await nameFor());
+    const preview = latestPreview(await projection(threadId), await nameFor(), (await roomThreads()).has(threadId));
     cache.set(threadId, { stamp, preview });
   };
   return async (stamps: unknown) => {

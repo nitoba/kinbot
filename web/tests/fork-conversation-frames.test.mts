@@ -1352,3 +1352,17 @@ test("a chat that loaded its messages but then failed keeps the Reply hint; Coul
   );
   assert.ok(!document.querySelector(".chat-messages")!.textContent!.includes("Task details unavailable"));
 });
+
+test("while the bot works, ↑ stays in place but disabled with nothing to send, and Stop is only in the line", async () => {
+  stubChat();
+  // A chat no earlier test typed a draft into.
+  seed({ main: thread("main", "Atlas", { tags: [] }), busy: thread("busy", "Busy chat", working()) }, "busy");
+  mod.useApp.setState({ threadData: { busy: withMessage } });
+  await env.mount(chat("busy"));
+  const send = document.querySelector<HTMLButtonElement>('.composer-controls button[aria-label="Send"]');
+  assert.ok(send, "↑ is kept in place while the bot works");
+  assert.equal(send.disabled, true, "with no draft there is nothing to send");
+  assert.equal(document.querySelectorAll('[title="Stop"]').length, 1, "one Stop");
+  assert.ok(document.querySelector('.kin-composer-status [title="Stop"]'), "in the composer's line");
+  assert.ok(!document.querySelector('.composer-controls [title="Stop"]'), "not in the controls");
+});

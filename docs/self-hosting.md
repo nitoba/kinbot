@@ -14,6 +14,7 @@ threebot update        # newest release; rolls back if it doesn't start
 threebot rollback      # the version before the last update
 ```
 
+- **Rolling back past the keys' folder.** Kinbot keeps its session and device-cookie keys, the password set in the app, Tailscale and tunnel routes and push subscriptions in `.botapp/keys/`. A version from before that folder reads them from `.botapp/` instead, so after `rollback` to it the app-set password, those routes and push subscriptions are gone and everyone signs in again. Updating again keeps what is in `keys/`; anything the older version wrote loose in `.botapp/` (a password changed meanwhile) is deleted, not moved in.
 - **Releases** are GitHub release assets: `threebot-<version>.tar.gz` and `SHA256SUMS`. Pushing a `v<version>` tag that matches `package.json` builds and publishes them (`.github/workflows/release.yml`). Tags with a `-` are previews, which `threebot update --preview` installs.
 - **Release notes** follow T3 Code's format, and the app shows them in Settings → Updates, in the update button's popover and after an automatic update: a header (`**v0.1.7** · 23 changes from 4 contributors`, bots not counted), up to seven highlights, `### Plus N more changes.`, and GitHub's "What's Changed" list under a "Full changelog" fold. The release workflow publishes GitHub's generated notes; to replace them, write the highlights and run the script once the tag is pushed:
 

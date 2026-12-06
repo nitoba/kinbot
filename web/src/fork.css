@@ -458,3 +458,76 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---- Modal shell (delivery 8): every Threebot modal is ui.tsx's Modal, so this restyles them all. ---- */
+/* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
+.kin-modal {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+}
+/* A footer is the canvas colour, a step below the panel, with no rule above it. */
+.kin-modal-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+  background: var(--bg-chat);
+}
+.kin-modal .dialog-footer {
+  padding: 14px 20px;
+  border-top: 0;
+  background: var(--bg-chat);
+}
+/* The head of a modal that draws its own (title and subtitle, a face above them). */
+.kin-modal-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-modal > .bot-modal-header {
+    min-height: 0;
+    gap: 12px;
+    padding: 14px 14px 12px 20px;
+    border: 0;
+  }
+  .kin-modal > .bot-modal-header > .bot-modal-title {
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  /* Close and Back: a 30px square with soft corners (not Threebot's round 32px). */
+  .kin-modal > .bot-modal-header > button:not([data-pill]) {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--text-subtle);
+  }
+  .kin-modal > .bot-modal-header > button:not([data-pill]):hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  /* Footer and header buttons: 36px, 8px corners; the quiet one is an outline. */
+  .kin-modal > .bot-modal-header [data-pill],
+  .kin-modal .dialog-footer [data-pill],
+  .kin-modal-foot [data-pill] {
+    height: 36px;
+    padding-inline: 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kin-modal > .bot-modal-header [data-pill="soft"],
+  .kin-modal .dialog-footer [data-pill="soft"],
+  .kin-modal-foot [data-pill="soft"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}

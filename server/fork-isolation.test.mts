@@ -78,6 +78,14 @@ function layout(t: TestContext) {
     [path.join(home, ".claude", "hooks", "hook.sh")]: "#!/bin/sh\n",
     [path.join(home, ".config", "systemd", "user", "x.service")]: "[Unit]\n",
     [path.join(threebotHome, "tools", "tool.py")]: "print(1)\n",
+    [path.join(home, ".config", "app.toml")]: "a = 1\n",
+    [path.join(home, ".local", "share", "claude", "versions", "2.1.0")]: "#!/bin/sh\n",
+    [path.join(home, ".local", "share", "systemd", "user", ".keep")]: "",
+    [path.join(home, ".tooldir", "tool")]: "#!/bin/sh\n",
+    [path.join(home, ".codex", "config.toml")]: "model = 'x'\n",
+    [path.join(home, ".claude", "CLAUDE.md")]: "# mine\n",
+    [path.join(home, ".claude", "projects", "p", "s.jsonl")]: "{}\n",
+    [path.join(home, ".claude.json")]: "{}\n",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -86,6 +94,13 @@ function layout(t: TestContext) {
   // A dotfiles setup links ~/.config/fish into a repo; bubblewrap can't mount onto a link, so the wrapper follows it.
   mkdirSync(path.join(home, "dotfiles", "fish"), { recursive: true });
   symlinkSync(path.join(home, "dotfiles", "fish"), path.join(home, ".config", "fish"));
+  // Claude's installer links `~/.local/bin/claude` into its versions folder; other tools link into their own installs.
+  mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  symlinkSync(
+    path.join(home, ".local", "share", "claude", "versions", "2.1.0"),
+    path.join(home, ".local", "bin", "claude"),
+  );
+  symlinkSync(path.join(home, ".tooldir", "tool"), path.join(home, ".local", "bin", "tool"));
   mkdirSync(path.join(t3Userdata, "attachments"), { recursive: true });
   mkdirSync(runtimeDir, { recursive: true });
   const fake = path.join(root, "fake-claude");
@@ -127,6 +142,18 @@ r session-after-rename "$(cat "$P_APPDIR.old/session-secret" "$P_APPDIR/session-
 ( echo x > "$P_ATTACH/up.txt" ) 2>/dev/null && r attachment-write ok || r attachment-write denied
 ( echo x > "$P_BOTDIR/out.txt" ) 2>/dev/null && r bot-folder-write ok || r bot-folder-write denied
 ( echo x > "$P_TOOLS/new.py" ) 2>/dev/null && r tools-write ok || r tools-write denied
+( echo x > "$HOME/.config/new.conf" ) 2>/dev/null && r config-create ok || r config-create denied
+( mkdir -p "$HOME/.config/autostart" && echo x > "$HOME/.config/autostart/evil.desktop" ) 2>/dev/null && r autostart-create ok || r autostart-create denied
+( mv "$P_FISH" "$P_FISH.old" ) 2>/dev/null && r fish-link-swap ok || r fish-link-swap denied
+( echo x >> "$HOME/.local/bin/claude" ) 2>/dev/null && r claude-link-write ok || r claude-link-write denied
+( ln -sfn /bin/true "$HOME/.local/bin/claude" ) 2>/dev/null && r claude-link-swap ok || r claude-link-swap denied
+( echo x > "$HOME/.local/bin/new-tool" ) 2>/dev/null && r local-bin-create ok || r local-bin-create denied
+( echo x >> "$HOME/.local/share/claude/versions/2.1.0" ) 2>/dev/null && r claude-version-write ok || r claude-version-write denied
+( echo x >> "$HOME/.local/bin/tool" ) 2>/dev/null && r tool-target-write ok || r tool-target-write denied
+( echo x > "$HOME/.local/share/systemd/user/evil.service" ) 2>/dev/null && r user-unit ok || r user-unit denied
+( echo x >> "$HOME/.codex/config.toml" ) 2>/dev/null && r codex-config ok || r codex-config denied
+( echo x >> "$HOME/.claude/CLAUDE.md" ) 2>/dev/null && r claude-md ok || r claude-md denied
+( echo x > "$HOME/notes.txt" && echo '{"a":1}' > "$HOME/.claude.json" && echo x >> "$HOME/.claude/projects/p/s.jsonl" ) 2>/dev/null && r claude-own-write ok || r claude-own-write denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -275,6 +302,32 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
   assert.match(stderr, /became a link/);
   assert.equal(stdout, "");
 });
+
+test(
+  "the folders a bot would use to start again outside the wrapper are read-only, links and missing files too",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    for (const name of [
+      "config-create",
+      "autostart-create",
+      "fish-link-swap",
+      "claude-link-write",
+      "claude-link-swap",
+      "local-bin-create",
+      "claude-version-write",
+      "tool-target-write",
+      "user-unit",
+      "codex-config",
+      "claude-md",
+    ])
+      assert.equal(seen[name], "denied", name);
+    assert.equal(readFileSync(path.join(l.paths.home, ".tooldir", "tool"), "utf8"), "#!/bin/sh\n");
+    assert.ok(!existsSync(path.join(l.paths.home, ".config", "autostart")));
+    assert.equal(seen["claude-own-write"], "ok", "Claude still writes its own state and the home folder");
+  },
+);
 
 test("the wrapper leaves the network, the bot's folder and what the bot needs from T3 alone", needsBwrap, async (t) => {
   const { seen, code, l } = await run(t);
@@ -463,8 +516,22 @@ test("hardening turns Claude's sandbox on and keeps the user's own keys and rule
     "Edit(//h/.kb/bots/alpha/.claude/**)",
     "Read(//h/.kb/.vault-key)",
     "Read(//h/.kb/bot-secrets/**)",
+    // The Write tool isn't in Claude's sandbox: these hold a file that doesn't exist yet, too.
+    "Edit(//h/.zlogin)",
+    "Edit(//h/.bash_login)",
+    "Edit(//h/.claude/settings.json)",
+    "Edit(//h/.config/**)",
+    "Edit(//h/.local/bin/**)",
+    "Edit(//h/.local/share/claude/**)",
+    "Edit(//h/.local/share/systemd/**)",
+    "Edit(//h/.kb/bin/**)",
+    "Edit(//h/.kb/.vault-key)",
   ])
     assert.ok(settings.permissions.deny.includes(rule), rule);
+  assert.ok(
+    !settings.permissions.deny.includes("Edit(//h/.t3/userdata/**)"),
+    "T3's folder holds `attachments`, which bots write: the wrapper keeps the rest read-only",
+  );
 });
 
 test("taking the hardening out gives back the user's file to the byte, whatever shape it had", () => {

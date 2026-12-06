@@ -53,7 +53,10 @@ export type IsolationPlan = {
   hideChildFiles: string[];
   /** Read-only files. A file held read-only stays so only until something outside renames a new one over it. */
   readOnlyFiles: string[];
-  /** Read-only folders: robust, a rename inside them from outside does not undo the mount. */
+  /**
+   * Read-only folders: robust, a rename inside them from outside does not undo the mount. What a link directly inside
+   * one points to is read-only too.
+   */
   readOnlyDirs: string[];
   /** Folders made writable again inside a read-only one. */
   writableDirs: string[];
@@ -118,6 +121,10 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   // `secrets/files` stays as it is: it is where `request_secret` leaves what the user typed, for the bot to read.
   const hideChildFiles = [path.join(userdata, "secrets")];
+  const local = path.join(p.home, ".local");
+  // Whole folders, not the files in them: a file that isn't there yet can't be made in a read-only folder, and a link
+  // in it (`~/.config/fish` into a dotfiles repo) can't be swapped. The wrapper also locks what each link in these
+  // folders points to.
   const readOnlyDirs = [
     path.join(p.threebotHome, "bin"),
     path.join(p.threebotHome, "runtime"),
@@ -125,14 +132,20 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
     path.join(p.home, ".t3", "bin"),
     ...["hooks", "skills", "agents", "commands", "plugins"].map((name) => path.join(claudeDir, name)),
-    path.join(configDir, "fish"),
-    path.join(configDir, "systemd", "user"),
-    path.join(configDir, "autostart"),
-    path.join(configDir, "environment.d"),
+    // Shell and session start-up (fish, systemd user units, autostart, environment.d) and every other tool's config.
+    configDir,
+    // On PATH ahead of the system, and `~/.local/bin/claude` is a link into `~/.local/share/claude/versions`.
+    path.join(local, "bin"),
+    path.join(local, "share", "claude"),
+    path.join(local, "share", "systemd"),
+    // Codex runs outside the wrapper and reads its config, hooks and AGENTS.md from here.
+    path.join(p.home, ".codex"),
   ];
   const readOnlyFiles = [
     path.join(p.threebotHome, "bin", WRAPPER_NAME),
     path.join(claudeDir, "settings.json"),
+    // Every Claude session the user starts reads it.
+    path.join(claudeDir, "CLAUDE.md"),
     ...SHELL_FILES.map((name) => path.join(p.home, name)),
     path.join(p.home, ".ssh", "authorized_keys"),
   ];
@@ -163,6 +176,9 @@ export function canonicalPath(file: string): string {
 }
 
 const real = (list: string[]) => list.map(canonicalPath);
+
+/** Every name in a folder, for a shell `for`: `.[!.]*` alone misses `..x`, so `..?*` takes those. */
+const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
 
 const canWrite = (dir: string) => {
   try {
@@ -227,17 +243,26 @@ export function renderWrapper({
     (dir) =>
       `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
   );
-  // Every name in the folder: `.[!.]*` alone misses `..x`, so `..?*` takes those.
+  // A link in a locked folder still writes through to its target (`~/.config/fish` into a dotfiles repo, a tool in
+  // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
+  const linked = c.readOnlyDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
+  );
   const children = c.hideChildFiles.map(
     (dir) =>
-      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
   );
+  const step = ({ target, test, flags }: (typeof steps)[number]) => {
+    const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
+    return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
+  };
+  const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
     ...pins,
-    ...steps.map(({ target, test, flags }) => {
-      const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
-      return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
-    }),
+    ...steps.slice(0, readOnly).map(step),
+    ...linked,
+    ...steps.slice(readOnly).map(step),
     ...children,
   ].toReversed();
   const checks = c.required.map(
@@ -385,6 +410,13 @@ export type HardeningRecord = {
  */
 function hardening({ plan, botDir, allowWrite = [] }: HardeningOptions) {
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
+  // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
+  // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
+  // the wrapper, since a deny can't be undone for a subfolder.
+  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles];
+  const lockedDirs = [...plan.readOnlyDirs, ...plan.hideDirs].filter(
+    (dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)),
+  );
   return {
     values: {
       "sandbox.enabled": true,
@@ -399,6 +431,8 @@ function hardening({ plan, botDir, allowWrite = [] }: HardeningOptions) {
         "Edit(/.claude/**)",
         `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
+        ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
       ],
     } as Record<string, string[]>,
   };

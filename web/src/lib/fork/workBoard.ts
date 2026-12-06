@@ -5,7 +5,7 @@
 // the store or the clock; the page hands both in.
 import type { ModelSelection, Bot, Machine, Subagent, ThreadShell } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
-import { FAILED_WINDOW, needsItems, type NeedsKind, type RequestInfo } from "./needsYou.ts";
+import { needsItems, needsKindOf, type NeedsKind, type RequestInfo } from "./needsYou.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -155,29 +155,23 @@ const emptyFacts: RowFacts = {
 };
 export const factsOf = (row: WorkRow): RowFacts => row.facts ?? emptyFacts;
 
-/** A failure blocks a bot only on its own conversation: a failed routine or subagent leaves the bot free to carry on. */
-export const blocksBot = (kind: BoardKind) => kind === "chat" || kind === "room";
-
 /**
  * Where a row stands, and the only place that says so.
  *
  *   working ──request──▶ needs ──answered──▶ working
  *   working ──ends────▶ done (completed | cancelled)
- *   working ──fails───▶ needs   when the failed run is a conversation that stopped (blocksBot) and is recent
- *   working ──fails───▶ done    for a routine, subagent, worktree or delegate, or once it is older than a week or archived
+ *   working ──fails───▶ needs   while the Needs you page lists the failure (recent, not archived)
+ *   working ──fails───▶ done    once it is older than the page keeps, or archived
  *
- * The Needs you page's own rule (`needsItems`) says what is waiting; this adds only which failures block.
- * Chats and room replies that merely finished are the user's own conversation, not work: they are on no column.
+ * Needs you is the Needs you page's own set (`needsKindOf`), so the column, the page and the badges agree and a card
+ * is never in Needs you and Done at once. Chats and room replies that merely finished are the user's own conversation,
+ * not work: they are on no column.
  */
 export function columnOf(row: WorkRow, now: number): BoardColumn | null {
   const { kind } = factsOf(row);
-  if (row.group === "needs") return "needs";
+  if (needsKindOf(row, now)) return "needs";
   if (row.group === "working") return kind === "chat" ? null : "working";
-  if (row.status === "Failed") {
-    const recent = !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW;
-    return recent && blocksBot(kind) ? "needs" : "done";
-  }
-  return kind === "chat" ? null : "done";
+  return kind === "chat" && row.status !== "Failed" ? null : "done";
 }
 
 // ---- Time ----
@@ -341,23 +335,21 @@ export function buildBoard({ rows, machines, now, range, requestInfo }: BoardInp
       lastSeenAt: known?.lastSeenAt ?? null,
     };
   };
+  // Needs you is exactly the Needs you page's list.
   const asks = new Map(needsItems(rows, now).map((item) => [item.id, item]));
   const since = rangeStart(range, now);
   const board: Board = { needs: [], working: [], done: [] };
   for (const row of rows) {
-    const column = columnOf(row, now);
-    if (!column) continue;
+    if (!columnOf(row, now)) continue;
     const facts = factsOf(row);
     const base = { id: row.id, bot: row.bot, kind: facts.kind, inApp: row.inApp, machine: machineOf(facts) };
-    if (column === "needs" && row.group !== "working") {
-      // `needsItems` knows the kind of request; a row it doesn't list isn't waiting.
-      const ask = asks.get(row.id);
-      if (!ask) continue;
+    const ask = asks.get(row.id);
+    if (ask) {
       board.needs.push({
         ...base,
         column: "needs",
         ask: ask.kind,
-        at: row.at,
+        at: ask.at,
         requestId: ask.requestId,
         title: requestInfo?.(row)?.title ?? ASK_TITLE[ask.kind],
         meta: row.title,

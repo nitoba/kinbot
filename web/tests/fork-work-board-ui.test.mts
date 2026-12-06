@@ -63,6 +63,8 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { WorkBoardPage } from ${JSON.stringify(`${src}components/fork/WorkBoard.tsx`)};
+             export { NeedsYouPage } from ${JSON.stringify(`${src}components/fork/NeedsYou.tsx`)};
+             export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
@@ -81,6 +83,8 @@ const {
   act,
   createRoot,
   WorkBoardPage,
+  NeedsYouPage,
+  Sidebar,
   WorkRows,
   useApp,
   t3,
@@ -184,7 +188,11 @@ const frame = (): WorkRow[] => [
   }),
   done("ci", "Fix flaky CI", "Completed", ago(4 * HOUR), { kind: "worktree", branch: "fix/ci" }, dev),
   done("price", "Price watch: Dell S2722QC", "Completed", ago(5 * HOUR), { kind: "routine" }),
-  done("backup", "Check backups", "Failed", ago(6 * HOUR), { kind: "routine", error: "disk full" }, dev),
+  // Archived: put away, so its failure no longer waits on you and stays a red card in Done.
+  {
+    ...done("backup", "Check backups", "Failed", ago(6 * HOUR), { kind: "routine", error: "disk full" }, dev),
+    archived: true,
+  },
 ];
 
 let root, selected;
@@ -405,21 +413,35 @@ test("while T3 hasn't answered the board shows placeholders in the cards' layout
   assert.equal(host.querySelectorAll("section[aria-label]").length, 3, "one placeholder column each");
 });
 
-test("a failure that stops a bot's own conversation waits in Needs you; a routine's failure is a red card in Done", async () => {
-  const stopped = row("chat", "Backups", {
-    group: "done",
-    status: "Failed",
-    at: ago(HOUR),
-    facts: facts("chat"),
-  });
-  await render([
-    stopped,
-    done("routine", "Weekly check", "Failed", ago(2 * HOUR), { kind: "routine", error: "disk full" }),
-  ]);
-  assert.deepEqual(ids(column("needs")), ["chat"]);
-  assert.match(card("chat").textContent, /Failed/);
-  assert.match(card("chat").textContent, /Run failed/);
-  assert.deepEqual(ids(column("done")), ["routine"]);
+test("Needs you means one thing: the page, the board's column and the sidebar's badges count the same items", async () => {
+  const failed = (id: string, title: string, kind: BoardKind) =>
+    row(id, title, { group: "done", status: "Failed", at: ago(HOUR), facts: facts(kind, { error: "disk full" }) });
+  const rows = [
+    needs("prod", "Production server", "approval"),
+    needs("login", "Login refactor", "question", dev, ago(HOUR)),
+    failed("chat", "Backups", "chat"),
+    failed("routine", "Weekly check", "routine"),
+  ];
+  useApp.setState({ settings: { sections: [], beta: {} } });
+  const mount = async (page: unknown) => {
+    await act(async () => {
+      root.render(h(WorkRows.Provider, { value: rows }, h(Sidebar), page));
+      await flush();
+    });
+  };
+  const badge = (label: string) =>
+    host.querySelector(`button[aria-label="${label}"]`)?.getAttribute("aria-description");
+
+  await mount(h(WorkBoardPage, {}));
+  assert.deepEqual(ids(column("needs")).toSorted(), ["chat", "login", "prod", "routine"]);
+  assert.deepEqual(ids(column("done")), [], "a failure that needs you is not also in Done");
+  assert.match(card("routine").textContent, /Run failed/);
+  assert.equal(badge("Work"), "4 waiting for you");
+  assert.equal(badge("Needs you"), "4 waiting for you");
+
+  await mount(h(NeedsYouPage, { narrow: false, onBack: () => {} }));
+  const listed = host.querySelectorAll('[aria-label="Waiting on you"] [role="option"]');
+  assert.equal(listed.length, 4, "the page lists the same four");
 });
 
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {

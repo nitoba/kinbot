@@ -256,18 +256,22 @@ const card = (id: string) => host.querySelector<HTMLElement>(`[data-board-card="
 
 test("the overview's rows say what each thread is, and the board puts them in the right columns", async () => {
   await render();
-  assert.deepEqual(ids("needs"), ["ask"], "the approval waits on you, its own request");
+  assert.deepEqual(
+    ids("needs"),
+    ["ask", "broken"],
+    "the approval, and the subagent that failed, as the Needs you page lists them",
+  );
   assert.match(card("ask").textContent, /Wants your approval/);
   assert.deepEqual(
     ids("working").toSorted(),
     ["measure", PAPERS, "tree"].toSorted(),
     "a subagent, a worktree and a delegate on another machine",
   );
-  assert.deepEqual(ids("done").toSorted(), ["broken", "ci"], "a worktree that finished and a subagent that failed");
+  assert.deepEqual(ids("done"), ["ci"], "a subagent that finished");
   assert.ok(!host.textContent.includes("atlas-main"), "the bot's own conversation is not work it opened");
 });
 
-test("a subagent's own progress, a worktree's branch and a delegate's machine reach their cards; a failure says why", async () => {
+test("a subagent's own progress, a worktree's branch and a delegate's machine reach their cards; a failure waits on you", async () => {
   await render();
   const measure = card("measure");
   assert.match(measure.textContent, /Subagent · Fixture idle model/);
@@ -287,7 +291,7 @@ test("a subagent's own progress, a worktree's branch and a delegate's machine re
   assert.match(papers.textContent, /Reading paper 7 of 12/);
   assert.match(papers.textContent, /mac-studio/);
 
-  assert.match(card("broken").textContent, /Subagent failed · disk full/);
-  assert.ok(card("broken").className.includes("border-danger"));
+  assert.match(card("broken").textContent, /Run failed/);
+  assert.match(card("broken").textContent, /Check backups/);
   assert.match(card("ci").textContent, /Subagent · 10 min/);
 });

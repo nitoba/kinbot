@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  blocksBot,
   boardKind,
   buildBoard,
   columnOf,
@@ -19,7 +18,7 @@ import {
   type BoardKind,
   type RowFacts,
 } from "../src/lib/fork/workBoard.ts";
-import { FAILED_WINDOW } from "../src/lib/fork/needsYou.ts";
+import { FAILED_WINDOW, needsItems } from "../src/lib/fork/needsYou.ts";
 import type { Bot, Machine } from "../src/lib/types.ts";
 import type { WorkRow } from "../src/lib/workOverview.ts";
 
@@ -74,6 +73,8 @@ const done = (
 ): WorkRow => ({ ...base(id, kind, over), group: "done", status, at, archived });
 const board = (rows: WorkRow[], range: "today" | "week" | "month" = "today", machines: Machine[] = []) =>
   buildBoard({ rows, machines, now: NOW, range });
+/** The row, ended longer ago than the Needs you page keeps a failure. */
+const aged = (row: WorkRow) => ({ ...row, at: ago(FAILED_WINDOW + HOUR) }) as WorkRow;
 const rowIn = (group: string, kind: BoardKind, status: string) =>
   ({ ...base("x", kind), group, status, at: ago(MIN), requestKind: "approval" }) as WorkRow;
 const lineage = (relationshipToParent: string | null) => ({
@@ -113,39 +114,46 @@ test("a request is Needs you whatever opened it, and keeps its kind: an approval
   ]);
 });
 
-test("a failure that blocks a bot is Needs you; one that no longer blocks, or never did, is a red card in Done", () => {
+test("a recent failure of any kind is Needs you, as on the Needs you page; an old or archived one is a red card in Done", () => {
   const rows = [
-    done("chat-failed", "chat", "Failed", ago(HOUR)), // the conversation stopped: blocks
+    done("chat-failed", "chat", "Failed", ago(HOUR)),
     done("room-failed", "room", "Failed", ago(HOUR)),
-    done("routine-failed", "routine", "Failed", ago(HOUR)), // the bot carries on: recorded
+    done("routine-failed", "routine", "Failed", ago(HOUR)),
     done("agent-failed", "subagent", "Failed", ago(HOUR)),
     done("old-chat-failed", "chat", "Failed", ago(FAILED_WINDOW + HOUR)), // older than the Needs you page keeps
+    done("old-routine-failed", "routine", "Failed", ago(FAILED_WINDOW + HOUR)),
     done("put-away", "chat", "Failed", ago(HOUR), {}, true), // archived on purpose
   ];
   const result = board(rows, "month");
-  assert.deepEqual(ids(result.needs).toSorted(), ["chat-failed", "room-failed"]);
+  assert.deepEqual(
+    ids(result.needs),
+    needsItems(rows, NOW).map((item) => item.id),
+    "the column is the page's list, in its order",
+  );
+  assert.deepEqual(ids(result.needs).toSorted(), ["agent-failed", "chat-failed", "room-failed", "routine-failed"]);
   assert.ok(result.needs.every((card) => card.ask === "failed"));
   assert.deepEqual(
     ids(result.done).toSorted(),
-    ["agent-failed", "old-chat-failed", "put-away", "routine-failed"].toSorted(),
+    ["old-chat-failed", "old-routine-failed", "put-away"],
     "no failure is on both columns",
   );
   assert.ok(result.done.every((card) => card.outcome === "failed"));
-  assert.ok(blocksBot("chat") && blocksBot("room") && !blocksBot("routine") && !blocksBot("subagent"));
 });
 
-test("a column's rule is one table: working → needs → working, working → done, and a failure follows blocksBot", () => {
+test("a column's rule is one table: working → needs → working, working → done, and a failure waits while the page lists it", () => {
   const table: [WorkRow, ReturnType<typeof columnOf>][] = [
     [rowIn("working", "subagent", "Working"), "working"],
     [rowIn("needs", "subagent", "Needs you"), "needs"],
     [rowIn("done", "subagent", "Completed"), "done"],
     [rowIn("done", "subagent", "Cancelled"), "done"],
-    [rowIn("done", "subagent", "Failed"), "done"],
+    [rowIn("done", "subagent", "Failed"), "needs"],
+    [aged(rowIn("done", "subagent", "Failed")), "done"],
     [rowIn("done", "chat", "Failed"), "needs"],
+    [aged(rowIn("done", "chat", "Failed")), "done"],
     [rowIn("done", "chat", "Completed"), null],
   ];
   for (const [input, column] of table)
-    assert.equal(columnOf(input, NOW), column, `${input.group} ${input.status} ${input.facts?.kind}`);
+    assert.equal(columnOf(input, NOW), column, `${input.group} ${input.status} ${input.facts?.kind} ${input.at}`);
 });
 
 test("the time range bounds Done by when it finished; what is live is never hidden by it", () => {
@@ -210,16 +218,20 @@ test("progress is only what the item said: its own words, a bar only from a coun
 });
 
 test("a card says what its data says: the kind and model or branch, the room, how long it took and why it failed", () => {
-  const result = board([
-    working("sub", "subagent", { model: "GPT-5 mini" }),
-    working("tree", "worktree", { branch: "feat/iron-session", model: "Claude Sonnet" }),
-    working("far", "delegated", { model: "Claude Sonnet" }),
-    done("room", "room", "Completed", ago(HOUR), { room: "#infra", startedAt: ago(HOUR + 17 * MIN) }),
-    done("routine", "routine", "Failed", ago(HOUR), { error: "disk full" }),
-    done("routine-no-reason", "routine", "Failed", ago(2 * HOUR)),
-    done("stopped", "subagent", "Cancelled", ago(3 * HOUR)),
-    done("no-start", "subagent", "Completed", ago(4 * HOUR)),
-  ]);
+  const result = board(
+    [
+      working("sub", "subagent", { model: "GPT-5 mini" }),
+      working("tree", "worktree", { branch: "feat/iron-session", model: "Claude Sonnet" }),
+      working("far", "delegated", { model: "Claude Sonnet" }),
+      done("room", "room", "Completed", ago(HOUR), { room: "#infra", startedAt: ago(HOUR + 17 * MIN) }),
+      // Older than the Needs you page keeps, so they are Done.
+      done("routine", "routine", "Failed", ago(FAILED_WINDOW + HOUR), { error: "disk full" }),
+      done("routine-no-reason", "routine", "Failed", ago(FAILED_WINDOW + 2 * HOUR)),
+      done("stopped", "subagent", "Cancelled", ago(3 * HOUR)),
+      done("no-start", "subagent", "Completed", ago(4 * HOUR)),
+    ],
+    "month",
+  );
   const meta = Object.fromEntries([...result.working, ...result.done].map((card) => [card.id, card.meta]));
   assert.deepEqual(meta, {
     sub: "Subagent · GPT-5 mini",

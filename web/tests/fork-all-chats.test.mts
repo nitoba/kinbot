@@ -281,8 +281,8 @@ test("the date cell reads like a message list", () => {
 });
 
 test("the page's keys: / searches, arrows and J K move, Enter opens, and typing or a dialog keeps its keys", () => {
-  const none = { querySelector: () => null };
-  const dialog = { querySelector: () => ({}) };
+  const none = { querySelectorAll: () => [] as unknown as NodeListOf<Element> };
+  const dialog = { querySelectorAll: () => [{ closest: () => null }] as unknown as NodeListOf<Element> };
   const key = (name: string, target: object = { tagName: "BODY" }) => listKey({ key: name, target }, none);
   assert.equal(key("/"), "search");
   assert.equal(key("ArrowDown"), "next");

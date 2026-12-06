@@ -21,6 +21,7 @@ export const FORK_PATHS = [
   "web/src/components/fork",
   "web/src/lib/fork",
   "web/src/fork.css",
+  "web/src/fork-motion.css",
   "web/src/fork-theme.css",
   "web/tests/fork-*.test.mts",
   "web/tests/fork-harness.mts",

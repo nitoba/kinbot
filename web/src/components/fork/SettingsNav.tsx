@@ -162,8 +162,8 @@ export function SideNav({
                 aria-current={active === section.id ? "page" : undefined}
                 onClick={() => onPick(section.id)}
                 className={clsx(
-                  "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px]",
-                  active === section.id ? "bg-fill-2 font-medium" : "hover:bg-hover",
+                  "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] font-medium",
+                  active === section.id ? "bg-fill-2" : "hover:bg-hover",
                 )}
               >
                 <Icon size={15} aria-hidden="true" className="shrink-0 text-text-subtle" />

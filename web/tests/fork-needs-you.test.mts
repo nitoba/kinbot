@@ -12,7 +12,6 @@ import {
   FAILED_WINDOW,
   filterNeeds,
   groupNeeds,
-  hasOpenOverlay,
   keepSelection,
   needsCounts,
   needsItems,
@@ -26,6 +25,7 @@ import {
   type KeyLike,
 } from "../src/lib/fork/needsYou.ts";
 import { CHAT_TAG } from "../src/lib/fork/chats.ts";
+import { hasOpenOverlay } from "../src/lib/fork/overlayExit.ts";
 import type { Bot, TurnItem } from "../src/lib/types.ts";
 import type { WorkRow } from "../src/lib/workOverview.ts";
 
@@ -263,6 +263,13 @@ test("an open modal, dialog, popover or menu is found; the page's own list is no
   assert.equal(hasOpenOverlay(page('<div role="alertdialog"></div>')), true);
   assert.equal(hasOpenOverlay(page('<div aria-modal="true"></div>')), true);
   assert.equal(hasOpenOverlay(page('<div role="menu"></div>')), true);
+  // A ghost (lib/fork/overlayExit.ts) is a closed overlay fading out: the keys are the page's again at once.
+  assert.equal(hasOpenOverlay(page('<div role="menu" data-exiting="popover"></div>')), false, "a menu leaving");
+  assert.equal(
+    hasOpenOverlay(page('<div data-exiting="backdrop"><div data-bot-modal role="dialog"></div></div>')),
+    false,
+    "a dialog leaving",
+  );
 });
 
 test("Enter on a button or link activates it; on a list row it opens", () => {

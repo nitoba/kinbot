@@ -10,6 +10,7 @@ import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { HoldButton, type MenuPoint } from "../ui";
 import { Highlight } from "./Highlight";
+import { enterOnce } from "../../lib/fork/enter";
 
 const PILL: Record<ChatState | "archived", { label: string; className: string }> = {
   running: { label: "Running", className: "bg-success-bg text-success-text" },
@@ -108,6 +109,7 @@ export function AllChatRowItem(props: RowProps) {
     <div
       style={style}
       data-chat-row={row.threadId}
+      ref={enterOnce}
       className={clsx(
         "kin-all-row group relative flex items-center gap-1 rounded-lg px-1.5",
         cursor ? "bg-active" : "hover:bg-hover",

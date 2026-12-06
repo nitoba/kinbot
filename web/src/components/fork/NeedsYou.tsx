@@ -8,7 +8,6 @@ import { selectThread, useApp } from "../../store";
 import {
   filterNeeds,
   groupNeeds,
-  hasOpenOverlay,
   keepSelection,
   NEEDS_FILTERS,
   needsCounts,
@@ -20,6 +19,7 @@ import {
   type NeedsItem,
 } from "../../lib/fork/needsYou";
 import { botTokens } from "../../lib/fork/botTokens";
+import { hasOpenOverlay } from "../../lib/fork/overlayExit";
 import { timeAgo } from "../../lib/projects";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";

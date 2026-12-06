@@ -157,8 +157,8 @@ export function RoutineSetup({
               onClick={() => set({ frequency })}
               onKeyDown={rovingKeys(index, FREQUENCIES.length, (next) => set({ frequency: FREQUENCIES[next].id }))}
               className={clsx(
-                "h-7 flex-1 rounded-md px-1 text-[12.5px] max-md:h-9",
-                draft.frequency === frequency ? "bg-fill-2 font-medium text-fg" : "text-muted hover:text-fg",
+                "h-7 flex-1 rounded-md px-1 text-[12.5px] font-medium max-md:h-9",
+                draft.frequency === frequency ? "bg-fill-2 text-fg" : "text-muted hover:text-fg",
               )}
             >
               {label}
@@ -177,8 +177,8 @@ export function RoutineSetup({
                   aria-label={name}
                   onClick={() => set({ days: toggleDay(draft.days, day) })}
                   className={clsx(
-                    "grid h-[34px] flex-1 place-items-center rounded-lg border text-[12.5px] max-md:h-10",
-                    on ? "border-bot-ring bg-bot-bg font-medium text-bot-text" : "border-line bg-fill-1 text-muted",
+                    "grid h-[34px] flex-1 place-items-center rounded-lg border text-[12.5px] font-medium max-md:h-10",
+                    on ? "border-bot-ring bg-bot-bg text-bot-text" : "border-line bg-fill-1 text-muted",
                   )}
                 >
                   {letter}

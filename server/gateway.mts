@@ -103,6 +103,7 @@ import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
+import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
@@ -822,7 +823,7 @@ let antigravityBridge = Promise.resolve();
 function syncAntigravityBridge() {
   antigravityBridge = antigravityBridge.then(async () => {
     const { changed, failed } = await syncT3AntigravityBridge({ t3StateDir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
-      bridgePath: path.join(here, "threebot-mcp-bridge.mts"), command: process.execPath });
+      bridgePath: path.join(here, "threebot-mcp-bridge.mts"), command: stableRuntime(currentRuntime()) /* fork: the stable path, not Homebrew's versioned folder */ });
     for (const file of changed) console.log(`[antigravity] Bot tools bridge set in ${file}`);
     for (const file of failed) console.warn(`[antigravity] Couldn't set the Bot tools bridge in ${file}`);
   }).catch((error) => console.warn("[antigravity] Bridge sync failed:", error instanceof Error ? error.message : error));

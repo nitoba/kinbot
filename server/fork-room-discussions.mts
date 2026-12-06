@@ -299,19 +299,21 @@ export function createRoomDiscussions({
   hasPending = async () => false,
 }: RoomDiscussionsDeps) {
   let cache: RoomDiscussionsFile | null = null;
-  /** The file was there and unreadable: the first write keeps a copy of it before replacing it. */
-  let damaged = false;
+  /** The text of a file that was there and unreadable: the first write keeps a copy of it before replacing it. */
+  let damaged: string | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let opening: Promise<unknown> = Promise.resolve();
 
   async function load(): Promise<RoomDiscussionsFile> {
     if (cache) return cache;
+    let text: string | null = null;
     try {
-      cache = parseDiscussionsFile(JSON.parse(await fs.readFile(file, "utf8")));
+      text = await fs.readFile(file, "utf8");
+      cache = parseDiscussionsFile(JSON.parse(text));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
         // A damaged file must not take the gateway down: discussions read as their defaults.
-        damaged = true;
+        damaged = text;
         log(`[rooms] ${file} is unreadable (${(err as Error).message}); discussions fall back to their defaults`);
       }
       cache = emptyFile();
@@ -324,9 +326,12 @@ export function createRoomDiscussions({
     const run = queue.then(async () => {
       const draft = structuredClone(await load());
       const result = work(draft);
-      if (damaged) {
-        await fs.copyFile(file, `${file}.damaged`).catch(() => {});
-        damaged = false;
+      if (damaged !== null) {
+        // The copy is written like the file: a link planted at its name is refused, never followed.
+        await writeInside(root, `${file}.damaged`, damaged, 0o600).catch((err) =>
+          log(`[rooms] could not keep a copy of the unreadable ${file}: ${(err as Error).message}`),
+        );
+        damaged = null;
       }
       await writeInside(root, file, JSON.stringify(draft, null, 2) + "\n", 0o600);
       cache = draft;

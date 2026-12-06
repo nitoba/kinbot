@@ -1,6 +1,6 @@
 // fork: discussions are child rooms; their own state is a file next to the rooms store.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -326,4 +326,23 @@ test("a discussion's follow level decides which room notifications reach the use
   assert.deepEqual(delivered.splice(0), ["channel:waiting", "channel:finished"], "a channel is always followed");
   await both((await rooms.create({ name: "other", members: [ALPHA, BETA] })).id);
   assert.equal(delivered.splice(0).length, 2, "a room that is no discussion is always followed");
+});
+
+test("the damaged copy is never written through a link planted at its name", async (t) => {
+  const { dir, file, rooms, channel } = await setup(t);
+  const orphan = await rooms.create({ name: "infra › X", members: [ALPHA, BETA], parentId: channel.id });
+  const outside = await mkdtemp(path.join(tmpdir(), "room-discussions-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const victim = path.join(outside, "victim.txt");
+  await writeFile(victim, "untouched");
+  await symlink(victim, `${file}.damaged`);
+  await writeFile(file, "{ not json");
+  const reborn = createRoomDiscussions({ rooms, root: dir, file });
+  await reborn.setFollow(orphan.id, "mentions");
+  assert.equal(await readFile(victim, "utf8"), "untouched");
+  assert.equal(
+    JSON.parse(await readFile(file, "utf8")).discussions[orphan.id].follow,
+    "mentions",
+    "the file is still written",
+  );
 });

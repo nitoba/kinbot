@@ -1,27 +1,29 @@
-// fork: Kinbot's own keys live outside every folder a bot can write: in `<config>/kinbot/keys/<install>/`
-// (`$XDG_CONFIG_HOME`, else `~/.config`). The isolation wrapper makes the config folder read-only (a bind mount: it
-// can't be renamed or swapped from inside) and hides `kinbot/keys` whole (docs/design/ISOLATION.md). In `.botapp`, under
-// the bots' folder, a bot could put a link where the gateway writes a file, or swap a folder above the keys for its own.
+// fork: Kinbot's own keys live outside every folder a bot can write: in `$HOME/.config/kinbot/keys/<install>/`, always
+// that literal path (never `$XDG_CONFIG_HOME`, which the CLI's shell sets and systemd doesn't). The isolation wrapper
+// makes `~/.config` read-only (a bind mount: it can't be renamed or swapped from inside) and hides `kinbot/keys` whole
+// (docs/design/ISOLATION.md). In `.botapp`, under the bots' folder, a bot could put a link where the gateway writes a
+// file, or swap a folder above the keys for its own. A link on the way that a bot could swap (`~/.config` itself, or
+// THREEBOT_HOME, whose real path names the install) is refused while bots are isolated.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { constants, existsSync, lstatSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
+import { swappableLink } from "./fork-safe-write.mts";
 
 /** What the gateway keeps in the folder: the session and device-cookie keys, the password hash, the push keys. */
 export const APP_KEY_FILES = ["session-secret", "device-secret", "access.json", "push.json"] as const;
 
-/** Written in the folder once the keys an older version kept in `.botapp` were moved in. After it they never are. */
+/**
+ * What a version from before the keys' folder kept loose in `.botapp` and may be taken in, once, while bots aren't
+ * isolated. The secrets never are: a new one only signs everyone in again.
+ */
+const LEGACY_KEY_FILES = ["access.json", "push.json"] as const;
+
+/** Written in the folder once the keys an older version kept in `.botapp` were taken in. After it they never are. */
 const MOVED_MARK = ".moved-in";
 
-/** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
-export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
-  const xdg = env.XDG_CONFIG_HOME;
-  return xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config");
-}
-
-/** Where every install's keys are: the wrapper hides this folder whole. */
-export const keysRootOf = (configDir: string) => path.join(configDir, "kinbot", "keys");
+/** Where every install's keys are, under the user's home: the wrapper hides this folder whole. */
+export const keysRootOf = (home: string) => path.join(home, ".config", "kinbot", "keys");
 
 /** `file` with every link resolved; a part that isn't there yet is kept as written after the nearest one that is. */
 function real(file: string): string {
@@ -35,13 +37,29 @@ function real(file: string): string {
 }
 
 /**
- * One install's keys' folder, as a canonical path: the config folder with its links resolved (a dotfiles setup), and a
- * name from THREEBOT_HOME's canonical path, so two profiles or data folders never share keys and the gateway and the
- * CLI land on the same folder however THREEBOT_HOME is spelled.
+ * One install's keys' folder: under `home` as written, and a name from THREEBOT_HOME's canonical path, so two profiles
+ * or data folders never share keys and the gateway and the CLI land on the same folder however THREEBOT_HOME is spelled.
  */
-export function appKeysDir(configDir: string, threebotHome: string) {
+export function appKeysDir(home: string, threebotHome: string) {
   const install = createHash("sha256").update(real(threebotHome)).digest("hex").slice(0, 16);
-  return path.join(keysRootOf(real(configDir)), install);
+  return path.join(keysRootOf(home), install);
+}
+
+/**
+ * Why the files the gateway trusts can't be trusted while bots are isolated, or null. A link a bot could swap on the
+ * way to THREEBOT_HOME would hand the gateway the bot's own `.env` and isolation state; one on the way to the keys, a
+ * keys' folder of the bot's choosing.
+ */
+export function isolationTrustProblem(home: string, threebotHome: string): string | null {
+  for (const [what, file, fix] of [
+    ["THREEBOT_HOME", threebotHome, "point THREEBOT_HOME at the real folder"],
+    ["the keys' folder", keysRootOf(home), "~/.config and kinbot/ inside it must be real folders"],
+  ] as const) {
+    const link = swappableLink(file);
+    if (link)
+      return `${link} is a link (or not a folder) on the way to ${what}, and a bot could swap it for its own. While bots are isolated, ${fix}.`;
+  }
+  return null;
 }
 
 const uid = () => process.getuid?.();
@@ -58,17 +76,21 @@ const chownHint = (dir: string) =>
   `${dir} belongs to another user (a command run with sudo?). Run \`sudo chown -R "$USER" ${dir}\`, then start Kinbot again.`;
 
 /**
- * Throws unless `dir` (from `appKeysDir`) is still a real folder at that very path, no link anywhere on it, the user's
- * own and closed to everyone else. Run before every key write.
+ * Throws unless `dir` (from `appKeysDir`) is still a real folder at that very path, no link on it below `~/.config`
+ * (none a bot could swap anywhere on it while bots are `isolated`), the user's own and closed to everyone else. Run
+ * before every key write.
  */
-export function assertAppKeys(dir: string) {
+export function assertAppKeys(dir: string, { isolated = false } = {}) {
   const stats = lstatOrNull(dir);
+  const linked = isolated
+    ? swappableLink(dir)
+    : [path.dirname(path.dirname(dir)), path.dirname(dir)].find((part) => !lstatOrNull(part)?.isDirectory());
   const problem = !stats
     ? `${dir} is missing`
     : !stats.isDirectory()
       ? `${dir} is not a folder`
-      : real(dir) !== dir
-        ? `a folder on the way to ${dir} became a link`
+      : linked
+        ? `${linked}, on the way to ${dir}, became a link`
         : uid() !== undefined && stats.uid !== uid()
           ? chownHint(dir)
           : uid() !== undefined && (stats.mode & 0o077) !== 0 // POSIX only: Windows has no such mode bits
@@ -78,17 +100,22 @@ export function assertAppKeys(dir: string) {
 }
 
 /**
- * Makes the keys' folder, each part of it from the config folder down a real folder (a link or a file there is
- * removed, never followed, and a warning says the keys start over), the user's, closed to others. Then, once, moves in
- * the keys an older version kept in `.botapp/keys` or loose in `.botapp`, and deletes what is left there. Runs before
- * T3 can start a wrapped session: the wrapper refuses to start while the folder is missing.
+ * Makes the keys' folder, each part of it below `~/.config` a real folder, the user's, closed to others. With bots
+ * `isolated`, a link a bot could swap on the way (`isolationTrustProblem`) fails it. Without, a link or a file in
+ * `kinbot`, `kinbot/keys` or the install's place is removed, never followed, and a warning says the keys start over.
+ * Then, once per folder and only while bots aren't isolated (they could write anything then anyway), takes in the
+ * password and push keys a version from before kept loose in `.botapp`; everything an older version left there is
+ * deleted, never read while bots are isolated. Runs before T3 can start a wrapped session: the wrapper refuses to
+ * start while the folder is missing.
  */
 export async function prepareAppKeys(
-  { configDir, threebotHome, appDir }: { configDir: string; threebotHome: string; appDir: string },
+  { home, threebotHome, appDir, isolated }: { home: string; threebotHome: string; appDir: string; isolated: boolean },
   warn: (message: string) => void = console.warn,
 ) {
-  await fs.mkdir(configDir, { recursive: true });
-  const dir = appKeysDir(configDir, threebotHome);
+  const problem = isolated ? isolationTrustProblem(home, threebotHome) : null;
+  if (problem) throw new Error(problem);
+  const dir = appKeysDir(home, threebotHome);
+  await fs.mkdir(path.join(home, ".config"), { recursive: true });
   let repaired = false;
   for (const part of [path.dirname(path.dirname(dir)), path.dirname(dir), dir]) {
     const stats = await fs.lstat(part).catch(() => null);
@@ -102,43 +129,53 @@ export async function prepareAppKeys(
       throw new Error(`Kinbot's keys' folder can't be used: ${chownHint(part)}`);
     await fs.chmod(part, 0o700);
   }
-  assertAppKeys(dir);
+  assertAppKeys(dir, { isolated });
   const mark = path.join(dir, MOVED_MARK);
   const moving = !existsSync(mark);
   // A repaired folder takes nothing in: whoever put the link there may have put keys in `.botapp` too.
-  if (moving && !repaired) await moveOldKeys(appDir, dir, warn);
+  const taken = moving && !repaired && !isolated ? await takeLegacyKeys(appDir, dir, warn) : [];
   if (moving) await fs.writeFile(mark, "", { mode: 0o600 });
-  await removeOldKeys(appDir, moving ? () => {} : warn);
+  await removeOldKeys(appDir, taken, isolated, warn);
   if (repaired)
     warn(
-      `[keys] A link or a file stood where ${dir} goes; it is now an empty folder. The password set in the app, Tailscale and tunnel routes and push subscriptions are gone. With isolation on and no BOT_PASSWORD, the API stays closed until you run \`kinbot password\`.`,
+      `[keys] A link or a file stood where ${dir} goes; it is now an empty folder. The password set in the app, Tailscale and tunnel routes and push subscriptions are gone.`,
     );
   return dir;
 }
 
-async function moveOldKeys(appDir: string, dir: string, warn: (message: string) => void) {
-  // `.botapp/keys` first, then loose in `.botapp`. The old folder must be a real one: a link points where its maker chose.
-  const oldDir = (await fs.lstat(path.join(appDir, "keys")).catch(() => null))?.isDirectory();
-  for (const name of APP_KEY_FILES) {
-    const places = [...(oldDir ? [path.join(appDir, "keys", name)] : []), path.join(appDir, name)];
-    for (const from of places) {
-      const stats = await fs.lstat(from).catch(() => null);
-      if (!stats?.isFile()) continue;
-      // Copied, not renamed: the config folder may be on another disk than the bots' one.
-      await fs.writeFile(path.join(dir, name), await fs.readFile(from), { mode: 0o600, flag: "wx" }).catch((error) => {
+// Opens the file itself, never a link at its name.
+const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+
+/** Copies (the config folder may be on another disk) the legacy keys loose in `.botapp` into `dir`; returns their paths. */
+async function takeLegacyKeys(appDir: string, dir: string, warn: (message: string) => void) {
+  const taken: string[] = [];
+  for (const name of LEGACY_KEY_FILES) {
+    const from = path.join(appDir, name);
+    const handle = await fs.open(from, READ_NO_LINK).catch(() => null);
+    if (!handle) continue;
+    try {
+      if (!(await handle.stat()).isFile()) continue;
+      const content = await handle.readFile();
+      await fs.writeFile(path.join(dir, name), content, { mode: 0o600, flag: "wx" }).catch((error) => {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       });
-      warn(`[keys] Moved ${from} to ${dir}.`);
-      break;
+    } finally {
+      await handle.close();
     }
+    taken.push(from);
+    warn(`[keys] Moved ${from} to ${dir}.`);
   }
+  return taken;
 }
 
-/** Deletes the keys an older version kept in `.botapp`: moved in once, never read again. A link there is removed, not followed. */
-async function removeOldKeys(appDir: string, warn: (message: string) => void) {
+/** Deletes the keys an older version kept in `.botapp`. A link there is removed, not followed. */
+async function removeOldKeys(appDir: string, taken: string[], isolated: boolean, warn: (message: string) => void) {
   for (const old of [path.join(appDir, "keys"), ...APP_KEY_FILES.map((name) => path.join(appDir, name))]) {
     if (!(await fs.lstat(old).catch(() => null))) continue;
     await fs.rm(old, { force: true, recursive: true });
-    warn(`[keys] Deleted ${old}: Kinbot keeps its keys outside the bots' folder now.`);
+    if (!taken.includes(old))
+      warn(
+        `[keys] Deleted ${old}${isolated ? " without reading it: bots are isolated, so a bot may have put it there" : ""}. Kinbot keeps its keys in ~/.config/kinbot/keys now.`,
+      );
   }
 }

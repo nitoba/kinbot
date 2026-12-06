@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { keysRootOf } from "./fork-app-keys.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
@@ -16,6 +17,12 @@ import { removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
+
+/** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
+export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
+  const xdg = env.XDG_CONFIG_HOME;
+  return xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config");
+}
 
 export type IsolationPaths = {
   /** The user's home folder. */
@@ -34,7 +41,7 @@ export type IsolationPaths = {
   runtimeDir?: string;
   /** Claude's own folder, `~/.claude`. */
   claudeDir?: string;
-  /** `$XDG_CONFIG_HOME` or `~/.config`, where Kinbot's own keys are (`fork-app-keys.mts`). */
+  /** `$XDG_CONFIG_HOME` or `~/.config`, where the user's tools keep their settings (`configHome`). */
   configDir?: string;
   /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
   runtime?: string;
@@ -68,6 +75,11 @@ export type IsolationPlan = {
    * and site storage read as empty when the wrapper starts (`APP_PROFILE_STORES`).
    */
   appDataDirs: string[];
+  /**
+   * Paths as the gateway reads them (THREEBOT_HOME, the keys' folder), not resolved: the wrapper refuses to start when a
+   * part of one is a link (or not a folder) in a folder the user can write, which a bot could swap for its own.
+   */
+  noSwappableLinks: string[];
   /**
    * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
@@ -113,8 +125,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const appDir = path.join(p.botsRoot, ".botapp");
   const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
   const configDir = p.configDir ?? path.join(p.home, ".config");
-  // Every install's keys, inside the config folder made read-only below: nothing in it can be swapped from inside.
-  const keysRoot = keysRootOf(configDir);
+  // Every install's keys, always in `~/.config` (made read-only below with the tools' config folder): nothing in it can
+  // be swapped from inside.
+  const keysRoot = keysRootOf(p.home);
   const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
   const hideFiles = [
     p.vaultFile,
@@ -161,7 +174,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.home, ".t3", "bin"),
     ...["hooks", "skills", "agents", "commands", "plugins"].map((name) => path.join(claudeDir, name)),
     // Shell and session start-up (fish, systemd user units, autostart, environment.d) and every other tool's config.
-    configDir,
+    ...new Set([configDir, path.dirname(path.dirname(keysRoot))]),
     // On PATH ahead of the system, and `~/.local/bin/claude` is a link into `~/.local/share/claude/versions`.
     path.join(local, "bin"),
     path.join(local, "share", "claude"),
@@ -191,6 +204,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     writableDirs,
     toolLockedFiles: [path.join(p.home, ".claude.json")],
     appDataDirs: [configDir],
+    noSwappableLinks: [p.threebotHome, keysRoot],
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
@@ -319,6 +333,7 @@ export function renderWrapper({
     writableDirs: real(plan.writableDirs),
     toolLockedFiles: real(plan.toolLockedFiles),
     appDataDirs: real(plan.appDataDirs),
+    noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
@@ -383,6 +398,17 @@ export function renderWrapper({
     ...steps.slice(readOnly).map(step),
     ...children,
   ].toReversed();
+  // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
+  // swap, which would hand the gateway a THREEBOT_HOME or a keys' folder of the bot's own after its next start.
+  const parts = new Map<string, string>();
+  for (const file of c.noSwappableLinks)
+    for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
+  const swappable = [...parts]
+    .toSorted(([a], [b]) => a.length - b.length)
+    .map(
+      ([dir, parent]) =>
+        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+    );
   const checks = c.required.map(
     (file) =>
       `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
@@ -396,6 +422,7 @@ fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
+${swappable.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."

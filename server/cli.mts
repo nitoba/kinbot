@@ -16,8 +16,9 @@ import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravity
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
-import { appKeysDir, assertAppKeys, configHome, prepareAppKeys } from "./fork-app-keys.mts"; // fork
-import { replaceFile } from "./fork-safe-write.mts"; // fork
+import { appKeysDir, assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { isolationEnabled } from "./fork-isolation-control.mts"; // fork
+import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -104,7 +105,7 @@ async function setEnv(values: Record<string, string | number>) {
     text = pattern.test(text) ? text.replace(pattern, line) : `${text}${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
     process.env[key] = String(value);
   }
-  await replaceFile(envFile, text, 0o600); // fork: never through a link
+  await writeUserFile(envFile, text, { isolated: isolationEnabled(home), warn: say }); // fork: a bot's link is never followed
 }
 const settings = () => ({ ...readEnvFile(), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|T3_URL|T3_TOKEN|T3_TOKEN_FILE|HOST)$/.test(k))) });
 const portOf = () => Number(settings().PORT || 3780);
@@ -112,12 +113,13 @@ const appDirOf = () => path.join(settings().BOTS_ROOT || path.join(home, "bots")
 // fork: in the keys' folder outside the bots' one, made (and an older version's keys moved in, once) first: the gateway
 // and the CLI find the same folder (fork-app-keys.mts). `status` only reads, so it makes nothing.
 const keysDirOf = async ({ read = false } = {}) => {
-  const where = { configDir: configHome(), threebotHome: home, appDir: appDirOf() };
-  return read ? appKeysDir(where.configDir, where.threebotHome) : await prepareAppKeys(where);
+  const where = { home: homedir(), threebotHome: home, appDir: appDirOf(), isolated: isolationEnabled(home) };
+  return read ? appKeysDir(where.home, where.threebotHome) : await prepareAppKeys(where);
 };
+const checkKeys = (keys: string) => assertAppKeys(keys, { isolated: isolationEnabled(home) }); // fork
 const accessStore = async ({ read = false } = {}) => {
   const keys = await keysDirOf({ read });
-  return createAccessStore(path.join(keys, "access.json"), { beforeWrite: () => assertAppKeys(keys) });
+  return createAccessStore(path.join(keys, "access.json"), { beforeWrite: () => checkKeys(keys) });
 };
 
 /** The CLI the service runs: the `current` link when installed, so an update is only a link swap. */
@@ -205,12 +207,12 @@ async function up(flags: Flags) {
   const t3Url = String(flags["t3-url"] || settings().T3_URL || "http://127.0.0.1:3773").replace(/\/$/, "");
 
   if (!existsSync(envFile)) {
-    await replaceFile(envFile, `# ${PRODUCT_NAME} settings. See .env.example in the release for every option.
+    await writeUserFile(envFile, `# ${PRODUCT_NAME} settings. See .env.example in the release for every option.
 T3_URL=${t3Url}
 T3_TOKEN_FILE=${tokenFile}
 HOST=127.0.0.1
 PORT=${port}
-`, 0o600); // fork: never through a link
+`, { isolated: isolationEnabled(home), warn: say }); // fork: a bot's link is never followed
     say(`Wrote ${envFile}`);
   } else {
     // Options given on this run win over what an earlier `up` saved.
@@ -226,7 +228,7 @@ PORT=${port}
     say("Asking T3 Code for a token");
     const token = (await run(t3, ["auth", "session", "issue", "--ttl", "365d", "--label", "threebot", "--token-only"])).trim();
     if (!token) fail("t3 didn't print a token.");
-    await replaceFile(tokenFile, token + "\n", 0o600); // fork
+    await writeUserFile(tokenFile, token + "\n", { isolated: isolationEnabled(home), warn: say }); // fork
     say(`Saved the T3 token to ${tokenFile} (valid for a year)`);
   }
 
@@ -532,7 +534,7 @@ async function passwordCommand() {
   await (await accessStore()).update({ password: await hashPassword(first) });
   // A new session secret signs out every device that signed in before. fork: a new device-cookie key too
   for (const name of ["session-secret", "device-secret"]) {
-    assertAppKeys(keys);
+    checkKeys(keys);
     await replaceFile(path.join(keys, name), randomBytes(32).toString("hex"), 0o600);
   }
   say("Password set. Every device signs in again with it.");

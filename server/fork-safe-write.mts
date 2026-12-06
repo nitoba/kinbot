@@ -5,7 +5,17 @@
 // remove without following. A link anywhere from the root down is refused. Links above the root (macOS's /var,
 // a symlinked ~/code) are the user's, not the bot's, and are followed.
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, promises as fs, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import {
+  accessSync,
+  closeSync,
+  constants,
+  promises as fs,
+  lstatSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
 import path from "node:path";
 
 const refuse = (file: string, why: string, doing = "write") =>
@@ -129,6 +139,52 @@ export function replaceFileSync(file: string, content: string | Uint8Array, mode
     rmSync(temp, { force: true });
     throw error;
   }
+}
+
+/**
+ * Writes a file the user may manage with a dotfiles tool (THREEBOT_HOME's `.env`, `t3-token`). With isolation off a
+ * link there is the user's, and the write goes through it. With isolation on, THREEBOT_HOME is the bots' to write, so
+ * a link there may be a bot's: it is replaced (`replaceFile`), and `warn` says so.
+ */
+export async function writeUserFile(
+  file: string,
+  content: string,
+  {
+    mode = 0o600,
+    isolated,
+    warn = console.warn,
+  }: { mode?: number; isolated: boolean; warn?: (message: string) => void },
+) {
+  const linked = (await fs.lstat(file).catch(missing))?.isSymbolicLink();
+  if (linked && !isolated) return fs.writeFile(file, content, { mode });
+  if (linked)
+    warn(`${file} was a link; with bots isolated, Kinbot replaced it with a plain file instead of writing through it.`);
+  await replaceFile(file, content, mode);
+}
+
+/**
+ * The first part of `file`, from the root down, that something with the user's rights could swap: a link (or a
+ * non-folder) whose own folder the user can write. `null` when there is none. A link in a folder only root can write
+ * (Silverblue's `/home`) can't be swapped by a bot and is followed. Parts not made yet end the walk.
+ */
+export function swappableLink(file: string): string | null {
+  let current = path.parse(path.resolve(file)).root;
+  for (const part of path.resolve(file).split(path.sep).filter(Boolean)) {
+    const parent = current;
+    current = path.join(current, part);
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch {
+      return null;
+    }
+    if (stats.isDirectory()) continue;
+    try {
+      accessSync(parent, constants.W_OK);
+      return current;
+    } catch {}
+  }
+  return null;
 }
 
 /**

@@ -3,13 +3,21 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile, readAdopted, registerAdopted } from "./adopted-bots.mts";
 import { ensureBotFavicon, renderBotAvatar } from "./bot-avatar.mts";
-import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
+import {
+  createFileOnce,
+  removeInside,
+  replaceFile,
+  replaceFileSync,
+  swappableLink,
+  writeInside,
+  writeUserFile,
+} from "./fork-safe-write.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { revisionOf, saveMemoryFile } from "./memory.mts";
 
@@ -179,6 +187,34 @@ test("replaceFile and replaceFileSync replace a link at the file, never write th
     assert.equal(await readFile(file, "utf8"), "gateway's", name);
     assert.equal((await stat(file)).mode & 0o777, 0o600, name);
   }
+});
+
+test("a user's file (.env, t3-token) linked by a dotfiles tool is written through while bots aren't isolated, replaced while they are", async (t) => {
+  const { bot: root, target } = await setup(t);
+  const file = path.join(root, ".env");
+  await symlink(target, file);
+  const warnings: string[] = [];
+  const warn = (message: string) => warnings.push(message);
+  await writeUserFile(file, "PORT=1\n", { isolated: false, warn });
+  assert.ok((await lstat(file)).isSymbolicLink(), "the link stays");
+  assert.equal(await readFile(target, "utf8"), "PORT=1\n");
+  assert.deepEqual(warnings, []);
+  await writeUserFile(file, "PORT=2\n", { isolated: true, warn });
+  assert.ok(!(await lstat(file)).isSymbolicLink(), "a link that may be a bot's is replaced");
+  assert.equal(await readFile(target, "utf8"), "PORT=1\n", "and never written through");
+  assert.equal(await readFile(file, "utf8"), "PORT=2\n");
+  assert.equal(warnings.length, 1);
+});
+
+test("swappableLink finds a link (or a file) a bot could swap on the way, in a folder the user can write", async (t) => {
+  const { outside } = await setup(t);
+  const real = path.join(outside, "real", "deep");
+  await mkdir(real, { recursive: true });
+  assert.equal(swappableLink(real), null);
+  assert.equal(swappableLink(path.join(real, "not-made", "yet")), null);
+  const link = path.join(outside, "link");
+  await symlink(path.join(outside, "real"), link);
+  assert.equal(swappableLink(path.join(link, "deep")), link);
 });
 
 test("createFileOnce makes a file only where nothing is, a dangling link included", async (t) => {

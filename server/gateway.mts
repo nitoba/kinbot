@@ -107,8 +107,8 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
-import { guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { assertAppKeys, configHome, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { configHome, guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -178,17 +178,32 @@ if (!token) {
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
 await fs.mkdir(appDir, { recursive: true });
+/**
+ * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
+ * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
+ */
+async function holdClosed(error: unknown): Promise<never> {
+  console.error(`[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts.`);
+  const closed = http.createServer((_req, res) => {
+    res.writeHead(503, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why.` }));
+  });
+  if (anyPort) listenOnHeld(closed, anyPort, () => {});
+  else closed.listen(cfg.port, cfg.host);
+  return new Promise<never>(() => {});
+}
 // fork: the keys live outside every folder a bot can write (fork-app-keys.mts), at a path fixed here, once; made before
 // T3 can start a wrapped session, which hides the folder whole.
-const configDir = configHome();
-const keysDir = await prepareAppKeys({ configDir, threebotHome: dataRoot, appDir });
+const isolatedAtStart = isolationEnabled(dataRoot);
+const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, appDir, isolated: isolatedAtStart })
+  .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
-const checkKeys = () => assertAppKeys(keysDir);
+const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), configDir, threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(), configDir: configHome(), threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
@@ -846,7 +861,7 @@ async function trustInCodex(dir: string) {
   if (existing.includes(header)) return false;
   const prefix = existing ? (existing.endsWith("\n") ? existing : existing + "\n") + "\n" : "# Bot folders are trusted so Codex loads each Bot's own .codex/config.toml (Executor MCP).\n";
   await fs.mkdir(path.dirname(codexGlobalConfig), { recursive: true });
-  await replaceFile(codexGlobalConfig, `${prefix}${codexTrustLines(dir)}`, 0o600); // fork
+  await fs.writeFile(codexGlobalConfig, `${prefix}${codexTrustLines(dir)}`, { mode: 0o600 });
   return true;
 }
 /** Takes back the trust entry adoption added, exactly as it was written. */
@@ -854,7 +869,7 @@ async function untrustInCodex(dir: string) {
   const existing = await fs.readFile(codexGlobalConfig, "utf8").catch(() => null);
   const lines = codexTrustLines(dir);
   if (existing === null || !existing.includes(lines)) return;
-  await replaceFile(codexGlobalConfig, existing.replace(`\n${lines}`, "").replace(lines, ""), 0o600); // fork
+  await fs.writeFile(codexGlobalConfig, existing.replace(`\n${lines}`, "").replace(lines, ""), { mode: 0o600 });
 }
 
 // Harnesses cache workspace MCP headers. Keep them valid across rewrites and restarts until an explicit rotation.
@@ -1491,8 +1506,14 @@ const accessRoutes = createAccessRoutes({
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
+  // fork: a link a bot could swap on the way to the keys or THREEBOT_HOME refuses the switch (fork-app-keys.mts)
+  check: () => {
+    const problem = isolationTrustProblem(homedir(), dataRoot);
+    if (problem) throw new Error(problem);
+    assertAppKeys(keysDir, { isolated: true });
+  },
   beforeOn: async () => {
-    checkKeys(); // fork: a link planted while the switch was off fails the change; a restart repairs it (fork-app-keys.mts)
+    assertAppKeys(keysDir, { isolated: true }); // fork: a link planted while the switch was off fails the change
     await rotateSecrets();
     dropUpgraded();
   },

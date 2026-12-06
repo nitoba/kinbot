@@ -179,11 +179,14 @@ export function createIsolation({
   checkBwrap = bwrapStatus,
   claudeSearchPath,
   onChange,
+  check,
   beforeOn,
   callTimeoutMs = CALL_TIMEOUT_MS,
 }: {
   paths: IsolationPaths;
   rpc: () => Promise<Rpc>;
+  /** Throws why the switch can't go on (a link a bot could swap on the way to what the gateway trusts), before T3 is touched. */
+  check?: () => void;
   /**
    * Runs once T3 launches the wrapper, before the saved state says on: the gateway signs everyone out there. While the
    * switch was off a bot could read the session secret, and a gateway stopped right after the state went on would
@@ -250,6 +253,11 @@ export function createIsolation({
     const state = readState();
     const bwrap = checkBwrap(platform);
     if (!bwrap.ok) return fail(state, bwrap.reason);
+    try {
+      check?.();
+    } catch (error) {
+      return fail(state, error instanceof Error ? error.message : String(error));
+    }
     const done: string[] = [];
     const previous: Record<string, string | null> = {};
     let client: Rpc | undefined;

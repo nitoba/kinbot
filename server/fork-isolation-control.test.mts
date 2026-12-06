@@ -58,12 +58,13 @@ function setup(t: TestContext) {
   const wrapper = path.join(threebotHome, "bin", "kinbot-claude");
   const make = (
     t3: ReturnType<typeof fakeT3>,
-    options: { ok?: boolean; onChange?: () => Promise<void>; beforeOn?: () => Promise<void> } = {},
+    options: { ok?: boolean; onChange?: () => Promise<void>; beforeOn?: () => Promise<void>; check?: () => void } = {},
   ) =>
     createIsolation({
       paths,
       rpc: t3.rpc,
       onChange: options.onChange,
+      check: options.check,
       beforeOn: options.beforeOn,
       platform: "linux",
       claudeSearchPath: path.join(home, ".local", "bin"),
@@ -163,6 +164,21 @@ test("without bubblewrap nothing is installed and T3 is not asked to change", as
   assert.equal(status.supported, false);
   assert.equal(status.error, "bwrap cannot start (test)");
   assert.equal(status.reason, "bwrap cannot start (test)");
+  assert.equal(t3.updates().length, 0);
+  assert.ok(!existsSync(wrapper));
+  assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).enabled, false);
+});
+
+test("a link a bot could swap on the way to what the gateway trusts refuses the switch before T3 is touched", async (t) => {
+  const { make, wrapper, stateFile } = setup(t);
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
+  const status = await make(t3, {
+    check: () => {
+      throw new Error("/h/.config is a link (or not a folder) on the way to the keys' folder");
+    },
+  }).enable();
+  assert.equal(status.enabled, false);
+  assert.match(status.error ?? "", /\.config is a link/);
   assert.equal(t3.updates().length, 0);
   assert.ok(!existsSync(wrapper));
   assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).enabled, false);

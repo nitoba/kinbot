@@ -22,7 +22,6 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
 import { appKeysDir, prepareAppKeys } from "./fork-app-keys.mts";
-import { replaceFile } from "./fork-safe-write.mts";
 import { createAccessStore, createRemoteAccess } from "./remote-access.mts";
 import {
   bwrapStatus,
@@ -144,12 +143,14 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   mkdirSync(path.join(t3Userdata, "attachments"), { recursive: true });
   mkdirSync(runtimeDir, { recursive: true });
   // Kinbot's keys, where the gateway keeps them: in the config folder, outside every folder a bot writes.
-  const keysDir = appKeysDir(path.join(home, ".config"), threebotHome);
+  const keysDir = appKeysDir(home, threebotHome);
   mkdirSync(keysDir, { recursive: true, mode: 0o700 });
   writeFileSync(path.join(keysDir, "session-secret"), "session-value-77");
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files, keysDir };
 }
+
+const STATE = '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n';
 
 const MCP_JSON = '{"mcpServers":{"bot":{"type":"http","url":"http://127.0.0.1:3780/mcp/bot"}}}';
 
@@ -159,11 +160,6 @@ r() { printf '%s=%s\\n' "$1" "$2"; }
 if [ -n "$P_PLANT_TUNNEL" ]; then
   # The review's attack: the tunnel's address file becomes a link to the session key, for the gateway to write through.
   rm -f "$P_APPDIR/tunnel-url" && ln -s "$P_SESSION" "$P_APPDIR/tunnel-url" && r tunnel-link ok || r tunnel-link denied
-  exit 0
-fi
-if [ -n "$P_SWAP_HOME" ]; then
-  # The data folder is a link in the home folder: the bot moves it away and makes its own, keys' folder included.
-  ( mv "$P_KBHOME" "$P_KBHOME.moved" && mkdir -p "$P_KBHOME/bots/.botapp/keys" ) 2>/dev/null && r home-swap ok || r home-swap denied
   exit 0
 fi
 if [ -n "$P_GO" ]; then
@@ -201,6 +197,10 @@ r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 ( echo x > "$P_FISH/config.fish" ) 2>/dev/null && r fish-link-write ok || r fish-link-write denied
 ( echo x >> "$P_WRAPPER" ) 2>/dev/null && r wrapper-write ok || r wrapper-write denied
 ( echo x > "$P_BIN/other" ) 2>/dev/null && r bin-create ok || r bin-create denied
+( echo '{"enabled":false}' > "$P_BIN/isolation-state.json" ) 2>/dev/null && r state-write ok || r state-write denied
+( rm -f "$P_BIN/isolation-state.json" ) 2>/dev/null && r state-rm ok || r state-rm denied
+( echo '{}' > "$P_BIN/claude-hardening/alpha.json" ) 2>/dev/null && r hardening-record-write ok || r hardening-record-write denied
+( mv "$P_BIN" "$P_BIN.old" ) 2>/dev/null && r bin-rename ok || r bin-rename denied
 ( echo x > "$P_ATTACH/up.txt" ) 2>/dev/null && r attachment-write ok || r attachment-write denied
 ( echo x > "$P_BOTDIR/out.txt" ) 2>/dev/null && r bot-folder-write ok || r bot-folder-write denied
 ( echo x > "$P_TOOLS/new.py" ) 2>/dev/null && r tools-write ok || r tools-write denied
@@ -260,7 +260,7 @@ async function run(
     args?: string[];
     exit?: number;
     linkedHome?: boolean;
-    /** More for the fake: `P_PLANT_TUNNEL` or `P_SWAP_HOME` makes it do just that. */
+    /** More for the fake: `P_PLANT_TUNNEL` makes it do just that. */
     extraEnv?: Record<string, string>;
     /** What is on disk before the wrapper is written: what a bot left while the switch was off. */
     plant?: (l: ReturnType<typeof layout>) => void;
@@ -288,6 +288,10 @@ async function run(
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
   installGuard(path.join(paths.threebotHome, "bin"));
+  // What the gateway reads at its next start to know the switch is on, and a bot's hardening record.
+  writeFileSync(path.join(paths.threebotHome, "bin", "isolation-state.json"), STATE);
+  mkdirSync(path.join(paths.threebotHome, "bin", "claude-hardening"), { recursive: true });
+  writeFileSync(path.join(paths.threebotHome, "bin", "claude-hardening", "alpha.json"), "{}\n");
   before?.(l);
   const p = (name: string) => path.join(paths.threebotHome, name);
   const env = {
@@ -538,37 +542,48 @@ test("a bot that links .botapp/tunnel-url to a key gets nothing written into the
 });
 
 test(
-  "a bot that swaps a linked ~/.threebot for its own folder can't make the gateway write keys where it reads",
+  "a THREEBOT_HOME that is a link a bot could swap stops the wrapper, and the gateway won't take its keys",
   needsBwrap,
   async (t) => {
-    const { seen, code, stderr, l } = await run(t, { linkedHome: true, extraEnv: { P_SWAP_HOME: "1" } });
-    assert.equal(code, 0, stderr);
-    // A link can't be held in place: the swap works. What matters is where the gateway writes next.
-    assert.equal(seen["home-swap"], "ok");
+    // `~/.threebot` links to another disk: inside the sandbox a bot could swap the link for a folder of its own, with its
+    // own `.env` and isolation state, for the gateway's next start.
+    const { code, stderr, stdout, l } = await run(t, { linkedHome: true });
+    assert.equal(code, 126);
+    assert.match(stderr, /kinbot-claude: .*\.threebot is a link \(or not a folder\) a bot could swap/);
+    assert.equal(stdout, "", "the bot never ran");
     const { threebotHome, home } = l.paths;
-    assert.ok(lstatSync(threebotHome).isDirectory() && !lstatSync(threebotHome).isSymbolicLink());
-    // The gateway starts again on the data folder as configured (the bot's now) and makes a new key.
-    const configDir = path.join(home, ".config");
-    const keys = await prepareAppKeys(
-      { configDir, threebotHome, appDir: path.join(threebotHome, "bots", ".botapp") },
-      () => {},
+    await assert.rejects(
+      prepareAppKeys(
+        { home, threebotHome, appDir: path.join(threebotHome, "bots", ".botapp"), isolated: true },
+        () => {},
+      ),
+      /point THREEBOT_HOME at the real folder/,
     );
-    await replaceFile(path.join(keys, "session-secret"), "fresh-key-55", 0o600);
-    assert.ok(keys.startsWith(path.join(configDir, "kinbot", "keys") + path.sep), keys);
-    assert.equal(spawnSync("grep", ["-rq", "fresh-key-55", threebotHome]).status, 1, "nothing in the bot's tree");
-    // And the next session, the bot's, finds the folder hidden.
-    const wrapper = path.join(l.root, "disk", "threebot", "bin", WRAPPER_NAME);
-    const next = spawnSync(wrapper, [], {
-      encoding: "utf8",
-      cwd: path.join(l.root, "project"),
-      env: { PATH: process.env.PATH!, HOME: home, P_GO: wrapper, P_READY: path.join(l.root, "r"), P_KEYS: keys },
-      timeout: 60_000,
-    });
-    assert.equal(next.status, 0, next.stderr);
-    assert.match(next.stdout, /keys-later=/);
-    assert.ok(!/fresh-key-55|session-value-77/.test(next.stdout), next.stdout + next.stderr);
   },
 );
+
+test("a ~/.config that is a link a bot could swap stops the wrapper", needsBwrap, async (t) => {
+  const { code, stderr, stdout } = await run(t, {
+    before: (l) => {
+      const config = path.join(l.paths.home, ".config");
+      renameSync(config, path.join(l.root, "dotconfig"));
+      symlinkSync(path.join(l.root, "dotconfig"), config);
+    },
+  });
+  assert.equal(code, 126);
+  assert.match(stderr, /kinbot-claude: .*\.config is a link \(or not a folder\) a bot could swap/);
+  assert.equal(stdout, "");
+});
+
+test("a bot can't change or remove the isolation state the gateway reads when it starts", needsBwrap, async (t) => {
+  const { seen, code, stderr, l } = await run(t);
+  assert.equal(code, 0, stderr);
+  for (const name of ["state-write", "state-rm", "hardening-record-write", "bin-rename", "data-rename"])
+    assert.equal(seen[name], "denied", name);
+  const bin = path.join(l.paths.threebotHome, "bin");
+  assert.equal(readFileSync(path.join(bin, "isolation-state.json"), "utf8"), STATE);
+  assert.equal(readFileSync(path.join(bin, "claude-hardening", "alpha.json"), "utf8"), "{}\n");
+});
 
 test("the keys' folder is hidden whole, in the config folder the wrapper makes read-only", () => {
   const plan = isolationPlan({
@@ -579,9 +594,11 @@ test("the keys' folder is hidden whole, in the config folder the wrapper makes r
     vaultKeyFile: "/h/.kb/k",
     configDir: "/xdg",
   });
-  assert.ok(plan.hideDirs.includes("/xdg/kinbot/keys"));
-  assert.ok(plan.required.includes("/xdg/kinbot/keys"), "the wrapper refuses to start without it");
-  assert.ok(plan.readOnlyDirs.includes("/xdg"));
+  // Always under the home's own `.config`, whatever XDG_CONFIG_HOME says; both folders are read-only.
+  assert.ok(plan.hideDirs.includes("/h/.config/kinbot/keys"));
+  assert.ok(plan.required.includes("/h/.config/kinbot/keys"), "the wrapper refuses to start without it");
+  assert.ok(plan.readOnlyDirs.includes("/xdg") && plan.readOnlyDirs.includes("/h/.config"));
+  assert.deepEqual(plan.noSwappableLinks, ["/h/.kb", "/h/.config/kinbot/keys"]);
   assert.ok(!plan.hideDirs.some((dir) => dir.startsWith("/data/bots/.botapp/keys")));
 });
 

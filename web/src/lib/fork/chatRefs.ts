@@ -64,6 +64,8 @@ const BLOCK_LINES: (string | RegExp)[][] = [
   ["</chat-reference>"],
 ].map((line) => line.flatMap<string | RegExp>((piece) => (typeof piece === "string" ? [...piece] : [piece])));
 const CLOSE_LINE = BLOCK_LINES[3]!;
+const LONE_MARKUP =
+  /[<>"]|t3_thread_read \(|\(threadId |t3-thread:\/\/v1\/|points you at another|as context for this message/;
 
 /** Whether `text` is a block line, or a piece of one when it may start or stop mid-line. */
 function fits(text: string, steps: (string | RegExp)[], cutStart: boolean, cutEnd: boolean) {
@@ -97,8 +99,9 @@ export function withoutChatRefMarkup(text: string) {
   let words = 0;
   while (words <= last && blockLine(lines[words]!, words)) words++;
   const closed = words >= 2 && lines[words - 1] === "" && fits(lines[words - 2]!, CLOSE_LINE, words === 2, false);
-  // One line on its own may be the person's words that happen to fit a title slot: it goes only if it shows markup.
-  const inBlocks = words > last && (last > 0 || /[<>"=]|t3[_-]t|threadId|chat-r/.test(lines[0]!));
+  // One line on its own may be the person's words that happen to fit a title slot ("The threadId field"): it goes
+  // only with what a title never holds (`<>"`) or a long, exact piece of the block's instruction.
+  const inBlocks = words > last && (last > 0 || LONE_MARKUP.test(lines[0]!));
   const kept = inBlocks ? [] : lines.slice(closed ? words : 0);
   return kept.join(" ").replace(/\s+/g, " ").trim();
 }

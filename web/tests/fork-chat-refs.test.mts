@@ -130,7 +130,16 @@ test("previews and search snippets never show a reference block's markup", () =>
   assert.equal(withoutChatRefMarkup(sent), "Compare with this one");
   assert.equal(withoutChatRefMarkup("No references here"), "No references here");
   // The person's own words stay, even the ones that look a little like a block's pieces.
-  for (const words of ["ok", "Thanks\n\nmore", "Vec<String> and a > b", 'he said "hi"', "monitor\nOpen the door"]) {
+  for (const words of [
+    "ok",
+    "threadId",
+    "The threadId field is required",
+    "call t3_thread_read on it",
+    "Thanks\n\nmore",
+    "Vec<String> and a > b",
+    'he said "hi"',
+    "monitor\nOpen the door",
+  ]) {
     assert.equal(withoutChatRefMarkup(words), words.replace(/\s+/g, " "));
   }
   assert.equal(withoutChatRefMarkup('erence thread="thread-chat-monitor" title="Choose a moni'), "");
@@ -143,11 +152,15 @@ test("a search snippet cut anywhere in reference blocks shows no markup and keep
     { threadId: "thread-chat-desk", title: "Desk setup" },
   ]);
   const start = sent.indexOf(words);
+  // A window over several lines is read against the blocks' layout; one line alone could be a title, so it only must
+  // not show what a title never holds.
   const markup = /[<>"=]|t3[_-]t|threadId|chat-r/;
+  const loneMarkup = /[<>"]|="/;
   for (let from = 0; from <= start; from++) {
     for (let to = from + 1; to <= sent.length; to++) {
       const shown = withoutChatRefMarkup(sent.slice(from, to));
-      assert.ok(!markup.test(shown), `${from}..${to}: ${JSON.stringify(shown)}`);
+      const lone = !sent.slice(from, to).includes("\n");
+      assert.ok(!(lone ? loneMarkup : markup).test(shown), `${from}..${to}: ${JSON.stringify(shown)}`);
       // A snippet that reaches the person's words shows them, and only them.
       if (to > start) assert.ok(shown === sent.slice(start, to).trim(), `${from}..${to}: ${JSON.stringify(shown)}`);
     }

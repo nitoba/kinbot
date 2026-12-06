@@ -44,8 +44,15 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const creating: (NewRoutine & { serial: number }) | null =
     selection?.kind === "new" ? { serial: selection.serial, idea: selection.idea, bot: selection.bot } : null;
-  // The first routine is open on a wide screen until another is picked; one that went away (deleted) hands over to it.
-  const picked = selection?.kind === "routine" ? (views.find((view) => view.id === selection.id) ?? null) : null;
+  const live = selection?.kind === "routine" ? (views.find((view) => view.id === selection.id) ?? null) : null;
+  // The open routine as last seen. Deleted elsewhere, it closes, unless the form holds changes: then it stays, to be
+  // saved as a new routine or discarded.
+  const [held, setHeld] = useState<RoutineView | null>(null);
+  if (live && live !== held) setHeld(live);
+  const deleted = !live && selection?.kind === "routine" && held?.id === selection.id ? held : null;
+  if (deleted && !dirty) setSelection(null);
+  // The first routine is open on a wide screen until another is picked, and takes over when the open one closes.
+  const picked = live ?? (dirty ? deleted : null);
   const first = groups[0]?.views[0] ?? null; // the top of the list, not the soonest of all
   const view: RoutineView | null = creating ? null : (picked ?? (narrow ? null : first));
   // Holding it as the selection keeps it open when its state changes the order of the list under it.
@@ -130,6 +137,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         onSaved={(id) => setSelection({ kind: "routine", id })}
         onDeleted={() => setSelection(null)}
         onDirty={setDirty}
+        deleted={!!view && view === deleted}
       />
     </div>
   );

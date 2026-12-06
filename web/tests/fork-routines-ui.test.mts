@@ -653,6 +653,57 @@ test("on a phone, Back from a changed routine asks before it drops the changes",
   assert.ok(listRow("brief"), "back on the list");
 });
 
+const deleteElsewhere = (id: string) =>
+  act(async () => {
+    tasks = tasks.filter((one) => one.id !== id);
+    useApp.setState({ tasks });
+    await flush();
+  });
+const goneNotice = () =>
+  [...(editor()?.querySelectorAll('[role="status"]') ?? [])].find((el) => /deleted on another/.test(el.textContent));
+
+test("a routine deleted on another device while you change it stays open, to save as new or discard", async () => {
+  await render();
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  assert.match(editor()?.getAttribute("aria-label") ?? "", /Edit Daily brief/, "the form stays");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Morning brief");
+  assert.ok(!byText("Run now", editor()), "nothing left to run");
+  assert.ok(!byText("Save routine", editor()), "nothing left to save over");
+  await click(byText("Save as new", goneNotice()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.ok(upsert, "T3 was asked to create it");
+  assert.deepEqual(
+    [upsert.payload.title, upsert.payload.requireExisting === true, upsert.payload.id === "brief"],
+    ["Morning brief", false, false],
+  );
+  assert.match(useApp.getState().toast, /Morning brief created/);
+  assert.match(editor()?.getAttribute("aria-label") ?? "", /Edit Morning brief/, "the new routine is open");
+  assert.ok(!goneNotice());
+});
+
+test("on a phone, Discard drops a deleted routine's changes and goes back to the list", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await type(editor().querySelector("input:not([type])"), "Morning brief");
+  await deleteElsewhere("brief");
+  assert.match(goneNotice()?.textContent ?? "", /This routine was deleted on another device/);
+  await click(byText("Discard", goneNotice()));
+  assert.ok(!editor(), "the form is closed");
+  assert.ok(listRow("backups"), "back on the list");
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+});
+
+test("a routine deleted elsewhere with nothing changed just closes", async () => {
+  await render({ narrow: true });
+  await pick("brief");
+  await deleteElsewhere("brief");
+  assert.ok(!editor());
+  assert.ok(listRow("backups"));
+});
+
 test("Run now asks T3 to run it, and is not offered while it runs or for a webhook", async () => {
   await render();
   await pick("brief");

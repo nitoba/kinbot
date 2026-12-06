@@ -61,6 +61,7 @@ export function RoutineEditor({
   onSaved,
   onDeleted,
   onDirty,
+  deleted = false,
 }: {
   view: RoutineView | null;
   creating: NewRoutine | null;
@@ -79,6 +80,8 @@ export function RoutineEditor({
   onDeleted: () => void;
   /** Whether the form holds changes not yet saved, so the page can ask before it closes the form. */
   onDirty: (dirty: boolean) => void;
+  /** The routine was deleted elsewhere while the form held changes: they can only be saved as a new routine. */
+  deleted?: boolean;
 }) {
   const records = useApp((s) => s.routineAlerts);
   const task = view?.task ?? null;
@@ -141,11 +144,12 @@ export function RoutineEditor({
     setShown(found);
     if (Object.keys(found).length) return;
     void act("save", `Couldn't save ${draft.title || "this routine"}`, async () => {
-      const saved = await saveDraft({ draft, task, bot, base, now });
+      const over = deleted ? null : task;
+      const saved = await saveDraft({ draft: over ? draft : { ...draft, taskId: null }, task: over, bot, base, now });
       setBase(draft);
       setShown({});
       const next = saved.nextRunAt && saved.enabled ? ` · next run ${nextText(saved.nextRunAt, now, zone)}` : "";
-      toast(`${saved.title} ${task ? "saved" : "created"}${next}`);
+      toast(`${saved.title} ${over ? "saved" : "created"}${next}`);
       onSaved(saved.id);
     });
   };
@@ -228,7 +232,7 @@ export function RoutineEditor({
           </h2>
           <p className="truncate text-[12px] text-muted">{view ? view.ran : `For ${bot.name}`}</p>
         </div>
-        {task && task.schedule.type !== "webhook" && (
+        {task && !deleted && task.schedule.type !== "webhook" && (
           <button
             type="button"
             onClick={run}
@@ -241,7 +245,7 @@ export function RoutineEditor({
         )}
       </header>
 
-      {task && (
+      {task && !deleted && (
         <div role="tablist" aria-label="Routine" className="flex shrink-0 gap-1 border-b border-line px-4">
           {TABS.map((name, index) => (
             <button
@@ -272,7 +276,7 @@ export function RoutineEditor({
         className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4"
         {...(task ? { id: `${ids}-panel`, role: "tabpanel", "aria-labelledby": `${ids}-tab-${tab}` } : {})}
       >
-        {tab === "history" && task ? (
+        {tab === "history" && task && !deleted ? (
           <RoutineRuns task={task} now={now} zone={zone} onOpen={(threadId) => selectThread(bot, threadId)} />
         ) : (
           <div className="flex flex-col gap-4">
@@ -281,15 +285,29 @@ export function RoutineEditor({
                 {pending === null && <ActionButton onClick={failure.retry}>Try again</ActionButton>}
               </Banner>
             )}
-            {view && !failure && (
-              <StateBanner
-                view={view}
-                offline={offline}
-                locked={locked}
-                onRun={run}
-                onResume={() => pause(false)}
-                bot={bot}
-              />
+            {deleted && pending !== "delete" ? (
+              <Banner
+                tone="warn"
+                title="This routine was deleted on another device"
+                detail="Your changes are still here. Save them as a new routine, or discard them."
+              >
+                <ActionButton onClick={save} disabled={locked}>
+                  {pending === "save" ? "Saving…" : "Save as new"}
+                </ActionButton>
+                <ActionButton onClick={onClose}>Discard</ActionButton>
+              </Banner>
+            ) : (
+              view &&
+              !failure && (
+                <StateBanner
+                  view={view}
+                  offline={offline}
+                  locked={locked}
+                  onRun={run}
+                  onResume={() => pause(false)}
+                  bot={bot}
+                />
+              )
             )}
             <RoutineSetup
               draft={draft}
@@ -315,65 +333,67 @@ export function RoutineEditor({
         )}
       </div>
 
-      <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-        {task && !confirmDelete && (
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            disabled={locked}
-            className="h-9 rounded-lg border border-line px-3 text-[13px] text-danger-text hover:bg-hover disabled:opacity-50"
-          >
-            Delete
-          </button>
-        )}
-        {task && confirmDelete && (
-          <>
-            <span className="text-[13px]">Delete this routine?</span>
+      {(!deleted || pending === "delete") && (
+        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
+          {task && !confirmDelete && (
             <button
               type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="h-9 rounded-lg border border-line px-3 text-[13px] hover:bg-hover"
-            >
-              Keep it
-            </button>
-            <button
-              type="button"
+              onClick={() => setConfirmDelete(true)}
               disabled={locked}
-              onClick={() =>
-                void act("delete", `Couldn't delete ${task.title}`, async () => {
-                  await deleteRoutine(task);
-                  setConfirmDelete(false);
-                  toast(`${task.title} deleted`);
-                  onDeleted();
-                })
-              }
-              className="h-9 rounded-lg bg-danger px-3 text-[13px] font-semibold text-white disabled:opacity-50"
+              className="h-9 rounded-lg border border-line px-3 text-[13px] text-danger-text hover:bg-hover disabled:opacity-50"
             >
-              {pending === "delete" ? "Deleting…" : "Delete routine"}
+              Delete
             </button>
-          </>
-        )}
-        <span className="flex-1" />
-        {tab === "setup" && !confirmDelete && (
-          <>
-            <button
-              type="button"
-              onClick={cancel}
-              className="h-9 rounded-lg border border-line px-3.5 text-[13px] hover:bg-hover"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={locked || (!!task && !dirty)}
-              className="h-9 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
-            >
-              {pending === "save" ? "Saving…" : task ? "Save routine" : "Create routine"}
-            </button>
-          </>
-        )}
-      </footer>
+          )}
+          {task && confirmDelete && (
+            <>
+              <span className="text-[13px]">Delete this routine?</span>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="h-9 rounded-lg border border-line px-3 text-[13px] hover:bg-hover"
+              >
+                Keep it
+              </button>
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() =>
+                  void act("delete", `Couldn't delete ${task.title}`, async () => {
+                    await deleteRoutine(task);
+                    setConfirmDelete(false);
+                    toast(`${task.title} deleted`);
+                    onDeleted();
+                  })
+                }
+                className="h-9 rounded-lg bg-danger px-3 text-[13px] font-semibold text-white disabled:opacity-50"
+              >
+                {pending === "delete" ? "Deleting…" : "Delete routine"}
+              </button>
+            </>
+          )}
+          <span className="flex-1" />
+          {tab === "setup" && !confirmDelete && (
+            <>
+              <button
+                type="button"
+                onClick={cancel}
+                className="h-9 rounded-lg border border-line px-3.5 text-[13px] hover:bg-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={locked || (!!task && !dirty)}
+                className="h-9 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
+              >
+                {pending === "save" ? "Saving…" : task ? "Save routine" : "Create routine"}
+              </button>
+            </>
+          )}
+        </footer>
+      )}
     </section>
   );
 }

@@ -23,6 +23,7 @@ import { RoutinesRow } from "./fork/RoutinesRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 import { RAIL_WIDTH, useSidebarMotion } from "../lib/fork/sidebarMotion"; // fork: the rail animates its width
+import { enterOnce } from "../lib/fork/enter"; // fork: rows fade up once, not on every reorder
 
 function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
@@ -391,7 +392,7 @@ function BotRow({ bot, selected, onMenu, large }: { large: boolean; bot: Bot; se
   useApp((s) => s.previews[bot.mainThreadId ?? ""]);
   const p = preview(bot, st);
   return (
-    <div className="roster-row relative" data-status={st}>
+    <div ref={enterOnce} className="roster-row relative" data-status={st}>{/* fork: arrives once */}
     <RosterButton
       aria-label={`Chat with ${bot.name}${st === "unread" ? ", unread" : st === "waiting" ? ", waiting for you" : ""}`}
       onClick={() => select(bot.slug)}

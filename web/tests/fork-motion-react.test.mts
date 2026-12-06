@@ -13,10 +13,12 @@ const env = await forkEnv<{
   installOverlayExit: (win: unknown) => () => void;
   modalPanels: () => Element[];
   GHOST_MS: number;
+  enterOnce: (element: HTMLElement | null) => void;
 }>(
   "motion",
   (path) => `export { useSidebarMotion } from ${path("lib/fork/sidebarMotion.ts")};
              export { installOverlayExit, modalPanels, GHOST_MS } from ${path("lib/fork/overlayExit.ts")};
+             export { enterOnce } from ${path("lib/fork/enter.ts")};
              export { Pill, Modal, Menu } from ${path("components/ui.tsx")};`,
 );
 const { h, mod } = env;
@@ -152,4 +154,36 @@ test("Pill: loading keeps it a busy, quiet button that ignores clicks, and a dis
   assert.ok(button().disabled);
   assert.ok(!button().className.includes("hover:"), "no hover while disabled");
   assert.ok(!button().hasAttribute("aria-busy"));
+});
+
+test("a row fades up once when it appears, not again when the list reorders, and never under reduced motion", async () => {
+  const animated: string[] = [];
+  const proto = env.window.HTMLElement.prototype as unknown as { animate?: unknown };
+  const original = proto.animate;
+  proto.animate = function (this: HTMLElement) {
+    animated.push(this.id);
+    return {};
+  };
+  const rows = (order: string[]) =>
+    h(
+      "ul",
+      null,
+      order.map((id) => h("li", { key: id, id, ref: mod.enterOnce })),
+    );
+  try {
+    await env.mount(rows(["a", "b"]));
+    assert.deepEqual(animated, ["a", "b"], "each row arrives on first paint");
+    await env.render(rows(["b", "a"]));
+    assert.deepEqual(animated, ["a", "b"], "a row that only moved does not arrive again");
+    await env.render(rows(["c", "b", "a"]));
+    assert.deepEqual(animated, ["a", "b", "c"], "a new row does");
+
+    const media = env.window.matchMedia;
+    env.window.matchMedia = (() => ({ matches: true })) as unknown as typeof env.window.matchMedia;
+    await env.render(rows(["d", "c", "b", "a"]));
+    env.window.matchMedia = media;
+    assert.deepEqual(animated, ["a", "b", "c"], "reduced motion: it is just there");
+  } finally {
+    proto.animate = original;
+  }
 });

@@ -174,13 +174,20 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
   // `fade-up` is Threebot's keyframe: it is reused, not copied.
   assert.equal([...motion.matchAll(/@keyframes fade-up/g)].length, 0);
   assert.match(rule(motion, /^\.fade-up$/), /animation: fade-up var\(--motion-in\) ease-out/);
-  const rows = rule(motion, /^\.kin-chat-item, \.kin-all-row, \.kin-disc-card, \.roster-row$/);
-  assert.match(rows, /animation: kin-row-in var\(--motion-in\) var\(--ease-kin\)/);
-  assert.match(
-    motion,
-    /@keyframes kin-row-in \{\s*from \{\s*opacity: 0;\s*translate: 0 4px;/,
-    "rows move by `translate`",
-  );
+  // Rows arrive from script (lib/fork/enter.ts): a CSS animation would replay each time React moves a row.
+  for (const row of ["kin-chat-item", "kin-all-row", "kin-disc-card", "roster-row"]) {
+    assert.doesNotMatch(motion, new RegExp(`\\.${row}\\b`), `${row} has no CSS entrance`);
+  }
+  assert.match(read("lib/fork/enter.ts"), /translate: "0 4px"/, "rows move by `translate`");
+  for (const [file, row] of [
+    ["components/fork/ChatItems.tsx", "kin-chat-item"],
+    ["components/fork/AllChatRowItem.tsx", "kin-all-row"],
+    ["components/fork/DiscussionCard.tsx", "kin-disc-card"],
+    ["components/Sidebar.tsx", "roster-row"],
+  ]) {
+    const source = read(file);
+    assert.ok(source.includes(row) && source.includes("ref={enterOnce}"), `${file}: ${row} arrives through enterOnce`);
+  }
   assert.match(rule(motion, /^\.kin-count$/), /animation: kin-count-pop var\(--motion-in\) var\(--ease-kin\)/);
   assert.match(
     motion,
@@ -188,7 +195,7 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
   );
   assert.match(
     motion,
-    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-chat-item,\s*\.kin-all-row,\s*\.kin-disc-card,\s*\.roster-row,\s*\.kin-count \{\s*animation: none;/,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count \{\s*animation: none;/,
   );
   // The badges are keyed on their number, so a new number is a new element.
   assert.match(read("components/fork/NeedsYouRow.tsx"), /key=\{count\}[\s\S]{0,40}"kin-count /);

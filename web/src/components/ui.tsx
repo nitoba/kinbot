@@ -141,7 +141,7 @@ export type MenuPoint = { clientX: number; clientY: number; preventDefault: () =
  * A row that opens a menu: long-press on touch, right-click on a mouse. A long press swallows the
  * click, so the row does not navigate while its menu opens.
  */
-export function HoldButton({ onMenu, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onMenu: (point: MenuPoint) => void }) {
+export function HoldButton({ onMenu, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onMenu: (point: MenuPoint) => void; ref?: Ref<HTMLButtonElement> }) { // fork: `ref` (a row's entrance)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const origin = useRef<{ x: number; y: number } | null>(null);
   const held = useRef(false);

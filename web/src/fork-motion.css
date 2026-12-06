@@ -274,18 +274,11 @@
 }
 
 /* ---- 8. Lists and values: a row or message that arrives fades up, a count that changes pops. ----
- * Messages and cards already carry Threebot's `fade-up` (kept, on the shared tokens). The rows of Kinbot's lists get the
- * same entrance without a class on each: a CSS animation runs when the element is inserted, so a new row, a row that
- * comes back from a filter or the whole list on first paint all arrive the same way. Rows use the individual `translate`
- * property, never `transform`, so a row that is placed with a transform keeps its place while it arrives.
+ * Messages and cards already carry Threebot's `fade-up` (kept, on the shared tokens). The rows of Kinbot's lists
+ * (chats, All chats, discussion cards, the roster) arrive from script, lib/fork/enter.ts, on these same tokens: a CSS
+ * animation would replay each time React moves a row, and All chats reorders on every message.
  * A count badge is keyed on its number in the markup (`key={count}` + `kin-count`), so a new number is a new element and
  * runs the pop. Reduced motion: none of these run. */
-@keyframes kin-row-in {
-  from {
-    opacity: 0;
-    translate: 0 4px;
-  }
-}
 @keyframes kin-count-pop {
   0% {
     transform: scale(0.6);
@@ -299,12 +292,6 @@
   .fade-up {
     animation: fade-up var(--motion-in) ease-out;
   }
-  .kin-chat-item,
-  .kin-all-row,
-  .kin-disc-card,
-  .roster-row {
-    animation: kin-row-in var(--motion-in) var(--ease-kin);
-  }
   .kin-count {
     animation: kin-count-pop var(--motion-in) var(--ease-kin);
   }
@@ -312,10 +299,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
-  .kin-chat-item,
-  .kin-all-row,
-  .kin-disc-card,
-  .roster-row,
   .kin-count {
     animation: none;
   }

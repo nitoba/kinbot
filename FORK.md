@@ -192,7 +192,7 @@ The states nobody had checked, run in the fixture against their frames (conversa
 - **Give <bot> full access?** wears the bot's face and an amber confirm (it stops asking), as the frame has it.
 - **Phone**: the chat sheet has the frame's search box (`useBotChats(bot, query)`, title match, accent and case blind); the Stop chip drops "Esc"; Work's tabs and range chips are 44 px.
 - **Needs you all-clear** names each working bot in its colour with how long it has been at it.
-- Fixture: in `needs-you`, a message to the failed chat is the retry and finishes it (the all-clear page is reachable); in `room-discussions`, a message that says "busy" keeps every mentioned bot at work for 45 s (the composer's one-row-each strip).
+- Fixture: in `needs-you`, a message to the failed chat is the retry and finishes it (the all-clear page is reachable); in any scenario, a message to a channel or chat (not a discussion thread) that says "busy" keeps its run open for 45 s, so in `room-discussions` every mentioned bot stays at work (the composer's one-row-each strip).
 - Left out, for lack of a source or a product call: the question card's radio + Send answer (it sends on the click, upstream's rule), "Allow commands like this", an approval's expiry and "approved on another device", the phone's docked approve bar, "Resolved today", hiding All chats / Routines / Work / Bot map from the sidebar before the first bot (no "bots loaded" signal, it would flash on every start), the Settings state sheet's "Remove machine".
 
 ## Bot map (web)

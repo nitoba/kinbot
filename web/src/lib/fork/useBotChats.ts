@@ -31,6 +31,12 @@ export function useBotChats(bot: Bot) {
   useEffect(() => {
     if (showArchived) void loadArchivedThreads();
   }, [showArchived]);
+  // A chat that is archived and open sits inside the archived part, so the part opens to show where you are (once per
+  // chat: closing it afterwards is the person's choice).
+  const selectedArchived = archived.some((chat) => chat.threadId === selected);
+  useEffect(() => {
+    if (selectedArchived) setShowArchived(true);
+  }, [selected, selectedArchived]);
 
   /** Starts a chat and opens it. Resolves false when none was made (already starting one, or T3 refused). */
   const startChat = async () => {

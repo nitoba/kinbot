@@ -2,7 +2,7 @@
 // a chat with its match count and the excerpt lit up, a file with the line that matched, an action's shortcut, the
 // filter's spoken name, and the footer with the keys.
 import { useState } from "react";
-import { FileText } from "lucide-react";
+import { FileText, Search } from "lucide-react";
 import type { ChatResult } from "../../lib/fork/allChats";
 import { excerpt, type FileHit } from "../../lib/fork/chatSearch";
 import { shortcutLabel } from "../../lib/fork/searchActions";
@@ -14,6 +14,55 @@ export function GroupHeading({ label }: { label: string }) {
   return (
     <div role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-semibold text-muted">
       {label}
+    </div>
+  );
+}
+
+/**
+ * Frame "Chat search · no results": says what was asked and what was searched (the sources the palette really reads),
+ * and offers the two ways out: clear the words, or widen a narrowed filter. No count of chats: T3 gives none.
+ */
+export function SearchEmpty({
+  query,
+  filter,
+  onClear,
+  onAll,
+}: {
+  query: string;
+  filter: string;
+  onClear: () => void;
+  onAll: () => void;
+}) {
+  const shown = query.length > 40 ? `${query.slice(0, 40)}…` : query;
+  return (
+    <div className="kin-search-empty fade-up grid min-h-[120px] place-content-center justify-items-center gap-1.5 py-8 text-center">
+      <Search size={26} aria-hidden="true" className="mb-1.5 text-muted" />
+      <p className="text-[14.5px] font-medium text-fg">{shown ? `Nothing matches “${shown}”` : "No matches"}</p>
+      <p className="max-w-[360px] text-[12.5px] text-muted">
+        {filter === "All"
+          ? "Searched chat titles and messages, files, bots, rooms, routines and apps."
+          : `Only ${filter.toLowerCase()} were searched.`}
+      </p>
+      <div className="mt-2 flex gap-2">
+        {query && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
+          >
+            Clear search
+          </button>
+        )}
+        {filter !== "All" && (
+          <button
+            type="button"
+            onClick={onAll}
+            className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
+          >
+            Search everything
+          </button>
+        )}
+      </div>
     </div>
   );
 }

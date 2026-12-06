@@ -2,9 +2,9 @@
 // docs/design). The picker for the Details panel, the segmented control for Settings, and the "Always for <bot>"
 // menu on an approval card. Every one of them goes through setAccessLevel, so the saved level and the
 // threads' runtime modes never disagree.
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { Check, ChevronDown, Hand, ShieldCheck, Zap } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Hand, ShieldCheck, ShieldOff, Zap } from "lucide-react";
 import {
   ACCESS_DESCRIPTION,
   ACCESS_LABEL,
@@ -19,6 +19,7 @@ import { toast, useApp } from "../../store";
 import { needsConfirmation, setAccessLevel } from "../../lib/fork/accessActions";
 import { botOfProject, needsFullAccessConfirm } from "../../lib/fork/access";
 import type { Bot } from "../../lib/types";
+import { Avatar } from "../Avatar";
 import { Menu, Modal, Pill, type MenuItem } from "../ui";
 
 const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
@@ -224,7 +225,7 @@ export function FullAccessConfirm({
   onClose,
   onConfirm,
 }: {
-  bot: Pick<Bot, "name">;
+  bot: Pick<Bot, "name"> & Partial<Pick<Bot, "shape" | "color" | "avatarImage">>;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -232,14 +233,20 @@ export function FullAccessConfirm({
   return (
     <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[440px] max-w-full">
       <div className="flex flex-col gap-4 p-4 text-[13.5px]">
+        {bot.shape && bot.color && (
+          <div className="kin-state-in flex justify-center" aria-hidden="true">
+            <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={56} state="idle" />
+          </div>
+        )}
         <p className="leading-5 text-muted">
           {bot.name} will run commands, edit files and use connected apps without asking you first, in every chat and
           room.
         </p>
-        <Block title="Stops asking" items={STOPS_ASKING} />
+        <Block title="Stops asking" items={STOPS_ASKING} icon={<CheckCircle2 size={14} aria-hidden="true" />} />
         <Block
           title="Told to ask anyway — your Always Ask rules"
           items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
+          icon={<Hand size={14} aria-hidden="true" />}
           warn
         />
         <p className="text-[12.5px] text-muted">
@@ -251,17 +258,22 @@ export function FullAccessConfirm({
           <Pill variant="ghost" onClick={onClose}>
             Cancel
           </Pill>
-          <Pill onClick={onConfirm}>Give full access</Pill>
+          <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
+            <ShieldOff size={14} aria-hidden="true" /> Give full access
+          </Pill>
         </div>
       </div>
     </Modal>
   );
 }
 
-function Block({ title, items, warn }: { title: string; items: string[]; warn?: boolean }) {
+function Block({ title, items, warn, icon }: { title: string; items: string[]; warn?: boolean; icon?: ReactNode }) {
   return (
     <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>
-      <div className={clsx("mb-1 text-[12.5px] font-medium", warn && "text-warn-text")}>{title}</div>
+      <div className={clsx("mb-1 flex items-center gap-1.5 text-[12.5px] font-medium", warn ? "text-warn-text" : "text-success-text")}>
+        {icon}
+        {title}
+      </div>
       <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
         {items.map((item) => (
           <li key={item}>{item}</li>

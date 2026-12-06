@@ -223,7 +223,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
-      {offline && frame.frame && <OfflineBanner onRetry={() => { for (const client of allT3Clients()) client.checkAlive(); }} />}{/* fork */}
+      {offline && frame.frame && <OfflineBanner threadId={threadId} onRetry={() => { for (const client of allT3Clients()) client.checkAlive(); }} />}{/* fork */}
       {frame.frame && (onBack ? <PhoneHeader bot={bot} identity={identity} threadId={threadId} status={status} statusText={offline || data?.stale ? statusText : ""} onBack={onBack} /> : <ConversationHeader bot={bot} threadId={threadId} working={working} statusText={offline || data?.stale ? statusText : ""} />)}{/* fork */}
       {!embedded && !frame.frame && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
         {(onBack || isChild) && (

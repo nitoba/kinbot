@@ -9,7 +9,7 @@ import { foldHits, roomThreadsOf, searchFiles, searchMessages } from "../lib/for
 import { Highlight } from "./fork/Highlight"; // fork
 import { searchActions } from "../lib/fork/searchActions"; // fork
 import { t3Search } from "../lib/fork/useChatSearch"; // fork
-import { ActionKeys, ChatDetail, ChatMeta, FileDetail, FilterStatus, GroupHeading, SearchFooter } from "./fork/SearchResultParts"; // fork
+import { ActionKeys, ChatDetail, ChatMeta, FileDetail, FilterStatus, GroupHeading, SearchEmpty, SearchFooter } from "./fork/SearchResultParts"; // fork
 import { executorApi, type ExecutorApp } from "../lib/executor";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
@@ -183,7 +183,7 @@ export function SearchDialog() {
       <div ref={resultsRef} onScroll={(event) => useApp.setState({ searchSession: { ...useApp.getState().searchSession, scrollTop: event.currentTarget.scrollTop } })} style={{ order: 2 }} role="listbox" aria-label="Search results" className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5">
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">Searching…</p>}
         {errors.length > 0 && <p role="alert" className="px-3 py-2 text-[12px] text-muted">{errors.slice(0, 3).join(" ")}</p>}
-        {!loading && results.length === 0 && <div className="grid h-full min-h-[120px] place-content-center justify-items-center gap-3 py-8 text-center text-[15px] text-muted"><Search size={28} aria-hidden="true" />No matches</div>}
+        {!loading && results.length === 0 && <SearchEmpty query={q.trim()} filter={filter} onClear={() => { setQ(""); input.current?.focus({ preventScroll: true }); }} onAll={() => { setFilter("All"); input.current?.focus({ preventScroll: true }); }} />}{/* fork: what was asked, what was searched, and the way out */}
         {/* fork: results come in groups (Chats, Files, Actions, ...), a chat shows its match count and the excerpt lit up */}
         {results.map((r, idx) => (
           <Fragment key={r.key}>

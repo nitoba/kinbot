@@ -286,7 +286,7 @@ export function NewBot() {
       )}
       {confirming && (
         <FullAccessConfirm
-          bot={{ name: name || "this bot" }}
+          bot={{ name: name || "this bot", shape: draft.avatar.shape, color: draft.avatar.color }}
           onClose={() => setConfirming(null)}
           onConfirm={confirmFull}
         />

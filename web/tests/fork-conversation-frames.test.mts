@@ -917,6 +917,10 @@ test("an archived chat shows its bar in place of the composer: reopen it or star
   assert.ok(!document.querySelector(".chat-composer textarea"), "no composer");
   assert.ok(bar.textContent!.includes("Reopen it to continue, or start a new chat that links back here."));
   assert.ok(env.buttonNamed(/New chat from here/, bar));
+  assert.ok(
+    bar.parentElement!.getAttribute("style")!.includes("--bot"),
+    "the bar carries the bot's colour tokens, so Reopen is the bot's colour",
+  );
   assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("Archived"), "the header says it too");
   const asked: string[] = [];
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
@@ -943,6 +947,7 @@ test("offline: a strip says T3 can't be reached, Retry now asks again, and queue
   const strip = document.querySelector(".kin-offline-bar");
   assert.ok(strip, "the strip");
   assert.ok(/Can't reach T3 Code/.test(strip.textContent!));
+  assert.ok(strip.textContent!.includes("1 message will go out when it's back"), "it counts what is really queued");
   await env.click(env.buttonNamed(/Retry now/, strip));
   assert.equal(alive > 0, true, "every connection checks itself again");
   const waiting = document.querySelector("[data-waiting]");
@@ -957,6 +962,41 @@ test("offline: a strip says T3 can't be reached, Retry now asks again, and queue
   });
   assert.ok(!document.querySelector(".kin-offline-bar"));
   assert.ok(!document.querySelector("[data-waiting]"));
+});
+
+test("offline with nothing queued, the strip does not promise a send: the draft stays in the composer", async () => {
+  stubChat();
+  mod.outbox.clearOutbox();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage }, offline: true });
+  await env.mount(chat());
+  const strip = document.querySelector(".kin-offline-bar");
+  assert.ok(strip, "the strip");
+  assert.ok(strip.textContent!.includes("your draft stays here until it's back"));
+  assert.ok(!/will go out/.test(strip.textContent!), "nothing is queued, so nothing is promised");
+});
+
+test("the chat column opens its archived part when the chat on screen is archived", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "old");
+  mod.useApp.setState({ archivedThreads: { old: thread("old", "Trip to Floripa", { archivedAt: ago(60) }) } });
+  await env.mount(h(mod.ChatList, { bot }));
+  await env.act(async () => {});
+  const part = document.querySelector('section[aria-label="Archived chats"]')!;
+  assert.ok(part, "the archived part is there");
+  assert.equal(env.buttonNamed(/Archived/, part)!.getAttribute("aria-expanded"), "true");
+  assert.ok(part.textContent!.includes("Trip to Floripa"), "the open chat is in the list, lit");
+  // The person closes it: it stays closed while they stay on that chat.
+  await env.click(env.buttonNamed(/Archived/, part));
+  assert.equal(env.buttonNamed(/Archived/, part)!.getAttribute("aria-expanded"), "false");
+});
+
+test("a chat that is not archived leaves the archived part closed", async () => {
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  mod.useApp.setState({ archivedThreads: { old: thread("old", "Trip to Floripa", { archivedAt: ago(60) }) } });
+  await env.mount(h(mod.ChatList, { bot }));
+  await env.act(async () => {});
+  const part = document.querySelector('section[aria-label="Archived chats"]')!;
+  assert.equal(env.buttonNamed(/Archived/, part)!.getAttribute("aria-expanded"), "false");
 });
 
 // ---- the composer's tools ----

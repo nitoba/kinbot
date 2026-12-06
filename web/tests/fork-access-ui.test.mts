@@ -166,3 +166,17 @@ test("a level that hasn't reached T3 yet says so, and says nothing once it has",
   await render(atlas({ accessLevel: "ask-first" }));
   assert.doesNotMatch(host.textContent, /Not applied yet/);
 });
+
+test("the full-access confirmation wears the bot's face and its confirm button is amber, not neutral", async () => {
+  useApp.setState({ settings: { autoReview: false, rules: { alwaysAsk: ["Purchases over $50"] } } });
+  await render(atlas({ accessLevel: "ask-first", shape: "sphere", color: "green" }));
+  await click(button("Use default"));
+  assert.equal(dialog(), true);
+  const confirm = button("Give full access");
+  assert.ok(confirm.className.includes("bg-warn"), "an action that stops asking is amber");
+  const sheet = confirm.closest("[role=dialog]") ?? document.body;
+  assert.ok(sheet.querySelector(".kin-state-in"), "the bot's face is on top");
+  assert.ok(sheet.textContent.includes("Purchases over $50"), "the rules it will still ask about");
+  await click(button("Cancel"));
+  assert.equal(dialog(), false);
+});

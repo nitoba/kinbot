@@ -22,7 +22,9 @@ if (-not $Runtime) {
 if ($Runtime -eq "bun") {
   if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh" }
   $bunVer = (bun --version).Trim()
-  if ([version]($bunVer -replace '[-+].*$', '') -lt [version]"1.4.4") { Die "Bun 1.4.4 or newer is required to run Kinbot; this is $bunVer" }
+  # fork: a prerelease of 1.4.4 (1.4.4-canary) comes before 1.4.4, as install.sh counts it.
+  $bunBase = [version]($bunVer -replace '[-+].*$', '')
+  if ($bunBase -lt [version]"1.4.4" -or ($bunBase -eq [version]"1.4.4" -and $bunVer -match '^[^+]*-')) { Die "Bun 1.4.4 or newer is required to run Kinbot; this is $bunVer" }
 }
 
 # Node check

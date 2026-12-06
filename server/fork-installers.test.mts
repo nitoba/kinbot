@@ -368,6 +368,8 @@ test("install.ps1 mirrors install.sh: KINBOT_RUNTIME, the same refusals and the 
   assert.match(text, /\$env:KINBOT_RUNTIME/);
   assert.match(text, /Unknown runtime `"\$env:KINBOT_RUNTIME`" in KINBOT_RUNTIME\. Use node or bun\./);
   assert.match(text, /Bun 1\.4\.4 or newer is required to run Kinbot/);
+  // A 1.4.4 prerelease (1.4.4-canary) is too old here too, as install.sh counts it.
+  assert.ok(text.includes(`$bunBase -eq [version]"1.4.4" -and $bunVer -match '^[^+]*-'`));
   assert.ok(
     text.includes('if not defined KINBOT_RUNTIME set KINBOT_RUNTIME=bun\n"$bunExe" --no-env-file "%THREEBOT_HOME%'),
   );

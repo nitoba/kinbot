@@ -43,8 +43,14 @@ test("botMessages counts a message only from a thread Kinbot knows is the Bot's,
     chat: { id: "chat", projectId: "project-a", tags: ["kinbot:chat"] },
     room: { id: "room", projectId: "project-a" },
     sub: { id: "sub", projectId: "project-a", lineage: { rootThreadId: "main-a", parentThreadId: "main-a" } },
+    // A side chat the person opened under Alpha's conversation is theirs, whatever its lineage says.
+    side: {
+      id: "side",
+      projectId: "project-a",
+      lineage: { rootThreadId: "main-a", parentThreadId: "main-a", sideChat: true },
+    },
   };
-  const messages = { m1: "mine", m2: "main-a", m3: "chat", m4: "room", m5: "sub" };
+  const messages = { m1: "mine", m2: "main-a", m3: "chat", m4: "room", m5: "sub", m6: "side" };
   const times = Object.fromEntries(Object.keys(messages).map((id) => [id, at]));
   const bots = withRoomThreads([alpha, beta], [{ members: [{ slug: "alpha", threadId: "room" }], formerMembers: [] }]);
   const from = botMessages(bots, senders, { "main-b": { messages, times } }).map((message) => message.id);

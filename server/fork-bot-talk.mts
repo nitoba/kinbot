@@ -56,6 +56,8 @@ function senderBot<B extends TalkBot>(bots: B[], senders: Record<string, TalkThr
   const owner = botThreadOwner(bots);
   return (threadId: string): B | undefined => {
     const thread = senders[threadId] ?? { id: threadId };
+    // A side chat is the person's own aside, even under a Bot's conversation: its sends are theirs.
+    if ((thread.lineage as { sideChat?: boolean } | null | undefined)?.sideChat) return undefined;
     return owner({ id: thread.id, lineage: thread.lineage }) ?? bots.find((bot) => isTaggedBotChat(bot, thread));
   };
 }

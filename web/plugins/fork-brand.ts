@@ -8,6 +8,18 @@ import { brandSource, brandText, type Parse } from "../../shared/brand-rewrite.m
 
 const SOURCES = fileURLToPath(new URL("../src/", import.meta.url));
 const LANDING_FILES = /\.(html|txt|xml|webmanifest)$/;
+const LANDING_TYPES: Record<string, string> = {
+  ".html": "text/html",
+  ".txt": "text/plain",
+  ".xml": "application/xml",
+  ".webmanifest": "application/manifest+json",
+};
+
+/** A landing page as people read it, served (`vite`) or built (`vite build`); undefined when it isn't one. */
+async function brandLandingFile(file: string) {
+  if (!LANDING_FILES.test(file)) return undefined;
+  return brandText(await readFile(file, "utf8"));
+}
 
 async function* filesUnder(dir: string): AsyncGenerator<string> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -31,14 +43,33 @@ export function forkBrand(): Plugin {
       const out = brandSource(code, file, parseAst as unknown as Parse);
       return out.changed ? { code: out.code, map: null } : null;
     },
+    // Vite serves public files as they are, so the landing pages are answered here first, the way the build writes them.
+    configureServer(server) {
+      const landing = path.join(config.publicDir, "welcome");
+      server.middlewares.use(async (req, res, next) => {
+        const { pathname } = new URL(req.url ?? "/", "http://localhost");
+        const base = config.base.replace(/\/$/, "");
+        if (!pathname.startsWith(`${base}/welcome`)) return next();
+        let route: string;
+        try {
+          route = decodeURIComponent(pathname.slice(base.length));
+        } catch {
+          return next();
+        }
+        const file = path.join(config.publicDir, route.endsWith("/") ? `${route}index.html` : route);
+        if (!file.startsWith(landing + path.sep)) return next();
+        const text = await brandLandingFile(file).catch(() => undefined);
+        if (text === undefined) return next();
+        res.setHeader("Content-Type", `${LANDING_TYPES[path.extname(file)]}; charset=utf-8`);
+        res.end(text);
+      });
+    },
     // Public files are copied as they are, so the pages people can open before they sign in are rewritten there.
     async writeBundle() {
       const landing = path.resolve(config.root, config.build.outDir, "welcome");
       for await (const file of filesUnder(landing)) {
-        if (!LANDING_FILES.test(file)) continue;
-        const text = await readFile(file, "utf8");
-        const branded = brandText(text);
-        if (branded !== text) await writeFile(file, branded);
+        const branded = await brandLandingFile(file);
+        if (branded !== undefined) await writeFile(file, branded);
       }
     },
   };

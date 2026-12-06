@@ -1,11 +1,13 @@
 // fork: the product name people see is Kinbot everywhere the app shows a name.
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseAst } from "vite";
+import { parseAst, type ResolvedConfig, type ViteDevServer } from "vite";
 import { CLI_NAME, PRODUCT_NAME } from "../../shared/brand.mts";
+import { forkBrand } from "../plugins/fork-brand.ts";
 import { brandEdits, brandedParts, brandSource, brandText, type Parse } from "../../shared/brand-rewrite.mts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -238,4 +240,57 @@ test("a visible Threebot planted in a source is found, in the web and in the gat
   assert.equal(brandedParts(planted, "server/planted.mts", parse).length, 1);
   assert.equal(brandSource(planted, "web/src/planted.ts", parse).code, 'export const hello = "Welcome to Kinbot";');
   assert.equal(brandedParts('export const key = "threebot.rooms.seen";', "server/planted.mts", parse).length, 0);
+});
+
+test("`vite` serves the landing pages with the same text `vite build` writes", async () => {
+  const publicDir = join(repo, "web/public");
+  const root = mkdtempSync(join(tmpdir(), "fork-brand-"));
+  try {
+    const config = { root, base: "/", publicDir, build: { outDir: "dist" } } as unknown as ResolvedConfig;
+    const plugin = forkBrand();
+    const hooks = plugin as unknown as Record<
+      "configResolved" | "configureServer" | "writeBundle",
+      (...args: unknown[]) => unknown
+    >;
+    hooks.configResolved(config);
+    // Build: the landing is copied from public/ as it is, then the plugin rewrites it.
+    cpSync(join(publicDir, "welcome"), join(root, "dist/welcome"), { recursive: true });
+    await hooks.writeBundle();
+    // Serve: the middleware the plugin puts in front of Vite's own public files.
+    type Middleware = (req: { url: string }, res: object, next: () => void) => Promise<void>;
+    let middleware: Middleware | undefined;
+    hooks.configureServer({
+      middlewares: { use: (fn: Middleware) => (middleware = fn) },
+    } as unknown as ViteDevServer);
+    const serve = async (url: string) => {
+      let body: string | undefined;
+      let type = "";
+      let passed = false;
+      const res = { setHeader: (_: string, value: string) => (type = value), end: (text: string) => (body = text) };
+      await middleware?.({ url }, res, () => (passed = true));
+      return { body, type, passed };
+    };
+    const page = await serve("/welcome/");
+    assert.equal(page.type, "text/html; charset=utf-8");
+    assert.match(page.body ?? "", /Kinbot/);
+    assert.equal(page.body, readFileSync(join(root, "dist/welcome/index.html"), "utf8"));
+    const docs = await serve("/welcome/docs/index.html?v=1");
+    assert.match(docs.body ?? "", /kinbot up/);
+    assert.doesNotMatch(docs.body ?? "", /threebot up/);
+    assert.equal(docs.body, readFileSync(join(root, "dist/welcome/docs/index.html"), "utf8"));
+    assert.equal((await serve("/welcome/llms.txt")).body, readFileSync(join(root, "dist/welcome/llms.txt"), "utf8"));
+    // Everything else is Vite's: the app, the landing's images, and a path that climbs out of the landing.
+    for (const url of [
+      "/",
+      "/src/main.tsx",
+      "/welcome/img/missing.png",
+      "/welcome/../index.html",
+      "/welcome/%2e%2e/manifest.webmanifest",
+      "/welcome/..%2findex.html",
+      "/welcome/%E0%A4%A.html",
+    ])
+      assert.equal((await serve(url)).passed, true, url);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

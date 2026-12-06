@@ -139,9 +139,21 @@ function withBinaryPath(existing: Instance | undefined, binaryPath: string | nul
   return instance;
 }
 
+/**
+ * T3's answer, or a failure once `ms` passed. The client's own deadline isn't relied on: a call that never settles
+ * would hold the switch's queue, and the password change waits in it.
+ */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(failure("T3 didn't answer in time.")), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 /** The claudeAgent instances T3 has, by id, plus the default one when T3 has not written it out. */
-async function claudeInstances(client: Rpc): Promise<Record<string, Instance | undefined>> {
-  const settings = await client.call("server.getSettings", {}, { timeoutMs: CALL_TIMEOUT_MS });
+async function claudeInstances(client: Rpc, ms = CALL_TIMEOUT_MS): Promise<Record<string, Instance | undefined>> {
+  const settings = await within(client.call("server.getSettings", {}, { timeoutMs: ms }), ms);
   const all: Record<string, Instance> = settings?.providerInstances ?? {};
   const found: Record<string, Instance | undefined> = {};
   for (const [id, instance] of Object.entries(all)) if (instance?.driver === CLAUDE_DRIVER) found[id] = instance;
@@ -149,11 +161,14 @@ async function claudeInstances(client: Rpc): Promise<Record<string, Instance | u
   return found;
 }
 
-const upsert = (client: Rpc, instanceId: string, instance: Instance) =>
-  client.call(
-    "server.updateSettings",
-    { patch: {}, providerInstanceMutation: { operation: "upsert", instanceId, instance } },
-    { timeoutMs: CALL_TIMEOUT_MS },
+const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: number) =>
+  within(
+    client.call(
+      "server.updateSettings",
+      { patch: {}, providerInstanceMutation: { operation: "upsert", instanceId, instance } },
+      { timeoutMs: ms },
+    ),
+    ms,
   );
 
 export function createIsolation({
@@ -164,6 +179,7 @@ export function createIsolation({
   claudeSearchPath,
   onChange,
   beforeOn,
+  callTimeoutMs = CALL_TIMEOUT_MS,
 }: {
   paths: IsolationPaths;
   rpc: () => Promise<Rpc>;
@@ -178,7 +194,11 @@ export function createIsolation({
   platform?: NodeJS.Platform;
   checkBwrap?: (platform: NodeJS.Platform) => BwrapStatus;
   claudeSearchPath?: string;
+  /** How long one call to T3 (the connection included) may take before the change fails. */
+  callTimeoutMs?: number;
 }) {
+  const ms = callTimeoutMs;
+  const connect = () => within(rpc(), ms);
   const binDir = path.join(paths.threebotHome, "bin");
   const stateFile = stateFileOf(paths.threebotHome);
   const blank: State = { enabled: false, previous: {}, wrappers: {}, error: null };
@@ -203,7 +223,7 @@ export function createIsolation({
     let active: boolean | null = false;
     if (state.enabled) {
       try {
-        const found = await claudeInstances(await rpc());
+        const found = await claudeInstances(await connect(), ms);
         active = Object.entries(found).every(
           ([id, instance]) => !!state.wrappers[id] && instance?.config?.binaryPath === state.wrappers[id].wrapper,
         );
@@ -235,8 +255,8 @@ export function createIsolation({
     const previous: Record<string, string | null> = {};
     let client: Rpc | undefined;
     try {
-      client = await rpc();
-      const instances = await claudeInstances(client);
+      client = await connect();
+      const instances = await claudeInstances(client, ms);
       const wrappers: State["wrappers"] = {};
       for (const [id, instance] of Object.entries(instances)) {
         const current: string | null = instance?.config?.binaryPath || null;
@@ -253,7 +273,7 @@ export function createIsolation({
       }
       installGuard(binDir);
       for (const [id, instance] of Object.entries(instances)) {
-        await upsert(client, id, withBinaryPath(instance, wrappers[id].wrapper));
+        await upsert(client, id, withBinaryPath(instance, wrappers[id].wrapper), ms);
         done.push(id);
       }
       await beforeOn?.();
@@ -262,8 +282,8 @@ export function createIsolation({
       // Put back what was already pointed at the wrapper, so a half-done change never leaves T3 on a half-installed one.
       for (const id of done) {
         try {
-          const current = (await claudeInstances(client!))[id];
-          await upsert(client!, id, withBinaryPath(current, previous[id] ?? null));
+          const current = (await claudeInstances(client!, ms))[id];
+          await upsert(client!, id, withBinaryPath(current, previous[id] ?? null), ms);
         } catch {}
       }
       return fail(state, error instanceof Error ? error.message : String(error));
@@ -275,12 +295,12 @@ export function createIsolation({
     const state = readState();
     if (!state.enabled) return settled();
     try {
-      const client = await rpc();
-      const instances = await claudeInstances(client);
+      const client = await connect();
+      const instances = await claudeInstances(client, ms);
       for (const [id, instance] of Object.entries(instances)) {
         // Only an instance that still runs its wrapper goes back; one the user changed since is theirs.
         if (!state.wrappers[id] || instance?.config?.binaryPath !== state.wrappers[id].wrapper) continue;
-        await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null));
+        await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null), ms);
       }
       writeState({ ...state, enabled: false, error: null });
     } catch (error) {
@@ -364,8 +384,8 @@ export function createIsolationRoutes({
   checkOrigin: (req: IncomingMessage) => boolean;
   passwordSet: () => Promise<boolean>;
   /**
-   * After the switch went on, which signed everyone out (`beforeOn`): this browser's new session, as its `set-cookie`
-   * header.
+   * After an attempt to turn the switch on, which may have signed everyone out (`beforeOn`): this browser's new session
+   * and device cookie, as its `set-cookie` header.
    */
   freshSession: (req: IncomingMessage) => Promise<Record<string, string | string[]>>;
 }) {
@@ -386,9 +406,9 @@ export function createIsolationRoutes({
       const result = await (body.enabled ? isolation.enableIf(passwordSet) : isolation.disable());
       if (!result)
         return (send(res, 409, { ...(await state()), error: NEEDS_PASSWORD, code: "needs-password" }, noStore), true);
-      if (result.error) return (send(res, 502, { ...result, passwordSet: await passwordSet() }, noStore), true);
-      const session = body.enabled && result.enabled ? await freshSession(req) : {};
-      return (send(res, 200, { ...result, passwordSet: await passwordSet() }, { ...noStore, ...session }), true);
+      // Turning it on may have signed everyone out even when a later step failed, so this browser gets its session back.
+      const headers = { ...noStore, ...(body.enabled ? await freshSession(req) : {}) };
+      return (send(res, result.error ? 502 : 200, { ...result, passwordSet: await passwordSet() }, headers), true);
     },
   };
 }

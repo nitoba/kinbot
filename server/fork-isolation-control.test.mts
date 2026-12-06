@@ -358,15 +358,23 @@ test("with isolation on, the Tailscale header alone opens nothing: any process h
 });
 
 /** The route with a fake gateway around it: what it answered, and how often the session was renewed. */
-function routeSetup(t: TestContext, { password }: { password: boolean }) {
+function routeSetup(
+  t: TestContext,
+  {
+    password,
+    onChange,
+    failBeforeOn = false,
+  }: { password: boolean; onChange?: () => Promise<void>; failBeforeOn?: boolean },
+) {
   const { make, paths } = setup(t);
   let renewed = 0;
   // The gateway rotates the session secret here; the saved state must not say on yet.
   const beforeOn = async () => {
     assert.equal(isolationEnabled(paths.threebotHome), false, "the secret changes before the state says on");
     renewed++;
+    if (failBeforeOn) throw new Error("the disk is full");
   };
-  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { beforeOn });
+  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { beforeOn, onChange });
   const passwordState = { set: password };
   const routes = createIsolationRoutes({
     isolation,
@@ -440,4 +448,68 @@ test("a password removal queued after turning on sees the switch on and keeps th
   assert.equal((await on)?.enabled, true);
   assert.equal(await removal, false);
   assert.equal(passwordState.set, true);
+});
+
+test("turning on that fails after the sign-out still hands this browser a new session", async (t) => {
+  // The switch went on and the secret changed, then the bots' settings failed: on, with the error shown.
+  const late = routeSetup(t, {
+    password: true,
+    onChange: async () => {
+      throw new Error("a bot's folder is gone");
+    },
+  });
+  const on = await late.call("PUT", { enabled: true });
+  assert.equal(on.status, 502);
+  assert.equal(on.body.enabled, true);
+  assert.match(on.body.error, /a bot's folder is gone/);
+  assert.equal(on.headers["set-cookie"], "bot_session=new", "the browser that turned it on stays signed in");
+  // The secret's own step failed: the switch stays off, and the browser still gets a session for whatever changed.
+  const early = routeSetup(t, { password: true, failBeforeOn: true });
+  const failed = await early.call("PUT", { enabled: true });
+  assert.equal(failed.status, 502);
+  assert.equal(failed.body.enabled, false);
+  assert.equal(failed.headers["set-cookie"], "bot_session=new");
+});
+
+test("a T3 that never answers fails the change in time, and the queue behind it moves on", async (t) => {
+  const { paths, stateFile } = setup(t);
+  const calls: string[] = [];
+  const isolation = createIsolation({
+    paths,
+    rpc: async () => ({
+      call: (tag: string) => {
+        calls.push(tag);
+        if (tag === "server.getSettings")
+          return Promise.resolve({ providerInstances: { claudeAgent: { driver: "claudeAgent" } } });
+        return new Promise(() => {}); // the upsert hangs
+      },
+    }),
+    platform: "linux",
+    claudeSearchPath: path.join(paths.home, ".local", "bin"),
+    checkBwrap: () => ({ ok: true, bwrap: "/usr/bin/bwrap" }),
+    callTimeoutMs: 50,
+  });
+  const on = isolation.enable();
+  // The gateway's password change waits in the same queue.
+  const passwordChange = isolation.exclusive(async () => "changed");
+  const result = await on;
+  assert.match(result.error ?? "", /didn't answer in time/);
+  assert.equal(result.enabled, false);
+  assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).enabled, false);
+  assert.equal(await passwordChange, "changed");
+  assert.ok(calls.includes("server.updateSettings"));
+});
+
+test("a T3 connection that never opens fails the change in time too", async (t) => {
+  const { paths } = setup(t);
+  const isolation = createIsolation({
+    paths,
+    rpc: () => new Promise(() => {}),
+    platform: "linux",
+    claudeSearchPath: path.join(paths.home, ".local", "bin"),
+    checkBwrap: () => ({ ok: true, bwrap: "/usr/bin/bwrap" }),
+    callTimeoutMs: 50,
+  });
+  assert.match((await isolation.enable()).error ?? "", /didn't answer in time/);
+  assert.equal(await isolation.exclusive(async () => "next"), "next");
 });

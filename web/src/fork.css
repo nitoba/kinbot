@@ -1846,7 +1846,9 @@ button.kin-draw-card:hover {
 /* ---- Faces: the status badge (Guide · Characters). ----
  * The chip sits at the face's bottom-right and is drawn by components/fork/FaceBadge.tsx. Its colours are tokens: the
  * working and sleeping chips are dark in both themes (the guide's), "waiting for you" is the amber every surface uses
- * for needs-you, failed is the danger red. The ring is the page behind the face, so the chip reads as cut into it. */
+ * for needs-you, failed is the danger red. The ring is the page behind the face, so the chip reads as cut into it:
+ * the page the face says it is on (`data-surface`), or the card it sits in (--face-ring-base), with the translucent
+ * hover or selected wash of its row painted over it (--face-ring-tint), exactly as the row paints its own background. */
 :root {
   --face-badge-chip: #14171c;
   --face-badge-chip-fg: #f3f5f7;
@@ -1866,8 +1868,41 @@ button.kin-draw-card:hover {
   border-radius: 50%;
   background: var(--face-badge-chip);
   color: var(--face-badge-chip-fg);
-  box-shadow: 0 0 0 var(--face-badge-ring-w, 2px) var(--face-badge-ring);
+  box-shadow:
+    0 0 0 var(--face-badge-ring-w, 2px) var(--face-ring-tint, transparent),
+    0 0 0 var(--face-badge-ring-w, 2px) var(--face-ring-base, var(--face-badge-ring));
   pointer-events: none;
+}
+/* The surfaces a face sits on inside its page. A card is opaque, so it is the base; a row's hover and selected washes
+ * are translucent over whatever is under them, so they are the tint (a card starts clean of any wash around it).
+ * Hover follows Tailwind's own (hover: hover). */
+.bg-fill-1 {
+  --face-ring-base: var(--fill-1);
+  --face-ring-tint: transparent;
+}
+.bg-fill-2 {
+  --face-ring-base: var(--fill-2);
+  --face-ring-tint: transparent;
+}
+.bg-card {
+  --face-ring-tint: var(--bg-card);
+}
+.bg-bot-bg {
+  --face-ring-tint: var(--bot-bg);
+}
+.bg-active {
+  --face-ring-tint: var(--bg-active);
+}
+.bg-hover {
+  --face-ring-tint: var(--bg-hover);
+}
+@media (hover: hover) {
+  .hover\:bg-fill-2:hover {
+    --face-ring-base: var(--fill-2);
+  }
+  .hover\:bg-hover:hover {
+    --face-ring-tint: var(--bg-hover);
+  }
 }
 .kin-face-badge[data-surface="sidebar"] {
   --face-badge-ring: var(--bg-sidebar);

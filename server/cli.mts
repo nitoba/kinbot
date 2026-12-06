@@ -15,6 +15,7 @@ import { createAccessStore, createTailscale, findCloudflared, hashPassword, inst
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { currentRuntime, DEFAULT_RUNTIME, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts"; // fork
+import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -236,6 +237,7 @@ PORT=${port}
 
 async function serve() {
   process.env.THREEBOT_HOME ??= home;
+  try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
   await import("./gateway.mts");
 }
 

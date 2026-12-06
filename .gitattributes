@@ -12,6 +12,7 @@ web/src/fork.css text eol=lf
 web/src/fork-motion.css text eol=lf
 web/src/fork-conversation.css text eol=lf
 web/src/fork-sidebar.css text eol=lf
+web/src/fork-screens.css text eol=lf
 web/src/fork-theme.css text eol=lf
 web/tests/fork-*.mts text eol=lf
 server/fork-*.mts text eol=lf

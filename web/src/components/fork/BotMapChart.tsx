@@ -103,6 +103,8 @@ export function BotMapChart({
     return () => observer.disconnect();
   }, [layout]);
 
+  const others = [...spots.values()];
+
   const handlers: NodeHandlers = {
     onPick,
     onHover: (slug) => {
@@ -221,45 +223,58 @@ export function BotMapChart({
         strokeLinecap="round"
         style={botTokens(headColor)}
       >
-        {lines.map((line) => {
+        {lines.map((line, index) => {
           const from = spots.get(line.from);
           const to = spots.get(line.to);
           if (!from || !to) return null;
           const strong = line.kind === "a-lot";
+          // A solid line draws itself in, once, from the upper bot down; a dashed one fades in (a dash pattern can't be
+          // drawn along its length). Both run from the stylesheet when the line first shows.
+          const solid = line.kind !== "reports" && line.lead;
           return (
             <path
               key={line.id}
               data-line={line.id}
               data-kind={line.kind}
               data-lead={line.lead || undefined}
-              d={linePath(from, to)}
+              data-draw={solid || undefined}
+              pathLength={solid ? 1 : undefined}
+              d={linePath(from, to, others)}
               strokeWidth={strong ? 3.5 : line.kind === "talked" ? 2 : 1.25}
               strokeDasharray={line.kind === "reports" ? "4 5" : line.lead ? undefined : "6 4"}
               className={clsx(
+                "kin-map-line",
                 line.lead && line.kind !== "reports" ? "stroke-bot" : "stroke-line-strong",
                 "transition-opacity",
               )}
+              style={{ ["--kin-line-delay" as string]: `${Math.min(index, 8) * 40}ms` }}
               opacity={line.dim ? 0.3 : line.kind === "reports" ? 0.8 : 1}
             />
           );
         })}
       </svg>
-      {lines.map((line) => {
+      {lines.map((line, index) => {
         const from = spots.get(line.from);
         const to = spots.get(line.to);
         if (!line.chip || !from || !to) return null;
-        const point = linePoint(from, to);
+        const point = linePoint(from, to, others);
         return (
+          // Keyed on the count: a new number is a new element, and it pops (fork-screens.css).
           <span
-            key={line.id}
+            key={`${line.id}:${line.count}`}
             data-chip={line.id}
             aria-label={`${line.count} ${line.count === 1 ? "exchange" : "exchanges"}`}
             className={clsx(
-              "pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-surface-raised px-2 font-mono text-[11px] leading-[20px] tabular",
+              "kin-map-chip pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-surface-raised px-2 font-mono text-[11px] leading-[20px] tabular",
               line.lead ? "border-bot-ring text-bot-text" : "border-line text-muted",
               line.dim && "opacity-30",
             )}
-            style={{ ...(line.lead ? botTokens(headColor) : {}), left: point.x, top: point.y }}
+            style={{
+              ...(line.lead ? botTokens(headColor) : {}),
+              ["--kin-line-delay" as string]: `${Math.min(index, 8) * 40}ms`,
+              left: point.x,
+              top: point.y,
+            }}
           >
             ⇆ {line.count}
           </span>

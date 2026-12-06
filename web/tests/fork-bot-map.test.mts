@@ -442,21 +442,30 @@ test("with 3 bots every talk line shows its count", () => {
   assert.ok(lines.filter((l) => l.kind !== "reports").every((l) => l.chip));
 });
 
-test("a curve runs from under the upper bot down to the lower face, or arcs over a row", () => {
+test("a connector is an elbow: down from the upper bot to a bus, across, down to the lower face", () => {
   const upper = { x: 100, top: 20, bottom: 80, foot: 80 };
   const lower = { x: 300, top: 220, bottom: 280, foot: 300 };
-  assert.equal(linePath(upper, lower), "M 100 80 C 100 150 300 150 300 220");
+  assert.equal(linePath(upper, lower), "M 100 80 L 100 98 Q 100 108 110 108 L 290 108 Q 300 108 300 118 L 300 220");
   assert.equal(linePath(lower, upper), linePath(upper, lower), "whichever way it is read");
-  assert.deepEqual(linePoint(upper, lower), { x: 200, y: 150 });
+  assert.ok(!/ C /.test(linePath(upper, lower)), "no free curve: only straight runs and corners");
+  assert.deepEqual(linePoint(upper, lower), { x: 300, y: 208 }, "the count sits on the last vertical, over the face");
+  const under = { x: 100, top: 200, bottom: 260, foot: 290 };
+  assert.equal(linePath(upper, under), "M 100 80 L 100 200", "a bot right under another is one straight drop");
+});
+
+test("two bots in a row are joined by a straight line between their faces, or by a bridge over a bot in between", () => {
   const left = { x: 100, top: 200, bottom: 260, foot: 290 };
   const right = { x: 260, top: 200, bottom: 260, foot: 290 };
-  assert.equal(linePath(left, right), "M 100 230 Q 180 150 260 230");
-  assert.deepEqual(linePoint(left, right), { x: 180, y: 190 });
-  assert.match(
-    linePath({ x: 0, top: 0, bottom: 50, foot: 70 }, { x: 0, top: 10, bottom: 60, foot: 80 }),
-    /^M 0 25 Q/,
-    "faces on nearly one row arc instead of folding",
+  assert.equal(linePath(left, right), "M 130 230 L 230 230", "from the edge of one face to the edge of the other");
+  assert.deepEqual(linePoint(left, right), { x: 180, y: 230 }, "its count is mid-way");
+  const between = { x: 180, top: 200, bottom: 260, foot: 290 };
+  assert.equal(
+    linePath(left, right, [left, between, right]),
+    "M 100 200 L 100 184 Q 100 174 110 174 L 250 174 Q 260 174 260 184 L 260 200",
   );
+  assert.deepEqual(linePoint(left, right, [left, between, right]), { x: 180, y: 174 });
+  const aside = { x: 180, top: 40, bottom: 100, foot: 130 };
+  assert.equal(linePath(left, right, [aside]), linePath(left, right), "a bot in another row is not in the way");
 });
 
 test("a lead's line to its team starts under the lead's caption, not under its face", () => {
@@ -467,5 +476,9 @@ test("a lead's line to its team starts under the lead's caption, not under its f
   assert.ok(start, "the path starts with a move");
   assert.equal(Number(start[1]), lead.x);
   assert.ok(Number(start[2]) >= lead.foot, `starts at y ${start[2]}, below the caption's bottom ${lead.foot}`);
-  assert.deepEqual(linePoint(lead, member), { x: 160, y: 192 }, "its count sits halfway along what is drawn");
+  assert.deepEqual(
+    linePoint(lead, member),
+    { x: 120, y: 248 },
+    "its count sits on the last drop, over the member's face",
+  );
 });

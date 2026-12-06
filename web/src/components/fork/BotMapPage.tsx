@@ -13,6 +13,7 @@ import { botTokens } from "../../lib/fork/botTokens";
 import type { Bot } from "../../lib/types";
 import { archivedInT3, openDialog, toast, useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { ShimmerText } from "./Shimmer";
 import { BotMapChart, type SectionEdit } from "./BotMapChart";
 import { BotMapPanel } from "./BotMapPanel";
 import { useBotTalk } from "./useBotTalk";
@@ -58,6 +59,8 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   const teamNames = model.teams.map((team) => team.name!);
   const counting = talk.unread.filter((slug) => bySlug[slug]).length;
   const phrase = rangeOf(range).phrase;
+  // Still counting is not a failure: it is a quiet note in the header, with the sweep, and clears itself.
+  const stillCounting = counting > 0 && talk.status !== "failed" && talk.status !== "partial";
 
   const edit: SectionEdit = {
     add: (name) => report(addSection(name)),
@@ -94,7 +97,19 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
         )}
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-[20px] leading-6 font-semibold">Bot map</h1>
-          <p className="truncate text-[12.5px] text-muted">Who works with whom · {phrase}</p>
+          <p className="truncate text-[12.5px] text-muted">
+            Who works with whom · {phrase}
+            {stillCounting && (
+              <>
+                {" · "}
+                <ShimmerText>
+                  <span role="status">
+                    Still counting messages for {counting} {counting === 1 ? "bot" : "bots"}.
+                  </span>
+                </ShimmerText>
+              </>
+            )}
+          </p>
         </div>
         {visible.length >= MIN_BOTS && (
           <>
@@ -133,25 +148,16 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
         <TooFew bots={visible} />
       ) : (
         <>
-          {(talk.status === "failed" || talk.status === "partial" || counting > 0) && (
+          {(talk.status === "failed" || talk.status === "partial") && (
             <div role="status" className="shrink-0 border-b border-line px-5 py-2 text-[12.5px] text-muted">
-              {(talk.status === "failed" || talk.status === "partial") && (
-                <>
-                  {talk.status === "failed" ? "Couldn't load exchanges" : "Couldn't load some exchanges"} ·{" "}
-                  <button
-                    type="button"
-                    onClick={talk.retry}
-                    className="font-medium text-fg underline-offset-2 hover:underline"
-                  >
-                    Retry
-                  </button>
-                </>
-              )}
-              {counting > 0 && talk.status !== "failed" && talk.status !== "partial" && (
-                <>
-                  Still counting messages for {counting} {counting === 1 ? "bot" : "bots"}.
-                </>
-              )}
+              {talk.status === "failed" ? "Couldn't load exchanges" : "Couldn't load some exchanges"} ·{" "}
+              <button
+                type="button"
+                onClick={talk.retry}
+                className="font-medium text-fg underline-offset-2 hover:underline"
+              >
+                Retry
+              </button>
             </div>
           )}
           <div className={clsx("min-h-0 flex-1", narrow ? "scroll-thin overflow-y-auto" : "flex")}>
@@ -179,6 +185,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
             {panelBot && (
               <div className={clsx("shrink-0 border-line", narrow ? "border-t" : "flex w-[340px] flex-col border-l")}>
                 <BotMapPanel
+                  key={panelBot.slug}
                   bot={panelBot}
                   edges={edgesOf(edges, panelBot.slug)}
                   bots={bySlug}

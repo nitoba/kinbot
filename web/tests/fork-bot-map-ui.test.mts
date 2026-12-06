@@ -347,6 +347,26 @@ test("lines and counts come from the exchanges: weight by amount, a count on eac
   assert.ok(!/<svg[^>]*\b(stroke|fill)="#/i.test(host.innerHTML), "no colour value of its own on a line");
 });
 
+test("a solid line from the lead draws itself in, a peer's or a reports-to line fades in, and a count pops when its number changes", async () => {
+  week();
+  await render();
+  const talked = lineOf("atlas", "dev")!;
+  assert.equal(talked.dataset.draw, "true", "a talk line from the lead is drawn along its length");
+  assert.equal(talked.getAttribute("pathLength"), "1");
+  assert.ok(talked.classList.contains("kin-map-line"));
+  const peer = lineOf("dev", "pesquisa")!;
+  assert.equal(peer.dataset.draw, undefined, "a dashed line cannot be drawn along its length");
+  assert.ok(peer.getAttribute("stroke-dasharray"), "the peer link is dashed");
+  assert.ok(lineOf("atlas", "financas")!.getAttribute("stroke-dasharray"), "reports-to is dotted");
+  const before = host.querySelector('[data-chip="atlas|dev"]');
+  assert.ok(before!.classList.contains("kin-map-chip"));
+  await click(byText("7 days", host.querySelector('[role="group"][aria-label="Range"]')!));
+  const afterSwitch = host.querySelector('[data-chip="atlas|dev"]');
+  assert.ok(afterSwitch!.textContent === "⇆ 3", "the count is the same 3 over 7 days");
+  assert.ok(host.querySelector('[data-chip="atlas|casa"]'), "a new pair arrives with its own count");
+  assert.ok(before === afterSwitch, "the same number keeps its element: nothing pops without a change");
+});
+
 test("the range switch counts again: 7 days brings in Casa, 30 days Pesquisa's older message", async () => {
   week();
   await render();
@@ -705,7 +725,22 @@ test("an answer with a malformed message drops that message, not the page", asyn
 test("while the gateway is still counting a bot's messages the page says how many", async () => {
   gateway.unread = ["dev", "pesquisa"];
   await render();
-  assert.match(host.querySelector('[role="status"]')!.textContent!, /Still counting messages for 2 bots\./);
+  const note = host.querySelector('[role="status"]')!;
+  assert.match(note.textContent!, /Still counting messages for 2 bots\./);
+  assert.ok(note.closest("header p"), "a quiet note in the header's line, not a strip across the page");
+  assert.ok(note.closest(".kin-shimmer-text"), "it shimmers while it counts");
+  assert.ok(!host.querySelector("header + [role='status']"), "no banner under the header");
+});
+
+test("the side panel slides in again for each bot it follows", async () => {
+  week();
+  await render();
+  const first = panel()!;
+  assert.ok(first.classList.contains("kin-map-panel"));
+  await click(node("dev"));
+  const second = panel()!;
+  assert.ok(first !== second, "a new panel element runs the entrance for the bot picked");
+  assert.match(second.getAttribute("aria-label")!, /^Dev/);
 });
 
 test("with 20 bots the chart keeps every bot, and the busy ones don't bury the lines", async () => {

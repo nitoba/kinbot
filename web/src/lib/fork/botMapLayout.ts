@@ -12,26 +12,113 @@ export type Spot = { x: number; top: number; bottom: number; foot: number };
 const round = (value: number) => Math.round(value * 10) / 10;
 const sameRow = (a: Spot, b: Spot) => Math.abs(a.top - b.top) < Math.max(12, a.bottom - a.top);
 
-/** How high an arc between two faces in one row rises over them: more for a longer reach, never more than 56 px. */
-const lift = (a: Spot, b: Spot) => Math.min(56, Math.max(22, Math.abs(a.x - b.x) / 4));
+/** Corner radius of an elbow: the lines turn with a soft corner, never an arc. */
+const CORNER = 10;
+/** How far under the upper bot's caption the line runs before it turns, and how far it keeps from a face it ends on. */
+const BUS_MIN = 12;
+const BUS_MAX = 28;
+/** The count sits this far above the face a line ends on, on its last vertical. */
+const CHIP_RISE = 12;
+/** A line over a row climbs this far above the faces it jumps. */
+const BRIDGE = 26;
 
-/** One curve between two bots: a soft S from under the upper bot's caption to the lower face, or an arc over a row. */
-export function linePath(a: Spot, b: Spot): string {
-  if (sameRow(a, b)) {
+type Point = [number, number];
+type Route = { points: Point[]; chip: { x: number; y: number } };
+
+/** Another bot in the same row, between the two, would sit on a straight line from one to the other. */
+const blocked = (a: Spot, b: Spot, others: readonly Spot[]) => {
+  const [low, high] = a.x <= b.x ? [a.x, b.x] : [b.x, a.x];
+  return others.some((other) => other !== a && other !== b && sameRow(a, other) && other.x > low && other.x < high);
+};
+
+/**
+ * The elbow between two bots, as the corners of a polyline: down from under the upper bot's caption to a bus, across to
+ * the lower bot's column and down to its face; a row-mate is a straight line between the two faces, or, with a bot in
+ * between, a bridge over the row. Which end is "upper" never matters: the route reads the same both ways.
+ */
+function route(a: Spot, b: Spot, others: readonly Spot[]): Route {
+  const half = Math.max(a.bottom - a.top, b.bottom - b.top) / 2;
+  // Two faces side by side, with room for a line between them (faces stacked on one column take the elbow below).
+  if (sameRow(a, b) && Math.abs(a.x - b.x) > 2 * half + 8) {
     const [left, right] = a.x <= b.x ? [a, b] : [b, a];
+    if (blocked(left, right, others)) {
+      const top = Math.min(left.top, right.top);
+      const y = top - BRIDGE;
+      return {
+        points: [
+          [left.x, left.top],
+          [left.x, y],
+          [right.x, y],
+          [right.x, right.top],
+        ],
+        chip: { x: (left.x + right.x) / 2, y },
+      };
+    }
     const y = (left.top + left.bottom) / 2;
-    return `M ${round(left.x)} ${round(y)} Q ${round((left.x + right.x) / 2)} ${round(y - lift(a, b) * 2)} ${round(right.x)} ${round(y)}`;
+    return {
+      points: [
+        [left.x + half, y],
+        [right.x - half, y],
+      ],
+      chip: { x: (left.x + right.x) / 2, y },
+    };
   }
   const [upper, lower] = a.top <= b.top ? [a, b] : [b, a];
-  const half = Math.max(0, lower.top - upper.foot) / 2;
-  return `M ${round(upper.x)} ${round(upper.foot)} C ${round(upper.x)} ${round(upper.foot + half)} ${round(lower.x)} ${round(lower.top - half)} ${round(lower.x)} ${round(lower.top)}`;
+  const room = Math.max(0, lower.top - upper.foot);
+  const bus = upper.foot + Math.min(BUS_MAX, Math.max(BUS_MIN, room * 0.3));
+  return {
+    points: [
+      [upper.x, upper.foot],
+      [upper.x, bus],
+      [lower.x, bus],
+      [lower.x, lower.top],
+    ],
+    chip: { x: lower.x, y: lower.top - CHIP_RISE },
+  };
 }
 
-/** The middle of that curve, where its count sits. */
-export function linePoint(a: Spot, b: Spot): { x: number; y: number } {
-  if (sameRow(a, b)) return { x: round((a.x + b.x) / 2), y: round((a.top + a.bottom) / 2 - lift(a, b)) };
-  const [upper, lower] = a.top <= b.top ? [a, b] : [b, a];
-  return { x: round((upper.x + lower.x) / 2), y: round((upper.foot + lower.top) / 2) };
+/** A polyline with its corners rounded; points on one line, or the same point twice, add no corner. */
+function rounded(corners: Point[]): string {
+  const points = corners.filter(
+    (point, index) => index === 0 || point[0] !== corners[index - 1]![0] || point[1] !== corners[index - 1]![1],
+  );
+  let d = `M ${round(points[0]![0])} ${round(points[0]![1])}`;
+  for (let index = 1; index < points.length; index++) {
+    const [x, y] = points[index]!;
+    const before = points[index - 1]!;
+    const after = points[index + 1];
+    if (!after) {
+      d += ` L ${round(x)} ${round(y)}`;
+      continue;
+    }
+    const inLength = Math.hypot(x - before[0], y - before[1]);
+    const outLength = Math.hypot(after[0] - x, after[1] - y);
+    const straight = (x - before[0]) * (after[1] - y) === (y - before[1]) * (after[0] - x);
+    const radius = Math.min(CORNER, inLength / 2, outLength / 2);
+    if (straight) continue; // the next segment carries on along the same line
+    if (radius < 0.5) {
+      d += ` L ${round(x)} ${round(y)}`;
+      continue;
+    }
+    const start = [x - ((x - before[0]) / inLength) * radius, y - ((y - before[1]) / inLength) * radius];
+    const end = [x + ((after[0] - x) / outLength) * radius, y + ((after[1] - y) / outLength) * radius];
+    d += ` L ${round(start[0]!)} ${round(start[1]!)} Q ${round(x)} ${round(y)} ${round(end[0]!)} ${round(end[1]!)}`;
+  }
+  return d;
+}
+
+/**
+ * One connector between two bots (orthogonal, soft corners). `others` are the other faces on the chart: a row-mate pair
+ * with one of them between draws a bridge over the row instead of a line through it.
+ */
+export function linePath(a: Spot, b: Spot, others: readonly Spot[] = []): string {
+  return rounded(route(a, b, others).points);
+}
+
+/** Where that connector's count sits: just above the lower face, or mid-way along a peer line. */
+export function linePoint(a: Spot, b: Spot, others: readonly Spot[] = []): { x: number; y: number } {
+  const { chip } = route(a, b, others);
+  return { x: round(chip.x), y: round(chip.y) };
 }
 
 export type LineKind = "a-lot" | "talked" | "reports";

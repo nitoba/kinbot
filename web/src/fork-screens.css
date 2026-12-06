@@ -1,0 +1,47 @@
+/* fork: the per-screen polish of the visual audit's round 6 (Bot map, Room, Search ⌘K, Settings), on fork-motion.css's
+ * tokens (--motion-*, --ease-kin). Everything that moves is under `no-preference`, so reduced motion draws the end state.
+ * Only transform and opacity (and a stroke's dash offset) are animated. */
+
+/* ---- Bot map: lines draw in once, counts pop when the number changes, the panel slides in. ---- */
+@keyframes kin-map-draw {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes kin-map-chip-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+}
+@keyframes kin-map-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A solid line is drawn from the upper bot down (pathLength is 1 on it); a dashed one fades in. */
+  .kin-map-line[data-draw] {
+    animation: kin-map-draw 320ms var(--ease-kin) var(--kin-line-delay, 0s) backwards;
+  }
+  .kin-map-line:not([data-draw]) {
+    animation: kin-fade-in var(--motion-panel-in) ease-out var(--kin-line-delay, 0s) backwards;
+  }
+  /* The count waits for its line, then pops; a new number is a new element, so it pops again. */
+  .kin-map-chip {
+    animation: kin-map-chip-in var(--motion-in) var(--ease-kin) calc(var(--kin-line-delay, 0s) + 160ms) backwards;
+  }
+  .kin-map-panel {
+    animation: kin-map-panel-in var(--motion-panel-in) var(--ease-kin);
+  }
+}

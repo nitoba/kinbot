@@ -46,7 +46,11 @@ export function BotMapPanel({
   );
   const rows = edges.flatMap((edge) => (bots[edge.other] ? [{ edge, other: bots[edge.other] }] : []));
   return (
-    <aside aria-label={`${bot.name}, selected`} className="flex min-h-0 flex-col" style={botTokens(bot.color)}>
+    <aside
+      aria-label={`${bot.name}, selected`}
+      className="kin-map-panel flex min-h-0 flex-col"
+      style={botTokens(bot.color)}
+    >
       <div className="flex flex-col items-center gap-3 border-b border-line px-5 pt-6 pb-4 text-center">
         <StatusFace bot={bot} status={faceStatusOf(status)} size={72} threadId={bot.mainThreadId} still />
         <h2 className="font-display text-[20px] leading-6 font-semibold">{bot.name}</h2>

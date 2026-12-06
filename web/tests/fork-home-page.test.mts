@@ -71,7 +71,8 @@ const bundle = await buildOnce({
              export { createRoot } from "react-dom/client";
              export { Shell } from ${JSON.stringify(`${src}App.tsx`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+             export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`
           : undefined,
       transform: (code, id) =>
         isModule(id, `${src}App.tsx`) ? { code: `${code}\nexport { Shell };`, map: null } : undefined,
@@ -84,7 +85,7 @@ const entry = entryChunk(bundle);
 const testDir = await mkdtemp(join(tmpdir(), "fork-home-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { createElement: h, act, createRoot, Shell, useApp, t3 } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, Shell, useApp, t3, botColor } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -314,6 +315,32 @@ test("every block is drawn from the bots' state", async () => {
   assert.match(routines[1]!, /Afternoon inbox sweepAtlasin (37|38) min/);
   assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /AtlasWants your approval/);
   assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
+});
+
+test("each bot's name is drawn in that bot's colour, and its card is centred", async () => {
+  useApp.setState({
+    bots: { atlas: botOf("atlas", "Atlas"), dev: botOf("dev", "Dev", { color: "blue" }) },
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 38 * 60_000).toISOString() })],
+  });
+  await render();
+  const names = [...page().querySelectorAll<HTMLElement>("[data-recent], [data-routine], [data-bot]")].flatMap((row) =>
+    [...row.querySelectorAll<HTMLElement>(".text-bot-text")].filter((el) => ["Atlas", "Dev"].includes(el.textContent!)),
+  );
+  assert.ok(names.some((el) => el.textContent === "Dev") && names.some((el) => el.closest("[data-routine]")));
+  for (const name of names) {
+    const surface = name.closest<HTMLElement>('[style*="--bot-fill"]');
+    assert.ok(surface, `${name.textContent} sits on a bot surface`);
+    assert.equal(
+      surface.style.getPropertyValue("--bot-fill"),
+      botColor(name.textContent === "Dev" ? "blue" : "green"),
+      `${name.textContent} reads its own bot's colour`,
+    );
+    assert.equal(name.style.color, "", "no colour written over the bot's token");
+  }
+  for (const card of page().querySelectorAll<HTMLElement>("[data-bot]")) {
+    assert.match(card.className, /\bitems-center\b/, "face, name and status are centred");
+    assert.match(card.className, /\btext-center\b/);
+  }
 });
 
 test("the stat cards lead to the page they count", async () => {

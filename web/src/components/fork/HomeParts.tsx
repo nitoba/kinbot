@@ -286,7 +286,7 @@ export function BotCards({
               type="button"
               data-bot={card.bot.slug}
               onClick={() => onOpen(card.bot)}
-              className="flex h-full w-full flex-col items-start gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-left transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
+              className="flex h-full w-full flex-col items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
             >
               <Face bot={card.bot} mood={card.mood} size={44} />
               <span className="block max-w-full truncate text-[14px]">{botName(card.bot)}</span>

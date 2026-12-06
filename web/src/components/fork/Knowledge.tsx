@@ -47,7 +47,15 @@ function ViewSwitch({ view, onView }: { view: View; onView: (view: View) => void
   );
 }
 
-function DiscardNotice({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+function DiscardNotice({
+  onKeep,
+  onDiscard,
+  busy = false,
+}: {
+  onKeep: () => void;
+  onDiscard: () => void;
+  busy?: boolean;
+}) {
   return (
     <div role="alertdialog" aria-label="Discard changes?" className="instructions-editor-confirm kin-know-notice">
       <span>Discard unsaved changes?</span>
@@ -55,7 +63,7 @@ function DiscardNotice({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: (
         <Pill variant="soft" autoFocus onClick={onKeep}>
           Keep editing
         </Pill>
-        <Pill variant="danger" onClick={onDiscard}>
+        <Pill variant="danger" disabled={busy} onClick={onDiscard}>
           Discard
         </Pill>
       </div>
@@ -197,6 +205,7 @@ function MemoryPane({
   note,
   onSaved,
   onDirty,
+  onSaving,
   onClose,
   notice,
 }: {
@@ -208,6 +217,7 @@ function MemoryPane({
   note: ReactNode;
   onSaved: () => void;
   onDirty: (dirty: boolean) => void;
+  onSaving: (saving: boolean) => void;
   onClose: () => void;
   notice: ReactNode;
 }) {
@@ -218,6 +228,11 @@ function MemoryPane({
   const [saving, setSaving] = useState(false);
   const dirty = draft !== file.text || conflict !== null;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  // A save in flight can't be discarded: the dialog waits for it, as it does for the instructions.
+  useEffect(() => {
+    onSaving(saving);
+    return () => onSaving(false);
+  }, [saving, onSaving]);
 
   const cancel = () => {
     setDraft(file.text);
@@ -332,6 +347,7 @@ export function KnowledgeDialog({
   const [memory, setMemory] = useState<MemoryFiles | null>(null);
   const [memoryError, setMemoryError] = useState("");
   const [dirty, setDirty] = useState<Record<MemoryScope, boolean>>({ bot: false, shared: false });
+  const [memorySaving, setMemorySaving] = useState<Record<MemoryScope, boolean>>({ bot: false, shared: false });
   const [confirmMemory, setConfirmMemory] = useState(false);
   const tasks = useApp((s) => s.tasks);
   const threads = useApp((s) => s.threads);
@@ -360,11 +376,20 @@ export function KnowledgeDialog({
 
   const setBotDirty = useCallback((value: boolean) => setDirty((prev) => ({ ...prev, bot: value })), []);
   const setSharedDirty = useCallback((value: boolean) => setDirty((prev) => ({ ...prev, shared: value })), []);
+  const setBotSaving = useCallback((value: boolean) => setMemorySaving((prev) => ({ ...prev, bot: value })), []);
+  const setSharedSaving = useCallback((value: boolean) => setMemorySaving((prev) => ({ ...prev, shared: value })), []);
   const memoryDirty = dirty.bot || dirty.shared;
-  // Memory drafts are asked about first; then Threebot's own question about the instructions draft.
-  const requestClose = () => (memoryDirty ? setConfirmMemory(true) : onRequestClose());
+  const savingMemory = memorySaving.bot || memorySaving.shared;
+  // Memory drafts are asked about first; then Threebot's own question about the instructions draft. Nothing closes
+  // while a memory save is in flight.
+  const requestClose = () => {
+    if (savingMemory) return;
+    if (memoryDirty) setConfirmMemory(true);
+    else onRequestClose();
+  };
   const memoryNotice = confirmMemory ? (
     <DiscardNotice
+      busy={savingMemory}
       onKeep={() => setConfirmMemory(false)}
       onDiscard={() => {
         setConfirmMemory(false);
@@ -498,6 +523,7 @@ export function KnowledgeDialog({
             note={memoryNote}
             onSaved={loadMemory}
             onDirty={setBotDirty}
+            onSaving={setBotSaving}
             onClose={requestClose}
             notice={memoryNotice}
           />
@@ -511,6 +537,7 @@ export function KnowledgeDialog({
             note="Every bot reads this file."
             onSaved={loadMemory}
             onDirty={setSharedDirty}
+            onSaving={setSharedSaving}
             onClose={requestClose}
             notice={memoryNotice}
           />

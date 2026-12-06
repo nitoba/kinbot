@@ -24,7 +24,9 @@ let instructions: string;
 let memory: { bot: string; shared: string };
 let puts: any[];
 let failMemory: boolean;
+let holdPut: Promise<void> | null;
 beforeEach(() => {
+  holdPut = null;
   instructions = "## Rules\n- Keep answers short.\n";
   memory = { bot: "- Lives in Florianópolis.\n- Prefers bullets.\n- Partner: Ana.\n", shared: "- Time zone: BRT.\n" };
   puts = [];
@@ -33,6 +35,7 @@ beforeEach(() => {
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const path = String(url);
     if (init.method === "PUT") {
+      if (holdPut) await holdPut;
       const body = JSON.parse(String(init.body));
       puts.push({ path, body });
       const isMemory = path === "/api/memory";
@@ -189,6 +192,23 @@ test("closing with an unsaved memory draft asks first, then closes", async () =>
   await click(env.window.document.querySelector(".bot-modal-dismiss"));
   await click(buttonNamed("Discard", dialog()!));
   assert.ok(!dialog());
+});
+
+test("a memory save in flight keeps the dialog open: no close, no discard", async () => {
+  let release!: () => void;
+  holdPut = new Promise((resolve) => (release = resolve));
+  await openDialog();
+  await click(tab(/^Memory/));
+  const panel = visiblePane();
+  await click(buttonNamed("Edit", panel.querySelector(".kin-know-eh")!));
+  await typeInto(panel.querySelector("textarea"), `${memory.bot}- Saved while closing.\n`);
+  await click(buttonNamed("Save", panel));
+  await click(env.window.document.querySelector(".bot-modal-dismiss"));
+  assert.ok(dialog(), "close waits for the save");
+  assert.ok(!/Discard unsaved changes\?/.test(dialog()!.textContent!), "no discard is offered for a save in flight");
+  release();
+  await settle();
+  assert.match(memory.bot, /Saved while closing/);
 });
 
 test("the footer says how memory is tidied, with the model when it is a routine of its own", () => {

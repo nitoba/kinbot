@@ -2,7 +2,10 @@
 # Requires Inno Setup 6 (ISCC.exe).
 param(
   [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\windows"),
-  [switch]$SkipBundle
+  [switch]$SkipBundle,
+  # fork: passed to build-bundle.ps1, so the installer carries runtime\bun.exe instead of node.exe.
+  [ValidateSet("node", "bun")][string]$Runtime = "node",
+  [string]$BunExe = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,7 +16,10 @@ $Version = (Get-Content (Join-Path $repo "package.json") -Raw | ConvertFrom-Json
 # 1. Build bundle first if not skipped
 if (-not $SkipBundle) {
   Write-Host "Building Windows bundle for version $Version..."
-  & (Join-Path $PSScriptRoot "build-bundle.ps1") -OutDir $OutDir
+  # fork: a Node build passes exactly what it always did.
+  $bundleArgs = @{ OutDir = $OutDir }
+  if ($Runtime -eq "bun") { $bundleArgs.Runtime = "bun"; if ($BunExe) { $bundleArgs.BunExe = $BunExe } }
+  & (Join-Path $PSScriptRoot "build-bundle.ps1") @bundleArgs
 }
 
 $bundleDir = Join-Path $OutDir "Threebot-$Version-win64"

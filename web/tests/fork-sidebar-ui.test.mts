@@ -70,7 +70,9 @@ afterEach(async () => {
   });
 });
 
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** One clock for the whole file, so two rooms "30 min ago" are exactly as recent and their order is stable. */
+const NOW = Date.now();
+const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const bot = (slug: string, name: string, extra: Record<string, unknown> = {}) => ({
   slug,
   name,

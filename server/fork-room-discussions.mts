@@ -48,9 +48,15 @@ export type Join = {
   undoneAt: string | null;
 };
 
-export type RoomDiscussionsFile = { version: 1; discussions: Record<string, Discussion>; joins: Join[] };
+export type RoomDiscussionsFile = {
+  version: 1;
+  discussions: Record<string, Discussion>;
+  joins: Join[];
+  /** A discussion room kept because T3 refused to delete a thread of it: the thread ids already deleted. */
+  cleanup: Record<string, string[]>;
+};
 
-export const emptyFile = (): RoomDiscussionsFile => ({ version: 1, discussions: {}, joins: [] });
+export const emptyFile = (): RoomDiscussionsFile => ({ version: 1, discussions: {}, joins: [], cleanup: {} });
 
 // --- Parsing at the read boundary: whatever the file holds, what comes out is legal. ---
 
@@ -113,6 +119,11 @@ export function parseDiscussionsFile(raw: unknown): RoomDiscussionsFile {
     for (const value of raw.joins) {
       const join = parseJoin(value);
       if (join) file.joins.push(join);
+    }
+  }
+  if (record(raw.cleanup)) {
+    for (const [roomId, value] of Object.entries(raw.cleanup)) {
+      if (Array.isArray(value)) file.cleanup[roomId] = value.filter((id): id is string => !!word(id));
     }
   }
   return file;
@@ -276,6 +287,13 @@ export type RoomDiscussionsDeps = {
   hasPending?: (room: Room) => Promise<boolean>;
 };
 
+export type RemoveOps = {
+  stop: (roomId: string) => Promise<unknown>;
+  /** Deletes the threads of the room's members and former members; `failed` names the ones T3 refused. */
+  deleteThreads: (room: Room) => Promise<{ failed: { threadId: string }[] }>;
+  settleMs?: number;
+};
+
 export type OpenDiscussionInput = {
   parentRoomId: string;
   title: unknown;
@@ -382,13 +400,46 @@ export function createRoomDiscussions({
   /** The room is gone (or about to be): its record and its joins go with it. */
   async function forget(roomId: string): Promise<void> {
     const known = await read(
-      (state) => roomId in state.discussions || state.joins.some((join) => join.roomId === roomId),
+      (state) =>
+        roomId in state.discussions || roomId in state.cleanup || state.joins.some((join) => join.roomId === roomId),
     );
     if (!known) return;
     await mutate((draft) => {
       delete draft.discussions[roomId];
+      delete draft.cleanup[roomId];
       draft.joins = draft.joins.filter((join) => join.roomId !== roomId);
     });
+  }
+
+  /**
+   * Deletes a discussion room's threads, then the room and its record. A thread T3 refuses keeps both, with
+   * the threads already deleted written down, so the next cleanup asks only for the rest.
+   */
+  async function removeDiscussion(child: Room, deleteThreads: RemoveOps["deleteThreads"]): Promise<boolean> {
+    const room = (await rooms.get(child.id)) ?? child;
+    const gone = new Set(await read((state) => state.cleanup[room.id] ?? []));
+    const left = (member: { threadId: string | null }) => !!member.threadId && !gone.has(member.threadId);
+    const target = { ...room, members: room.members.filter(left), formerMembers: room.formerMembers.filter(left) };
+    const asked = [...target.members, ...target.formerMembers].map((member) => member.threadId as string);
+    const failed = await deleteThreads(target).then(
+      (result) => new Set(result.failed.map((entry) => entry.threadId)),
+      (err) => {
+        log(`[rooms] could not delete the threads of ${room.name}: ${(err as Error).message}`);
+        return new Set(asked);
+      },
+    );
+    if (failed.size > 0) {
+      await mutate((draft) => {
+        draft.cleanup[room.id] = [...gone, ...asked.filter((id) => !failed.has(id))];
+      });
+      log(`[rooms] kept ${room.name}: ${failed.size} thread(s) could not be deleted; the next cleanup retries`);
+      return false;
+    }
+    await rooms.remove(room.id).catch((err) => {
+      if ((err as { status?: number }).status !== 404) throw err;
+    });
+    await forget(room.id);
+    return true;
   }
 
   /**
@@ -543,29 +594,23 @@ export function createRoomDiscussions({
     /**
      * Deletes every discussion of a channel: runs stopped, threads deleted, rooms and records removed. A
      * reset or a delete of the channel calls it, because its turns, which the discussions hang from, are gone.
+     * A discussion kept by an earlier cleanup, its channel since deleted, is retried here too. Returns how
+     * many were removed.
      */
-    async removeAll(
-      parentRoomId: string,
-      ops: {
-        stop: (roomId: string) => Promise<unknown>;
-        deleteThreads: (room: Room) => Promise<unknown>;
-        settleMs?: number;
-      },
-    ): Promise<number> {
+    async removeAll(parentRoomId: string, ops: RemoveOps): Promise<number> {
       return inChannel(parentRoomId, async () => {
-        const children = await childrenOf(parentRoomId);
+        const all = await rooms.list();
+        const ids = new Set(all.map((room) => room.id));
+        const children = all.filter(
+          (room) => room.parentId === parentRoomId || (!!room.parentId && !ids.has(room.parentId)),
+        );
         await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
         // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
         const settleMs = ops.settleMs ?? 300;
         if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
-        for (const child of children) {
-          await ops.deleteThreads((await rooms.get(child.id)) ?? child);
-          await rooms.remove(child.id).catch((err) => {
-            if ((err as { status?: number }).status !== 404) throw err;
-          });
-          await forget(child.id);
-        }
-        return children.length;
+        let removed = 0;
+        for (const child of children) if (await removeDiscussion(child, ops.deleteThreads)) removed += 1;
+        return removed;
       });
     },
   };

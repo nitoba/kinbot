@@ -50,6 +50,9 @@ const turn = (id: string) => ({
   runs: [],
 });
 
+const threadIds = (room: Room) =>
+  [...room.members, ...room.formerMembers].flatMap((member) => (member.threadId ? [member.threadId] : []));
+
 const open = (d: ReturnType<typeof createRoomDiscussions>, parentRoomId: string, title: string, extra = {}) =>
   d.open({
     parentRoomId,
@@ -218,7 +221,7 @@ test("parsing keeps only legal records: a resolved one without who, when or why 
     ["j1"],
   );
   for (const bad of [null, "x", [], 3, { discussions: [], joins: "no" }])
-    assert.deepEqual(parseDiscussionsFile(bad), { version: 1, discussions: {}, joins: [] });
+    assert.deepEqual(parseDiscussionsFile(bad), { version: 1, discussions: {}, joins: [], cleanup: {} });
 });
 
 test("needs-you is derived from pending requests, over a resolved or muted discussion", () => {
@@ -290,7 +293,8 @@ test("removing a channel's discussions stops their runs, deletes their threads a
       stopped.push(id);
     },
     deleteThreads: async (room) => {
-      deleted.push(...room.members.flatMap((member) => (member.threadId ? [member.threadId] : [])));
+      deleted.push(...threadIds(room));
+      return { failed: [] };
     },
   });
   assert.equal(count, 2);
@@ -428,4 +432,42 @@ test("a reset or a delete during an open: the new discussion goes too, or the op
   releaseAgain();
   await assert.rejects(orphan, /no such room/);
   assert.deepEqual(await rooms.list(), [], "no discussion points at a missing channel");
+});
+
+test("a discussion whose threads could not be deleted is kept, and the next cleanup retries what is left", async (t) => {
+  const { discussions, rooms, channel } = await setup(t);
+  const { room } = await open(discussions, channel.id, "Stuck");
+  await rooms.setMember(room.id, "alpha", { threadId: "thread-a", status: "ready" });
+  await rooms.setMember(room.id, "beta", { threadId: "thread-b", status: "ready" });
+  const asked: string[][] = [];
+  let refused = ["thread-b"];
+  const cleanup = {
+    settleMs: 0,
+    stop: async () => {},
+    deleteThreads: async (target: Room) => {
+      const ids = threadIds(target);
+      asked.push(ids);
+      return { failed: ids.filter((id) => refused.includes(id)).map((threadId) => ({ threadId, error: "busy" })) };
+    },
+  };
+  await discussions.removeAll(channel.id, cleanup);
+  assert.ok(await rooms.get(room.id), "the room is kept while a thread of it is left");
+  assert.equal((await discussions.discussions(channel.id)).length, 1, "and so is its record");
+
+  await discussions.removeAll(channel.id, {
+    ...cleanup,
+    deleteThreads: async () => {
+      throw new Error("T3 is down");
+    },
+  });
+  assert.ok(await rooms.get(room.id), "a cleanup that throws keeps it too");
+
+  // The channel was deleted meanwhile; the cleanup of any other channel picks the leftover up.
+  await rooms.remove(channel.id);
+  const other = await rooms.create({ name: "other", members: [ALPHA, BETA] });
+  refused = [];
+  await discussions.removeAll(other.id, cleanup);
+  assert.deepEqual(asked.at(-1), ["thread-b"], "only the thread still there is asked for again");
+  assert.equal(await rooms.get(room.id), null);
+  assert.equal(JSON.stringify(await discussions.joinsOf(room.id)), "[]");
 });

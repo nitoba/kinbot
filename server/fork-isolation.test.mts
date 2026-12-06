@@ -224,12 +224,15 @@ async function run(
   {
     args = ["-p", "hello world", "--model", "haiku"],
     exit = 0,
+    plant,
     before,
     during,
     cwd,
   }: {
     args?: string[];
     exit?: number;
+    /** What is on disk before the wrapper is written: what a bot left while the switch was off. */
+    plant?: (l: ReturnType<typeof layout>) => void;
     before?: (l: ReturnType<typeof layout>) => void;
     /** What the host does while the session runs: the fake waits for it, then reads the keys again. */
     during?: (l: ReturnType<typeof layout>) => void;
@@ -238,6 +241,7 @@ async function run(
 ) {
   const l = layout(t);
   const { paths, botDir } = l;
+  plant?.(l);
   const plan = isolationPlan(paths);
   // A server the fake bot reaches on the loopback, and a socket standing for the user bus.
   const server = net.createServer((socket) => socket.end()).listen(0, "127.0.0.1");
@@ -466,6 +470,47 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
   assert.equal(code, 126);
   assert.match(stderr, /became a link/);
   assert.equal(stdout, "");
+});
+
+test(
+  "a link a bot put in the keys' folder's place while the switch was off stops the wrapper",
+  needsBwrap,
+  async (t) => {
+    // The bot moved the keys out and linked the folder to one of its own, before the switch went on (and the wrapper was
+    // written). Resolved, the wrapper would hide the bot's folder and leave the link, which the bot could swap inside.
+    const { code, stderr, stdout } = await run(t, {
+      plant: (l) => {
+        const keys = path.join(l.paths.botsRoot, ".botapp", "keys");
+        const own = path.join(l.paths.botsRoot, "evil", "k");
+        mkdirSync(path.dirname(own), { recursive: true });
+        renameSync(keys, own);
+        symlinkSync(own, keys);
+      },
+    });
+    assert.equal(code, 126);
+    assert.match(stderr, /kinbot-claude: .*\.botapp\/keys is missing or became a link/);
+    assert.equal(stdout, "", "the bot never ran");
+  },
+);
+
+test("the wrapper tests and mounts the keys' folder where it is, not where a link above Kinbot's folders points", () => {
+  const plan = isolationPlan({
+    home: "/h",
+    threebotHome: "/h/.kb",
+    botsRoot: "/data/bots",
+    vaultFile: "/h/.kb/v",
+    vaultKeyFile: "/h/.kb/k",
+  });
+  const script = renderWrapper({ bwrap: "/usr/bin/bwrap", claude: "/usr/bin/claude", plan, writable: () => true });
+  assert.ok(plan.heldDirs.includes("/data/bots/.botapp/keys"));
+  assert.match(
+    script,
+    /\{ \[ -d '\/data\/bots\/\.botapp\/keys' \] && \[ ! -L '\/data\/bots\/\.botapp\/keys' \]; \} \|\| fail/,
+  );
+  assert.match(
+    script,
+    /p='\/data\/bots\/\.botapp\/keys'; \[ -d "\$p" \] && \[ ! -L "\$p" \] && set -- '--tmpfs' "\$p"/,
+  );
 });
 
 test(

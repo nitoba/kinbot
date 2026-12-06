@@ -162,8 +162,11 @@ export function createPushStore({
   sender = sendNotification as unknown as Sender,
   generateKeys = generateVAPIDKeys,
   now = () => new Date(),
+  beforeWrite, // fork
 }: {
   file: string;
+  /** fork: runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
+  beforeWrite?: () => void;
   /** VAPID_SUBJECT. Used as given when set; otherwise the app's own address signs the push. */
   subject?: string;
   appUrl?: string;
@@ -196,6 +199,7 @@ export function createPushStore({
   function save(): Promise<void> {
     writes = writes.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
+      beforeWrite?.(); // fork
       await fs.writeFile(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
       await fs.rename(`${file}.tmp`, file);
     });

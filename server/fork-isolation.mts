@@ -84,6 +84,13 @@ export type IsolationPlan = {
    */
   required: string[];
   /**
+   * Folders of `required` that must be real folders at the path as written, not what a link in their place points to:
+   * the gateway writes its keys through that path, and a bot could swap a link there for a folder of its own while a
+   * session runs. The wrapper tests and mounts each on that path (the links above it resolved), so inside the sandbox
+   * it is a mount point and can't be renamed (EBUSY).
+   */
+  heldDirs: string[];
+  /**
    * The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`), and
    * every other bot's `.claude` folder (its hooks and its hardening).
    */
@@ -201,6 +208,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     toolLockedFiles: [path.join(p.home, ".claude.json")],
     appDataDirs: [configDir],
     required,
+    heldDirs: [appDir, keysDir],
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
   };
@@ -273,8 +281,6 @@ export function canonicalPath(file: string): string {
   }
 }
 
-const real = (list: string[]) => list.map(canonicalPath);
-
 /** Every name in a folder, for a shell `for`: `.[!.]*` alone misses `..x`, so `..?*` takes those. */
 const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
 
@@ -319,6 +325,20 @@ export function renderWrapper({
   plan: IsolationPlan;
   writable?: (dir: string) => boolean;
 }): string {
+  // A path in or at a held folder keeps the held part as written: resolving a link there would test and mount what it
+  // points to, and leave the link (and the folder the gateway writes through it) to the bot.
+  const outermostHeld = (file: string) => {
+    let found: string | undefined;
+    for (let dir = path.resolve(file); dir !== path.dirname(dir); dir = path.dirname(dir))
+      if (plan.heldDirs.includes(dir)) found = dir;
+    return found;
+  };
+  const resolve = (file: string) => {
+    const held = outermostHeld(file);
+    if (!held) return canonicalPath(file);
+    return path.join(canonicalPath(path.dirname(held)), path.relative(path.dirname(held), path.resolve(file)));
+  };
+  const real = (list: string[]) => list.map(resolve);
   const c: IsolationPlan = {
     hideFiles: real(plan.hideFiles),
     hideDirs: real(plan.hideDirs),
@@ -329,6 +349,7 @@ export function renderWrapper({
     toolLockedFiles: real(plan.toolLockedFiles),
     appDataDirs: real(plan.appDataDirs),
     required: real(plan.required),
+    heldDirs: real(plan.heldDirs),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
   };
@@ -379,6 +400,9 @@ export function renderWrapper({
   );
   const step = ({ target, test, flags }: (typeof steps)[number]) => {
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
+    // A held folder is mounted on as written; the checks above already refused a link there.
+    if (c.heldDirs.includes(target))
+      return `p=${quote(target)}; [ ${test} "$p" ] && [ ! -L "$p" ] && set -- ${words} "$@"`;
     return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
   };
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
@@ -394,7 +418,7 @@ export function renderWrapper({
   ].toReversed();
   const checks = c.required.map(
     (file) =>
-      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+      `{ [ ${c.heldDirs.includes(file) ? "-d" : "-e"} ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
   );
   return `#!/bin/sh
 # Written by Kinbot (server/fork-isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.

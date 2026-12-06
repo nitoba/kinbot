@@ -30,7 +30,7 @@ export interface AccessState {
 }
 export type AccessStore = ReturnType<typeof createAccessStore>;
 
-export function createAccessStore(file: string) {
+export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?: () => void } = {}) { // fork: beforeWrite
   let cache: AccessState | undefined;
   const read = async (): Promise<AccessState> => {
     if (cache) return cache;
@@ -39,6 +39,7 @@ export function createAccessStore(file: string) {
   };
   const write = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
+    beforeWrite?.(); // fork: the gateway refuses to write into a keys' folder a bot swapped for a link
     const temp = `${file}.${process.pid}.tmp`;
     await fs.writeFile(temp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
     await fs.rename(temp, file);

@@ -108,7 +108,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -177,9 +177,10 @@ if (!token) {
   process.exit(1);
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
-await fs.mkdir(appDir, { recursive: true });
 // fork: the keys' folder, which the isolation wrapper hides whole; made here, before T3 can start a wrapped session.
 const keysDir = await prepareAppKeys(appDir);
+/** fork: every key write checks first that the folder is still the real one, not a link a bot put there. */
+const checkKeys = () => assertAppKeys(appDir);
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -196,7 +197,7 @@ async function resolveEnvironment(environmentId: string | null | undefined) {
   if (!environmentId && checkProfileT3) await checkProfileT3();
   return environmentRouter(environmentId);
 }
-const pushStore = createPushStore({ file: path.join(keysDir, "push.json") }); // fork: keysDir
+const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), beforeWrite: checkKeys }); // fork: keysDir
 /**
  * fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
  * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
@@ -204,6 +205,7 @@ const pushStore = createPushStore({ file: path.join(keysDir, "push.json") }); //
 async function newSecretFile(file: string) {
   const secret = randomBytes(32).toString("hex");
   const temporary = `${file}.${process.pid}.tmp`;
+  checkKeys(); // fork
   await fs.writeFile(temporary, secret, { mode: 0o600 });
   await fs.rename(temporary, file);
   return secret;
@@ -406,7 +408,7 @@ async function closeTailnet() {
   await new Promise<void>((resolve) => { listener.close(() => resolve()); listener.closeAllConnections?.(); });
 }
 const remoteAccess = createRemoteAccess({
-  store: createAccessStore(path.join(keysDir, "access.json")), // fork: keysDir
+  store: createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }), // fork: keysDir
   home: dataRoot, localPort: cfg.port, urlFile: path.join(appDir, "tunnel-url"), exposure, envPassword: cfg.password, envTailnet, openTailnet, closeTailnet,
 });
 const cloudflareAccess = verifyAccess ? { emails: accessEmails, url: exposure.landingOnly ? null : remoteAppOrigin(appUrl) } : null;
@@ -1496,6 +1498,7 @@ const accessRoutes = createAccessRoutes({
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
   beforeOn: async () => {
+    checkKeys(); // fork: a link planted while the switch was off fails the change; a restart repairs it
     await rotateSecrets();
     dropUpgraded();
   },

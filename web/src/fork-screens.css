@@ -162,3 +162,40 @@
     display: none;
   }
 }
+
+/* ---- Settings: the open section in the nav, a field's "✓ Saved" fading out. ---- */
+/* The open section is a filled pill with a quiet edge and its icon in full strength (the 9 % fill alone was barely
+ * there on dark), and a bar at the nav's edge that grows in when it becomes the open one. */
+.kin-nav-item {
+  position: relative;
+}
+.kin-nav-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--fg) 13%, var(--bg-chat));
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+}
+.kin-nav-item[aria-current="page"] > svg:first-child {
+  color: var(--fg);
+}
+.kin-nav-item::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+  transform: scaleY(0);
+}
+.kin-nav-item[aria-current="page"]::before {
+  transform: scaleY(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-nav-item::before {
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  .kin-field-status[data-leaving] {
+    animation: kin-exit-fade var(--motion-out) ease-in forwards;
+  }
+}

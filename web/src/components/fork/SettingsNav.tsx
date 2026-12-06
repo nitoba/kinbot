@@ -162,8 +162,8 @@ export function SideNav({
                 aria-current={active === section.id ? "page" : undefined}
                 onClick={() => onPick(section.id)}
                 className={clsx(
-                  "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] font-medium",
-                  active === section.id ? "bg-fill-2" : "hover:bg-hover",
+                  "kin-nav-item flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] font-medium",
+                  active !== section.id && "hover:bg-hover",
                 )}
               >
                 <Icon size={15} aria-hidden="true" className="shrink-0 text-text-subtle" />
@@ -203,7 +203,7 @@ export function SectionList({
                   type="button"
                   data-section={section.id}
                   onClick={() => onPick(section.id)}
-                  className="flex min-h-[50px] w-full items-center gap-3 border-b border-line px-3.5 text-left text-[15px] last:border-b-0"
+                  className="flex min-h-[50px] w-full items-center gap-3 border-b border-line px-3.5 text-left text-[15px] last:border-b-0 hover:bg-hover"
                 >
                   <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-fill-2 text-text-subtle">
                     <Icon size={16} aria-hidden="true" />

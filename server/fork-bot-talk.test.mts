@@ -158,6 +158,40 @@ test("a refresh drops the times older than the longest range and keeps every mes
   assert.deepEqual((await map.read()).edges, [{ from: "beta", to: "alpha", count: 2 }]);
 });
 
+test("a full read that keeps failing waits longer each time instead of scanning again on every refresh", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "kinbot-talk-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "bot-map.json");
+  await writeFile(file, JSON.stringify({ receivers: { "main-b": { sequence: 5, messages: {} } }, senders: {} }) + "\n");
+  let clock = Date.parse("2026-12-06T12:00:00Z");
+  let failing = true;
+  const reads: string[] = [];
+  const map = createBotMap({
+    file,
+    now: () => clock,
+    bots: async () => [beta],
+    threads: async () => [],
+    readThread: async (threadId: string) => {
+      reads.push(threadId);
+      if (failing) throw new Error("T3 timed out");
+      return { sequence: 7, full: true, messages: {}, times: {} };
+    },
+  });
+  await map.refresh();
+  await map.refresh();
+  assert.equal(reads.length, 1, "the second refresh, right after the failure, doesn't scan again");
+  clock += 10 * 60_000;
+  await map.refresh();
+  assert.equal(reads.length, 2, "after the wait it tries again");
+  await map.refresh();
+  assert.equal(reads.length, 2, "and waits longer after a second failure");
+  failing = false;
+  clock += 24 * 60 * 60_000;
+  await map.refresh();
+  await map.refresh();
+  assert.equal(reads.length, 4, "once it succeeds, the thread is read on every refresh again");
+});
+
 test("a receiver whose full read failed during the move to times is read in full again after a restart", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "kinbot-talk-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

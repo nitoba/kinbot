@@ -20,6 +20,10 @@ type State = { receivers: Record<string, Receiver>; senders: Record<string, MapT
 type Edge = { from: string; to: string; count: number };
 
 const REFRESH_MS = 60_000;
+// fork: a full read (an untimed receiver) that fails waits before the next try, doubling up to 6 h, so a huge thread that
+// keeps timing out isn't scanned from the start on every refresh.
+const FULL_RETRY_MS = 5 * 60_000;
+const FULL_RETRY_MAX_MS = 6 * 60 * 60_000;
 const READ_TIMEOUT_MS = 120_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,6 +121,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
   let state: Promise<State> | undefined;
   let pending: Promise<void> | undefined;
   let refreshedAt = 0;
+  const failedFull = new Map<string, { failures: number; nextAt: number }>(); // fork: full reads that failed, and when to try again
 
   function load(): Promise<State> {
     return state ??= fs.readFile(file, "utf8").then((raw) => {
@@ -164,8 +169,11 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
         return senders;
       };
       for (const threadId of mainThreads) {
+        const previous = current.receivers[threadId];
+        const full = !previous?.times; // fork
+        const waiting = failedFull.get(threadId); // fork
+        if (full && waiting && now() < waiting.nextAt) continue; // fork
         try {
-          const previous = current.receivers[threadId];
           const next = await readThread(threadId, previous?.times ? previous.sequence : undefined); // fork: untimed reads in full
           // fork: a time older than the longest range the app shows is dropped; its message still counts all-time.
           const times = recentTimes(next.full ? next.times : { ...previous?.times, ...next.times }, now());
@@ -176,8 +184,13 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
           const updated = { receivers, senders: senderDetails(receivers) };
           await save(updated);
           current = updated;
+          failedFull.delete(threadId); // fork
         } catch (error) {
           log(`Bot Map could not refresh thread ${threadId}`, error);
+          if (full) { // fork: wait before scanning this thread from the start again
+            const failures = (failedFull.get(threadId)?.failures ?? 0) + 1;
+            failedFull.set(threadId, { failures, nextAt: now() + Math.min(FULL_RETRY_MS * 2 ** (failures - 1), FULL_RETRY_MAX_MS) });
+          }
         }
       }
       const senders = senderDetails(current.receivers);

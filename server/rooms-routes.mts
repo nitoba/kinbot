@@ -14,7 +14,7 @@ import {
 import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
-import type { RoomDiscussions } from "./fork-room-discussions.mts"; // fork
+import type { RemoveOps, RoomDiscussions } from "./fork-room-discussions.mts"; // fork
 import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
@@ -249,7 +249,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           await engine.stop(id).catch(() => {});
           // T3 settles a stop asynchronously; the next dispatch must not find a dying run.
           await new Promise((resolve) => setTimeout(resolve, 300));
-          await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: the messages they hang from are being forgotten
+          const startOver = async (removeAll: ((ops: RemoveOps) => Promise<number>) | null): Promise<true> => { // fork: held on the channel from the cleanup to the cleared turns, so no discussion opens in between
+          await removeAll?.({ stop: (childId) => engine.stop(childId), deleteThreads }); // fork: the messages they hang from are being forgotten
           if (!(await freshContext().catch(() => false))) {
             // This T3 cannot start a fresh session in a thread, so the room gets fresh threads. The
             // old ones belong to the conversation being thrown away: delete them like a room delete
@@ -300,6 +301,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             latest = await rooms.setMember(id, member.slug, patch);
           }
           return send(res, 200, { room: await view(latest, roster) }, { "cache-control": "no-store" }), true;
+          }; // fork
+          return await (discussions ? discussions.withChannel(id, startOver) : startOver(null)); // fork
         }
 
         return send(res, 404, { error: "no such route" }), true;

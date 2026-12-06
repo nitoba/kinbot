@@ -37,6 +37,7 @@ async function setup(t: TestContext, options: { hasPending?: () => Promise<boole
     ...options,
   });
   const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  await rooms.appendTurn(channel.id, turn("t1"));
   return { dir, file, rooms, discussions, channel, changes: () => changes };
 }
 
@@ -410,6 +411,7 @@ test("a reset or a delete during an open: the new discussion goes too, or the op
   const held = heldCreates(rooms);
   const discussions = createRoomDiscussions({ rooms: held.store, root: dir, file: path.join(dir, "d.json") });
   const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  await rooms.appendTurn(channel.id, turn("t1"));
   const cleanup = { settleMs: 0, stop: async () => {}, deleteThreads: async () => ({ failed: [] }) };
 
   const waiting = held.next();

@@ -39,7 +39,7 @@ const bots = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "thet
 const ALPHA = bots[0];
 const BETA = bots[1];
 
-async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
+async function setup(t: TestContext, options: { freshContext?: boolean; beforeFresh?: () => Promise<void> } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-room-routes-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const deleted: string[] = [];
@@ -100,7 +100,10 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     rpc,
     bots: async () => bots,
     launch: async () => ({ runtimeMode: "auto" }),
-    freshContext: async () => options.freshContext ?? true,
+    freshContext: async () => {
+      await options.beforeFresh?.();
+      return options.freshContext ?? true;
+    },
     send,
     readBody: async (req: FakeRequest) => req.body,
     requireJson: () => {},
@@ -124,6 +127,15 @@ async function setup(t: TestContext, options: { freshContext?: boolean } = {}) {
     const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
     for (const slug of ["alpha", "beta"])
       await rooms.setMember(channel.id, slug, { threadId: `channel-${slug}`, status: "ready" });
+    await rooms.appendTurn(channel.id, {
+      id: "t1",
+      at: "2026-01-01T00:00:00.000Z",
+      text: "Update the server",
+      mentions: [],
+      replyTo: null,
+      status: "done",
+      runs: [],
+    });
     const opened = await discussions.open({
       parentRoomId: channel.id,
       title: "Server update",
@@ -246,6 +258,41 @@ for (const freshContext of [true, false]) {
     assert.deepEqual(Object.keys(JSON.parse(await readFile(file, "utf8")).discussions), []);
   });
 }
+
+test("a discussion opened while start over runs does not outlive it", async (t) => {
+  let opening!: Promise<unknown>;
+  let open!: () => Promise<unknown>;
+  const { call, rooms, discussions } = await setup(t, {
+    // The Bot's open arrives after the reset cleared the discussions, before it cleared the turns.
+    beforeFresh: async () => {
+      opening = open().catch((err: Error) => err);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+  });
+  const channel = await rooms.create({ name: "infra", members: [ALPHA, BETA] });
+  await rooms.appendTurn(channel.id, {
+    id: "t1",
+    at: "2026-01-01T00:00:00.000Z",
+    text: "Update the server",
+    mentions: [],
+    replyTo: null,
+    status: "running",
+    runs: [{ slug: "alpha", runId: "run-1" }],
+  });
+  open = () =>
+    discussions.open({
+      parentRoomId: channel.id,
+      title: "Server update",
+      members: [ALPHA, BETA],
+      opener: { kind: "bot", slug: "alpha" },
+      anchor: { turnId: "t1", slug: "alpha" },
+    });
+  const reset = await call("POST", `/api/rooms/${channel.id}/reset`, {});
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  assert.match(String(await opening), /gone/, "the open waits for the reset, then finds its message gone");
+  assert.deepEqual(names(await rooms.list()), ["infra"]);
+  assert.deepEqual(await discussions.discussions(channel.id), []);
+});
 
 test("deleting a discussion's own room forgets its record", async (t) => {
   const { call, rooms, deleted, file, channelWithDiscussion } = await setup(t);
@@ -489,7 +536,7 @@ test("undo ends with the next message in the channel, and for a join that is not
     "another room's join",
   );
   assert.equal((await call("POST", `/api/rooms/${channel.id}/joins/nope/undo`, {})).status, 404);
-  assert.equal(await turnsOf(rooms, channel.id).then((ids) => ids.length), 2);
+  assert.equal(await turnsOf(rooms, channel.id).then((ids) => ids.length), 3, "the anchor's message and the two sent");
 });
 
 test("a Bot mentioned into a discussion joins the discussion, and a reply to a resolved one reopens it", async (t) => {

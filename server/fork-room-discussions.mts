@@ -491,6 +491,9 @@ export function createRoomDiscussions({
         const parent = await rooms.get(input.parentRoomId);
         if (!parent) throw new RoomsError("no such room", 404);
         if (parent.parentId) throw new RoomsError("a discussion cannot open another discussion", 400);
+        // A start over erases the turns while it holds this channel: an open that waited for it finds its message gone.
+        if (input.anchor && !parent.turns.some((turn) => turn.id === input.anchor!.turnId))
+          throw new RoomsError("the message this discussion hangs from is gone", 409);
         const title = normalizeTitle(input.title);
         const members = input.members;
         if (members.length < 1 || members.length > MAX_MEMBERS)
@@ -598,22 +601,35 @@ export function createRoomDiscussions({
      * many were removed.
      */
     async removeAll(parentRoomId: string, ops: RemoveOps): Promise<number> {
-      return inChannel(parentRoomId, async () => {
-        const all = await rooms.list();
-        const ids = new Set(all.map((room) => room.id));
-        const children = all.filter(
-          (room) => room.parentId === parentRoomId || (!!room.parentId && !ids.has(room.parentId)),
-        );
-        await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
-        // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
-        const settleMs = ops.settleMs ?? 300;
-        if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
-        let removed = 0;
-        for (const child of children) if (await removeDiscussion(child, ops.deleteThreads)) removed += 1;
-        return removed;
-      });
+      return inChannel(parentRoomId, () => removeChildren(parentRoomId, ops));
+    },
+
+    /**
+     * Runs `work` holding the channel, as an open or a cleanup does, so a start over can clear the discussions
+     * and the turns they hang from with no open in between. `work` gets the cleanup without the lock it holds.
+     */
+    withChannel<T>(
+      parentRoomId: string,
+      work: (removeAll: (ops: RemoveOps) => Promise<number>) => Promise<T>,
+    ): Promise<T> {
+      return inChannel(parentRoomId, () => work((ops) => removeChildren(parentRoomId, ops)));
     },
   };
+
+  async function removeChildren(parentRoomId: string, ops: RemoveOps): Promise<number> {
+    const all = await rooms.list();
+    const ids = new Set(all.map((room) => room.id));
+    const children = all.filter(
+      (room) => room.parentId === parentRoomId || (!!room.parentId && !ids.has(room.parentId)),
+    );
+    await Promise.all(children.map((child) => ops.stop(child.id).catch(() => {})));
+    // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
+    const settleMs = ops.settleMs ?? 300;
+    if (children.length > 0 && settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
+    let removed = 0;
+    for (const child of children) if (await removeDiscussion(child, ops.deleteThreads)) removed += 1;
+    return removed;
+  }
 }
 
 export type RoomDiscussions = ReturnType<typeof createRoomDiscussions>;

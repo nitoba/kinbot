@@ -11,7 +11,7 @@ import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
 import { SearchDialog } from "./components/SearchDialog";
-import { MobileDialog } from "./components/MobileDialog";
+import { OpenOnPhone as MobileDialog } from "./components/fork/OpenOnPhone"; // fork: Kinbot's Open on phone (the QR beside its routes)
 import { SettingsPage } from "./components/fork/SettingsPage"; // fork: Settings as a page (components/SettingsDialog.tsx is left untouched and unused)
 import { UsageStatsPrompt } from "./components/UsageStats";
 import { Sidebar } from "./components/Sidebar";

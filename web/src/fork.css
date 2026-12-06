@@ -641,3 +641,16 @@
     flex: 1;
   }
 }
+
+/* ---- Open on phone (delivery 8): the QR code beside the routes; above them on a phone. ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-phone-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-phone-qr {
+    align-self: center;
+    width: 184px;
+    height: 184px;
+  }
+}

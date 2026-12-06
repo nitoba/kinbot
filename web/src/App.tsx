@@ -10,7 +10,7 @@ import { DeleteBotDialog, NewBotDialog, RenameBotDialog } from "./components/New
 import { AdoptProjectDialog } from "./components/AdoptProjectDialog";
 import { SearchDialog } from "./components/SearchDialog";
 import { MobileDialog } from "./components/MobileDialog";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { SettingsPage } from "./components/fork/SettingsPage"; // fork: Settings as a page (components/SettingsDialog.tsx is left untouched and unused)
 import { UsageStatsPrompt } from "./components/UsageStats";
 import { Sidebar } from "./components/Sidebar";
 import { useAutoUpdateNotice } from "./components/RemoteAccess";
@@ -35,6 +35,7 @@ import "./home-avatar.css";
 import { DEFAULT_PALETTE, isDarkMode } from "./lib/themes";
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
+import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -60,7 +61,7 @@ function useShortcuts() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       if (e.key === "k") { e.preventDefault(); openDialog("search"); }
-      else if (e.key === ",") { e.preventDefault(); openDialog("settings"); }
+      else if (e.key === ",") { e.preventDefault(); settingsShortcut(); } // fork: on the Settings page, ⌘, goes to its search
       else if (e.key === "n" && !e.shiftKey) { e.preventDefault(); openDialog("new-bot"); }
       else if (e.key === "b") { e.preventDefault(); if (e.altKey) setDetailsOpen(!useApp.getState().detailsOpen); else setSidebarCompact(!useApp.getState().sidebarCompact); }
       else if (/^[1-9]$/.test(e.key)) {
@@ -181,6 +182,8 @@ function Shell() {
           <ErrorBoundary key="home"><HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "chats" ? ( // fork: the All chats page
           <ErrorBoundary key="chats"><AllChatsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
+        ) : page === "settings" ? ( // fork: the Settings page
+          <ErrorBoundary key="settings"><SettingsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "routines" ? ( // fork: the Routines page
           <ErrorBoundary key="routines"><RoutinesPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
@@ -241,7 +244,7 @@ function useNavigationHistory(narrow: boolean) {
         else localStorage.removeItem("bot.selected");
       }
       if (restoring) return;
-      const chatChanged = s.selected !== prev.selected || s.selectedThreadId !== prev.selectedThreadId || s.page !== prev.page || s.projectItemId !== prev.projectItemId || s.selectedRoom !== prev.selectedRoom;
+      const chatChanged = s.selected !== prev.selected || s.selectedThreadId !== prev.selectedThreadId || s.page !== prev.page || s.settingsSection !== prev.settingsSection || s.projectItemId !== prev.projectItemId || s.selectedRoom !== prev.selectedRoom;
       if (chatChanged || s.searchResultRevision !== prev.searchResultRevision) {
         if (narrow && s.detailsOpen) {
           restoring = true;
@@ -293,7 +296,6 @@ function Dialogs() {
       {typeof dialog === "object" && dialog?.kind === "computer" && <ComputerOverlay slug={dialog.slug} />}
       {dialog === "new-bot" && <NewBotDialog />}
       {dialog === "adopt-project" && <AdoptProjectDialog />}
-      {dialog === "settings" && <SettingsDialog />}
       {dialog === "search" && <SearchDialog />}
       {dialog === "mobile" && <MobileDialog />}
       {dialog === "connect-apps" && <ConnectApps />}

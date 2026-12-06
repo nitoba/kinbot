@@ -1,4 +1,5 @@
 import { columnWidth, type Column } from "../lib/layout";
+import { sectionForPane } from "../lib/fork/settingsModel"; // fork
 import { t3 } from "../lib/t3";
 import { get, set, useApp, type Dialog, type ToastLink } from "./context";
 import { stopRoomPoll } from "./roomsSlice";
@@ -68,7 +69,15 @@ export function openHome() {
   set({ page: "home", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork: Settings is a page (delivery 8), open on one section (or a legacy pane id) or on none: General on a wide screen,
+// the list of sections on a phone.
+export function openSettings(section: string | null = null) {
+  set({ page: "settings", settingsSection: sectionForPane(section), settingsPane: "overview", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 export function openDialog(dialog: Dialog) {
+  // fork: every place that used to open the Settings modal opens the page; `settingsPane` is the section it asked for.
+  if (dialog === "settings") return openSettings(get().settingsPane);
   set({ dialog });
 }
 

@@ -12,7 +12,7 @@ import { notifyMcpChange } from "../lib/mcp";
 import { refreshBots, refreshRoutineAlerts, subscribeTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell } from "./threadsSlice";
-import { openAllChats, openBotMap, openHome, openNeeds, openRoutines, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines
+import { openAllChats, openBotMap, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
 
 let booted = false;
 let runtimeStarted = false;
@@ -106,7 +106,7 @@ async function confirmLaunch() {
   }
 }
 
-function openRoute(bots: Bot[], historical: Bot[]) {
+export function openRoute(bots: Bot[], historical: Bot[]) { // fork: exported for the Settings deep-link test
   const route = new URLSearchParams(location.search);
   const routeRoom = /^[A-Za-z0-9_-]{1,64}$/.test(route.get("room")?.trim() ?? "") ? route.get("room")!.trim() : null;
   const routeBot = bots.find((b) => b.slug === route.get("bot")) ?? historical.find((b) => `archived:${b.mainThreadId}` === route.get("bot"));
@@ -118,6 +118,7 @@ function openRoute(bots: Bot[], historical: Bot[]) {
   else if (route.get("page") === "chats") openAllChats(); // fork
   else if (route.get("page") === "routines") openRoutines(); // fork
   else if (route.get("page") === "home") openHome(); // fork
+  else if (route.get("page") === "settings") openSettings(route.get("section")); // fork
   if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;

@@ -137,6 +137,7 @@ export {
   openNeeds, // fork
   openAllChats, // fork
   openRoutines, // fork
+  openSettings, // fork
   openHome, // fork
   openDialog,
   toast,

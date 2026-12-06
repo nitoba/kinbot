@@ -462,6 +462,26 @@ test("nothing waiting: the header says so, the counts are zero and the page offe
   assert.ok(document.body.textContent!.includes("Nothing needs you"));
 });
 
+test("the all-clear page lists what the bots do in their colour, with how long each has been at it", async () => {
+  const working = {
+    id: "papers",
+    title: "Reading 12 papers",
+    bot: atlas,
+    inApp: true,
+    group: "working",
+    status: "Running",
+    facts: { startedAt: ago(8) },
+    at: ago(8),
+    archived: false,
+  };
+  await mountPage(false, [working]);
+  const item = [...document.querySelectorAll("li")].find((el) => el.textContent!.includes("Reading 12 papers"))!;
+  assert.ok(item, "the working chat is listed");
+  assert.ok(item.getAttribute("style")!.includes("--bot"), "in the bot's colour tokens");
+  assert.ok(item.querySelector(".text-bot-text")!.textContent === "Atlas", "the name wears the colour");
+  assert.ok(/8 min/.test(item.textContent!), `the time it has been at it: ${item.textContent}`);
+});
+
 test("on a phone the detail has back, the hand, '1 of 3' and the arrows, and the context opens the chat", async () => {
   await mountPage(true);
   await env.click(document.getElementById("needs-prod"));

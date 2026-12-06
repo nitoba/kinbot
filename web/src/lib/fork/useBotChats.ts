@@ -4,15 +4,31 @@ import { useEffect, useMemo, useState } from "react";
 import { loadArchivedThreads, toast, useApp } from "../../store";
 import type { Bot } from "../types";
 import { createChat } from "./chatActions";
-import { botChats, groupChats } from "./chats";
+import { fold } from "./chatSearch";
+import { botChats, groupChats, type ChatRow } from "./chats";
 import { chatLive, type ChatLive } from "./chatStatus";
 
-export function useBotChats(bot: Bot) {
+/**
+ * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
+ * accent blind, like every search in the app. `chatCount` stays the bot's own count, so "New chat" and the empty
+ * invite don't depend on what the words left.
+ */
+export function useBotChats(bot: Bot, query = "") {
   const threads = useApp((state) => state.threads);
   const archivedThreads = useApp((state) => state.archivedThreads);
   const selected = useApp((state) => state.selectedThreadId ?? bot.mainThreadId);
   const all = useMemo(() => ({ ...archivedThreads, ...threads }), [threads, archivedThreads]);
-  const { main, open, archived } = useMemo(() => botChats(bot, all), [bot, all]);
+  const everything = useMemo(() => botChats(bot, all), [bot, all]);
+  const needle = fold(query.trim()).text;
+  const { main, open, archived } = useMemo(() => {
+    if (!needle) return everything;
+    const matches = (chat: ChatRow) => fold(chat.title).text.includes(needle);
+    return {
+      main: everything.main && matches(everything.main) ? everything.main : null,
+      open: everything.open.filter(matches),
+      archived: everything.archived.filter(matches),
+    };
+  }, [everything, needle]);
   const groups = useMemo(() => groupChats(main, open), [main, open]);
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
   const lives = useMemo(() => {
@@ -57,6 +73,7 @@ export function useBotChats(bot: Bot) {
     groups,
     open,
     archived,
+    chatCount: everything.open.length,
     selected,
     lives,
     creating,

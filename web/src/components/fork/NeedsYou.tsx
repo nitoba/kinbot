@@ -28,6 +28,7 @@ import { StatusFace } from "./StatusFace";
 import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
 import { lastBotMessage } from "../../lib/fork/needsDetail";
+import { durationText, factsOf } from "../../lib/fork/workBoard";
 import { roomThreadsOf } from "../../lib/fork/chatSearch";
 import { ApprovalKeys, type ApprovalHandle } from "./approvalKeys";
 import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHeader, ReplyBox } from "./NeedsParts";
@@ -342,6 +343,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
 /** Nothing waiting: say so, and show what the bots are doing meanwhile. */
 function AllClear() {
   const rows = useWorkRows();
+  const now = useNow();
   const bots = useApp((state) => state.bots);
   const faces = Object.values(bots)
     .filter((bot) => !bot.hidden)
@@ -371,7 +373,7 @@ function AllClear() {
         {working.length > 0 && (
           <ul className="mt-4 flex w-full flex-col gap-1.5 text-left">
             {working.map((row) => (
-              <li key={row.id}>
+              <li key={row.id} style={botTokens(row.bot.color)}>
                 <button
                   type="button"
                   onClick={() =>
@@ -382,8 +384,13 @@ function AllClear() {
                   className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] hover:bg-hover"
                 >
                   <StatusFace bot={row.bot} status="working" size={24} />
-                  <span className="font-medium">{row.bot.name}</span>
+                  <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  {factsOf(row).startedAt && (
+                    <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
+                      {durationText(now - Date.parse(factsOf(row).startedAt!))}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

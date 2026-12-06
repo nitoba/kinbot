@@ -370,6 +370,40 @@ test("a bot with only its main conversation is invited to start a chat, and the 
   assert.match(host.textContent, /Start a new chat for each topic\. Atlas remembers you in all of them\./);
 });
 
+const typeSearch = async (value: string) => {
+  const input = sheet().querySelector<HTMLInputElement>('input[type="search"]');
+  assert.ok(input, "the search box");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await flush();
+  });
+};
+
+test("the sheet has a search box that narrows the chats by title, blind to case and accents", async () => {
+  await open();
+  assert.equal(sheet().querySelector('input[type="search"]').getAttribute("placeholder"), "Search Atlas chats");
+  await typeSearch("MONITOR");
+  assert.deepEqual(titles(sheet()), ["Choose a monitor"]);
+  await typeSearch("");
+  assert.deepEqual(titles(sheet()), ["Main", "Kitchen budget", "Choose a monitor", "Compare VPS providers"]);
+});
+
+test("a search that finds nothing says so, keeps New chat, and does not show the first-chat invite", async () => {
+  await open();
+  await typeSearch("kubernetes");
+  assert.deepEqual(titles(sheet()), []);
+  assert.match(sheet().textContent, /No chats match “kubernetes”\./);
+  assert.ok(!/Keep topics apart/.test(sheet().textContent), "the invite is for a bot with one chat, not for no match");
+  assert.ok(byText("New chat", sheet()), "a new chat is still one tap away");
+});
+
+test("a bot with only its main conversation has nothing to search", async () => {
+  useApp.setState({ threads: { main } });
+  await open();
+  assert.ok(!sheet().querySelector('input[type="search"]'));
+});
+
 test("Esc closes the sheet and focus returns to the button", async () => {
   await open();
   await press("Escape");
@@ -533,7 +567,7 @@ test("Rename edits the title in its row; Esc cancels it without closing the shee
   assert.equal(input.value, "Choose a monitor");
   await press("Escape");
   assert.ok(sheet(), "Esc stops the rename and leaves the sheet open");
-  assert.equal(sheet().querySelector("input"), null);
+  assert.ok(!sheet().querySelector('input[name="title"]'), "the name field is gone");
   assert.deepEqual(dispatched, []);
   await rightClick(byText("Choose a monitor", sheet()));
   await click(menuItem("Rename"));

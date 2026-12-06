@@ -37,7 +37,7 @@ function overlaysIn(node: Node): Element[] {
 }
 
 /** Start catching removed overlays; returns the way back. */
-export function installOverlayExit(win: Window = window): () => void {
+export function installOverlayExit(win: Window & typeof globalThis = window): () => void {
   const reduced = () => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   const observer = new win.MutationObserver((records) => {
     if (reduced()) return;

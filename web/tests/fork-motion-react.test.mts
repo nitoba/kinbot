@@ -65,6 +65,7 @@ test("a sidebar that is a full-screen list has no rail motion", async () => {
 });
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const button = () => document.querySelector("button")!;
 const ghosts = () => [...document.querySelectorAll<HTMLElement>(".kin-exit")];
 
 test("a closed dialog leaves as an inert ghost that fades, is not a dialog any more, and then goes", async () => {
@@ -137,7 +138,6 @@ test("Pill: loading keeps it a busy, quiet button that ignores clicks, and a dis
   const pill = (props: Record<string, unknown>) =>
     h(mod.Pill, { onClick: () => clicks++, ...props }, props.loading ? "Saving…" : "Save");
   await env.mount(pill({}));
-  const button = () => document.querySelector("button")!;
   assert.ok(button().className.includes("hover:opacity-90"), "an idle primary pill hovers");
   await env.click(button());
   assert.equal(clicks, 1);

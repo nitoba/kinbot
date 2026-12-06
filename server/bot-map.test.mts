@@ -84,9 +84,9 @@ test("T3 thread reads stop at catch-up and accept a full snapshot fallback", asy
   const snapshot = { kind: "snapshot", snapshotSequence: 15, projection: { visibleTurnItems: [{ item: message }] } };
   const replay = [event(10), event(11, { ...message, type: "assistant_message" }), { kind: "synchronized" }, event(12, { ...message, messageId: "late" })];
   for (const [afterSequence, frames, expected] of [
-    [undefined, [snapshot], { sequence: 15, full: true, messages: { message: "sender" } }],
-    [9, replay, { sequence: 11, full: false, messages: { message: "sender" } }],
-    [9, [snapshot], { sequence: 15, full: true, messages: { message: "sender" } }],
+    [undefined, [snapshot], { sequence: 15, full: true, messages: { message: "sender" }, times: {} }],
+    [9, replay, { sequence: 11, full: false, messages: { message: "sender" }, times: {} }],
+    [9, [snapshot], { sequence: 15, full: true, messages: { message: "sender" }, times: {} }],
   ] as const) {
     let cancelled = false;
     const result = await readBotMapThread({

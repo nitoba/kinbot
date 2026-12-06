@@ -25,6 +25,7 @@ import { keepThreadsActive, settleQuietThreads } from "./auto-settle.mts";
 import { archivedBotIdentities } from "./bot-identities.mts";
 import { createMainBotRegistry, type Bot, type BotPatch } from "./main-bot.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
+import { withRoomThreads } from "./fork-bot-talk.mts"; // fork: the Bot map knows a Bot's room threads
 import {
   CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, createAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
   projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents,
@@ -755,7 +756,7 @@ const listBots = async () => withLevels(await mainBots.list(), accessLevels, acc
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
-  bots: mainBots.roster,
+  bots: async () => withRoomThreads(await mainBots.roster(), await rooms.list()), // fork: a Bot's room threads are its own
   threads: () => shellThreads(false),
   readThread: async (threadId, afterSequence) => {
     const client = await withTimeout(t3rpc(), 10_000, "T3 timed out");
@@ -1955,6 +1956,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
+    if (p === "/api/bot-talk" && req.method === "GET") return send(res, 200, await botMap.talk(), { "cache-control": "no-store" }); // fork: the Bot map's timed messages
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork

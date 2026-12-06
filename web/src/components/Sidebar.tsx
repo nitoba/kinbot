@@ -6,13 +6,14 @@ import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./UsagePanel";
 import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
-import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, saveSettings, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store";
+import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store"; // fork: section saves go through lib/fork/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
 import { api, signOutTarget } from "../lib/api";
 import { RoomsCompact, RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import { availableSections } from "../lib/sections";
+import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/botMapActions"; // fork: section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
@@ -106,9 +107,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const sections = groups.map(group => group.name).filter(section => section && section !== "Unassigned");
     const index = sections.indexOf(name);
     const move = (offset: number) => {
-      const next = [...sections];
-      [next[index], next[index + offset]] = [next[index + offset], next[index]];
-      void saveSettings({ sections: next }).catch(error => toast(error.message));
+      void moveSection(sections, name, offset === -1 ? -1 : 1).catch(error => toast(error.message)); // fork: worked out from the saved order inside the settings queue, so a queued Bot map change isn't undone
     };
     setMenu({ x: event.clientX, y: event.clientY, items: [
       // The audit did not establish the Android Rename form or desktop save behavior.
@@ -123,8 +122,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     setSectionBusy(true);
     try {
       // A section is organization only. Deleting it never deletes its Bots.
-      for (const bot of Object.values(bots).filter(bot => bot.section === deletingSection)) await updateBot(bot.slug, { section: null });
-      await saveSettings({ sections: (settings?.sections ?? []).filter(name => name !== deletingSection) });
+      await deleteSavedSection(deletingSection, Object.values(bots).filter(bot => bot.section === deletingSection)); // fork: the saved order is read inside the settings queue
       setDeletingSection(null);
     } catch (error) { toast(error instanceof Error ? error.message : "Couldn't update the Bot"); }
     finally { setSectionBusy(false); }

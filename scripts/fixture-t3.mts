@@ -7,6 +7,7 @@ import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
+import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
 import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, seedHome, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, ROUTINES_SAMPLES, seedRoutines, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
@@ -263,6 +264,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const routines = scenario === 'routines' ? seedRoutines({ threads, items, runs, model: MODEL }) : null; // fork: the Routines page
   const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
   const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
+  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
@@ -526,7 +528,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');
             const thread = { ...makeThread('alpha'), id: payload.threadId, projectId: payload.projectId, title: payload.title, tags: [], runtimeMode: payload.runtimeMode,
-              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId }, latestVisibleMessage: null, createdAt: now, updatedAt: now };
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId }, latestVisibleMessage: null, latestUserMessageAt: null, latestRunCompletedAt: null, createdAt: now, updatedAt: now };
             threads.push(thread); items.set(thread.id, []); runs.set(thread.id, []);
             publish();
             return exit(ws, id, { sequence: ++sequence });
@@ -582,7 +584,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
             }
             const entries = items.get(thread.id)!;
             entries.push(item(thread.id, entries.length + 1, 'user_message', { messageId: payload.messageId, text: payload.text, runId: run.id, createdBy: payload.createdBy === 'agent' ? 'agent' : 'user', creationSource: payload.creationSource === 'server' ? 'server' : 'web', attachments: payload.attachments ?? [], ...(payload.freshContext === true ? { freshContext: true } : {}), updatedAt: now }));
-            Object.assign(thread, { status: 'running', activityRunStatus: 'running', activeRunId: run.id, latestRunId: run.id, latestRunStartedAt: now });
+            Object.assign(thread, { status: 'running', activityRunStatus: 'running', activeRunId: run.id, latestRunId: run.id, latestRunStartedAt: now, latestUserMessageAt: now }); // fork: latestUserMessageAt, as T3 sets it
             avatars?.afterMessage(thread, payload.text, publish);
             // A room thread answers with a scripted line a moment later, so a room conversation can be seen.
             if (roomsLike && thread.title.startsWith('#')) {

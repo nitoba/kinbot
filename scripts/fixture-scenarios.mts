@@ -30,7 +30,7 @@ export type FixtureRequest = {
 export interface FixtureThread {
   id: string; projectId: string; title: string; status: string; activeRunId: string | null; latestRunId: string | null;
   modelSelection: FixtureModel; runtimeMode: string; pendingRuntimeRequest: { id: string; kind: string; blocking: boolean } | null;
-  latestVisibleMessage: null | { id: string; role: string; text: string; updatedAt: string }; latestRunCompletedAt: string | null; latestUserMessageAt: string;
+  latestVisibleMessage: null | { id: string; role: string; text: string; updatedAt: string }; latestRunCompletedAt: string | null; latestUserMessageAt: string | null; // fork: null on a chat with no message, as T3 sends it
   lineage: { parentThreadId: string | null; relationshipToParent: string | null; rootThreadId: string; sideChat?: boolean };
   archivedAt: string | null; settledOverride: string | null; settledAt: string | null; unsettledAt: string | null;
   snoozedUntil: string | null; autoSettleDisabledAt: string | null; lastVisitedAt: string; createdAt: string; updatedAt: string;

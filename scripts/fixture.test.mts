@@ -1583,6 +1583,14 @@ test('all-chats scenario: chats in every state, a search that finds them, and re
     assert.deepEqual(chats, ['thread-ac-empty', 'thread-ac-health', 'thread-ac-kitchen', 'thread-ac-login', 'thread-ac-monitor', 'thread-ac-prod', 'thread-ac-vps'], 'live chats; the archived ones are apart');
     const by = (id: string) => threads.find((t) => t.id === id)!;
     assert.deepEqual([by('thread-ac-vps').status, by('thread-ac-health').status, by('thread-ac-login').pendingRuntimeRequest?.kind, by('thread-ac-empty').latestVisibleMessage], ['running', 'failed', 'user_input', null], 'running, failed, asking, empty');
+    // fork: shells as the real T3 sends them: no last message, `updatedAt` moved by T3's own touches; the words and their
+    // time come from the gateway's previews, and an empty chat has no message time at all.
+    assert.ok(threads.every((t) => t.latestVisibleMessage === null), 'no shell carries its last message');
+    assert.deepEqual([by('thread-ac-empty').latestUserMessageAt, by('thread-ac-empty').latestRunCompletedAt], [null, null], 'an empty chat has no message time');
+    const acStamps = Object.fromEntries(['thread-ac-monitor', 'thread-ac-empty', 'thread-alpha'].map((id) => [id, by(id).updatedAt]));
+    const acPreviews = (await fixture.request('/api/thread-previews', 'POST', { stamps: acStamps })).body.previews;
+    assert.ok(acPreviews['thread-ac-monitor']?.text && acPreviews['thread-alpha']?.text && !acPreviews['thread-ac-empty'], 'the last words come through the gateway');
+    assert.ok(Date.parse(by('thread-alpha').updatedAt) - Date.parse(acPreviews['thread-alpha'].at) > 30 * 86_400_000, 'updatedAt says nothing about the last message');
     assert.equal(by('thread-ac-routine').tags.length + by('thread-ac-side').tags.length, 0, 'a routine and a side chat are not chats');
     assert.deepEqual(await archived(), ['thread-ac-sales', 'thread-ac-selfhost', 'thread-ac-trip']);
 
@@ -1726,7 +1734,11 @@ test('home scenario: every block has data, a chat can start from the composer, a
     assert.deepEqual(waiting(threads), ['thread-alpha', 'thread-beta', 'thread-chat-backups']);
     assert.deepEqual(threads.filter((t) => t.status === 'failed' && !t.archivedAt).map((t) => [t.id, t.tags]), [['thread-home-health', ['kinbot:chat']]], 'the failed run is a chat, so it can be put away');
     assert.deepEqual(threads.filter((t) => t.status === 'running').map((t) => t.id), ['thread-chat-papers']);
-    assert.ok(threads.filter((t) => t.tags?.includes('kinbot:chat') || ['thread-alpha', 'thread-beta'].includes(t.id)).every((t) => t.latestVisibleMessage), 'every chat has the last words Home shows');
+    // fork: as the real T3, shells carry no last message; Home reads it from the gateway's previews.
+    const homeChats = threads.filter((t) => t.tags?.includes('kinbot:chat') || ['thread-alpha', 'thread-beta'].includes(t.id));
+    assert.ok(homeChats.every((t) => t.latestVisibleMessage === null), 'no shell carries its last message');
+    const homePreviews = (await fixture.request('/api/thread-previews', 'POST', { stamps: Object.fromEntries(homeChats.map((t) => [t.id, t.updatedAt])) })).body.previews;
+    assert.ok(homeChats.every((t) => homePreviews[t.id]?.text), 'every chat has the last words Home shows, through the gateway');
     const list = await tasks();
     assert.deepEqual(list.map((t) => t.title), ['Daily brief', 'Check backups', 'Weekly health', 'Afternoon inbox sweep', 'Monitor price watch']);
     assert.ok(Date.parse(list.find((t) => t.id === 'home-sweep')!.nextRunAt) > Date.now(), 'the next routine is still to come');

@@ -628,6 +628,19 @@ test("Run now asks T3 to run it, and is not offered while it runs or for a webho
   assert.equal(byText("Run now", editor()), undefined, "a webhook routine runs when its sender calls it");
 });
 
+test("the switch's knob sits inside its track, on or off", async () => {
+  await render();
+  for (const id of ["brief", "papers"]) {
+    const knob = listRow(id).querySelector('[role="switch"] > span');
+    const classes = knob.className.split(/\s+/);
+    assert.ok(classes.includes("absolute") && classes.includes("left-0.5"), `${id}: anchored to the track's left edge`);
+  }
+  const on = listRow("brief").querySelector('[role="switch"] > span').className;
+  const off = listRow("papers").querySelector('[role="switch"] > span').className;
+  assert.match(on, /(^|\s)translate-x-4(\s|$)/, "on: 2 + 16 + 16 px ends 2 px short of the 36 px track");
+  assert.match(off, /(^|\s)translate-x-0(\s|$)/);
+});
+
 test("the switch pauses and resumes through T3, in the row, without opening the routine", async () => {
   await render();
   await click(listRow("sweep").querySelector('[role="switch"]'));

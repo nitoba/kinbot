@@ -32,8 +32,9 @@ export function BotSwitch({
     >
       <span
         className={clsx(
-          "absolute top-0.5 size-4 rounded-full transition-transform",
-          checked ? "translate-x-[18px] bg-on-bot" : "translate-x-0.5 bg-text-subtle",
+          // Anchored to the track's left edge, 2 px in; on, it slides the 16 px the 36 px track leaves.
+          "absolute top-0.5 left-0.5 size-4 rounded-full transition-transform",
+          checked ? "translate-x-4 bg-on-bot" : "translate-x-0 bg-text-subtle",
         )}
       />
     </button>

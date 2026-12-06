@@ -253,3 +253,24 @@
     background-color var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
 }
+
+/* ---- The wide composer: the input on its own row, then + @ / and the mic, the send at the end. ---- */
+.kin-composer-wide {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+}
+.kin-composer-wide > textarea {
+  order: -1;
+  flex: 1 0 100%;
+  padding-inline: 10px;
+}
+.kin-composer-wide > .composer-dictate + * {
+  margin-left: auto;
+}
+.kin-composer-tool {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}

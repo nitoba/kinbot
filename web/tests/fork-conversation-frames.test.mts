@@ -958,3 +958,51 @@ test("offline: a strip says T3 can't be reached, Retry now asks again, and queue
   assert.ok(!document.querySelector(".kin-offline-bar"));
   assert.ok(!document.querySelector("[data-waiting]"));
 });
+
+// ---- the composer's tools ----
+
+test("the wide composer puts the input on its own row, with +, @, / and the mic under it", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({
+    threadData: { prod: withMessage },
+    bots: { atlas: bot, dev: { slug: "dev", name: "Dev", projectId: "p2", mainThreadId: "dev-main", color: "blue" } },
+  });
+  await env.mount(chat());
+  const controls = document.querySelector(".composer-controls")!;
+  assert.ok(controls.classList.contains("kin-composer-wide"));
+  assert.ok(controls.querySelector('button[aria-label="Mention a bot or a chat"]'), "@");
+  assert.ok(controls.querySelector('button[aria-label="Commands"]'), "/");
+  assert.ok(controls.querySelector(".composer-dictate"), "the mic");
+  const field = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
+  await env.typeInto(field, ""); // an earlier test's draft is kept by the app
+  await env.click(controls.querySelector('button[aria-label="Mention a bot or a chat"]'));
+  assert.equal(field.value, "@", "it types the @");
+  assert.ok(document.querySelector('[role="listbox"]'), "and the menu of bots opens");
+});
+
+test("the / button lists the slash commands and puts the one you pick at the start of the draft", async () => {
+  stubChat();
+  seed(base(), "prod");
+  mod.useApp.setState({ threadData: { prod: withMessage } });
+  await env.mount(chat());
+  const field = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
+  await env.typeInto(field, "ship it");
+  await env.click(document.querySelector('button[aria-label="Commands"]'));
+  const goal = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent!.includes("Set a goal"));
+  assert.ok(goal, "the goal command is listed");
+  await env.click(goal);
+  assert.equal(field.value, "/goal ship it");
+  assert.equal(dispatched.length, 0, "nothing was sent");
+});
+
+test("on a phone the composer stays one row, without the @ and / buttons", async () => {
+  await asPhone(async () => {
+    stubChat();
+    seed(base(), "prod");
+    mod.useApp.setState({ threadData: { prod: withMessage } });
+    await env.mount(chat());
+    assert.ok(!document.querySelector(".kin-composer-wide"));
+    assert.ok(!document.querySelector('button[aria-label="Commands"]'));
+  });
+});

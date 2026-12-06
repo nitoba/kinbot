@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
+import { ComposerTools, type SlashCommand } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { BotMessageHead, LiveWork, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
 import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived
 import { allT3Clients } from "../lib/t3"; // fork: Retry now
@@ -690,6 +691,22 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; activeRec.current?.abort?.(); activeRec.current = null; }; }, []);
 
+  // fork: the "@" and "/" buttons of the wide composer (frame 01); the text commands they stand for are parsed above
+  const wideComposer = !mobile && !embedded && !archived;
+  const insertAt = () => {
+    const el = ta.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const at = el.selectionStart;
+    replaceText(el, { from: at, to: at, insert: "@" }, setText);
+    recomputeMention(el.value, el.selectionStart);
+  };
+  const slashCommands: SlashCommand[] = [
+    ...(sideChatsOn ? [{ label: "Side chat", detail: "/side", text: "/side " }] : []),
+    ...(freshOn ? [{ label: "Start fresh", detail: "/clear", text: "/clear" }] : []),
+    { label: "Set a goal", detail: "/goal", text: "/goal " },
+  ];
+
   const dictate = async () => {
     if (transcribing || starting.current) return;
     if (listening && activeRec.current) {
@@ -878,8 +895,9 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
           {offline && (
             <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">You're offline. Your draft is kept here until the connection is back.</p>
           )}
-          <div className="composer-controls flex items-end gap-1.5 p-1.5" data-expanded={replying}>
+          <div className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide")} data-expanded={replying}>
             <ComposerActions mobile={mobile} onFiles={addFiles} actions={composerActions} resetKey={`${bot.slug}:${threadId ?? ""}`} />
+            {wideComposer && <ComposerTools onAt={insertAt} commands={slashCommands} onCommand={(command) => { setText(command.text + text); ta.current?.focus({ preventScroll: true }); }} />}{/* fork */}
             <textarea
               ref={ta}
               readOnly={mobile}

@@ -3,7 +3,7 @@ import path from "node:path";
 import { botThreadOwner, type BotThread } from "./auto-update.mts";
 import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
-import { botMessages, TALK_WINDOW_MS } from "./fork-bot-talk.mts"; // fork: when each message arrived, for the Bot map's ranges
+import { botMessages, recentTimes, TALK_WINDOW_MS } from "./fork-bot-talk.mts"; // fork: when each message arrived, for the Bot map's ranges
 
 type MapBot = Pick<Bot, "slug" | "projectId" | "mainThreadId"> & { hidden?: boolean; adopted?: boolean };
 type MapThread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: readonly string[] | null }; // fork: tags tell a Bot's chat
@@ -105,12 +105,13 @@ export async function readBotMapThread(client: Pick<T3Client, "stream">, threadI
   }
 }
 
-export function createBotMap({ file, bots, threads, readThread, log = () => {} }: {
+export function createBotMap({ file, bots, threads, readThread, log = () => {}, now = Date.now }: {
   file: string;
   bots: () => Promise<MapBot[]>;
   threads: () => Promise<MapThread[]>;
   readThread: (threadId: string, afterSequence?: number) => Promise<ThreadRead>;
   log?: (message: string, error: unknown) => void;
+  now?: () => number; // fork: the clock that ages the saved times out
 }) {
   let state: Promise<State> | undefined;
   /** fork: threads whose saved state predates `times`; each is read in full once (and never from a cursor). */
@@ -171,9 +172,11 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {} }
         try {
           const previous = current.receivers[threadId];
           const next = await readThread(threadId, unmarked.has(threadId) ? undefined : previous?.sequence); // fork: unmarked
-          if (!next.full && next.sequence === previous?.sequence && !Object.keys(next.messages).length) continue;
+          // fork: a time older than the longest range the app shows is dropped; its message still counts all-time.
+          const times = recentTimes(next.full ? next.times : { ...previous?.times, ...next.times }, now());
+          const aged = Object.keys(times ?? {}).length !== Object.keys(previous?.times ?? {}).length; // fork
+          if (!next.full && next.sequence === previous?.sequence && !Object.keys(next.messages).length && !aged) continue;
           const messages = next.full ? next.messages : { ...previous?.messages, ...next.messages };
-          const times = next.full ? next.times : { ...previous?.times, ...next.times }; // fork
           const receivers = { ...current.receivers, [threadId]: { sequence: next.sequence, messages, ...(times ? { times } : {}) } };
           const updated = { receivers, senders: senderDetails(receivers) };
           await save(updated);

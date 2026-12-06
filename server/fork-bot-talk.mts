@@ -24,6 +24,15 @@ export type BotMessage = { id: string; from: string; to: string; at: string; thr
 /** The longest range the app shows (30 days) and a day of slack for a clock a little off. */
 export const TALK_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
+/**
+ * The times worth keeping: those within TALK_WINDOW_MS of `now`, the only ones `botMessages` serves. An older message
+ * keeps its entry in `messages`, which is what the all-time counts read, so dropping its time loses nothing.
+ */
+export function recentTimes(times: Record<string, string> | undefined, now: number) {
+  if (!times) return times;
+  return Object.fromEntries(Object.entries(times).filter(([, at]) => !(Date.parse(at) < now - TALK_WINDOW_MS)));
+}
+
 /** Each Bot with the threads it speaks in rooms, which are plain threads of its project and so known only from the rooms. */
 export function withRoomThreads<B extends TalkBot>(bots: B[], rooms: RoomMembers[]): B[] {
   const owned = new Map<string, string[]>();

@@ -96,6 +96,7 @@ test("Bot map saves the times, serves them from talk(), and reads a state saved 
   const reads: (number | undefined)[] = [];
   const map = createBotMap({
     file,
+    now: () => now,
     bots: async () => [alpha, beta],
     threads: async () => [],
     readThread: async (threadId, afterSequence) => {
@@ -127,4 +128,27 @@ test("Bot map saves the times, serves them from talk(), and reads a state saved 
   assert.deepEqual(reads, [undefined, 6]);
   // A message older than 31 days is not served.
   assert.deepEqual((await map.talk(now + 40 * 24 * 60 * 60 * 1000)).messages, []);
+});
+
+test("a refresh drops the times older than the longest range and keeps every message for the all-time counts", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "kinbot-talk-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "bot-map.json");
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const times = { old: "2026-10-01T00:00:00Z", fresh: "2026-12-06T11:00:00Z" };
+  const receivers = { "main-a": { sequence: 6, messages: { old: "main-b", fresh: "main-b" }, times } };
+  await writeFile(file, JSON.stringify({ receivers, senders: {}, version: 2 }) + "\n");
+  const map = createBotMap({
+    file,
+    now: () => now,
+    bots: async () => [alpha, beta],
+    threads: async () => [],
+    // Nothing new arrived in either thread since the last pass.
+    readThread: async (_threadId, afterSequence) => ({ sequence: afterSequence ?? 0, full: false, messages: {} }),
+  });
+  await map.refresh();
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual(saved.receivers["main-a"].times, { fresh: "2026-12-06T11:00:00Z" });
+  assert.deepEqual(saved.receivers["main-a"].messages, { old: "main-b", fresh: "main-b" });
+  assert.deepEqual((await map.read()).edges, [{ from: "beta", to: "alpha", count: 2 }]);
 });

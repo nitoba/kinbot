@@ -16,6 +16,7 @@ import { availableSections } from "../lib/sections";
 import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/botMapActions"; // fork: section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
+import { BotsSection } from "./fork/SidebarBots"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { useNeedsItems } from "./fork/useNeedsYou"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
@@ -266,7 +267,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           <RoutinesRow large={wide} current={page === "routines"} />{/* fork */}
           <WorkRow large={wide} current={page === "work"} />
         </div>
-        {pinned.length > 0 && (
+        {wide && pinned.length > 0 && ( // fork: on a desktop the pinned bots are rows of BOTS
           <div className="pinned-bots flex flex-wrap gap-1 px-1 pt-1 pb-3">
             {pinned.map((b) => {
               const st = botStatus(b);
@@ -292,7 +293,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           </div>
         )}
 
-        {groups.map((g) => (
+        {!wide && <BotsSection pinned={pinned} groups={groups} selected={selected} onMenu={openMenu} onSectionMenu={(point, name) => openSectionMenu(point, name)} />}{/* fork: the BOTS list */}
+        {wide && groups.map((g) => (
           <div key={g.name || "_"} className="mb-2">
             {g.name && (
               <RosterButton

@@ -1,0 +1,111 @@
+/* fork: the sidebar's contents (Guide · Sidebar): the BOTS and ROOMS lists, nav counts, the footer, the rail's scroll
+ * and the hover card. Imported by fork.css after fork-conversation.css, on the same tokens (--motion-*, --ease-kin), so
+ * reduced motion (every duration 0 s) stops all of it. The rail's width animation is fork-motion.css's.
+ * Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, up to 320 ms on panels, opening slower than
+ * closing, ease-out. Rows move only by opacity and transform; a fold is the one place a height follows its content. */
+
+/* ---- A fold: a section's rows open and close as a grid row goes from 0fr to 1fr. Opens in --motion-in, closes in
+ * --motion-out; the hidden rows are `inert`, and `visibility` flips after the close so nothing is read or focused. ---- */
+.kin-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-in) var(--ease-kin);
+}
+.kin-fold[data-open="false"] {
+  grid-template-rows: 0fr;
+  transition-duration: var(--motion-out);
+}
+.kin-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity var(--motion-in) ease-out;
+}
+.kin-fold[data-open="false"] > .kin-fold-inner {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-out) ease-in,
+    visibility 0s linear var(--motion-out);
+}
+
+.kin-section-chevron {
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) ease-out;
+}
+
+/* ---- A bot's row ---- */
+.kin-bot-button {
+  position: relative;
+}
+/* The selected row's bar at the sidebar's edge grows in from the middle. */
+.kin-bot-button[data-selected]::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+}
+/* "…" appears on hover or focus, over the bubble's place, and stays out of the way otherwise. */
+.kin-row-options {
+  opacity: 0;
+  pointer-events: none;
+}
+.kin-bot-row:hover > .kin-row-options,
+.kin-bot-row:focus-within > .kin-row-options {
+  opacity: 1;
+  pointer-events: auto;
+}
+.kin-bot-row:hover .kin-bubble,
+.kin-bot-row:focus-within .kin-bubble {
+  opacity: 0;
+}
+.kin-bubble {
+  display: inline-block;
+  min-width: 20px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-bubble[data-tone="waiting"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.kin-bubble[data-tone="unread"] {
+  background: var(--bg-press);
+  color: var(--text-subtle);
+}
+/* "+ New bot": the dashed circle brightens and turns a quarter on hover. */
+.kin-new-bot-mark {
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-new-bot:hover .kin-new-bot-mark,
+.kin-new-bot:focus-visible .kin-new-bot-mark {
+  color: var(--fg);
+  border-color: var(--text-subtle);
+  transform: rotate(90deg);
+}
+
+@keyframes kin-bar-in {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bot-button[data-selected]::before {
+    animation: kin-bar-in var(--motion-in) var(--ease-kin);
+  }
+}

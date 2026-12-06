@@ -136,6 +136,7 @@ export {
   openNeeds, // fork
   openAllChats, // fork
   openRoutines, // fork
+  openHome, // fork
   openDialog,
   toast,
 } from "./store/uiSlice";

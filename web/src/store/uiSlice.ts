@@ -63,6 +63,11 @@ export function openRoutines() {
   set({ page: "routines", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork: the Home page (delivery 7).
+export function openHome() {
+  set({ page: "home", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 export function openDialog(dialog: Dialog) {
   set({ dialog });
 }

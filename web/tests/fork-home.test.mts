@@ -1,0 +1,460 @@
+// fork: the Home page's view model (delivery 7). Built from the bots, their chats, what waits on the user and the
+// routines, with the clock passed in: what the greeting says, which numbers are shown, and which are left out.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { allChatRows, type ChatShell } from "../src/lib/fork/allChats.ts";
+import { CHAT_TAG } from "../src/lib/fork/chats.ts";
+import {
+  clock,
+  defaultAsker,
+  greetingText,
+  homeModel,
+  mentionMatches,
+  nextRoutine,
+  nextText,
+  parseAsk,
+  summaryText,
+  todaysRoutines,
+  untilText,
+  type HomeInput,
+} from "../src/lib/fork/home.ts";
+import type { NeedsItem } from "../src/lib/fork/needsYou.ts";
+import type { Bot, ScheduledTask } from "../src/lib/types.ts";
+
+// Wednesday 2026-01-14, 15:22 in the machine's own zone: every time below is built from it, so the zone never matters.
+const NOW = new Date(2026, 0, 14, 15, 22, 0).getTime();
+const todayAt = (h: number) => new Date(2026, 0, 14, h, 5).getTime();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+const at = (hour: number, minute = 0, days = 0) => new Date(2026, 0, 14 + days, hour, minute).toISOString();
+/** A time as the page writes it in this machine's locale. */
+const clockOf = (hour: number, minute = 0) =>
+  new Date(2026, 0, 14, hour, minute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+const bot = (slug: string, name: string, extra: Partial<Bot> = {}) =>
+  ({
+    slug,
+    name,
+    projectId: `p-${slug}`,
+    mainThreadId: `${slug}-main`,
+    color: "green",
+    shape: "sphere",
+    hidden: false,
+    primary: false,
+    ...extra,
+  }) as Bot;
+const atlas = bot("atlas", "Atlas", { primary: true });
+const dev = bot("dev", "Dev");
+const financas = bot("financas", "Finanças");
+const saude = bot("saude", "Saúde", { projectId: null, mainThreadId: null });
+
+const thread = (id: string, projectId: string, title: string, minutes: number, extra: Partial<ChatShell> = {}) =>
+  ({
+    id,
+    projectId,
+    title,
+    archivedAt: null,
+    pinnedAt: null,
+    updatedAt: ago(minutes * MIN),
+    latestVisibleMessage: {
+      id: `${id}-m`,
+      role: "assistant",
+      text: `last words of ${title}`,
+      updatedAt: ago(minutes * MIN),
+    },
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    tags: [CHAT_TAG],
+    status: "idle",
+    ...extra,
+  }) as ChatShell;
+const main = (b: Bot, minutes = 3000) => thread(b.mainThreadId!, b.projectId!, b.name, minutes, { tags: [] });
+
+const need = (b: Bot, kind: NeedsItem["kind"], id = `need-${b.slug}-${kind}`): NeedsItem => ({
+  id,
+  bot: b,
+  kind,
+  thread: "Somewhere",
+  at: ago(5 * MIN),
+  requestId: null,
+  inApp: true,
+});
+
+const task = (id: string, title: string, b: Bot, extra: Partial<ScheduledTask> = {}): ScheduledTask => ({
+  id,
+  title,
+  prompt: "",
+  enabled: true,
+  schedule: { type: "fixed_time", timeOfDay: "07:30" },
+  projectId: b.projectId!,
+  threadId: null,
+  nextRunAt: null,
+  lastRunAt: null,
+  lastRunStatus: null,
+  ...extra,
+});
+
+function input(extra: Partial<HomeInput> & { threads?: ChatShell[]; bots?: Bot[] } = {}): HomeInput {
+  const bots = extra.bots ?? [atlas, dev, financas, saude];
+  const threads = extra.threads ?? bots.filter((b) => b.projectId).map((b) => main(b));
+  return {
+    now: NOW,
+    userName: "Nitoba",
+    bots,
+    chats: allChatRows(bots, Object.fromEntries(threads.map((t) => [t.id, t]))),
+    needs: [],
+    work: [],
+    tasks: [],
+    ...extra,
+  };
+}
+
+const busy = () => [
+  main(atlas),
+  main(dev),
+  main(financas),
+  thread("prod", "p-atlas", "Production server", 0.4, {
+    pendingRuntimeRequest: { id: "r1", kind: "command" },
+  } as Partial<ChatShell>),
+  thread("vps", "p-atlas", "Compare VPS providers", 0.5, { status: "running", activityRunStatus: "running" }),
+  thread("login", "p-dev", "Login refactor", 140, {
+    pendingRuntimeRequest: { id: "r2", kind: "user_input" },
+  } as Partial<ChatShell>),
+  thread("tax", "p-financas", "Tax return 2027", DAY / MIN),
+  thread("old", "p-dev", "Archived idea", 3000, { archivedAt: ago(DAY) }),
+];
+
+test("the greeting follows the time of day and the name the app has", () => {
+  assert.equal(greetingText(todayAt(7), "Nitoba"), "Good morning, Nitoba");
+  assert.equal(greetingText(todayAt(12), "Nitoba"), "Good afternoon, Nitoba");
+  assert.equal(greetingText(todayAt(17), "Nitoba"), "Good afternoon, Nitoba");
+  assert.equal(greetingText(todayAt(18), "Nitoba"), "Good evening, Nitoba");
+  assert.equal(greetingText(todayAt(2), "Nitoba"), "Good evening, Nitoba");
+  assert.equal(greetingText(todayAt(9), "  "), "Good morning", "a blank name is no name");
+  assert.equal(greetingText(todayAt(9), undefined), "Good morning");
+});
+
+test("the summary says only what is true", () => {
+  assert.equal(summaryText(2, 6), "2 bots are working and 6 things need you.");
+  assert.equal(summaryText(1, 1), "1 bot is working and 1 thing needs you.");
+  assert.equal(summaryText(0, 3), "No bot is working and 3 things need you.");
+  assert.equal(summaryText(2, 0), "2 bots are working and nothing needs you.");
+  assert.equal(summaryText(0, 0), "All quiet. Nothing needs you and no bot is working.");
+});
+
+test("a wait reads as minutes, hours and days", () => {
+  assert.equal(untilText(38 * MIN), "38 min");
+  assert.equal(untilText(20_000), "1 min");
+  assert.equal(untilText(2 * HOUR), "2 h");
+  assert.equal(untilText(2 * HOUR + 10 * MIN), "2 h 10 min");
+  assert.equal(untilText(3 * DAY), "3 d");
+});
+
+test("with bots at work and things waiting, every block is built from the app's data", () => {
+  const model = homeModel(
+    input({
+      threads: busy(),
+      needs: [need(atlas, "approval"), need(atlas, "question"), need(dev, "question")],
+      tasks: [task("inbox", "Afternoon inbox sweep", atlas, { nextRunAt: at(16, 0) })],
+    }),
+  );
+  assert.equal(model.mode, "active");
+  assert.equal(model.greeting.text, "Good afternoon, Nitoba");
+  assert.equal(model.greeting.summary, "1 bot is working and 3 things need you.");
+  const stat = (id: string) => model.stats.find((s) => s.id === id)!;
+  assert.deepEqual(
+    model.stats.map((s) => [s.id, s.value, s.label]),
+    [
+      ["needs", "3", "need you"],
+      ["working", "1", "bot working"],
+      ["routine", "38 min", "to Afternoon inbox sweep"],
+      ["chats", "7", "open chats"],
+    ],
+  );
+  assert.ok(stat("needs").highlight, "the Needs you card is amber while something waits");
+  assert.deepEqual(
+    stat("needs").faces.map((b) => b.slug),
+    ["atlas", "dev"],
+  );
+  assert.deepEqual(
+    stat("working").faces.map((b) => b.slug),
+    ["atlas"],
+  );
+  assert.deepEqual(
+    [stat("needs").target, stat("working").target, stat("routine").target, stat("chats").target],
+    ["needs", "work", null, "chats"],
+  );
+  assert.equal(model.calm, null);
+  assert.deepEqual(model.needsCount, 3);
+});
+
+test("the open chats count leaves archived chats out", () => {
+  const model = homeModel(input({ threads: busy() }));
+  assert.equal(model.stats.find((s) => s.id === "chats")!.value, "7");
+});
+
+test("a bot's card says what it waits for, else what it does, else how many chats it has", () => {
+  const model = homeModel(
+    input({ threads: busy(), needs: [need(atlas, "question"), need(atlas, "approval"), need(dev, "question")] }),
+  );
+  const card = (slug: string) => model.bots.find((c) => c.bot.slug === slug)!;
+  assert.deepEqual(
+    [card("atlas").mood, card("atlas").line],
+    ["waiting", "Wants your approval"],
+    "an approval is the most urgent",
+  );
+  assert.deepEqual([card("dev").mood, card("dev").line, card("dev").tone], ["waiting", "Waits on your answer", "warn"]);
+  assert.deepEqual([card("financas").mood, card("financas").line], ["idle", "Ready · 2 chats"]);
+  assert.deepEqual(
+    [card("saude").line, card("saude").ready],
+    ["Getting ready…", false],
+    "no project yet: no chat can start with it",
+  );
+
+  const calmer = homeModel(input({ threads: busy() }));
+  assert.deepEqual(
+    [calmer.bots[0]!.mood, calmer.bots[0]!.line],
+    ["working", "Working · Compare VPS providers"],
+    "with nothing waiting, a bot that runs says what it runs",
+  );
+});
+
+test("the bots are listed with the main bot first, then by name", () => {
+  const model = homeModel(input({ bots: [financas, dev, atlas] }));
+  assert.deepEqual(
+    model.bots.map((c) => c.bot.slug),
+    ["atlas", "dev", "financas"],
+  );
+});
+
+test("Continue where you left off lists the newest chats of every bot, with what each one asks", () => {
+  const model = homeModel(input({ threads: busy(), needs: [need(atlas, "approval")] }));
+  assert.deepEqual(
+    model.recent.map((r) => [r.title, r.bot.slug, r.line, r.tone, r.time]),
+    [
+      ["Production server", "atlas", "Wants your approval", "warn", "now"],
+      ["Compare VPS providers", "atlas", "last words of Compare VPS providers", "muted", "now"],
+      ["Login refactor", "dev", "last words of Login refactor", "warn", clockOf(13, 2)],
+      ["Tax return 2027", "financas", "last words of Tax return 2027", "muted", "Yesterday"],
+    ],
+  );
+  assert.deepEqual(
+    model.recent.map((r) => r.mood),
+    ["waiting", "working", "waiting", "idle"],
+  );
+});
+
+test("a chat with no message yet is not 'where you left off'", () => {
+  const empty = thread("blank", "p-atlas", "New chat", 1, { latestVisibleMessage: null });
+  const model = homeModel(input({ threads: [...busy(), empty] }));
+  assert.ok(!model.recent.some((r) => r.title === "New chat"));
+});
+
+test("today's routines are one row each: the run still to come, else the one that ran", () => {
+  const tasks = [
+    task("brief", "Daily brief", atlas, { lastRunAt: at(7, 30), lastRunStatus: "completed", nextRunAt: at(7, 30, 1) }),
+    task("backups", "Check backups", dev, {
+      lastRunAt: at(3, 15),
+      lastRunStatus: "completed",
+      nextRunAt: at(3, 15, 1),
+    }),
+    task("sweep", "Afternoon inbox sweep", atlas, { lastRunAt: at(16, 0, -1), nextRunAt: at(16, 0) }),
+    task("price", "Monitor price watch", atlas, { nextRunAt: at(18, 0) }),
+    task("broken", "Weekly health", financas, { lastRunAt: at(9, 0), lastRunStatus: "failed", nextRunAt: at(9, 0, 7) }),
+    task("off", "Disabled thing", atlas, { enabled: false, nextRunAt: at(17, 0) }),
+    task("held", "Held back", atlas, { blockedByPolicy: "Turned off by an administrator", nextRunAt: at(17, 30) }),
+    task("tomorrow", "Tomorrow only", dev, { nextRunAt: at(7, 0, 1) }),
+  ];
+  const { title, rows } = todaysRoutines(tasks, [atlas, dev, financas], NOW);
+  assert.equal(title, "Today's routines");
+  assert.deepEqual(
+    rows.map((r) => [r.title, r.bot.slug, r.status, r.time]),
+    [
+      ["Check backups", "dev", "done", clockOf(3, 15)],
+      ["Daily brief", "atlas", "done", clockOf(7, 30)],
+      ["Weekly health", "financas", "failed", clockOf(9)],
+      ["Afternoon inbox sweep", "atlas", "next", "in 38 min"],
+      ["Monitor price watch", "atlas", "later", clockOf(18)],
+    ],
+  );
+});
+
+test("the next routine is far away: it shows its clock time, and 'all ran' names a quiet day", () => {
+  const { rows } = todaysRoutines([task("late", "Evening review", atlas, { nextRunAt: at(20, 0) })], [atlas], NOW);
+  assert.deepEqual([rows[0]!.status, rows[0]!.time], ["next", clockOf(20)]);
+  const ran = todaysRoutines(
+    [task("done", "Daily brief", atlas, { lastRunAt: at(7, 30), nextRunAt: at(7, 30, 1) })],
+    [atlas],
+    NOW,
+  );
+  assert.equal(ran.title, "Today's routines · all ran");
+  assert.deepEqual(todaysRoutines([], [atlas], NOW).rows, []);
+});
+
+test("the next routine is the soonest one of a bot the app shows, never a webhook or a held one", () => {
+  const tasks = [
+    task("far", "Later", atlas, { nextRunAt: at(7, 30, 1) }),
+    task("soon", "Soon", dev, { nextRunAt: at(15, 40) }),
+    task("hook", "Hook", atlas, { schedule: { type: "webhook" }, nextRunAt: null }),
+    task("past", "Overdue", atlas, { nextRunAt: at(10, 0) }),
+    task("orphan", "Someone else's", { ...atlas, projectId: "p-elsewhere" } as Bot),
+  ];
+  assert.equal(nextRoutine(tasks, [atlas, dev], NOW)!.task.id, "soon");
+  assert.equal(nextRoutine([], [atlas], NOW), null);
+});
+
+test("no routine to come: the card is left out, not invented", () => {
+  const model = homeModel(input({ threads: busy(), needs: [need(atlas, "approval")] }));
+  assert.ok(!model.stats.some((s) => s.id === "routine"));
+  assert.deepEqual(
+    model.stats.map((s) => s.id),
+    ["needs", "working", "chats"],
+  );
+});
+
+test("today ends at the next local midnight, also on a day the clocks move", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    // 2026-03-08 has 23 hours in New York: 00:30 on the 9th is tomorrow, not today.
+    const now = new Date(2026, 2, 8, 10, 0).getTime();
+    const late = new Date(2026, 2, 8, 23, 30).getTime();
+    const after = new Date(2026, 2, 9, 0, 30).getTime();
+    const tasks = [
+      task("late", "Late check", atlas, { nextRunAt: new Date(late).toISOString() }),
+      task("after", "After midnight", atlas, { nextRunAt: new Date(after).toISOString() }),
+    ];
+    assert.deepEqual(
+      todaysRoutines(tasks, [atlas], now).rows.map((row) => row.id),
+      ["late"],
+    );
+    assert.equal(nextText(after, now), `tomorrow ${clock(after)}`);
+    assert.equal(nextText(late, now), clock(late));
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("all calm: nothing waits and nothing runs, and the strip names the next routine", () => {
+  const model = homeModel(input({ tasks: [task("brief", "Daily brief", atlas, { nextRunAt: at(7, 30, 1) })] }));
+  assert.equal(model.mode, "calm");
+  assert.equal(model.greeting.summary, "All quiet. Nothing needs you and no bot is working.");
+  assert.deepEqual(model.calm, {
+    title: "You're all caught up",
+    detail: `Next routine tomorrow ${clockOf(7, 30)} (Daily brief)`,
+  });
+  assert.deepEqual(homeModel(input()).calm, { title: "You're all caught up", detail: "Nothing is scheduled." });
+});
+
+test("a routine running on its own thread counts as its bot working, as Work shows it", () => {
+  const model = homeModel(
+    input({
+      work: [
+        { bot: dev, title: "Check backups", group: "working" },
+        { bot: atlas, title: "Daily brief", group: "done" },
+      ],
+    }),
+  );
+  assert.equal(model.mode, "active");
+  assert.equal(model.calm, null);
+  assert.equal(model.workingCount, 1);
+  assert.equal(model.greeting.summary, "1 bot is working and nothing needs you.");
+  assert.deepEqual(
+    model.stats.find((s) => s.id === "working")!.faces.map((b) => b.slug),
+    ["dev"],
+  );
+  const card = model.bots.find((b) => b.bot.slug === "dev")!;
+  assert.deepEqual([card.mood, card.line], ["working", "Working · Check backups"]);
+});
+
+test("a bot at work is not calm, and nothing waiting with a bot working keeps the stats", () => {
+  const model = homeModel(input({ threads: busy() }));
+  assert.equal(model.mode, "active");
+  assert.equal(model.calm, null);
+  assert.equal(model.stats.find((s) => s.id === "needs")!.highlight, false, "amber only while something waits");
+});
+
+test("first time: no bot yet", () => {
+  const model = homeModel(input({ bots: [], threads: [] }));
+  assert.equal(model.mode, "first-time");
+  assert.deepEqual([model.bots, model.recent, model.crew], [[], [], []]);
+  assert.equal(model.greeting.text, "Good afternoon, Nitoba");
+});
+
+test("a hidden bot's request still needs you: Home counts what the badge and the Needs you page count", () => {
+  const ghost = bot("ghost", "Ghost", { hidden: true });
+  const model = homeModel(input({ needs: [need(ghost, "approval")] }));
+  assert.equal(model.needsCount, 1);
+  assert.equal(model.mode, "active");
+  assert.equal(model.greeting.summary, "No bot is working and 1 thing needs you.");
+  assert.equal(model.stats.find((s) => s.id === "needs")!.value, "1");
+  assert.equal(
+    model.bots.find((card) => card.bot.slug === "ghost"),
+    undefined,
+    "the hidden bot still has no card",
+  );
+});
+
+test("the crew beside the greeting puts the bots that wait first", () => {
+  const model = homeModel(input({ threads: busy(), needs: [need(dev, "question")] }));
+  assert.deepEqual(
+    model.crew.map((c) => [c.bot.slug, c.mood]),
+    [
+      ["dev", "waiting"],
+      ["atlas", "working"],
+      ["financas", "idle"],
+      ["saude", "idle"],
+    ],
+  );
+});
+
+test("the composer starts with the main bot, else the first bot that can chat", () => {
+  assert.equal(defaultAsker([dev, financas, atlas])!.slug, "atlas");
+  assert.equal(defaultAsker([saude, financas, dev])!.slug, "dev", "a bot with no project can't be asked");
+  assert.equal(defaultAsker([saude]), null);
+  assert.equal(defaultAsker([]), null);
+});
+
+test("an @Bot at the start picks that bot and is taken out of the message", () => {
+  const bots = [atlas, dev, financas, saude];
+  assert.deepEqual(parseAsk("@Dev fix the login", bots), { bot: dev, message: "fix the login" });
+  assert.deepEqual(parseAsk("  @dev   fix it ", bots), { bot: dev, message: "fix it" });
+  assert.deepEqual(parseAsk("@financas how much was the tax?", bots), {
+    bot: financas,
+    message: "how much was the tax?",
+  });
+  assert.deepEqual(parseAsk("@Finanças how much?", bots), { bot: financas, message: "how much?" });
+  assert.deepEqual(parseAsk("@Dev", bots), { bot: dev, message: "" });
+  assert.deepEqual(parseAsk("hello @Dev", bots), { bot: null, message: "hello @Dev" }, "only at the start");
+  assert.deepEqual(parseAsk("@Devious plan", bots), { bot: null, message: "@Devious plan" }, "a name is a whole word");
+  assert.deepEqual(
+    parseAsk("@Saúde hi", bots),
+    { bot: null, message: "@Saúde hi" },
+    "a bot with no project can't be asked",
+  );
+  assert.deepEqual(parseAsk("no mention", bots), { bot: null, message: "no mention" });
+});
+
+test("the longest name wins when one bot's name starts another's", () => {
+  const devOps = bot("devops", "Dev Ops");
+  assert.equal(parseAsk("@Dev Ops deploy", [dev, devOps]).bot, devOps);
+  assert.equal(parseAsk("@Dev Ops deploy", [dev, devOps]).message, "deploy");
+  assert.equal(parseAsk("@Dev deploy", [dev, devOps]).bot, dev);
+});
+
+test("while the name after a leading @ is being typed, the bots it could be are offered", () => {
+  const bots = [atlas, dev, financas, saude];
+  assert.deepEqual(
+    mentionMatches("@", bots)!.map((b) => b.slug),
+    ["atlas", "dev", "financas"],
+  );
+  assert.deepEqual(
+    mentionMatches("@fi", bots)!.map((b) => b.slug),
+    ["financas"],
+  );
+  assert.deepEqual(mentionMatches("@zzz", bots), []);
+  assert.equal(mentionMatches("@Dev hello", bots), null, "past the name: no menu");
+  assert.equal(mentionMatches("plain", bots), null);
+});

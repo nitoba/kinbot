@@ -1,6 +1,7 @@
 import { api } from "../lib/api";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
+import { clearHomeBox } from "../lib/fork/homeBox"; // fork
 import { allT3Clients, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
 import type { Bot, Machine, Provider } from "../lib/types";
@@ -11,7 +12,7 @@ import { notifyMcpChange } from "../lib/mcp";
 import { refreshBots, refreshRoutineAlerts, subscribeTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell } from "./threadsSlice";
-import { openAllChats, openBotMap, openNeeds, openRoutines, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openRoutines
+import { openAllChats, openBotMap, openHome, openNeeds, openRoutines, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines
 
 let booted = false;
 let runtimeStarted = false;
@@ -116,6 +117,7 @@ function openRoute(bots: Bot[], historical: Bot[]) {
   else if (route.get("page") === "needs") openNeeds(); // fork
   else if (route.get("page") === "chats") openAllChats(); // fork
   else if (route.get("page") === "routines") openRoutines(); // fork
+  else if (route.get("page") === "home") openHome(); // fork
   if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;
@@ -259,6 +261,7 @@ function stopSaving() {
   stopCacheWrites();
   clearOutbox();
   resetAssetCopies();
+  clearHomeBox(); // fork: the Home box's words and files
 }
 
 export async function loadVault() {

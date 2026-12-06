@@ -116,7 +116,7 @@ export type State = {
   toast: string | null;
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
-  page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "routines" | null; // fork: needs, chats, routines
+  page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | "routines" | null; // fork: needs, chats, home, routines
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;

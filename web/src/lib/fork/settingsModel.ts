@@ -156,7 +156,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "permissions.isolation",
         "Isolate bots from Kinbot's secrets",
-        "Linux only. Runs Claude Code for your bots in a sandbox that hides Kinbot's vault key and tokens and keeps the files a bot could use to undo it read-only. The network stays on.",
+        "Linux only. Runs Claude Code for your bots in a sandbox that hides Kinbot's vault key and tokens and keeps the files a bot could use to undo it read-only. While it's on, a bot's shell commands can't reach servers on this computer (localhost) and can only write inside the bots folder. The internet stays on. Turning it off puts each bot's Claude settings back as they were.",
       ),
     ],
   },

@@ -642,6 +642,11 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   await open("permissions");
   await settle();
   assert.match(row("permissions.isolation").parentElement!.textContent!, /Off\./);
+  // What turning it on changes for bots is said before the person turns it on.
+  assert.match(
+    row("permissions.isolation").parentElement!.textContent!,
+    /can't reach servers on this computer \(localhost\) and can only write inside the bots folder/,
+  );
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
   assert.equal(status("permissions.isolation"), "✓ Saved");

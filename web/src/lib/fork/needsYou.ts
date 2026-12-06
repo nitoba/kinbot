@@ -120,7 +120,7 @@ export function keepSelection(order: readonly NeedsItem[], previous: readonly Ne
 
 // ---- Keys ----
 
-export type NeedsKey = "next" | "previous" | "open" | "back";
+export type NeedsKey = "next" | "previous" | "open" | "back" | "approve" | "decline" | "reply";
 
 export type KeyLike = {
   key: string;
@@ -128,6 +128,8 @@ export type KeyLike = {
   ctrlKey?: boolean;
   altKey?: boolean;
   defaultPrevented?: boolean;
+  /** An IME is composing: a key then belongs to it. */
+  isComposing?: boolean;
   /** A DOM event's target, or a stand-in with the same few fields. */
   target?: object | null;
 };
@@ -137,12 +139,17 @@ const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 const ACTIVATES = new Set(["BUTTON", "A", "SUMMARY"]);
 
 /**
- * J and K move, Enter opens, Escape goes back. Keys do nothing while someone is typing, with a modifier held,
- * after something else handled them, while a dialog, popover or menu is open (`overlayOpen`), or (Enter) on a
- * button or link, which Enter already activates.
+ * J and K move, R goes to the reply box, Enter opens and Escape goes back; while an approval waits on this page
+ * (`approving`) Enter approves it and Escape declines it. Keys do nothing while someone is typing or composing, with a
+ * modifier held, after something else handled them, while a dialog, popover or menu is open (`overlayOpen`), or (Enter)
+ * on a button or link, which Enter already activates.
  */
-export function needsKey(event: KeyLike, { overlayOpen = false }: { overlayOpen?: boolean } = {}): NeedsKey | null {
-  if (overlayOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
+export function needsKey(
+  event: KeyLike,
+  { overlayOpen = false, approving = false }: { overlayOpen?: boolean; approving?: boolean } = {},
+): NeedsKey | null {
+  if (overlayOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing)
+    return null;
   const target = event.target as KeyTarget | null | undefined;
   const tag = target?.tagName?.toUpperCase();
   if ((tag && TYPING.has(tag)) || target?.isContentEditable) return null;
@@ -154,16 +161,28 @@ export function needsKey(event: KeyLike, { overlayOpen = false }: { overlayOpen?
     case "k":
     case "K":
       return "previous";
+    case "r":
+    case "R":
+      return "reply";
     case "Enter":
-      // A list row is a button, but Enter on it opens, like on the page's blank space.
-      return (tag && ACTIVATES.has(tag) && role !== "option") || role === "button" || role === "menuitem"
-        ? null
-        : "open";
+      // A list row is a button, but Enter on it opens (or approves), like on the page's blank space.
+      if ((tag && ACTIVATES.has(tag) && role !== "option") || role === "button" || role === "menuitem") return null;
+      return approving ? "approve" : "open";
     case "Escape":
-      return "back";
+      return approving ? "decline" : "back";
     default:
       return null;
   }
+}
+
+/** The keys the footer claims for the selected item: only ones that do something now. */
+export function keyHints(approving: boolean): { key: string; label: string }[] {
+  return [
+    { key: "J", label: "next" },
+    { key: "K", label: "previous" },
+    approving ? { key: "↵", label: "approve" } : { key: "↵", label: "open" },
+    approving ? { key: "Esc", label: "decline" } : { key: "Esc", label: "back" },
+  ];
 }
 
 /** The id J or K lands on, never past either end. */

@@ -1,0 +1,53 @@
+/* fork: the list screens of the visual audit, round 6a: Needs you, All chats, Home, Routines, Work. Imported by fork.css
+ * after fork-sidebar.css, on the same tokens (--motion-*, --ease-kin), so reduced motion (every duration 0 s) stops all
+ * of it. Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, ease-out, `transform` and `opacity`
+ * where it can be (the segmented pill's width is the one exception: it is an absolutely placed, empty element). */
+
+/* ---- Segmented control: one pill under the chosen tab slides to the next one. ---- */
+.kin-seg-pill {
+  transition:
+    transform var(--motion-in) var(--ease-kin),
+    width var(--motion-in) var(--ease-kin);
+}
+
+/* ---- A kind badge on a bot's face: shield (approval), ? (question), ⚠ (failed). ---- */
+.kin-kind-badge {
+  box-shadow: 0 0 0 2px var(--kin-badge-ring, var(--bg-sidebar));
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.kin-kind-badge[data-kind="question"] {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+.kin-kind-badge[data-kind="failed"] {
+  background: var(--danger);
+  color: #fff;
+}
+.kin-needs-row[aria-selected="true"] .kin-kind-badge,
+.kin-needs-row:hover .kin-kind-badge {
+  --kin-badge-ring: color-mix(in srgb, var(--bg-sidebar) 92%, var(--fg));
+}
+
+/* ---- The Needs you amber hand tile and the reply box. ---- */
+.kin-reply-box {
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.kin-reply-box:focus-within {
+  border-color: var(--border-strong, var(--border));
+  background: var(--fill-2);
+}
+.kin-approval-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}

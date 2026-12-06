@@ -471,13 +471,9 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   await mount(h(NeedsYouPage, { narrow: false, onBack: () => {} }));
   const listed = host.querySelectorAll('[aria-label="Waiting on you"] [role="option"]');
   assert.equal(listed.length, 4, "the page lists the same four");
-  const kinds = [...listed].map((option) => option.querySelector(".kin-face-badge")?.getAttribute("data-kind"));
-  assert.ok(
-    kinds.every((kind) => kind === "waiting" || kind === "failed"),
-    `Needs you faces say why: ${kinds}`,
-  );
-  assert.ok(kinds.includes("failed"), "the failed run wears the cross");
-  assert.ok(kinds.includes("waiting"), "an approval wears the hand");
+  const kinds = [...listed].map((option) => option.querySelector(".kin-kind-badge")?.getAttribute("data-kind"));
+  // fork: round 6a draws the kind on the face (shield, ?, ⚠) instead of the status hand and cross.
+  assert.deepEqual(kinds.toSorted(), ["approval", "failed", "failed", "question"], `Needs you faces say why: ${kinds}`);
 });
 
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {

@@ -13,6 +13,7 @@ import {
   filterNeeds,
   groupNeeds,
   keepSelection,
+  keyHints,
   needsCounts,
   needsItems,
   needsKey,
@@ -24,6 +25,7 @@ import {
   workFacts,
   type KeyLike,
 } from "../src/lib/fork/needsYou.ts";
+import { lastBotMessage, replyDeclines } from "../src/lib/fork/needsDetail.ts";
 import { CHAT_TAG } from "../src/lib/fork/chats.ts";
 import { hasOpenOverlay } from "../src/lib/fork/overlayExit.ts";
 import type { Bot, TurnItem } from "../src/lib/types.ts";
@@ -604,4 +606,54 @@ test("the page has its own route: it is saved in history, in the address and res
   assert.equal(navigationUrl(route, "/"), "/?page=needs");
   assert.deepEqual(readNavigation({ view: "needs" }), route);
   assert.equal(restoreNavigation(route, {}).page, "needs");
+});
+
+test("while an approval waits here, Enter approves and Escape declines; R means reply; typing and composing keep the keys", () => {
+  assert.equal(needsKey(key("Enter"), { approving: true }), "approve");
+  assert.equal(needsKey(key("Escape"), { approving: true }), "decline");
+  assert.equal(needsKey(key("Enter")), "open", "no approval, no change");
+  assert.equal(needsKey(key("Escape")), "back");
+  assert.equal(needsKey(key("r")), "reply");
+  assert.equal(needsKey(key("R")), "reply");
+  for (const name of ["Enter", "Escape", "r"]) {
+    assert.equal(needsKey(key(name, { target: target("TEXTAREA") }), { approving: true }), null, `typing ${name}`);
+    assert.equal(needsKey(key(name, { isComposing: true }), { approving: true }), null, `composing ${name}`);
+    assert.equal(needsKey(key(name), { approving: true, overlayOpen: true }), null, `a menu is open ${name}`);
+  }
+  // Enter on a focused button still presses that button (Decline, Always for…), whatever the page claims.
+  assert.equal(needsKey(key("Enter", { target: target("BUTTON") }), { approving: true }), null);
+  const row = target("BUTTON", { getAttribute: (name: string) => (name === "role" ? "option" : null) });
+  assert.equal(needsKey(key("Enter", { target: row }), { approving: true }), "approve", "on the list row it approves");
+});
+
+test("the footer claims ↵ approve and Esc decline only while an approval can take them", () => {
+  assert.deepEqual(
+    keyHints(true).map((hint) => `${hint.key} ${hint.label}`),
+    ["J next", "K previous", "↵ approve", "Esc decline"],
+  );
+  assert.deepEqual(
+    keyHints(false).map((hint) => `${hint.key} ${hint.label}`),
+    ["J next", "K previous", "↵ open", "Esc back"],
+  );
+});
+
+const msg = (id: string, ordinal: number, type: string, text: string) => ({ id, ordinal, type, text });
+test("the bot's last message, and whether earlier ones are hidden", () => {
+  const items = {
+    a: msg("a", 1, "user_message", "Why is it slow?"),
+    b: msg("b", 2, "assistant_message", "Looking."),
+    c: msg("c", 3, "assistant_message", "Found it."),
+    d: { id: "d", ordinal: 4, type: "approval_request" },
+  };
+  assert.deepEqual(lastBotMessage(items), { id: "c", text: "Found it.", earlierHidden: true });
+  assert.deepEqual(lastBotMessage({ b: items.b }), { id: "b", text: "Looking.", earlierHidden: false });
+  assert.equal(lastBotMessage({ b: items.b }, { moreHistory: true })?.earlierHidden, true, "T3 has older history");
+  assert.equal(lastBotMessage({ a: items.a }), null, "the bot has said nothing yet");
+  assert.equal(lastBotMessage(undefined), null, "the thread hasn't loaded");
+});
+
+test("a reply declines an approval first; for a failed run it is only a message", () => {
+  assert.equal(replyDeclines("approval", "r1"), true);
+  assert.equal(replyDeclines("approval", null), false);
+  assert.equal(replyDeclines("failed", null), false);
 });

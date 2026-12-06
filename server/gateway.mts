@@ -1614,6 +1614,7 @@ const authRoutes = createAuthRoutes({
   readBody,
   send,
   isHttps,
+  isolated: () => isolationEnabled(dataRoot), // fork: a loopback request can't name its client while bots are isolated
 });
 // fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.

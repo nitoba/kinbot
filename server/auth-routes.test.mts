@@ -7,8 +7,9 @@ import { createAuthRoutes } from "./routes/auth.mts";
 const PASSWORD = "correct horse";
 const sign = (value: string) => createHmac("sha256", "test-secret").update(value).digest("hex");
 
-function setup() {
+function setup({ isolated = false } = {}) {
   const routes = createAuthRoutes({
+    isolated: () => isolated,
     cookieName: "bot_session",
     makeSession: () => "session",
     sign,
@@ -84,4 +85,37 @@ test("one client cannot lock a known device out of a key they share", async () =
   const other = (await login("127.0.0.2", PASSWORD)).cookies.map((c) => c.split(";")[0]).find((c) => c.startsWith("bot_device="))!;
   assert.deepEqual(await statuses(12, () => login("127.0.0.1", "wrong", { cookie: device })), LOCKED);
   assert.equal((await login("127.0.0.1", PASSWORD, { cookie: other })).status, 200);
+});
+
+test("while bots are isolated, a process on this computer can't dodge the lockout with X-Forwarded-For", async () => {
+  const { login } = setup({ isolated: true });
+  // A bot's process connects to the loopback and names a new client each time, from any 127.x address.
+  assert.deepEqual(
+    await statuses(12, (i) => login(`127.0.0.${(i % 3) + 1}`, "wrong", { "x-forwarded-for": `10.0.0.${i}` })),
+    LOCKED,
+  );
+  assert.equal((await login("::1", PASSWORD, { "x-forwarded-for": "198.51.100.20" })).status, 429);
+  // A device that signed in before still gets in.
+  const { login: before } = setup({ isolated: true });
+  const device = (await before("127.0.0.1", PASSWORD)).cookies.map((c) => c.split(";")[0]).find((c) => c.startsWith("bot_device="))!;
+  await statuses(6, () => before("127.0.0.1", "wrong"));
+  assert.equal((await before("127.0.0.1", PASSWORD, { cookie: device })).status, 200);
+});
+
+test("all clients without a device cookie share a cap per window; a known device isn't held by it", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { login } = setup();
+  // Thirty clients, each under its own limit, use up the shared count.
+  const capped = await statuses(31, (i) => login(`192.0.2.${i}`, "wrong"));
+  assert.deepEqual(capped, [...Array(30).fill(401), 429]);
+  assert.equal((await login("198.51.100.7", PASSWORD)).status, 429, "a new client waits too");
+  // A device that signed in earlier isn't counted or held.
+  t.mock.timers.setTime(1_000_000 + 16 * 60 * 1000);
+  const device = (await login("198.51.100.8", PASSWORD)).cookies.map((c) => c.split(";")[0]).find((c) => c.startsWith("bot_device="))!;
+  await statuses(30, (i) => login(`203.0.113.${i}`, "wrong"));
+  assert.equal((await login("203.0.113.200", PASSWORD)).status, 429);
+  assert.equal((await login("203.0.113.200", PASSWORD, { cookie: device })).status, 200);
+  // It isn't permanent: the window ends and a new client signs in.
+  t.mock.timers.setTime(1_000_000 + 32 * 60 * 1000);
+  assert.equal((await login("198.51.100.9", PASSWORD)).status, 200);
 });

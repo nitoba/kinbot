@@ -80,7 +80,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'mcp'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats or mcp.'); // fork: room-discussions
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'mcp'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time or mcp.'); // fork: room-discussions, home
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -1059,4 +1059,58 @@ export function seedAllChats({ threads, items }: { threads: FixtureThread[]; ite
   const side: FixtureThread = { ...byId('thread-alpha'), id: 'thread-ac-side', title: 'Side question', tags: [], lineage: { parentThreadId: 'thread-ac-prod', relationshipToParent: 'side', rootThreadId: 'thread-ac-prod', sideChat: true } };
   threads.push(side);
   say(side, [['user', 'What is a pool?', 50]]);
+}
+
+// fork: the Home page (delivery 7). Needs you's four waiting things (an approval, a question, a chat's approval, a failed
+// run) and a chat that is working, with the last words each chat shows on Home, three more chats, and routines that
+// ran today, are next and come later. To reach the all-calm frame: answer the three requests on Needs you, archive the
+// failed chat on All chats and stop the working one. The first-time frame is the `home-first-time` scenario (no bots).
+export function seedHome({ threads, items, runs, model }: {
+  threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+}) {
+  const interactions = seedNeedsYou({ threads, items, runs, model });
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const byId = (id: string) => threads.find((thread) => thread.id === id)!;
+  const say = (thread: FixtureThread, text: string, minutes: number) => {
+    const at = ago(minutes);
+    thread.latestVisibleMessage = { id: `${thread.id}-last`, role: 'assistant', text, updatedAt: at };
+    thread.updatedAt = at;
+  };
+  const chat = (id: string, bot: string, title: string, text: string, minutes: number, extra: Partial<FixtureThread> = {}) => {
+    const thread: FixtureThread = { ...byId(`thread-${bot}`), id, title, tags: ['kinbot:chat'], pendingRuntimeRequest: null, pinnedAt: null, status: 'idle', activeRunId: null, activityRunStatus: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id }, ...extra };
+    threads.push(thread);
+    items.set(id, []);
+    runs.set(id, []);
+    say(thread, text, minutes);
+    return thread;
+  };
+  // The failed run is a chat, so it can be put away on All chats; Gamma's own conversation is quiet again.
+  const gamma = byId('thread-gamma');
+  Object.assign(gamma, { title: 'Gamma', status: 'idle', latestRunId: null, activeRunId: null, latestRunStartedAt: undefined, latestRunCompletedAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3) });
+  runs.set(gamma.id, []);
+  const failedAt = ago(3 * 60);
+  chat('thread-home-health', 'gamma', 'Weekly health summary', "Couldn't run: usage limit.", 3 * 60, { status: 'failed', latestRunId: 'run-home-health', latestRunStartedAt: failedAt, latestRunCompletedAt: failedAt });
+  runs.set('thread-home-health', [{ id: 'run-home-health', ordinal: 1, status: 'failed', requestedAt: failedAt, startedAt: failedAt, completedAt: failedAt, modelSelection: model }]);
+  say(byId('thread-alpha'), 'I can revert the pool change on prod. Want me to run it?', 2);
+  say(byId('thread-beta'), 'Which session library?', 60);
+  say(byId('thread-chat-backups'), 'I found 14 old snapshots that free 140 GB.', 18);
+  say(byId('thread-chat-papers'), 'Reading paper 7 of 12…', 8);
+  chat('thread-home-vps', 'alpha', 'Compare VPS providers', 'Hetzner CX32 is 40% cheaper.', 100);
+  chat('thread-home-tax', 'gamma', 'Tax return 2027', '8 of 11 documents found.', 60 * 26);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const ranToday = (minute: number) => new Date(startOfToday.getTime() + minute * 60_000).toISOString();
+  const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const tomorrow = new Date(startOfToday.getTime() + 24 * 3_600_000 + 7.5 * 3_600_000).toISOString();
+  const task = (id: string, title: string, bot: string, extra: Record<string, unknown>) => ({ id, title, prompt: `${title}.`, enabled: true,
+    schedule: { type: 'fixed_time', timeOfDay: '07:30' }, projectId: `project-${bot}`, threadId: null, nextRunAt: tomorrow, lastRunAt: null, lastRunStatus: null, runCount: 4, ...extra });
+  const tasks = [
+    task('home-brief', 'Daily brief', 'alpha', { lastRunAt: ranToday(1), lastRunStatus: 'completed' }),
+    task('home-backups', 'Check backups', 'beta', { lastRunAt: ranToday(2), lastRunStatus: 'completed' }),
+    task('home-health', 'Weekly health', 'gamma', { lastRunAt: ranToday(3), lastRunStatus: 'failed' }),
+    task('home-sweep', 'Afternoon inbox sweep', 'alpha', { nextRunAt: later(38), lastRunAt: ranToday(4), lastRunStatus: 'completed' }),
+    task('home-price', 'Monitor price watch', 'alpha', { nextRunAt: later(180) }),
+  ];
+  return { ...interactions, tasks, inspect: () => ({ ...(interactions.inspect() as object), scenario: 'home' }) } satisfies FixtureInteractions & { tasks: unknown[] };
 }

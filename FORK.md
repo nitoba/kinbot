@@ -91,6 +91,11 @@ Both read the same search source, `web/src/lib/fork/chatSearch.ts`. It is T3's o
 
 A source that fails or times out is reported (`failures: { source, bot?, message }[]`) and never hides the others: the page shows "Couldn't load Dev's files · Retry", ⌘K a one-line alert. Message hits are folded per chat (`ChatHit { threadId, matches, snippets, count }`) and kept only when the chat is one the page lists (main or tagged chat, never a routine, side chat, drawing or subagent). The result is a list of chats, each with its title match, its match count and up to two highlighted excerpts (`excerpt()` + `highlight()`, accent and case blind, a phrase first and then each word). Limit: T3 caps message hits at 50, so a count at the cap is shown as "50+".
 
+## Home (web)
+
+`page === "home"` is the first item of the sidebar and what the desktop app opens on when no bot, chat or page is selected (a remembered bot still opens as before; a phone keeps the sidebar list and reaches Home from its navigation). `web/src/lib/fork/home.ts` is the data shape: `homeModel()` turns the bots, their chats (`allChatRows`), what waits on the user (`needsItems`) and the routines (`ScheduledTask`) into the greeting, the stat cards, "Continue where you left off", today's routines, the bot cards and the first-time and all-calm modes. A number the app has no source for is not shown: the design's "last approval 2 h ago", a bot's sleeping hours and its live activity line don't exist in the data, and the "next routine" card is left out when no routine is due. The composer starts a chat with `createChat` (delivery 2) and sends the message into it; a leading `@Bot` picks the bot (`parseAsk`) and is not part of the message.
+- Fixture: `node scripts/fixture.mts --scenario home` (Default frame: four things wait, one chat works, routines ran, are next and come later). All calm: answer the three requests on Needs you, archive "Weekly health summary" on All chats, stop "Reading 12 papers" in Beta's chats. First time: `--scenario home-first-time` (no bots).
+
 ## Rules that keep syncs cheap
 
 - New UI goes in new files: `web/src/components/fork/`, `web/src/lib/fork/`, `web/src/fork.css`.

@@ -17,6 +17,7 @@ import { availableSections } from "../lib/sections";
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
+import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
 
 function preview(bot: Bot, status: BotStatus) {
@@ -39,7 +40,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
-  const selected = useApp((s) => s.page === "work" || s.page === "needs" ? null : s.selected); // fork: needs
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" ? null : s.selected); // fork: needs, chats
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);
@@ -219,6 +220,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
       <div className="flex justify-center"><ProfileSwitcher /></div>
       <NeedsYouRow compact current={page === "needs"} />{/* fork */}
+      <AllChatsRow compact current={page === "chats"} />{/* fork */}
       <WorkRow compact current={page === "work"} />
       {[pinned, ...groups.map((g) => g.bots)].filter((group) => group.length).map((group, index) => <div key={index} className="flex flex-col items-center gap-2 border-b border-line py-3 last:border-0">{group.map((bot) => {
         const status = botStatus(bot);
@@ -254,6 +256,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
           <MapRow large={wide} current={page === "map"} />
           <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}
+          <AllChatsRow large={wide} current={page === "chats"} />{/* fork */}
           <WorkRow large={wide} current={page === "work"} />
         </div>
         {pinned.length > 0 && (

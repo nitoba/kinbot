@@ -62,7 +62,14 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   const edit: SectionEdit = {
     add: (name) => report(addSection(name)),
     move: (name, offset) => report(moveSection(teamNames, name, offset)),
-    remove: (name) => report(deleteSection(name, model.teams.find((team) => team.name === name)?.bots ?? [])),
+    // Every bot that names the section leaves it, hidden and archived ones too, so the team doesn't come back with them.
+    remove: (name) =>
+      report(
+        deleteSection(
+          name,
+          Object.values(roster).filter((bot) => bot.section === name),
+        ),
+      ),
   };
 
   return (

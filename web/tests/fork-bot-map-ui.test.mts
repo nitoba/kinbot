@@ -495,6 +495,20 @@ test("deleting a saved section never saves a section only a bot names", async ()
   assert.deepEqual(putsTo("/api/settings"), [{ sections: [] }]);
 });
 
+test("deleting a section takes every bot out of it, hidden ones too", async () => {
+  // Saúde is hidden: the map doesn't draw it, but it still names Home & life.
+  const state = useApp.getState();
+  useApp.setState({ bots: { ...state.bots, saude: { ...state.bots.saude, hidden: true } } });
+  await render();
+  await click(byText("Edit sections"));
+  await click(host.querySelector(`[aria-label="Delete ${HOME}"]`));
+  const moved = gateway.calls
+    .filter((call) => call.method === "PUT" && call.path.startsWith("/api/bots/") && call.body?.section === null)
+    .map((call) => call.path.slice("/api/bots/".length))
+    .toSorted();
+  assert.deepEqual(moved, ["casa", "financas", "saude"]);
+});
+
 test("a reorder made while a new section is still saving keeps the new section", async () => {
   // The first settings save hangs until the test lets it through.
   let release!: () => void;

@@ -32,7 +32,7 @@ Lockfiles are `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's
 
 ## Runtime
 
-The gateway runs on Node. Threebot's fixture tests run it under Node's permission model (`--permission`) to prove it can't read or write outside its folder; Bun has no equivalent yet. Moving the server to Bun is a separate delivery that replaces that check with an OS sandbox (bubblewrap on Linux, `sandbox-exec` on macOS). The plan, in ordered slices, is in `docs/design/BUN.md`.
+The gateway runs on Node. Threebot's fixture tests run it under Node's permission model (`--permission`) to prove it can't read or write outside its folder; Bun has no equivalent yet. Moving the server to Bun is a separate delivery that replaces that check with an OS sandbox (bubblewrap on Linux, `sandbox-exec` on macOS). The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Node by default), in `server/fork-runtime.mts`.
 
 ## Versions
 

@@ -24,12 +24,9 @@ export function JoinLine({ roomId, roomName, join }: { roomId: string; roomName:
     }
   };
   return (
-    <div
-      data-join-line={join.id}
-      className="fade-up mt-2 flex flex-wrap items-center gap-2 pl-9 text-[12px] text-muted"
-    >
+    <div data-join-line={join.id} className="fade-up mt-2 flex items-center gap-2 pl-9 text-[12px] text-muted">
       <Avatar shape={bot?.shape ?? "sphere"} color={bot?.color ?? "gray"} picture={bot?.avatarImage} size={16} />
-      <span>
+      <span className="min-w-0">
         You added {name} to #{roomName} · it can read this channel from now on
       </span>
       {join.canUndo && (
@@ -37,7 +34,7 @@ export function JoinLine({ roomId, roomName, join }: { roomId: string; roomName:
           type="button"
           disabled={busy}
           onClick={() => void undo()}
-          className="rounded px-1 font-semibold text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
+          className="shrink-0 rounded px-1 font-semibold text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
         >
           Undo
         </button>

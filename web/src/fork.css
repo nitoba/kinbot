@@ -391,7 +391,11 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   text-align: left;
-  transition: background-color 150ms var(--ease-kin);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-disc-card {
+    transition: background-color 150ms var(--ease-kin);
+  }
 }
 .kin-disc-card:hover {
   background: var(--bg-hover);

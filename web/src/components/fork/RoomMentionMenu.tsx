@@ -88,7 +88,7 @@ export function RoomMentionMenu({
       id={id}
       role="listbox"
       aria-label="Bot suggestions"
-      className="pop-in scroll-thin absolute right-0 bottom-full left-0 z-30 mb-2 max-h-[min(360px,50dvh)] overflow-y-auto rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
+      className="pop-in scroll-thin absolute bottom-full left-0 z-30 mb-2 max-h-[min(360px,50dvh)] w-[min(360px,100%)] overflow-y-auto rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
     >
       {sections.all.length === 0 && (
         <div className="px-3 py-2 text-[13px] text-muted select-none" role="status">

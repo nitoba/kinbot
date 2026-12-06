@@ -158,7 +158,8 @@ export function useAutoUpdateNotice() {
       const { text, link } = updateNoticeText(s.notice);
       // "What's new" opens the notes in the app; a rollback or failure links to the release on GitHub.
       const inApp = s.notice.kind === "updated" || s.notice.kind === "waited";
-      toast(text, { href: s.notice.url, label: link, ...(inApp ? { open: openUpdates } : {}) });
+      // fork: "What's new" after an update opens the release dialog; a held-back update still goes to Settings → Updates
+      toast(text, { href: s.notice.url, label: link, ...(inApp ? { open: s.notice.kind === "updated" ? () => openDialog({ kind: "whats-new" }) : openUpdates } : {}) });
       void api.dismissUpdateNotice(s.notice.at).catch(() => {});
     }).catch(() => { /* Offline or signed out: look again later. */ });
     load();

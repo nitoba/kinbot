@@ -22,6 +22,8 @@ import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
+import { RAIL_WIDTH, useSidebarMotion } from "../lib/fork/sidebarMotion"; // fork: the rail animates its width
+import { enterOnce } from "../lib/fork/enter"; // fork: rows fade up once, not on every reorder
 
 function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
@@ -58,6 +60,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     };
   }, []);
   const width = useApp((s) => s.sidebarWidth);
+  const motion = useSidebarMotion(compact, !wide, width); // fork
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   const [sectionBusy, setSectionBusy] = useState(false);
@@ -213,11 +216,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  if (!wide && compact) return <aside className="compact-sidebar kin-sidebar-enter flex h-full w-[88px] shrink-0 flex-col bg-sidebar" aria-label="Bots" aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B">
+  if (!wide && compact) return <aside className={clsx("compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion.className)} style={{ ...motion.style, width: RAIL_WIDTH }} onAnimationEnd={motion.onAnimationEnd} aria-label="Bots" aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B">
     <div className="flex h-[60px] shrink-0 items-end justify-center">
       <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(false)} title="Expand sidebar (⌘B)" aria-label="Expand sidebar" aria-keyshortcuts="Meta+B"><PanelLeftOpen size={16} /></RoundButton>
     </div>
-    <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4">
+    <div className="scroll-thin min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[9px]">{/* fork: 72 px rail, 54 px tiles */}
       <div className="flex justify-center"><ProfileSwitcher /></div>
       <HomeRow compact current={page === "home"} />{/* fork */}
       <NeedsYouRow compact current={page === "needs"} />{/* fork */}
@@ -237,7 +240,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   </aside>;
 
   return (
-    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar kin-sidebar-enter flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "")} style={wide ? undefined : { width }}>
+    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
       <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
         <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
@@ -364,7 +367,7 @@ function WorkRow({ large, compact, current }: { large?: boolean; compact?: boole
     className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
     <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>
     {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Work</span>}
-    {count > 0 && <span className={clsx("min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app", compact && "absolute top-0 right-0")} aria-hidden="true">{count}</span>}
+    {count > 0 && <span key={count} className={clsx("kin-count min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app", compact && "absolute top-0 right-0")} aria-hidden="true">{count}</span>}{/* fork: key + kin-count pop when the number changes */}
   </button>;
 }
 
@@ -389,7 +392,7 @@ function BotRow({ bot, selected, onMenu, large }: { large: boolean; bot: Bot; se
   useApp((s) => s.previews[bot.mainThreadId ?? ""]);
   const p = preview(bot, st);
   return (
-    <div className="roster-row relative" data-status={st}>
+    <div ref={enterOnce} className="roster-row relative" data-status={st}>{/* fork: arrives once */}
     <RosterButton
       aria-label={`Chat with ${bot.name}${st === "unread" ? ", unread" : st === "waiting" ? ", waiting for you" : ""}`}
       onClick={() => select(bot.slug)}

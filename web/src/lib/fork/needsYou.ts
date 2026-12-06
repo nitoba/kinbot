@@ -122,10 +122,6 @@ export function keepSelection(order: readonly NeedsItem[], previous: readonly Ne
 
 export type NeedsKey = "next" | "previous" | "open" | "back";
 
-/** Anything that takes the keyboard from the page while it is open: a modal, a dialog or popover, a menu. */
-export const OVERLAY_SELECTOR =
-  '[data-bot-modal], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]';
-export const hasOpenOverlay = (root: Pick<ParentNode, "querySelector">) => !!root.querySelector(OVERLAY_SELECTOR);
 export type KeyLike = {
   key: string;
   metaKey?: boolean;

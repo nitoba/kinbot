@@ -8,6 +8,7 @@ import { cardMeta, pendingRequest, type DiscussionSummary } from "../../lib/fork
 import { requestKindOf } from "../../lib/fork/needsYou";
 import { Faces } from "./DiscussionParts";
 import { useNow } from "./useNeedsYou";
+import { enterOnce } from "../../lib/fork/enter";
 
 export function DiscussionCard({ roomId, discussion }: { roomId: string; discussion: DiscussionSummary }) {
   const threads = useApp((s) => s.threads);
@@ -22,6 +23,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
         type="button"
         data-discussion-card={discussion.id}
         data-waiting=""
+        ref={enterOnce}
         onClick={() => openDiscussionPanel(roomId, discussion.id)}
         className="kin-disc-card kin-disc-card-needs"
       >
@@ -38,6 +40,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
       data-discussion-card={discussion.id}
       aria-label={`Open the discussion ${discussion.title}`}
       aria-pressed={open}
+      ref={enterOnce}
       onClick={() => openDiscussionPanel(roomId, discussion.id)}
       className={clsx("kin-disc-card", open && "kin-disc-card-open")}
     >

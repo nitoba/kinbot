@@ -5,6 +5,7 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "./fork-motion.css"; /* interaction feel and motion, written once */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
@@ -108,33 +109,7 @@
   --shimmer-color: var(--shimmer-hl);
 }
 
-/* ---- Sidebar (delivery 3): opening reveals names left to right; the faces stay put. ---- */
-@keyframes kin-sidebar-reveal {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-@keyframes kin-peek-in {
-  from {
-    opacity: 0;
-    translate: -4px 0;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .bot-sidebar.kin-sidebar-enter {
-    animation: kin-sidebar-reveal 240ms var(--ease-kin);
-  }
-  .compact-sidebar.kin-sidebar-enter {
-    animation: kin-sidebar-reveal 180ms var(--ease-kin) reverse;
-    animation-direction: normal;
-  }
-  .kin-peek {
-    animation: kin-peek-in 160ms var(--ease-kin);
-  }
-}
+/* ---- Sidebar (delivery 3): the rail's width animation and the hover card's entrance are in fork-motion.css. ---- */
 
 /* ---- Chat switcher (delivery 2): the phone's bottom sheet of a bot's chats. ---- */
 /* On the phone the title opens the chats, so the conversation details get their own round button in the header. */

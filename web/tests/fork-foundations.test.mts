@@ -144,12 +144,9 @@ test("the sidebar animates open and closed, and the collapsed faces get a hover 
     /--ease-kin: cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/,
     "the easing is a real variable, not only @theme",
   );
-  assert.match(
-    css,
-    /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*\.bot-sidebar\.kin-sidebar-enter[\s\S]*\.compact-sidebar\.kin-sidebar-enter/,
-  );
+  // The rail's width animation (72 ↔ 264 px) is tested in fork-motion.test.mts.
   const sidebar = read("../src/components/Sidebar.tsx");
   assert.match(sidebar, /<BotPeek key=\{bot\.slug\} bot=\{bot\}>/);
-  assert.match(sidebar, /compact-sidebar kin-sidebar-enter/);
-  assert.match(sidebar, /bot-sidebar kin-sidebar-enter/);
+  assert.match(sidebar, /"compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion\.className/);
+  assert.match(sidebar, /"bot-sidebar flex h-full shrink-0 flex-col bg-sidebar"/);
 });

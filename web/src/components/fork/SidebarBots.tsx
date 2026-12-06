@@ -23,6 +23,31 @@ const TONE_CLASS: Record<RosterTone, string> = {
   idle: "text-text-subtle",
 };
 
+const FOLDED_KEY = "kinbot.sidebar.folded";
+const readFolded = (): Record<string, boolean> => {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "{}");
+    return value && typeof value === "object" ? (value as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Whether a section is open, kept on this device like the sidebar's own width; a section starts open. */
+export function useFolded(key: string): [boolean, () => void] {
+  const [folded, setFolded] = useState(() => readFolded()[key] === true);
+  const toggle = () =>
+    setFolded((current) => {
+      try {
+        localStorage.setItem(FOLDED_KEY, JSON.stringify({ ...readFolded(), [key]: !current }));
+      } catch {
+        // private mode: the fold still works, it just is not remembered
+      }
+      return !current;
+    });
+  return [!folded, toggle];
+}
+
 /** A fold that opens and closes by animation: a grid row from 0fr to 1fr, so the height follows its content. */
 export function Fold({ open, children }: { open: boolean; children: ReactNode }) {
   return (
@@ -109,7 +134,8 @@ export function SidebarBotRow({
   return (
     <div ref={enterOnce} className="kin-bot-row roster-row relative" data-status={status} data-tone={line.tone}>
       <HoldButton
-        aria-label={`${bot.name}${role ? `, ${role.toLowerCase()}` : ""}. ${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}`}
+        aria-label={`Chat with ${bot.name}${role ? `, ${role.toLowerCase()}` : ""}${status === "unread" ? ", unread" : status === "waiting" ? ", waiting for you" : ""}`}
+        aria-description={`${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}`}
         aria-current={selected ? "page" : undefined}
         onClick={() => select(bot.slug)}
         onMenu={(point) => onMenu(point, bot)}
@@ -170,9 +196,9 @@ export function NewBotRow() {
     <button
       type="button"
       onClick={() => openDialog("new-bot")}
-      className="kin-new-bot flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left hover:bg-hover"
+      className="kin-add-bot flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left hover:bg-hover"
     >
-      <span className="kin-new-bot-mark grid size-9 shrink-0 place-items-center rounded-full border border-dashed border-line text-text-subtle">
+      <span className="kin-add-bot-mark grid size-9 shrink-0 place-items-center rounded-full border border-dashed border-line text-text-subtle">
         <Plus size={16} aria-hidden="true" />
       </span>
       <span className="text-[13.5px] text-muted">New bot</span>
@@ -199,7 +225,7 @@ export function BotsSection({
   onMenu: (point: MenuPoint, bot: Bot) => void;
   onSectionMenu: (point: MenuPoint, name: string) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, toggle] = useFolded("bots");
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const total = pinned.length + groups.reduce((sum, group) => sum + group.bots.length, 0);
   const row = (bot: Bot) => <SidebarBotRow key={bot.slug} bot={bot} selected={selected === bot.slug} onMenu={onMenu} />;
@@ -209,7 +235,7 @@ export function BotsSection({
         title="Bots"
         count={total}
         open={open}
-        onToggle={() => setOpen((value) => !value)}
+        onToggle={toggle}
         addLabel="New bot"
         onAdd={() => openDialog("new-bot")}
       />

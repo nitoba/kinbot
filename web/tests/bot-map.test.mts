@@ -51,11 +51,12 @@ test("sidebar opens Map with Projects off or on", async () => {
         useApp.setState({ settings: { sections: [], beta: { projects } }, page: null });
         root.render(h(Sidebar));
       });
-      const map = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.startsWith("Bot Map"));
+      // fork: the desktop sidebar's navigation is one list (docs/design Guide · Sidebar): "Bot map" is its last item, a
+      // single line, and Projects (when on) is a Threebot row after Home.
+      const map = document.querySelector<HTMLButtonElement>('.kin-nav-row[aria-label="Bot map"]');
       assert.ok(map, `Map entry with Projects ${projects ? "on" : "off"}`);
-      assert.equal(document.querySelectorAll(".projects-nav").length, projects ? 2 : 1);
-      assert.match(map.textContent ?? "", /^Bot Map\d+ Bots?$/);
-      if (projects) assert.match(map.previousElementSibling?.textContent ?? "", /^Projects/);
+      assert.equal(document.querySelectorAll(".projects-nav").length, projects ? 1 : 0);
+      if (projects) assert.match(document.querySelector(".projects-nav")?.textContent ?? "", /^Projects/);
       await act(async () => map.click());
       assert.equal(useApp.getState().page, "map");
       assert.equal(map.getAttribute("aria-current"), "page");

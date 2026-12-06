@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
-import { Archive, ArrowLeftRight, Bot as BotIcon, BriefcaseBusiness, FolderKanban, CircleCheck, ArrowUp, ArrowDown, RotateCcw, Check, ChevronDown, ChevronRight, ChevronUp, CloudDownload, Copy, Ellipsis, EyeOff, Eye, Folder, FolderInput, FolderPlus, Gauge, Grid2x2Plus, LayoutGrid, ListChecks, LogOut, MailOpen, PanelLeftClose, PanelLeftOpen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Settings as SettingsIcon, Smartphone, Star, Trash2, Users, WandSparkles, Map as MapIcon } from "lucide-react";
+import { Archive, ArrowLeftRight, Bot as BotIcon, FolderKanban, CircleCheck, ArrowUp, ArrowDown, RotateCcw, Check, ChevronDown, ChevronRight, ChevronUp, CloudDownload, Copy, Ellipsis, EyeOff, Eye, Folder, FolderInput, FolderPlus, Grid2x2Plus, ListChecks, MailOpen, PanelLeftClose, PanelLeftOpen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Star, Trash2, Users, WandSparkles, Map as MapIcon } from "lucide-react";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
-import { useUsagePeak } from "./UsagePanel";
 import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
-import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store"; // fork: section saves go through lib/fork/botMapActions
+import { archivedInT3, unarchiveBotProject, ensureBotSection, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap } from "../store"; // fork: section saves go through lib/fork/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
-import { api, signOutTarget } from "../lib/api";
 import { RoomsCompact, RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import { availableSections } from "../lib/sections";
@@ -17,8 +15,12 @@ import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/bo
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { BotsSection } from "./fork/SidebarBots"; // fork
+import { SidebarNav } from "./fork/SidebarNav"; // fork
+import { SidebarBrand } from "./fork/SidebarBrand"; // fork
+import { SidebarFooter } from "./fork/SidebarFooter"; // fork
+import { RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
+import { WorkRow } from "./fork/WorkRow"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
-import { useNeedsItems } from "./fork/useNeedsYou"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
@@ -223,11 +225,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     </div>
     <div className="scroll-thin min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[9px]">{/* fork: 72 px rail, 54 px tiles */}
       <div className="flex justify-center"><ProfileSwitcher /></div>
-      <HomeRow compact current={page === "home"} />{/* fork */}
-      <NeedsYouRow compact current={page === "needs"} />{/* fork */}
-      <AllChatsRow compact current={page === "chats"} />{/* fork */}
-      <RoutinesRow compact current={page === "routines"} />{/* fork */}
-      <WorkRow compact current={page === "work"} />
+      <SidebarNav compact />{/* fork: Home to Bot map, as icons */}
       {[pinned, ...groups.map((g) => g.bots)].filter((group) => group.length).map((group, index) => <div key={index} className="flex flex-col items-center gap-2 border-b border-line py-3 last:border-0">{group.map((bot) => {
         const status = botStatus(bot);
         const role = botRole(bot);
@@ -236,37 +234,36 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       <RoomsCompact />
     </div>
     <div className="flex shrink-0 flex-col items-center pt-2 empty:hidden"><UpdateButton /></div>
-    <AccountRow compact />
+    <SidebarFooter compact />{/* fork */}
     {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
   </aside>;
 
   return (
     <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
-      <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
+      {wide ? <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
         <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
-          <Search size={wide ? 19 : 15} />
+          <Search size={19} />
         </RoundButton>
-        {wide
-          ? <button className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold" aria-label="Settings" onClick={() => { useApp.setState({ settingsPane: "overview" }); openDialog("settings"); }}>{(settings?.userName || "You")[0].toUpperCase()}</button>
-          : <>
-              <RoundButton className="new-bot-button" onClick={openCreate} title="Create" aria-label="Create"><Plus size={16} /></RoundButton>
-              <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
-            </>}
-      </div>
+        <button className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold" aria-label="Settings" onClick={() => { useApp.setState({ settingsPane: "overview" }); openDialog("settings"); }}>{(settings?.userName || "You")[0].toUpperCase()}</button>
+      </div> : <SidebarBrand profile={<ProfileSwitcher />}>{/* fork: the brand row; the + of each section replaces Create */}
+        <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search"><Search size={15} /></RoundButton>
+        <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
+      </SidebarBrand>}
 
       {wide && attention && <button className="mobile-attention pop-in" aria-label={`Jump to the chat needing attention ${attention}`} onClick={jumpToAttention}>Needs attention{attention === "above" ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</button>}
 
       <div ref={list} onScroll={wide ? measureAttention : undefined} className="bot-list scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <div className={clsx("mb-1 grid gap-1", projectsOn && "grid-cols-2")}>
-          <HomeRow large={wide} current={page === "home"} />{/* fork */}
-          {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
-          <MapRow large={wide} current={page === "map"} />
-          <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}
-          <AllChatsRow large={wide} current={page === "chats"} />{/* fork */}
-          <RoutinesRow large={wide} current={page === "routines"} />{/* fork */}
-          <WorkRow large={wide} current={page === "work"} />
-        </div>
+        {wide ? <div className={clsx("mb-1 grid gap-1", projectsOn && "grid-cols-2")}>
+            <HomeRow large={wide} current={page === "home"} />{/* fork */}
+            {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
+            <MapRow large={wide} current={page === "map"} />
+            <NeedsYouRow large={wide} current={page === "needs"} />{/* fork */}
+            <AllChatsRow large={wide} current={page === "chats"} />{/* fork */}
+            <RoutinesRow large={wide} current={page === "routines"} />{/* fork */}
+            <WorkRow large={wide} current={page === "work"} />
+          </div>
+          : <SidebarNav extra={projectsOn && <ProjectsRow large={false} current={page === "projects"} short />} />}{/* fork: the guide's order, with counts */}
         {wide && pinned.length > 0 && ( // fork: on a desktop the pinned bots are rows of BOTS
           <div className="pinned-bots flex flex-wrap gap-1 px-1 pt-1 pb-3">
             {pinned.map((b) => {
@@ -314,7 +311,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           </div>
         ))}
 
-        <RoomsSection large={wide} />
+        {wide ? <RoomsSection large /> : <RoomsList />}{/* fork: ROOMS */}
 
         {Object.keys(bots).length === 0 && (
           <div className="px-3 pt-6 text-center text-[13px] text-muted">
@@ -340,7 +337,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         <RoundButton className="size-11" onClick={() => openDialog("connect-apps")} aria-label="Connect apps"><Grid2x2Plus size={21} /></RoundButton>
         <UpdateButton large className="me-auto" />
         <button className="mobile-new-bot" onClick={openCreate} aria-label="Create"><Plus size={20} aria-hidden="true" /> New</button>
-      </div> : <AccountRow />}
+      </div> : <SidebarFooter update={<UpdateButton />} />}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {deletingSection && <Modal onClose={() => { if (!sectionBusy) setDeletingSection(null); }} className="section-delete w-[340px]">
         <div className="p-5 text-[18px]">Delete “{deletingSection}”</div>
@@ -361,16 +358,6 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
       <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] leading-5">Projects</span><span className="block truncate text-[12.5px] leading-[18px] text-muted">{open === null ? short ? "To-dos" : "To-dos, machines, what's running" : open ? `${open}${short ? "" : " open"} to-do${open === 1 ? "" : "s"}` : "Nothing open"}</span></span>
     </button>
   );
-}
-
-function WorkRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useNeedsItems().length; // fork: the Needs you page's own count, failures included
-  return <button type="button" onClick={openWork} aria-label="Work" aria-description={count ? `${count} waiting for you` : undefined} title={compact ? "Work" : undefined} aria-current={current ? "page" : undefined}
-    className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
-    <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>
-    {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Work</span>}
-    {count > 0 && <span key={count} className={clsx("kin-count min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app", compact && "absolute top-0 right-0")} aria-hidden="true">{count}</span>}{/* fork: key + kin-count pop when the number changes */}
-  </button>;
 }
 
 function MapRow({ large, current }: { large: boolean; current: boolean }) {
@@ -427,36 +414,6 @@ export function messageDate(iso?: string, now = new Date()) {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-function AccountRow({ compact = false }: { compact?: boolean }) {
-  const settings = useApp((s) => s.settings);
-  const connection = useApp((s) => s.connection);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const name = settings?.userName || "You";
-  return (
-    <div className={clsx("flex h-[60px] shrink-0 items-center gap-2 px-3", compact && "justify-center")}>
-      <button
-        onClick={(e) => {
-          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenu({ x: r.left, y: r.top - 150 });
-        }}
-        aria-label="Open account menu"
-        className={clsx("flex min-w-0 items-center gap-2.5 rounded-xl px-1.5 py-1.5 hover:bg-hover", !compact && "flex-1")}
-      >
-        <span className="relative grid size-7 place-items-center rounded-full bg-pill-soft text-[12px] font-medium">
-          {name[0]?.toUpperCase()}
-          <span className={clsx("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-[var(--bg-sidebar)]", connection === "open" ? "bg-success" : connection === "connecting" ? "bg-attention" : "bg-danger")} title={`T3 ${connection}`} />
-        </span>
-        {!compact && <span className="truncate text-[13.5px]">{name}</span>}
-      </button>
-      {!compact && <RoundButton onClick={() => openDialog("connect-apps")} title="Connect apps" aria-label="Connect apps">
-        <LayoutGrid size={15} />
-      </RoundButton>}
-      {!compact && <UpdateButton />}
-      {menu && <AccountMenu {...menu} onClose={() => setMenu(null)} />}
-    </div>
-  );
-}
-
 /**
  * T3 Code's footer update button: shown once Settings → Updates could install a newer release. It opens
  * a popover with what's new in it and an Update button.
@@ -496,33 +453,4 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
     { label: isSettled(thread) ? "Reopen" : "Mark as finished", icon: isSettled(thread) ? <RotateCcw size={14}/> : <Check size={14}/>, onSelect: () => report(setThreadDone(thread.id, !isSettled(thread))) },
     { label: thread.archivedAt ? "Unarchive conversation" : "Archive", icon: <Archive size={14}/>, onSelect: () => report(setThreadArchived(thread.id, !thread.archivedAt)) }, // fork: a reopened thread takes its bot's current access
   ];
-}
-
-/** Mounted only while open, so usage is read when asked for rather than for the whole session. */
-function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const usagePeak = useUsagePeak();
-  return (
-    <Menu
-      x={x}
-      y={y}
-      onClose={onClose}
-      items={[
-        { label: "Get Threebot for mobile", icon: <Smartphone size={14} />, onSelect: () => openDialog("mobile") },
-        { label: "Usage", icon: <Gauge size={14} />, detail: usagePeak === null ? undefined : `${usagePeak}% used`, chevron: true, onSelect: () => { useApp.setState({ settingsPane: "usage" }); openDialog("settings"); } },
-        { label: "Settings", icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") },
-        "divider",
-        {
-          label: "Log out",
-          icon: <LogOut size={14} />,
-          onSelect: async () => {
-            const target = await signOutTarget();
-            // What this device kept is readable without a password: forget it before the session goes.
-            await forgetDeviceCopy();
-            await api.logout();
-            location.href = target;
-          },
-        },
-      ]}
-    />
-  );
 }

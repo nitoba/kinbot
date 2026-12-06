@@ -6,16 +6,43 @@ import { after, afterEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
 
 type Store = { getState: () => Record<string, unknown>; setState: (patch: object) => void };
-const env = await forkEnv<{ BotsSection: unknown; useApp: Store }>(
+const env = await forkEnv<{
+  BotsSection: unknown;
+  SidebarNav: unknown;
+  RoomsList: unknown;
+  SidebarFooter: unknown;
+  SidebarBrand: unknown;
+  WorkRows: { Provider: unknown };
+  roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
+  useApp: Store;
+}>(
   "sidebar-ui",
   (path) => `export { BotsSection } from ${path("components/fork/SidebarBots.tsx")};
+             export { SidebarNav } from ${path("components/fork/SidebarNav.tsx")};
+             export { RoomsSection as RoomsList, roomOrder } from ${path("components/fork/SidebarRooms.tsx")};
+             export { SidebarFooter } from ${path("components/fork/SidebarFooter.tsx")};
+             export { SidebarBrand } from ${path("components/fork/SidebarBrand.tsx")};
+             export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
 after(() => env.close());
 afterEach(async () => {
   await env.unmount();
-  mod.useApp.setState({ threads: {}, threadData: {}, selected: null, selectedThreadId: null, dialog: null });
+  mod.useApp.setState({
+    threads: {},
+    threadData: {},
+    bots: {},
+    tasks: [],
+    rooms: {},
+    roomSeen: {},
+    selected: null,
+    selectedThreadId: null,
+    selectedRoom: null,
+    page: "home",
+    connection: "closed",
+    dialog: null,
+  });
 });
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -132,7 +159,7 @@ test("the bubble is what waits on you, else what is unread, else nothing", async
   assert.equal(bubbleOf("Pesquisa")?.textContent, "2");
   assert.equal(bubbleOf("Pesquisa")?.getAttribute("data-tone"), "unread");
   assert.ok(!bubbleOf("Finanças"), "a quiet bot has no bubble");
-  assert.ok(rowOf("Dev").querySelector("button")!.getAttribute("aria-label")!.includes("2 waiting"));
+  assert.ok(rowOf("Dev").querySelector("button")!.getAttribute("aria-description")!.includes("2 waiting"));
 });
 
 test("an approval says what it wants to do, in the conversation screen's words", async () => {
@@ -209,4 +236,195 @@ test("the header's + also starts a new bot", async () => {
   await env.mount(sections([]));
   await env.click(document.querySelector('.kin-section-title [aria-label="New bot"]'));
   assert.equal(mod.useApp.getState().dialog, "new-bot");
+});
+
+// ---- navigation, rooms, brand and footer ----
+
+const workRow = (id: string, group: string) => ({
+  id,
+  title: id,
+  bot: bot("atlas", "Atlas"),
+  inApp: true,
+  group,
+  status: group,
+  at: null,
+});
+const nav = (rows: unknown[] = [], props: Record<string, unknown> = {}) =>
+  h(mod.WorkRows.Provider, { value: rows }, h(mod.SidebarNav, props));
+const navButton = (label: string) => document.querySelector<HTMLButtonElement>(`.kin-nav-row[aria-label="${label}"]`)!;
+const countOf = (label: string) => navButton(label)?.querySelector<HTMLElement>(".kin-bubble") ?? null;
+
+test("the navigation runs Home, Needs you, All chats, Routines, Work, Bot map", async () => {
+  await env.mount(nav());
+  const labels = [...document.querySelectorAll(".kin-nav-row")].map((row) => row.getAttribute("aria-label"));
+  assert.deepEqual(labels, ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map"]);
+});
+
+test("the counts are what the pages hold: waiting, open chats, routines, work running", async () => {
+  await seed(
+    {
+      "atlas-main": main("atlas"),
+      "atlas-a": side("atlas", "atlas-a", "A"),
+      "atlas-b": side("atlas", "atlas-b", "B"),
+      "atlas-old": side("atlas", "atlas-old", "Old", { archivedAt: ago(10) }),
+      "dev-main": main("dev"),
+    },
+    {
+      bots: { atlas: bot("atlas", "Atlas"), dev: bot("dev", "Dev"), ghost: bot("ghost", "Ghost", { hidden: true }) },
+      tasks: [
+        { id: "t1", projectId: "p-atlas", threadId: "atlas-main", title: "Digest", enabled: true },
+        { id: "t2", projectId: "p-dev", threadId: "dev-main", title: "Backup", enabled: false },
+        { id: "t3", projectId: "p-nobody", title: "Orphan", enabled: true },
+      ],
+    },
+  );
+  const rows = [
+    workRow("w1", "working"),
+    workRow("w2", "working"),
+    workRow("w3", "done"),
+    { ...workRow("n1", "needs"), request: { kind: "inline", id: "r" }, requestKind: "question" },
+  ];
+  await env.mount(nav(rows));
+  assert.equal(
+    countOf("All chats")?.textContent,
+    "4",
+    "main chats and open chats, not the archived one nor a hidden bot's",
+  );
+  assert.equal(countOf("Routines")?.textContent, "2", "only routines a bot owns");
+  assert.equal(countOf("Work")?.textContent, "2", "work running now");
+  assert.equal(countOf("Needs you")?.textContent, "1");
+  assert.equal(countOf("Needs you")?.getAttribute("data-tone"), "waiting", "what waits on you is amber");
+  assert.equal(countOf("Work")?.getAttribute("data-tone"), "unread", "the other counts are neutral");
+  assert.equal(countOf("Home")?.textContent ?? null, null);
+});
+
+test("a count of zero says nothing, and a change is a new element that pops", async () => {
+  await env.mount(nav([workRow("w1", "working")]));
+  const before = countOf("Work")!;
+  assert.ok(before.classList.contains("kin-count"));
+  await env.render(nav([workRow("w1", "working"), workRow("w2", "working")]));
+  assert.ok(countOf("Work") !== before, "a new number is a new element");
+  await env.render(nav([]));
+  assert.ok(!countOf("Work"), "no count at zero");
+});
+
+test("the rail shows the same items as icons, with a badge only for what waits on you", async () => {
+  const rows = [workRow("w1", "working"), { ...workRow("n1", "needs"), request: { kind: "inline", id: "r" } }];
+  await env.mount(nav(rows, { compact: true }));
+  assert.equal(document.querySelectorAll(".kin-nav-row").length, 6, "Bot map is on the rail too");
+  assert.ok(!navButton("Work").textContent!.includes("Work"), "no label");
+  assert.ok(countOf("Needs you"), "the amber badge stays");
+  assert.ok(!countOf("Work"), "a neutral total would be noise");
+  assert.ok(navButton("Needs you").title.includes("1"), "the tooltip carries the count");
+});
+
+const room = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  description: "",
+  section: null,
+  pinned: false,
+  mode: "panel",
+  members: [bot("atlas", "Atlas"), bot("dev", "Dev"), bot("fin", "Fin"), bot("pesq", "Pesq")],
+  lastTurnAt: ago(30),
+  lastActivityAt: ago(30),
+  lastText: "hello",
+  queued: 0,
+  running: false,
+  ...extra,
+});
+const rooms = (...list: { id: string }[]) => Object.fromEntries(list.map((entry) => [entry.id, entry]));
+const roomRow = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>(".kin-room-row")].find((row) => row.textContent!.includes(name))!;
+
+test("a room is '# name' with its member faces and an unread dot", async () => {
+  globalThis.fetch = async () => {
+    throw new Error("offline");
+  };
+  await seed(
+    {},
+    {
+      rooms: rooms(
+        room("r1", "infra", { members: [bot("atlas", "Atlas"), bot("dev", "Dev")] }),
+        room("r2", "home"),
+        room("r3", "study", { members: [bot("pesq", "Pesq")], lastActivityAt: null }),
+      ),
+      roomSeen: { r2: ago(1) },
+    },
+  );
+  await env.mount(h(mod.RoomsList));
+  const names = [...document.querySelectorAll(".kin-room-row")].map(
+    (row) => row.querySelector(".bot-row-name")?.textContent,
+  );
+  assert.deepEqual(names, ["home", "infra", "study"], "equally recent rooms by name, the quiet one last");
+  assert.equal(roomRow("infra").querySelector(".kin-room-hash")?.textContent, "#");
+  assert.equal(roomRow("infra").querySelectorAll(".kin-member-face").length, 2);
+  assert.equal(roomRow("home").querySelectorAll(".kin-member-face").length, 3, "three faces and a +1");
+  assert.equal(roomRow("home").querySelector(".kin-member-more")?.textContent, "+1");
+  assert.equal(roomRow("study").querySelectorAll(".kin-member-face").length, 1);
+  assert.ok(roomRow("infra").querySelector(".kin-room-dot"), "something new in infra");
+  assert.ok(!roomRow("home").querySelector(".kin-room-dot"), "home was seen after its last message");
+  assert.ok(!roomRow("study").querySelector(".kin-room-dot"), "study has nothing");
+});
+
+test("pinned rooms come first, then the most recent", async () => {
+  const list = rooms(
+    room("a", "a", { lastActivityAt: ago(50) }),
+    room("b", "b", { lastActivityAt: ago(5) }),
+    room("c", "c", { pinned: true, lastActivityAt: ago(500) }),
+  );
+  assert.deepEqual(
+    mod.roomOrder(list).map((entry) => entry.id),
+    ["c", "b", "a"],
+  );
+});
+
+test("a room answering shimmers, a room open is current, and the header's + starts a room", async () => {
+  await seed(
+    {},
+    { rooms: rooms(room("r1", "infra", { running: true }), room("r2", "home")), page: "room", selectedRoom: "r2" },
+  );
+  await env.mount(h(mod.RoomsList));
+  assert.ok(roomRow("infra").querySelector(".kin-shimmer-text"), "answering is live work");
+  assert.ok(!roomRow("home").querySelector(".kin-shimmer-text"));
+  assert.equal(roomRow("home").querySelector("button")?.getAttribute("aria-current"), "page");
+  assert.ok(roomRow("infra").querySelector("button")!.getAttribute("aria-label")!.includes("answering"));
+  await env.click(document.querySelector('.kin-section-title [aria-label="New room"]'));
+  assert.deepEqual(mod.useApp.getState().dialog, { kind: "room" });
+});
+
+test("ROOMS folds and says so when there are none", async () => {
+  await env.mount(h(mod.RoomsList));
+  assert.ok(document.body.textContent!.includes("No rooms yet"));
+  const header = document.querySelector<HTMLButtonElement>('[aria-label^="Rooms, "]')!;
+  await env.click(header);
+  assert.equal(document.querySelector(".kin-fold")!.getAttribute("data-open"), "false");
+});
+
+test("the footer says whether T3 is connected, and the gear opens Settings", async () => {
+  await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
+  await env.mount(h(mod.SidebarFooter));
+  assert.ok(document.body.textContent!.includes("Nitoba"));
+  assert.ok(document.body.textContent!.includes("T3 connected"));
+  assert.ok(document.querySelector(".kin-conn-dot")!.classList.contains("bg-success"));
+  await seed({}, { connection: "connecting" });
+  assert.ok(document.body.textContent!.includes("T3 connecting"));
+  await seed({}, { connection: "closed" });
+  assert.ok(document.body.textContent!.includes("T3 disconnected"));
+  await env.click(document.querySelector('button[aria-label="Settings"]'));
+  assert.equal(mod.useApp.getState().page, "settings", "Settings is a page");
+});
+
+test("the rail's footer is just your initial, with the connection's dot", async () => {
+  await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
+  await env.mount(h(mod.SidebarFooter, { compact: true }));
+  assert.ok(!document.body.textContent!.includes("T3 connected"), "no words on the rail");
+  assert.ok(document.querySelector('button[aria-label="Open account menu"]')!.textContent!.includes("N"));
+  assert.ok(!document.querySelector('button[aria-label="Settings"]'), "the gear is the expanded footer's");
+});
+
+test("the brand row names the product and holds what is put in it", async () => {
+  await env.mount(h(mod.SidebarBrand, null, h("button", { "aria-label": "Collapse sidebar" })));
+  assert.ok(document.querySelector(".kin-brand")!.textContent!.includes("Kinbot"));
+  assert.ok(document.querySelector('button[aria-label="Collapse sidebar"]'));
 });

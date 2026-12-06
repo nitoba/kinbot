@@ -441,7 +441,7 @@ test("while T3 hasn't answered the board shows placeholders in the cards' layout
   assert.equal(host.querySelectorAll("section[aria-label]").length, 3, "one placeholder column each");
 });
 
-test("Needs you means one thing: the page, the board's column and the sidebar's badges count the same items", async () => {
+test("Needs you means one thing: the page, the board's column and the sidebar's badge count the same items", async () => {
   const failed = (id: string, title: string, kind: BoardKind) =>
     row(id, title, { group: "done", status: "Failed", at: ago(HOUR), facts: facts(kind, { error: "disk full" }) });
   const rows = [
@@ -464,7 +464,8 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   assert.deepEqual(ids(column("needs")).toSorted(), ["chat", "login", "prod", "routine"]);
   assert.deepEqual(ids(column("done")), [], "a failure that needs you is not also in Done");
   assert.match(card("routine").textContent, /Run failed/);
-  assert.equal(badge("Work"), "4 waiting for you");
+  // fork: Guide · Sidebar gives Work its own count (what is running), so the amber one is Needs you's alone.
+  assert.equal(badge("Work"), null, "nothing is running here, so Work shows no count");
   assert.equal(badge("Needs you"), "4 waiting for you");
 
   await mount(h(NeedsYouPage, { narrow: false, onBack: () => {} }));

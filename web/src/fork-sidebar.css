@@ -85,14 +85,14 @@
   color: var(--text-subtle);
 }
 /* "+ New bot": the dashed circle brightens and turns a quarter on hover. */
-.kin-new-bot-mark {
+.kin-add-bot-mark {
   transition:
     color var(--motion-fast) ease-out,
     border-color var(--motion-fast) ease-out,
     transform var(--motion-fast) var(--ease-kin);
 }
-.kin-new-bot:hover .kin-new-bot-mark,
-.kin-new-bot:focus-visible .kin-new-bot-mark {
+.kin-add-bot:hover .kin-add-bot-mark,
+.kin-add-bot:focus-visible .kin-add-bot-mark {
   color: var(--fg);
   border-color: var(--text-subtle);
   transform: rotate(90deg);
@@ -107,5 +107,98 @@
 @media (prefers-reduced-motion: no-preference) {
   .kin-bot-button[data-selected]::before {
     animation: kin-bar-in var(--motion-in) var(--ease-kin);
+  }
+}
+
+/* ---- Navigation: the icon leans in on hover; the selected item's icon is full-strength ---- */
+.kin-nav-row .kin-nav-icon {
+  transition:
+    color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-nav-row:hover .kin-nav-icon,
+.kin-nav-row:focus-visible .kin-nav-icon {
+  transform: scale(1.08);
+}
+.kin-nav-row:hover:not([data-current]) .kin-nav-icon {
+  color: var(--fg);
+}
+
+/* ---- Brand row: the ball; on the rail it turns into the Expand button on hover or focus ---- */
+.kin-brand-ball {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
+}
+.kin-brand-toggle .kin-brand-face,
+.kin-brand-toggle .kin-brand-expand {
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-brand-toggle .kin-brand-expand {
+  opacity: 0;
+  transform: scale(0.85);
+}
+.kin-brand-toggle:hover .kin-brand-expand,
+.kin-brand-toggle:focus-visible .kin-brand-expand {
+  opacity: 1;
+  transform: none;
+}
+.kin-brand-toggle:hover .kin-brand-face,
+.kin-brand-toggle:focus-visible .kin-brand-face {
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+/* ---- Rooms: "#", the name, the faces; the room answering shimmers; a new room arrives like a new bot ---- */
+.kin-room-button {
+  position: relative;
+}
+.kin-room-button[data-selected]::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+}
+.kin-room-hash {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-room-button:hover .kin-room-hash {
+  color: var(--fg);
+}
+.kin-member-face {
+  display: inline-block;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-room-button:hover .kin-member-face:nth-child(2) {
+  transform: translateX(2px);
+}
+.kin-room-button:hover .kin-member-face:nth-child(3) {
+  transform: translateX(4px);
+}
+
+/* ---- Footer ---- */
+.kin-gear svg {
+  transition: transform var(--motion-panel-in) var(--ease-kin);
+}
+.kin-gear:hover svg,
+.kin-gear:focus-visible svg {
+  transform: rotate(60deg);
+}
+
+/* ---- Expanding: counts, faces and the connection dot arrive last, after the labels (fork-motion.css §6) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .kin-sidebar-expanding .kin-bubble,
+  .kin-sidebar-expanding .kin-member-faces,
+  .kin-sidebar-expanding .kin-conn-dot,
+  .kin-sidebar-expanding .kin-room-dot {
+    animation: kin-count-pop var(--motion-in) var(--ease-kin) calc(var(--motion-panel-in) * 0.6) backwards;
   }
 }

@@ -20,7 +20,7 @@ function readCollapsed(): Record<string, boolean> {
 }
 
 /** The room row menu, shared by the normal sidebar and the compact one. */
-function useRoomMenu() {
+export function useRoomMenu() { // fork: the fork sidebar draws the rooms and keeps this menu
   const settings = useApp((s) => s.settings);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [deleting, setDeleting] = useState<RoomSummary | null>(null);

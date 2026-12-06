@@ -54,6 +54,7 @@ export function SearchDialog() {
   const resultsRef = useRef<HTMLDivElement>(null);
   const [matches, setMatches] = useState<MessageMatch[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const emptyRef = useRef<HTMLDivElement>(null); // fork
   const needle = q.trim().toLowerCase();
   const workspaceKey = JSON.stringify(Object.values(bots).map((bot) => [bot.slug, bot.workspaceRoot]));
 
@@ -158,6 +159,7 @@ export function SearchDialog() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
+              if ((e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) && !results.length) { e.preventDefault(); emptyRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); return; } // fork: into the empty state's buttons
               if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) { e.preventDefault(); setI((x) => Math.max(0, Math.min(x + 1, results.length - 1))); }
               if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
               if (e.key === "Enter" && results[i]) go(results[i]);
@@ -183,7 +185,6 @@ export function SearchDialog() {
       <div ref={resultsRef} onScroll={(event) => useApp.setState({ searchSession: { ...useApp.getState().searchSession, scrollTop: event.currentTarget.scrollTop } })} style={{ order: 2 }} role="listbox" aria-label="Search results" className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5">
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">Searching…</p>}
         {errors.length > 0 && <p role="alert" className="px-3 py-2 text-[12px] text-muted">{errors.slice(0, 3).join(" ")}</p>}
-        {!loading && results.length === 0 && <SearchEmpty query={q.trim()} filter={filter} onClear={() => { setQ(""); input.current?.focus({ preventScroll: true }); }} onAll={() => { setFilter("All"); input.current?.focus({ preventScroll: true }); }} />}{/* fork: what was asked, what was searched, and the way out */}
         {/* fork: results come in groups (Chats, Files, Actions, ...), a chat shows its match count and the excerpt lit up */}
         {results.map((r, idx) => (
           <Fragment key={r.key}>
@@ -200,6 +201,8 @@ export function SearchDialog() {
           </Fragment>
         ))}
       </div>
+      {/* fork: what was asked, what was searched, and the way out. Outside the listbox (it holds buttons, not options); ↓ from the field reaches them, ↑ goes back */}
+      {!loading && results.length === 0 && <div ref={emptyRef} style={{ order: 2 }} className="search-empty-slot" onKeyDown={(e) => { if (e.key === "ArrowUp") { e.preventDefault(); input.current?.focus({ preventScroll: true }); } }}><SearchEmpty query={q.trim()} filter={filter} onClear={() => { setQ(""); input.current?.focus({ preventScroll: true }); }} onAll={() => { setFilter("All"); input.current?.focus({ preventScroll: true }); }} /></div>}
       <SearchFooter scope={`Searching ${Object.values(bots).length} ${Object.values(bots).length === 1 ? "bot" : "bots"}, their chats and files`} />{/* fork */}
       {resource && <WorkspaceResourceViewer resource={resource.bot.mainThreadId ? { _tag: "workspace-file", threadId: resource.bot.mainThreadId, path: resource.path } : null} title={resource.title} onClose={() => setResource(null)} />}
     </Modal>

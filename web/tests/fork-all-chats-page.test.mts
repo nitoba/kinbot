@@ -501,6 +501,23 @@ test("⌘K narrowed to one kind says so when empty, and Search everything widens
   useApp.setState({ dialog: null });
 });
 
+test("⌘K's empty state sits outside the results listbox, and ↓ from the field reaches its buttons, ↑ goes back", async () => {
+  searchAnswer = { matches: [] };
+  const dialog = await openSearch("zzzqq");
+  const listbox = dialog.querySelector('[role="listbox"]')!;
+  assert.ok(!listbox.querySelector("button"), "a listbox holds options, not buttons");
+  const clear = [...dialog.querySelectorAll<HTMLElement>("button")].find((el) => el.textContent === "Clear search")!;
+  assert.ok(clear && !clear.closest('[role="listbox"]'), "Clear search is outside it");
+  const input = dialog.querySelector<HTMLInputElement>("input")!;
+  input.focus();
+  const down = await key(input, "ArrowDown");
+  assert.ok(down.defaultPrevented);
+  assert.ok(document.activeElement === clear, "↓ goes to Clear search");
+  await key(clear, "ArrowUp");
+  assert.ok(document.activeElement === input, "↑ goes back to the words");
+  useApp.setState({ dialog: null });
+});
+
 // ---- Round 6b: ⌘K to its frame (07 · Search) ----
 
 const openSearch = async (query = "") => {

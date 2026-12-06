@@ -66,7 +66,11 @@ export type SetupProps = {
   /** Where it answers, in words, and whether it can be opened. */
   where: { text: string; open: (() => void) | null };
   /** The model control: `own` lets a pick through; otherwise the model is the chat's, shown and not changed here. */
-  model: { own: boolean; note: string };
+  model: {
+    own: boolean;
+    note: string;
+    /** What the read-only field shows: the model of the chat it follows. */ shown: ModelSelection | null;
+  };
   /** The webhook's own private URL, when T3 has published one. */
   webhook: { copy: () => void; signed: boolean } | null;
   notifications: boolean;
@@ -297,7 +301,7 @@ export function RoutineSetup({
           />
         ) : (
           <div className="flex min-h-[38px] items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 text-[13.5px]">
-            <ModelLabel value={draft.model} />
+            <ModelLabel value={model.shown} />
           </div>
         )}
       </Field>

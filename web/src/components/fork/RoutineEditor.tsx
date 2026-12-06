@@ -284,7 +284,7 @@ export function RoutineEditor({
               }}
               now={now}
               where={where}
-              model={{ own: !!task && place !== "chat", note: modelNote }}
+              model={{ own: !!task && place !== "chat", note: modelNote, shown: model }}
               webhook={webhook}
               notifications={bot.notifications !== false}
               disabled={locked}

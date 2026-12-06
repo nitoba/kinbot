@@ -37,8 +37,8 @@ export function RoundButton({ className, children, ...rest }: ButtonHTMLAttribut
 
 // fork: `loading` (lib/fork/pillLoading.ts) keeps the pill's exact size and swallows clicks while the label is the verb
 // in progress, with no hover. A caller that only sets `disabled` keeps working as before.
-export function Pill({ variant = "primary", className, children, loading, style, onClick, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; variant?: "primary" | "soft" | "ghost" | "danger"; loading?: boolean }) {
-  const busy = usePillLoading({ loading, style, onClick, ref });
+export function Pill({ variant = "primary", className, children, loading, onClick, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; variant?: "primary" | "soft" | "ghost" | "danger"; loading?: boolean }) {
+  const busy = usePillLoading({ loading, onClick, ref });
   const enabled = !loading && !rest.disabled;
   return (
     <button

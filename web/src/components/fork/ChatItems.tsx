@@ -149,7 +149,14 @@ function ChatItem({
   );
   const current = selected ? "page" : undefined;
   return onMenu ? (
-    <HoldButton type="button" ref={enterOnce} onClick={onOpen} onMenu={onMenu} aria-current={current} className={className}>
+    <HoldButton
+      type="button"
+      ref={enterOnce}
+      onClick={onOpen}
+      onMenu={onMenu}
+      aria-current={current}
+      className={className}
+    >
       {body}
     </HoldButton>
   ) : (

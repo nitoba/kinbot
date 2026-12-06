@@ -193,10 +193,7 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
     motion,
     /@keyframes kin-count-pop \{\s*0% \{\s*transform: scale\(0\.6\);\s*\}\s*60% \{\s*transform: scale\(1\.15\);/,
   );
-  assert.match(
-    motion,
-    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count \{\s*animation: none;/,
-  );
+  assert.match(motion, /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count \{\s*animation: none;/);
   // The badges are keyed on their number, so a new number is a new element.
   assert.match(read("components/fork/NeedsYouRow.tsx"), /key=\{count\}[\s\S]{0,40}"kin-count /);
   assert.match(read("components/Sidebar.tsx"), /<span key=\{count\} className=\{clsx\("kin-count /);
@@ -241,6 +238,9 @@ test("a utility on the element wins over the base: the defaults sit in Tailwind'
   // Presses stay unlayered: they have to beat the `hover:` utility that is also on while the pointer is down.
   assert.match(outside, /:active[^{]*\{\s*background-color: var\(--bg-press\)/);
   assert.match(outside, /scale: 0\.98/);
-  assert.match(read("components/ProfileManager.tsx"), /type="radio" className="peer absolute inset-0 size-full cursor-pointer opacity-0"/);
+  assert.match(
+    read("components/ProfileManager.tsx"),
+    /type="radio" className="peer absolute inset-0 size-full cursor-pointer opacity-0"/,
+  );
   assert.match(read("components/Sidebar.tsx"), /"update-button [^"]*transition-\[filter\]/);
 });

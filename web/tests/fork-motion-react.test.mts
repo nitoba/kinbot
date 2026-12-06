@@ -158,6 +158,13 @@ test("Pill: loading keeps it a busy, quiet button that ignores clicks, and a dis
   assert.ok(!button().hasAttribute("aria-busy"));
 });
 
+const rows = (order: string[]) =>
+  h(
+    "ul",
+    null,
+    order.map((id) => h("li", { key: id, id, ref: mod.enterOnce })),
+  );
+
 test("a row fades up once when it appears, not again when the list reorders, and never under reduced motion", async () => {
   const animated: string[] = [];
   const proto = env.window.HTMLElement.prototype as unknown as { animate?: unknown };
@@ -166,12 +173,6 @@ test("a row fades up once when it appears, not again when the list reorders, and
     animated.push(this.id);
     return {};
   };
-  const rows = (order: string[]) =>
-    h(
-      "ul",
-      null,
-      order.map((id) => h("li", { key: id, id, ref: mod.enterOnce })),
-    );
   try {
     await env.mount(rows(["a", "b"]));
     assert.deepEqual(animated, ["a", "b"], "each row arrives on first paint");

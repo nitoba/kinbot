@@ -1,0 +1,58 @@
+/* fork: Kinbot's interaction feel and motion, written once (docs/design/DESIGN.md "Restrições", the 2026-12-06
+ * decision "Interface viva"; Guide · Interaction rules and Guide · Sidebar in the .pen file).
+ * Imported at the top of fork.css, so Kinbot's component rules (later, same specificity) can still override it.
+ *
+ * How it stays out of the way of components that animate on purpose:
+ *  - every rule that applies to "all interactive elements" sits in :where(), so its specificity is zero.
+ *    Threebot's and Kinbot's own class rules (sheets, sidebar width, the character engine, `kin-all-row`) win;
+ *  - Tailwind's utilities live in a cascade layer and this file is not in one, so a zero-specificity rule here still
+ *    beats a `transition-colors` class: the utilities and this base end up saying the same thing, once;
+ *  - nothing here changes layout. Presses use `scale`, never width, height or margin.
+ * Reduced motion: every duration is a variable, and `prefers-reduced-motion: reduce` sets them to 0 s. */
+
+:root {
+  /* Durations (DESIGN.md: 120-200 ms on elements, up to 320 ms on panels; opening is slower than closing). */
+  --motion-fast: 140ms; /* hover, press, focus, selection */
+  --motion-in: 180ms; /* an overlay or a row arriving */
+  --motion-out: 120ms; /* ...and leaving: about two thirds of the way in */
+  --motion-panel-in: 240ms; /* sheets and the sidebar opening */
+  --motion-panel-out: 180ms; /* ...and closing */
+
+  /* The pressed tint: darker than hover (6 %) and than selected (8 %), whatever the palette. */
+  --bg-press: color-mix(in srgb, var(--fg) 13%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0s;
+    --motion-in: 0s;
+    --motion-out: 0s;
+    --motion-panel-in: 0s;
+    --motion-panel-out: 0s;
+  }
+}
+
+/* ---- 1. Base transition: buttons, links, rows, tabs, chips, switches, inputs and faces all ease between states. ---- */
+:where(
+  button,
+  a[href],
+  summary,
+  input:not([type="hidden"]),
+  select,
+  textarea,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"],
+  [role="link"]
+) {
+  transition-property: background-color, color, border-color, box-shadow, opacity, transform, scale;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: ease-out;
+}
+

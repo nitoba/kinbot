@@ -1,0 +1,47 @@
+// fork: Kinbot's interaction feel and motion (fork-motion.css). happy-dom lays nothing out and runs no CSS, so the
+// stylesheet is read as text: what the test pins is the contract the guides give (Guide · Interaction rules and
+// Guide · Sidebar), not the pixels. The parent checks the feel in the running app.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const read = (path: string) => readFileSync(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), "utf8");
+const motion = read("fork-motion.css");
+const fork = read("fork.css");
+
+/** The declarations of the first rule whose selector (the text before its `{`) matches. */
+function rule(css: string, selector: RegExp): string {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const match of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (selector.test(match[1].replace(/\s+/g, " ").trim())) return match[2].replace(/\s+/g, " ").trim();
+  }
+  return assert.fail(`no rule for ${selector}`);
+}
+
+test("fork.css loads the motion sheet, which has to be a fork path", () => {
+  assert.match(fork, /@import "\.\/fork-motion\.css";/);
+  const quality = readFileSync(fileURLToPath(new URL("../../tools/fork-quality.mts", import.meta.url)), "utf8");
+  assert.match(quality, /"web\/src\/fork-motion\.css"/);
+  const attributes = readFileSync(fileURLToPath(new URL("../../.gitattributes", import.meta.url)), "utf8");
+  assert.match(attributes, /web\/src\/fork-motion\.css text eol=lf/);
+});
+
+test("every interactive element eases between states, at zero specificity, and reduced motion zeroes it", () => {
+  const base = rule(motion, /^:where\(\s*button,.*\[role="link"\]\s*\)$/);
+  for (const property of ["background-color", "color", "border-color", "box-shadow", "opacity", "transform"]) {
+    assert.match(base, new RegExp(`transition-property:[^;]*\\b${property}\\b`), property);
+  }
+  assert.match(base, /transition-duration: var\(--motion-fast\)/);
+  assert.match(base, /transition-timing-function: ease-out/);
+  const fast = /--motion-fast: (\d+)ms/.exec(motion);
+  assert.ok(fast && Number(fast[1]) >= 120 && Number(fast[1]) <= 150, "the base duration is 120-150 ms");
+  for (const element of ["button", "a[href]", "input", "select", "textarea", '[role="tab"]', '[role="switch"]']) {
+    assert.ok(motion.includes(element), `${element} is in the base list`);
+  }
+  const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*:root \{([^}]*)\}/.exec(motion);
+  assert.ok(reduced, "a reduce block sets the durations");
+  for (const token of ["--motion-fast", "--motion-in", "--motion-out", "--motion-panel-in", "--motion-panel-out"]) {
+    assert.match(reduced[1], new RegExp(`${token}: 0s`), token);
+  }
+});

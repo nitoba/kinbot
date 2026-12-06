@@ -535,7 +535,11 @@ test("⌘K lists its Actions with the shortcuts the app really binds, and a key 
 
 test("a shortcut chip says only what the app receives: Ctrl N off a Mac only in an installed app", () => {
   assert.equal(shortcutLabel("N", { platform: "MacIntel", installed: false }), "⌘N");
-  assert.equal(shortcutLabel("N", { platform: "Linux x86_64", installed: false }), null, "a browser tab opens a window");
+  assert.equal(
+    shortcutLabel("N", { platform: "Linux x86_64", installed: false }),
+    null,
+    "a browser tab opens a window",
+  );
   assert.equal(shortcutLabel("N", { platform: "Win32", installed: false }), null);
   assert.equal(shortcutLabel("N", { platform: "Linux x86_64", installed: true }), "Ctrl N", "an installed app gets it");
   assert.equal(shortcutLabel(",", { platform: "Linux x86_64", installed: false }), "Ctrl ,");

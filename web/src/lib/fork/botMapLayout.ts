@@ -156,7 +156,10 @@ const onRoute = ([x, y]: Point, points: Point[]) =>
     const [x1, y1] = points[index]!;
     return (
       Math.abs((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / Math.max(1, Math.hypot(x2 - x1, y2 - y1)) < 2 &&
-      x >= Math.min(x1, x2) - 1 && x <= Math.max(x1, x2) + 1 && y >= Math.min(y1, y2) - 1 && y <= Math.max(y1, y2) + 1
+      x >= Math.min(x1, x2) - 1 &&
+      x <= Math.max(x1, x2) + 1 &&
+      y >= Math.min(y1, y2) - 1 &&
+      y <= Math.max(y1, y2) + 1
     );
   });
 
@@ -166,9 +169,9 @@ const onRoute = ([x, y]: Point, points: Point[]) =>
  */
 function candidates(points: Point[]): Point[] {
   const runs = points.slice(1).map((end, index) => [points[index]!, end] as const);
-  const horizontal = runs.filter(([from, to]) => from[1] === to[1]).toSorted(
-    (a, b) => Math.abs(b[1][0] - b[0][0]) - Math.abs(a[1][0] - a[0][0]),
-  );
+  const horizontal = runs
+    .filter(([from, to]) => from[1] === to[1])
+    .toSorted((a, b) => Math.abs(b[1][0] - b[0][0]) - Math.abs(a[1][0] - a[0][0]));
   const vertical = runs.filter(([from, to]) => from[0] === to[0]).toReversed();
   const along = ([from, to]: readonly [Point, Point], margin: number): Point[] => {
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -183,10 +186,7 @@ function candidates(points: Point[]): Point[] {
     }
     return out;
   };
-  return [
-    ...horizontal.flatMap((run) => along(run, CHIP_W / 2)),
-    ...vertical.flatMap((run) => along(run, CHIP_H / 2)),
-  ];
+  return [...horizontal.flatMap((run) => along(run, CHIP_W / 2)), ...vertical.flatMap((run) => along(run, CHIP_H / 2))];
 }
 
 /**

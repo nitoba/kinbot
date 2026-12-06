@@ -1,7 +1,7 @@
 // fork: the parts ⌘K draws for chats and files (delivery 5; "07 · Modal · Search ⌘K" in docs/design): a group's heading,
 // a chat with its match count and the excerpt lit up, a file with the line that matched, an action's shortcut, the
 // filter's spoken name, and the footer with the keys.
-import { useRef } from "react";
+import { useState } from "react";
 import { FileText } from "lucide-react";
 import type { ChatResult } from "../../lib/fork/allChats";
 import { excerpt, type FileHit } from "../../lib/fork/chatSearch";
@@ -29,12 +29,12 @@ export function ActionKeys({ keys }: { keys?: string }) {
  * moved, every filter is said, "All" included.
  */
 export function FilterStatus({ filter }: { filter: string }) {
-  const first = useRef(filter);
-  const moved = useRef(false);
-  if (filter !== first.current) moved.current = true;
+  const [first] = useState(filter);
+  const [moved, setMoved] = useState(false);
+  if (!moved && filter !== first) setMoved(true);
   return (
     <span role="status" className="sr-only">
-      {moved.current ? `Showing ${filter}` : ""}
+      {moved || filter !== first ? `Showing ${filter}` : ""}
     </span>
   );
 }

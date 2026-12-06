@@ -505,7 +505,14 @@ test("a lead's line to its team starts under the lead's caption, not under its f
 test("two lines ending on one bot keep their counts apart, each on a stretch of its own line", () => {
   // The lead and a section bot both talked to a bot with no section, which sits under the lead's column.
   const lead = { x: 300, top: 10, bottom: 80, foot: 124 };
-  const section = { x: 120, top: 210, bottom: 270, foot: 300, box: 180, label: { left: 100, right: 180, top: 168, bottom: 188 } };
+  const section = {
+    x: 120,
+    top: 210,
+    bottom: 270,
+    foot: 300,
+    box: 180,
+    label: { left: 100, right: 180, top: 168, bottom: 188 },
+  };
   const loose = { x: 300, top: 400, bottom: 422, foot: 422, box: 390 };
   const others = [lead, section, loose];
   const lines = [
@@ -547,7 +554,10 @@ test("a line into a section comes in beside its name, and its count stays in the
 
   // A bot in a section that its name does not stand over takes the plain elbow, its count above the border too.
   const aside = { x: 320, top: 208, bottom: 268, foot: 300, box: 180, label };
-  assert.equal(linePath(lead, aside).split(" L ").length, linePath({ ...lead }, { ...aside, label: undefined }).split(" L ").length);
+  assert.equal(
+    linePath(lead, aside).split(" L ").length,
+    linePath({ ...lead }, { ...aside, label: undefined }).split(" L ").length,
+  );
   const asideChip = chip(lead, aside, [lead, aside]);
   assert.ok(asideChip.y + 11 <= 168, "clear of the border band");
 });

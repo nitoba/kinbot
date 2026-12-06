@@ -469,6 +469,10 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     { slug: "all", name: "all", label: "Everyone in the room" },
   ], [members]);
   const candidates = useMemo<MentionBot[]>(() => [...inside, ...outside], [inside, outside]);
+  // fork: only a pick from "Not in #room" adds a bot; typed text never does. A pick counts while its @Name is in the draft.
+  const [outsidePicks, setOutsidePicks] = useState<MentionBot[]>([]);
+  const pickedOutside = useMemo(() => outsidePicks.filter((bot) => mentionsInText(text, [bot.name], mentionPolicy).length > 0), [outsidePicks, text, mentionPolicy]);
+  useEffect(() => { if (pickedOutside.length !== outsidePicks.length) setOutsidePicks(pickedOutside); }, [pickedOutside, outsidePicks]);
 
   const sections = useMemo(() => (mention ? sectionedSuggestions(mention.query, inside, outside) : null), [mention, inside, outside]);
   const suggestions = sections?.all ?? [];
@@ -477,17 +481,17 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
   // answer "who is going to see this?" before sending, and a room has no other way to show it.
   const addressed = useMemo(() => {
     if (!text.trim()) return [] as { key: string; name: string; member?: MemberView }[];
-    const matched = new Set(mentionsInText(text, [...members.map((member) => member.name), ...outside.map((bot) => bot.name), "everyone"], mentionPolicy).map((name) => name.toLowerCase()));
+    const matched = new Set(mentionsInText(text, [...members.map((member) => member.name), ...pickedOutside.map((bot) => bot.name), "everyone"], mentionPolicy).map((name) => name.toLowerCase()));
     return [...matched].map((key) => {
       if (key === "all" || key === "everyone") return { key, name: "Everyone" };
       const member = members.find((candidate) => candidate.name.toLowerCase() === key);
       if (!member) {
-        const other = outside.find((bot) => bot.name.toLowerCase() === key);
+        const other = pickedOutside.find((bot) => bot.name.toLowerCase() === key);
         if (other) return { key, name: other.name, member: { shape: other.shape ?? "sphere", color: other.color ?? "gray", avatarImage: other.avatarImage ?? null } as MemberView };
       }
       return { key, name: member?.name ?? key, member };
     });
-  }, [text, members, outside, mentionPolicy]);
+  }, [text, members, pickedOutside, mentionPolicy]);
 
   // The draft belongs to the room, not to this mount: going back or reloading keeps it, files included.
   useEffect(() => {
@@ -548,6 +552,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
       replaceText(element, edit, setText);
     }
     setMention(null);
+    if (outside.some((bot) => bot.slug === picked.slug)) setOutsidePicks((current) => [...current.filter((bot) => bot.slug !== picked.slug), picked]); // fork
   };
 
   useEffect(() => {
@@ -563,12 +568,12 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     if (offline || savedCopy) return;
     const trimmed = text.trim();
     if ((!trimmed && attachments.ready.length === 0) || sending || resetting || attachments.busy) return;
-    const names = [...members.map((member) => member.name), ...outside.map((bot) => bot.name)]; // fork: an outside bot's @ is sent as a slug too
+    const names = [...members.map((member) => member.name), ...pickedOutside.map((bot) => bot.name)]; // fork: a picked outside bot's @ is sent as a slug too
     // The server's explicit list wins and ignores "@all" as a slug, so it expands to every member.
     // `@all` and `@everyone` both mean every member, as on the server.
     const mentions = Array.from(new Set(mentionsInText(trimmed, [...names, "everyone"], mentionPolicy).flatMap((name) => {
       if (name === "all" || name.toLowerCase() === "everyone") return members.map((member) => member.slug);
-      const member = [...members, ...outside].find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+      const member = [...members, ...pickedOutside].find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
       return member ? [member.slug] : [];
     })));
     setSending(true);
@@ -576,6 +581,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     try {
       await sendRoomMessage(roomId, trimmed, mentions, null, attachments.ready);
       setText("");
+      setOutsidePicks([]); // fork
       attachments.clear();
       clearRoomDraft(roomId);
       setMention(null);

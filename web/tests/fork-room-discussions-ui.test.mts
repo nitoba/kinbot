@@ -656,6 +656,45 @@ test("an @ lists the bots in the room and the ones outside it, sending adds the 
   assert.equal(find("[data-join-line]"), null, "a join taken back leaves no line");
 });
 
+test("only a pick from the outside section adds a bot; a typed @Name or a pick whose text was deleted does not", async () => {
+  const sent = [];
+  gateway.reply = (method, path, body) => {
+    if (method === "POST" && path === "/api/rooms/room-1/messages") {
+      sent.push(body.mentions);
+      return Response.json({ turn: { id: `t${sent.length + 1}` } }, { status: 202 });
+    }
+    return null;
+  };
+  await mount();
+  const enter = async () => {
+    await act(
+      async () =>
+        void find("textarea").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await settle();
+  };
+  const pickOutside = async () => {
+    await type(find("textarea"), "@");
+    await act(
+      async () =>
+        void find('[role="option"][data-outside]').dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })),
+    );
+  };
+
+  await type(find("textarea"), "@Pesquisa and @Atlas, any Debian notes?");
+  await enter();
+  await pickOutside();
+  await type(find("textarea"), "@Pesquisa any Debian notes?");
+  await enter();
+  await pickOutside();
+  await type(find("textarea"), "@Atlas any Debian notes?");
+  await enter();
+  await type(find("textarea"), "@Pesquisa typed again after the last send");
+  await enter();
+
+  assert.deepEqual(sent, [["atlas"], ["pesquisa"], ["atlas"], []]);
+});
+
 test("a join that can no longer be undone has no Undo", async () => {
   const summary = {
     ...list()[0],

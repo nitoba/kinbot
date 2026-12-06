@@ -100,19 +100,18 @@ try {
   }
   # fork: an install that ran on Node before gets Bun now: say so, and how to stay.
   $earlier = Join-Path $BinDir "kinbot.cmd"
-  $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "KINBOT_RUNTIME=bun" -SimpleMatch -Quiet)
+  $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "--no-env-file" -SimpleMatch -Quiet)
   # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
   if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
   # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
   foreach ($cmd in @("kinbot", "threebot")) {
     $launcher = Join-Path $BinDir "$cmd.cmd"
-    # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did)
-    # and KINBOT_RUNTIME, so `kinbot up` and `kinbot service install` pick Bun too, unless the shell sets it.
+    # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
+    # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
     if ($Runtime -eq "bun") {
       @"
 @echo off
 set THREEBOT_HOME=$HomeDir
-if not defined KINBOT_RUNTIME set KINBOT_RUNTIME=bun
 "$bunExe" --no-env-file "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
     } else {

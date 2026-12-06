@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -20,7 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { stableRuntime } from "./fork-runtime.mts";
+import { readRuntimeChoice, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
 
 const posix = { skip: process.platform === "win32" && "install.sh needs a POSIX shell" };
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -161,7 +162,7 @@ const wrapperText = (m: ReturnType<typeof machine>, runtime: "node" | "bun") => 
   lines.push(
     runtime === "node"
       ? `THREEBOT_HOME="\${THREEBOT_HOME:-${home}}" exec "${m.tools}/node" "${cli}" "$@"`
-      : `THREEBOT_HOME="\${THREEBOT_HOME:-${home}}" KINBOT_RUNTIME="\${KINBOT_RUNTIME:-bun}" exec "${m.tools}/bun" --no-env-file "${cli}" "$@"`,
+      : `THREEBOT_HOME="\${THREEBOT_HOME:-${home}}" exec "${m.tools}/bun" --no-env-file "${cli}" "$@"`,
   );
   return lines.join("\n") + "\n";
 };
@@ -238,7 +239,8 @@ test(
           encoding: "utf8",
         }).stdout,
       );
-    assert.deepEqual(ran(), { runtime: "bun", runtimeEnv: "bun", home, argv: ["status", "--json"] });
+    // The wrapper sets no runtime: Bun is the default, and a Node chosen in .env or runtime-choice must still count.
+    assert.deepEqual(ran(), { runtime: "bun", runtimeEnv: null, home, argv: ["status", "--json"] });
     assert.equal(m.run(["--runtime", "node"]).status, 0);
     assert.deepEqual(ran(), { runtime: "node", runtimeEnv: null, home, argv: ["status", "--json"] });
   },
@@ -258,11 +260,11 @@ test("KINBOT_RUNTIME=bun installs with only Bun on the machine, and the wrapper 
   const ran = spawnSync(path.join(m.bin, "kinbot"), ["up"], { env: { PATH: m.tools, HOME: m.home }, encoding: "utf8" });
   assert.deepEqual(JSON.parse(ran.stdout), {
     runtime: "bun",
-    runtimeEnv: "bun",
+    runtimeEnv: null,
     home: path.join(m.home, ".threebot"),
     argv: ["up"],
   });
-  // What the shell had already asked for is kept: the wrapper only sets the runtime when nothing did.
+  // What the shell asks for passes through untouched.
   const asked = spawnSync(path.join(m.bin, "kinbot"), ["up"], {
     env: { PATH: m.tools, HOME: m.home, KINBOT_RUNTIME: "node" },
     encoding: "utf8",
@@ -402,6 +404,41 @@ test(
   },
 );
 
+test(
+  "through the Bun wrapper, Node chosen in runtime-choice or THREEBOT_HOME/.env stays Node: `service install` writes Node and keeps the choice",
+  { skip: process.platform !== "linux" && "writes a systemd unit" },
+  (t) => {
+    for (const [how, choose] of [
+      ["runtime-choice", (dir: string) => writeFileSync(path.join(dir, "runtime-choice"), "node\n")],
+      [".env", (dir: string) => writeFileSync(path.join(dir, ".env"), "KINBOT_RUNTIME=node\n")],
+    ] as const) {
+      const m = machine();
+      if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+      assert.equal(m.run().status, 0);
+      assert.equal(m.wrapper(), wrapperText(m, "bun"));
+      const home = path.join(m.home, ".threebot");
+      choose(home);
+      // The release installed is a stand-in; put the real CLI behind the wrapper the installer wrote.
+      const current = path.join(home, "runtime", "current");
+      rmSync(current);
+      symlinkSync(path.join(here, ".."), current);
+      const calls = path.join(m.root, "systemctl.log");
+      writeFileSync(path.join(m.tools, "systemctl"), `#!/bin/sh\necho "$@" >> "${calls}"\n`);
+      chmodSync(path.join(m.tools, "systemctl"), 0o755);
+      const config = path.join(m.root, "config");
+      const result = spawnSync(path.join(m.bin, "kinbot"), ["service", "install"], {
+        env: { PATH: m.tools, HOME: m.home, XDG_CONFIG_HOME: config },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, `${how}: ${result.stderr}`);
+      const unit = readFileSync(path.join(config, "systemd", "user", "threebot.service"), "utf8");
+      assert.equal(runtimeInServiceFile(unit), "node", `${how}: the wrapper's runtime won over the choice\n${unit}`);
+      assert.equal(readRuntimeChoice(home), "node", `${how}: the choice was overwritten`);
+      assert.match(readFileSync(calls, "utf8"), /enable --now threebot\.service/);
+    }
+  },
+);
+
 test("install.sh stays valid POSIX sh", posix, () => {
   for (const shell of ["/bin/sh", onPath("dash"), onPath("bash")].filter((s): s is string => !!s)) {
     const result = spawnSync(shell, ["-n", installSh], { encoding: "utf8" });
@@ -431,8 +468,12 @@ test("install.ps1 mirrors install.sh: Bun by default, KINBOT_RUNTIME and runtime
   // A 1.4.4 prerelease (1.4.4-canary) is too old here too, as install.sh counts it.
   assert.ok(text.includes(`$bunBase -eq [version]"1.4.4" -and $bunVer -match '^[^+]*-'`));
   assert.ok(
-    text.includes('if not defined KINBOT_RUNTIME set KINBOT_RUNTIME=bun\n"$bunExe" --no-env-file "%THREEBOT_HOME%'),
+    text.includes(
+      'set THREEBOT_HOME=$HomeDir\n"$bunExe" --no-env-file "%THREEBOT_HOME%\\runtime\\current\\server\\cli.mjs" %*',
+    ),
+    "the Bun launcher sets no KINBOT_RUNTIME, so a Node chosen in .env or runtime-choice still counts",
   );
+  assert.doesNotMatch(text, /set KINBOT_RUNTIME=/);
   // Nothing chosen is Bun, unless runtime-choice says node; Node is only checked when it is the runtime.
   assert.ok(text.includes('$Runtime = if ($chosen -eq "node") { "node" } else { "bun" }'));
   assert.ok(text.includes('Join-Path $HomeDir "runtime-choice"'));

@@ -108,7 +108,7 @@ if [ -n "$RUNTIME_SOURCE" ] && { [ "$RUNTIME_NAME" = node ] || [ "$RUNTIME_SOURC
   printf '%s\n' "$RUNTIME_NAME" > "$HOME_DIR/runtime-choice"
 fi
 # fork: an install that ran on Node before gets Bun now: say so, and how to stay.
-if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF 'KINBOT_RUNTIME:-bun}' "$BIN_DIR/kinbot"; then
+if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF -e '--no-env-file' "$BIN_DIR/kinbot"; then
   MOVED_TO_BUN=1
 fi
 # fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
@@ -116,13 +116,12 @@ if [ "$RUNTIME_NAME" = bun ]; then BUN="$(command -v bun)"; else NODE="$(command
 # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
 for CMD in kinbot threebot; do
 if [ "$RUNTIME_NAME" = bun ]; then
-# fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did)
-# and KINBOT_RUNTIME, so `kinbot up`, `kinbot service install` and `kinbot bridge install` pick Bun too, unless the
-# shell sets it.
+# fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
+# No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
 # Written by the Kinbot installer: runs the installed version.
-THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" KINBOT_RUNTIME="\${KINBOT_RUNTIME:-bun}" exec "$BUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
+THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$BUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
 else
 cat > "$BIN_DIR/$CMD" <<EOF

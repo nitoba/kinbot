@@ -20,6 +20,7 @@ import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the ro
 import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Threebot's list (components/Work.tsx)
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
+import { RoutinesPage } from "./components/fork/Routines"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
@@ -179,6 +180,8 @@ function Shell() {
           <NeedsYouPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
         ) : page === "chats" ? ( // fork: the All chats page
           <ErrorBoundary key="chats"><AllChatsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
+        ) : page === "routines" ? ( // fork: the Routines page
+          <ErrorBoundary key="routines"><RoutinesPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
           <ErrorBoundary key={`room:${selectedRoom}`}><RoomWorkspace roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary> // fork: the room beside its discussions
         ) : bot ? (

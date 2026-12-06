@@ -116,6 +116,68 @@ export function draftOf(
   return { ...draft, frequency: "webhook" };
 }
 
+/** A first routine to start from ("Brief me on calendar and email" in the first-time frame). Each one is a complete draft. */
+export type RoutineIdea = {
+  id: string;
+  /** What it does, as the card says it. */
+  label: string;
+  /** When it runs, as the card says it. */
+  when: string;
+  draft: Pick<RoutineDraft, "title" | "prompt" | "frequency" | "time" | "days">;
+};
+
+export const ROUTINE_IDEAS: RoutineIdea[] = [
+  {
+    id: "brief",
+    label: "Brief me on calendar and email",
+    when: "Every weekday at 8",
+    draft: {
+      title: "Daily brief",
+      prompt: "Read my calendar and unread email. Send a short brief with what needs action today, most urgent first.",
+      frequency: "weekly",
+      time: "08:00",
+      days: DEFAULT_DAYS,
+    },
+  },
+  {
+    id: "spending",
+    label: "Sum up the week's spending",
+    when: "Every Sunday at 6 PM",
+    draft: {
+      title: "Weekly spending",
+      prompt: "Sum up what went out this week, by category, and flag anything unusual. Tell me the total.",
+      frequency: "weekly",
+      time: "18:00",
+      days: [0],
+    },
+  },
+  {
+    id: "backups",
+    label: "Check backups and disk space",
+    when: "Every night at 3 AM",
+    draft: {
+      title: "Check backups",
+      prompt: "Check that last night's backups finished and how full the disks are. Say so only if something needs me.",
+      frequency: "daily",
+      time: "03:00",
+      days: DEFAULT_DAYS,
+    },
+  },
+  {
+    id: "papers",
+    label: "Summarize new papers on RAG",
+    when: "When an RSS item arrives",
+    draft: {
+      title: "Summarize new papers",
+      prompt:
+        "Summarize the paper this request is about in five lines: what it claims, how it tested it, and whether it matters to me.",
+      frequency: "webhook",
+      time: "08:00",
+      days: DEFAULT_DAYS,
+    },
+  },
+];
+
 export function toggleDay(days: readonly number[], day: number) {
   return (days.includes(day) ? days.filter((d) => d !== day) : [...days, day]).toSorted((a, b) => a - b);
 }

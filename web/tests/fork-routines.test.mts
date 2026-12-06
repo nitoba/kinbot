@@ -193,7 +193,7 @@ test("a failure is the Needs you page's own: recent, not archived, and the newes
   // A later run that finished undoes it.
   const fixed = completed("run-3", ago(HOUR));
   assert.equal(
-    standing(t, [bad, { ...fixed, facts: { kind: "routine", taskId: "backups" } }], null).status,
+    standing(t, [bad, { ...fixed, facts: { kind: "routine", taskId: "backups" } } as WorkRow], null).status,
     "on-schedule",
   );
   // A failed run without a reason still says it failed.
@@ -275,8 +275,8 @@ test("T3 labelling a run with its task is carried on the row's facts", () => {
     modelName: () => "M",
     machineLabel: (id: string) => id,
   };
-  assert.equal(rowFacts({ ...input, taskId: "task-7" }).taskId, "task-7");
-  assert.ok(!("taskId" in rowFacts(input)), "absent means unknown");
+  assert.equal(rowFacts({ ...input, taskId: "task-7" } as never).taskId, "task-7");
+  assert.ok(!("taskId" in rowFacts(input as never)), "absent means unknown");
 });
 
 const inputs = (over: Partial<RoutineInputs> = {}): RoutineInputs => ({

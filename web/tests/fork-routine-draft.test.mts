@@ -9,6 +9,7 @@ import {
   isDirty,
   localStamp,
   nextRuns,
+  ROUTINE_IDEAS,
   previewText,
   scheduleOf,
   toggleDay,
@@ -125,15 +126,15 @@ test("the form becomes the schedule T3 stores", () => {
 });
 
 test("a trigger nobody changed is saved exactly as T3 stored it", () => {
-  const webhook = {
+  const webhook: ScheduledTask["schedule"] = {
     type: "webhook",
     signature: { header: "x-sig", encoding: "hex", prefix: "sha256=" },
     filters: [{ path: "body.ok", op: "exists" }],
-  } as const;
+  };
   assert.equal(scheduleOf(draftOf(task(webhook), base), NOW), webhook, "a webhook keeps its signature and filters");
-  const everyDay = { type: "fixed_time", timeOfDay: "16:00" } as const;
+  const everyDay: ScheduledTask["schedule"] = { type: "fixed_time", timeOfDay: "16:00" };
   assert.equal(scheduleOf(draftOf(task(everyDay), base), NOW), everyDay, "T3 stored no days for every day");
-  const weekdays = { type: "fixed_time", timeOfDay: "7:30", weekdays: [1, 2, 3, 4, 5] } as const;
+  const weekdays: ScheduledTask["schedule"] = { type: "fixed_time", timeOfDay: "7:30", weekdays: [1, 2, 3, 4, 5] };
   assert.equal(scheduleOf(draftOf(task(weekdays), base), NOW), weekdays);
   // Changing it stops keeping it.
   assert.deepEqual(scheduleOf({ ...draftOf(task(weekdays), base), time: "08:00" }, NOW), {
@@ -141,10 +142,10 @@ test("a trigger nobody changed is saved exactly as T3 stored it", () => {
     timeOfDay: "08:00",
     weekdays: [1, 2, 3, 4, 5],
   });
-  const once = { type: "once", runAt: new Date(at(12, 7, 8, 30) + 12_345).toISOString() } as const;
+  const once: ScheduledTask["schedule"] = { type: "once", runAt: new Date(at(12, 7, 8, 30) + 12_345).toISOString() };
   assert.equal(scheduleOf(draftOf(task(once), base), NOW), once, "its seconds survive a save that left it alone");
   // An interval of seconds can't be drawn in minutes, hours or days: it is kept and not asked about.
-  const seconds = { type: "interval", everyMs: 30_000 } as const;
+  const seconds: ScheduledTask["schedule"] = { type: "interval", everyMs: 30_000 };
   const sub = draftOf(task(seconds), base);
   assert.deepEqual(draftErrors(sub, NOW), {});
   assert.equal(scheduleOf(sub, NOW), seconds);
@@ -189,4 +190,15 @@ test("a form is changed when any field, or its model, differs from the one it op
   assert.equal(isDirty({ ...opened, model: { ...MODEL, options: [] } }, opened), false, "no options is no options");
   assert.equal(isDirty({ ...opened, model: { instanceId: "claude", model: "sonnet" } }, opened), true);
   assert.equal(isDirty({ ...opened, model: null }, opened), true);
+});
+
+test("each idea is a routine that could be saved as it stands", () => {
+  assert.ok(ROUTINE_IDEAS.length >= 3);
+  for (const idea of ROUTINE_IDEAS) {
+    const draft = emptyDraft(base, idea.draft);
+    assert.deepEqual(draftErrors(draft, NOW), {}, idea.id);
+    assert.ok(scheduleOf(draft, NOW), idea.id);
+  }
+  // Nothing the design draws that routines can't do: no idea runs on "day 5 of the month".
+  assert.ok(ROUTINE_IDEAS.every((idea) => !/month/i.test(idea.when)));
 });

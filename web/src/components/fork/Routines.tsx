@@ -1,0 +1,184 @@
+// fork: the Routines page (delivery 7; "06 · Routines" in docs/design). Every scheduled routine of every bot in one
+// place, grouped by how often it runs, with its state at a glance, and the editor of the selected one beside it. On a
+// phone the list and the editor take turns. `lib/fork/routines.ts` is the data shape; this file draws it.
+import { ArrowLeft, Clock, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { clsx } from "clsx";
+import type { RoutineIdea } from "../../lib/fork/routineDraft";
+import { setPaused } from "../../lib/fork/routineActions";
+import { groupRoutines, summaryText, type RoutineView } from "../../lib/fork/routines";
+import type { Bot } from "../../lib/types";
+import { toast, useApp } from "../../store";
+import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
+import { RoutineList } from "./RoutineList";
+import { RoutinesFirstTime } from "./RoutinesFirstTime";
+import { Skeleton } from "./Shimmer";
+import { useRoutines } from "./useRoutines";
+
+type Selection =
+  { kind: "routine"; id: string } | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string } | null;
+
+export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
+  const { views, unlinked, now, zone } = useRoutines();
+  const allBots = useApp((s) => s.bots);
+  const connection = useApp((s) => s.connection);
+  const offline = connection !== "open";
+  // A routine needs a project of the bot's to live in.
+  const bots = useMemo(
+    () => Object.values(allBots).filter((bot): bot is Bot => !!bot.projectId && !bot.hidden),
+    [allBots],
+  );
+  const [selection, setSelection] = useState<Selection>(null);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const groups = useMemo(() => groupRoutines(views), [views]);
+
+  const creating: (NewRoutine & { serial: number }) | null =
+    selection?.kind === "new" ? { serial: selection.serial, idea: selection.idea, bot: selection.bot } : null;
+  // The first routine is open on a wide screen until another is picked; one that went away (deleted) hands over to it.
+  const picked = selection?.kind === "routine" ? (views.find((view) => view.id === selection.id) ?? null) : null;
+  const first = groups[0]?.views[0] ?? null; // the top of the list, not the soonest of all
+  const view: RoutineView | null = creating ? null : (picked ?? (narrow ? null : first));
+  // Holding it as the selection keeps it open when its state changes the order of the list under it.
+  if (view && selection?.kind !== "new" && !(selection?.kind === "routine" && selection.id === view.id) && !narrow)
+    setSelection({ kind: "routine", id: view.id });
+  const editing = creating !== null || view !== null;
+
+  const start = (idea?: RoutineIdea["draft"], bot?: string) =>
+    setSelection({ kind: "new", serial: Date.now(), idea, bot });
+  const toggle = async (target: RoutineView, enabled: boolean) => {
+    setPending((current) => new Set(current).add(target.id));
+    try {
+      await setPaused(target.task, !enabled);
+    } catch (cause) {
+      toast(
+        `Couldn't ${enabled ? "resume" : "pause"} ${target.title}${cause instanceof Error ? ` · ${cause.message}` : ""}`,
+      );
+    } finally {
+      setPending((current) => {
+        const next = new Set(current);
+        next.delete(target.id);
+        return next;
+      });
+    }
+  };
+
+  const empty = views.length === 0;
+  const loading = empty && offline;
+  const editor = editing && (
+    <div
+      className={clsx(
+        "flex min-h-0 flex-col",
+        narrow
+          ? "min-w-0 flex-1"
+          : empty
+            ? "mx-auto w-full max-w-[560px] flex-1"
+            : "w-[440px] shrink-0 border-l border-line",
+      )}
+    >
+      <RoutineEditor
+        key={creating ? `new:${creating.serial}` : view?.id}
+        view={view}
+        creating={creating}
+        bots={bots}
+        now={now}
+        zone={zone}
+        narrow={narrow}
+        offline={offline}
+        onBack={() => setSelection(null)}
+        onClose={() => setSelection(null)}
+        onSaved={(id) => setSelection({ kind: "routine", id })}
+        onDeleted={() => setSelection(null)}
+      />
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
+        {narrow ? (
+          <button
+            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
+            aria-label="Back"
+            onClick={editing ? () => setSelection(null) : onBack}
+          >
+            <ArrowLeft size={20} aria-hidden="true" />
+          </button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
+          >
+            <Clock size={18} />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[20px] leading-6 font-semibold">Routines</h1>
+          <p className="truncate text-[12.5px] text-muted">{summaryText(views, now)}</p>
+        </div>
+        {!empty && !(narrow && editing) && (
+          <button
+            type="button"
+            onClick={() => start()}
+            disabled={!bots.length}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active disabled:opacity-50"
+          >
+            <Plus size={14} aria-hidden="true" />
+            New routine
+          </button>
+        )}
+      </header>
+
+      {loading ? (
+        <div
+          className="shimmer-container flex flex-1 flex-col gap-2 p-5"
+          aria-busy="true"
+          aria-label="Loading routines"
+        >
+          {[0, 1, 2].map((n) => (
+            <Skeleton key={n} width="100%" height={64} radius={12} />
+          ))}
+        </div>
+      ) : empty && !editing ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <RoutinesFirstTime bots={bots} onNew={() => start()} onIdea={(idea, bot) => start(idea.draft, bot.slug)} />
+          <Unlinked count={unlinked} />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {(!narrow || !editing) && !empty && (
+            <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+              <RoutineList
+                groups={groups}
+                selectedId={view?.id ?? null}
+                narrow={narrow}
+                offline={offline}
+                pending={pending}
+                onSelect={(id) => setSelection({ kind: "routine", id })}
+                onToggle={(target, enabled) => void toggle(target, enabled)}
+              />
+              {unlinked > 0 && (
+                <p className="px-1.5 pt-4 text-[12px] text-muted">
+                  {unlinked} routine{unlinked === 1 ? "" : "s"} in a shared project{" "}
+                  {unlinked === 1 ? "isn't" : "aren't"} linked to a bot. Link {unlinked === 1 ? "it" : "them"} from the
+                  bot's details.
+                </p>
+              )}
+            </div>
+          )}
+          {editor}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Routines no bot owns: counted here, linked to a bot from that bot's details. */
+function Unlinked({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <p className="px-5 pt-4 pb-3 text-[12px] text-muted">
+      {count} routine{count === 1 ? "" : "s"} in a shared project {count === 1 ? "isn't" : "aren't"} linked to a bot.
+      Link {count === 1 ? "it" : "them"} from the bot's details.
+    </p>
+  );
+}

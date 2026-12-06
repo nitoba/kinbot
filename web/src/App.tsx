@@ -172,10 +172,10 @@ function Shell() {
   }, [bot, narrow, page, settings]);
 
   const content = (
-    <div className="flex h-full bg-app">
+    <div className={clsx("flex h-full", narrow ? "bg-app" : "bg-sidebar")}>{/* fork: on the desktop the frame is the sidebar's own colour, the page sits inset in it */}
       <div className={narrow && (bot || page) ? "hidden" : "contents"}><Sidebar wide={narrow} /></div>
       {!narrow && !sidebarCompact && <ColumnDivider column="sidebar" />}
-      <main className={narrow ? bot || page ? "flex min-w-0 flex-1 overflow-hidden" : "hidden" : "flex min-w-0 flex-1 overflow-hidden rounded-tl-[14px] border-t border-l border-line"}>
+      <main data-inset={narrow ? undefined : ""} className={narrow ? bot || page ? "flex min-w-0 flex-1 overflow-hidden" : "hidden" : "kin-inset flex min-w-0 flex-1"}>{/* fork: the page in one rounded container (fork-inset.css) */}
         {page === "projects" ? (
           <ErrorBoundary key="projects"><ProjectsPage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "map" ? (

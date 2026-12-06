@@ -794,6 +794,26 @@ test("an API key saves only on Save or Enter, never on blur, and is never shown 
   assert.equal(cloudWrites().length, 2, "Enter saves too");
 });
 
+test("an API key saved by Try again after a failure is cleared like one saved first time", async () => {
+  await open("general");
+  let writes = 0;
+  handle = async (req) => {
+    if (req.url === "/api/voice/cloud" && req.method !== "GET" && ++writes === 1)
+      return Response.json({ error: "Nope" }, { status: 500 });
+    return defaultHandler(req);
+  };
+  const input = labeled<HTMLInputElement>("OpenAI API key")!;
+  await type(input, "sk-secret");
+  await click(button("Save", row("general.cloud-key")));
+  await settle();
+  assert.match(row("general.cloud-key").textContent!, /Couldn't save/);
+  await click(button("Try again", row("general.cloud-key")));
+  await settle();
+  const stored = labeled<HTMLInputElement>("OpenAI API key")!;
+  assert.equal(stored.value, "", "the typed key is gone once Try again saved it");
+  assert.ok(!row("general.cloud-key").outerHTML.includes("sk-secret"));
+});
+
 // ---------- a phone ----------
 
 test("on a phone Settings is a list of sections first, then the one you pick, with Back", async () => {

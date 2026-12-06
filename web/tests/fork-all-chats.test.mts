@@ -317,6 +317,25 @@ test("the preview shows the last messages of the chat, oldest first, and says ho
   assert.equal(previewMessages(items, 1).messages[0]!.id, "i3");
 });
 
+const framed = (words: string) =>
+  `[Room "#infra" · with Beta]\n\nYou are Alpha, in a room with the user and Beta. Keep it short.\n\n${words}\n\nIt's your turn, Alpha.`;
+
+test("the preview of a room member's thread shows the person's words, never the room's frame", () => {
+  const items = Object.fromEntries(
+    [
+      previewItem(1, "user_message", framed("The user's message:\nCheck the pool")),
+      previewItem(2, "assistant_message", "Rolled a 6!\n\nIt's your turn, Ana."),
+      previewItem(3, "user_message", framed("The user sent these files without a message.")),
+    ].map((it) => [it.id, it]),
+  );
+  assert.deepEqual(
+    previewMessages(items, 6, true).messages.map((message) => message.text),
+    ["Check the pool", "Rolled a 6!\n\nIt's your turn, Ana."],
+  );
+  // Not a room's thread: every message is its own.
+  assert.equal(previewMessages(items).messages[0]!.text.startsWith("[Room"), true);
+});
+
 test("⌘K lists chats whose title matches first, then chats with matching messages, archived ones marked", () => {
   const all = Object.fromEntries(
     Object.entries(world).map(([id, t]) => [id, t as ChatShell & { archivedAt: string | null }]),

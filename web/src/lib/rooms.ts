@@ -82,6 +82,8 @@ export type RoomSummary = {
   /** fork: the channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
   discussions?: DiscussionSummary[];
   joins?: JoinSummary[];
+  /** fork: every thread holding this room's prompts (former members and discussions too); absent in an older copy. */
+  threadIds?: string[];
 };
 
 export type RoomView = {

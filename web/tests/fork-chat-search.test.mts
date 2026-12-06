@@ -7,6 +7,7 @@ import {
   foldHits,
   highlight,
   MESSAGE_LIMIT,
+  roomThreadsOf,
   searchFiles,
   searchMessages,
   searchQuery,
@@ -92,6 +93,40 @@ test("a message snippet that falls inside an @conversation block shows no markup
   assert.equal(found.matches[0]!.snippet, "Compare the pool sizes");
 });
 
+test("a room member's message shows the person's words in a snippet, and a hit with none of them is dropped", async () => {
+  // T3's snippets: one line, "…" where the message is cut.
+  const words =
+    "…you have nothing to add. Teammates in this room answer independently. The user's message: Compare the pool sizes It's your turn, Alpha.";
+  const frame =
+    "…he user attached: plan.pdf (file). The user sent these files without a message. It's your turn, Alpha.";
+  const bot = "Rolled a 6 on the pool table! It's your turn, Ana. Roll the dice.";
+  const matches = [
+    { threadId: "room", projectId: "p", source: "user", snippet: words },
+    { threadId: "room", projectId: "p", source: "user", snippet: frame },
+    { threadId: "room", projectId: "p", source: "assistant", snippet: bot },
+    { threadId: "chat", projectId: "p", source: "user", snippet: words },
+    {
+      threadId: "chat",
+      projectId: "p",
+      source: "user",
+      snippet: '<chat-reference thread="t" title="x">\n</chat-reference>',
+    },
+  ];
+  const found = await searchMessages(
+    async () => ({ matches }),
+    "pool",
+    roomThreadsOf({ a: { threadIds: ["room"] }, b: {} }),
+  );
+  assert.deepEqual(
+    found.matches.map((hit) => [hit.threadId, hit.snippet]),
+    [
+      ["room", "Compare the pool sizes"],
+      ["room", bot],
+      ["chat", words],
+    ],
+  );
+});
+
 const bot = (slug: string) => ({ slug, name: slug, workspaceRoot: `/bots/${slug}` });
 
 const mergedCall: SearchCall = async (tag, payload) => {
@@ -113,6 +148,14 @@ const mergedCall: SearchCall = async (tag, payload) => {
     truncated: false,
   };
 };
+
+test("a room's threads include its current members even before its thread list is fetched again", () => {
+  const rooms = {
+    a: { threadIds: ["old"], members: [{ threadId: "new" }, { threadId: null }] },
+    b: { members: [{ threadId: "joined" }] },
+  };
+  assert.deepEqual([...roomThreadsOf(rooms)].toSorted(), ["joined", "new", "old"]);
+});
 
 test("files come from names and contents, merged by path, and one failing bot doesn't hide the others", async () => {
   const { files, failures } = await searchFiles(mergedCall, [bot("atlas"), bot("dev"), bot("saude")], "pool");

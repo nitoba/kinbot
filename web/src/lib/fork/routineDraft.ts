@@ -101,7 +101,7 @@ export function draftOf(task: ScheduledTask, base: Opening & { model: ModelSelec
     ...emptyDraft(base),
     taskId: task.id,
     title: task.title,
-    prompt: task.prompt,
+    prompt: task.prompt ?? "",
     kept: task.schedule,
     model: base.model,
   };

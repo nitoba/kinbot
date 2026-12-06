@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Trash2, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { previewMessages, type AllChatRow } from "../../lib/fork/allChats";
 import { botTokens } from "../../lib/fork/botTokens";
+import { roomThreadsOf } from "../../lib/fork/chatSearch";
 import type { Bot } from "../../lib/types";
 import { useApp, watchThread } from "../../store";
 import { Avatar } from "../Avatar";
@@ -31,7 +32,8 @@ export function ChatPreview({
 }) {
   const data = useApp((state) => state.threadData[row.threadId]);
   useEffect(() => watchThread(row.threadId), [row.threadId]);
-  const { messages, total } = useMemo(() => previewMessages(data?.items ?? {}), [data?.items]);
+  const room = useApp((state) => roomThreadsOf(state.rooms).has(row.threadId));
+  const { messages, total } = useMemo(() => previewMessages(data?.items ?? {}, 6, room), [data?.items, room]);
   const loaded = !!data?.loaded;
   const more = data?.hasMoreHistory ? "more than " : "";
   const started = row.createdAt

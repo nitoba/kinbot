@@ -815,7 +815,7 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
   const unrelated = addThread('thread-work-personal', gamma);
   const old = addThread('thread-work-old', beta, true);
   const job = present(routine, 'Check the docs links', routineDelegated ? 'completed' : 'running', routineDelegated ? 25 * 60 : 11);
-  const task = { id: 'work-docs', title: routine.title, projectId: routine.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 3_600_000 } };
+  const task = { id: 'work-docs', title: routine.title, prompt: 'Check the docs links.', projectId: routine.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 3_600_000 } };
   items.get(routine.id)!.push({ id: 'work-routine-message', threadId: routine.id, runId: job.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: job.startedAt, completedAt: job.startedAt, updatedAt: job.startedAt, text: 'Check the docs links.', scheduledTaskId: task.id });
   present(alpha, 'Draft the release notes', 'running', 4);
   present(beta, 'Update the style guide', 'completed', 24);
@@ -852,7 +852,7 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
     const thread = addThread(id, bot);
     Object.assign(thread, extra);
     const run = present(thread, title, status, minutes, 1);
-    const routineTask = { id: `work-${id}`, title, projectId: thread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
+    const routineTask = { id: `work-${id}`, title, prompt: title, projectId: thread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
     items.get(id)!.push({ id: `${id}-message`, threadId: id, runId: run.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: run.startedAt, completedAt: run.startedAt, updatedAt: run.startedAt, text: title, scheduledTaskId: routineTask.id });
     return routineTask;
   };

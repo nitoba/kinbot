@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import { Archive, ArrowLeftRight, Bot as BotIcon, BriefcaseBusiness, FolderKanban, CircleCheck, ArrowUp, ArrowDown, RotateCcw, Check, ChevronDown, ChevronRight, ChevronUp, CloudDownload, Copy, Ellipsis, EyeOff, Eye, Folder, FolderInput, FolderPlus, Gauge, Grid2x2Plus, LayoutGrid, ListChecks, LogOut, MailOpen, PanelLeftClose, PanelLeftOpen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Settings as SettingsIcon, Smartphone, Star, Trash2, Users, WandSparkles, Map as MapIcon } from "lucide-react";
-import { useWorkRows } from "./useWorkOverview";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
@@ -17,6 +16,7 @@ import { availableSections } from "../lib/sections";
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotPeek } from "./fork/BotPeek"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
+import { useNeedsItems } from "./fork/useNeedsYou"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { HomeRow } from "./fork/HomeRow"; // fork
 import { setThreadArchived } from "../lib/fork/chatActions"; // fork
@@ -358,7 +358,7 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
 }
 
 function WorkRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useWorkRows().filter((row) => row.group === "needs").length;
+  const count = useNeedsItems().length; // fork: the Needs you page's own count, failures included
   return <button type="button" onClick={openWork} aria-label="Work" aria-description={count ? `${count} waiting for you` : undefined} title={compact ? "Work" : undefined} aria-current={current ? "page" : undefined}
     className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
     <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>

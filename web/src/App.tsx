@@ -17,7 +17,7 @@ import { useAutoUpdateNotice } from "./components/RemoteAccess";
 import { ProjectsPage } from "./components/Projects";
 import { RoomDialog } from "./components/Rooms";
 import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the room beside its discussions
-import { WorkPage } from "./components/Work";
+import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Threebot's list (components/Work.tsx)
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
 import { HomePage } from "./components/fork/Home"; // fork

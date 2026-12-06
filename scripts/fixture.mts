@@ -14,7 +14,7 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MODEL, SAMPLE_IMAGE, SAMPLE_TEXT, samplesFor, STAMP, startFakeT3, type FixtureLink } from './fixture-t3.mts';
 import { T3Client } from '../server/t3rpc.mts';
-import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, validateScenario } from './fixture-scenarios.mts';
+import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, validateScenario, workLinks /* fork */ } from './fixture-scenarios.mts';
 import { startFakeExecutor } from './fixture-executor.mts';
 import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 
@@ -160,6 +160,8 @@ async function stopChild(child: ChildProcess | undefined) {
 export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean } = {}) {
   validateScenario(scenario);
   // mcp: a linked laptop whose work servers can be copied here.
+  // fork: work: delegates on two machines, one of them asleep, for the Work board.
+  if (scenario === 'work') links ??= workLinks();
   if (scenario === 'mcp') links ??= [{ environmentId: 'fixture-laptop', label: 'Sample laptop', urls: [], status: 'reachable', threads: [], mcpServers: MCP_LINKED_SERVERS }];
   await access(path.join(staticDir, 'index.html')).catch(() => {
     throw new Error('Missing web/dist/index.html. Run bun install --cwd web && bun run --cwd web build first.');

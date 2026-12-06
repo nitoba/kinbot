@@ -1,5 +1,6 @@
 import { routineOwner, type RoutineRecord } from "./routineAlerts.ts";
 import type { Bot, ScheduledTask, Subagent, ThreadShell } from "./types.ts";
+import type { RowFacts } from "./fork/workBoard.ts"; // fork
 
 export const WORK_DAY = 24 * 60 * 60 * 1_000;
 
@@ -70,6 +71,8 @@ export type WorkState =
 export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & WorkState & {
   /** fork: what the shell that produced the row said, so Needs you needn't look the thread up (a remote one isn't in the store). */
   requestKind?: "approval" | "question"; archived?: boolean;
+  /** fork: what the row is (subagent, worktree, delegate, routine, room reply) and what it said about itself; the Work board reads it. */
+  facts?: RowFacts;
 };
 
 export function workState(thread: ThreadShell | undefined, agent?: Subagent): WorkState | undefined {

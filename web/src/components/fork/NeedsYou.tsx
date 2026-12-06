@@ -1,11 +1,13 @@
 // fork: the Needs you page (delivery 4; "04 · Needs you" frames in docs/design). Everything waiting on you across
 // every bot, newest first. A list on the left; the selected item on the right, where an approval or a question is
-// answered in place. J and K move, Enter opens the thread, Esc goes back.
-import { useEffect, useMemo, useRef, useState } from "react";
+// answered in place. J and K move, R replies; ↵ approves and Esc declines the approval on screen (else ↵ opens the
+// thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { selectThread, useApp } from "../../store";
 import {
+  APPROVAL_ARM_MS,
   filterNeeds,
   groupNeeds,
   keepSelection,
@@ -20,17 +22,17 @@ import {
 } from "../../lib/fork/needsYou";
 import { botTokens } from "../../lib/fork/botTokens";
 import { hasOpenOverlay } from "../../lib/fork/overlayExit";
-import { timeAgo } from "../../lib/projects";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
 import { StatusFace } from "./StatusFace";
 import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
-import { Pill } from "../ui";
+import { lastBotMessage } from "../../lib/fork/needsDetail";
+import { roomThreadsOf } from "../../lib/fork/chatSearch";
+import { ApprovalKeys, type ApprovalHandle } from "./approvalKeys";
+import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHeader, ReplyBox } from "./NeedsParts";
+import { Segmented } from "./Segmented";
 import { useNeedsItems, useNow } from "./useNeedsYou";
-
-const KIND_LABEL = { approval: "Approval", question: "Question", failed: "Failed" } as const;
-const DEFAULT_TITLE = { approval: "Wants your approval", question: "Has a question", failed: "Run failed" } as const;
 
 function threadLink(id: string, handoff = false) {
   const target = threadTarget(id);
@@ -43,8 +45,6 @@ function openThread(item: NeedsItem) {
   else window.open(threadLink(item.id), "_blank", "noopener,noreferrer");
 }
 
-const domId = (id: string) => `needs-${id}`;
-
 export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const items = useNeedsItems();
   const data = useApp((state) => state.threadData);
@@ -54,6 +54,20 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const [showItem, setShowItem] = useState(false);
   const now = useNow();
   const list = useRef<HTMLDivElement>(null);
+  // The approval card on screen hands over its two answers while it waits (↵ and Esc); the reply box is R's.
+  const [approval, setApproval] = useState<ApprovalHandle | null>(null);
+  const reply = useRef<HTMLTextAreaElement>(null);
+  const decline = narrow ? null : (approval?.decline ?? null);
+  const approving = !!decline;
+  // ↵ and Esc answer a card only after it has been on screen a moment: the press that opened the page (or answered
+  // the last request) must not answer one the person hasn't seen.
+  const [armedFor, setArmedFor] = useState<ApprovalHandle | null>(null);
+  const armed = !!approval && armedFor === approval;
+  useEffect(() => {
+    if (!approval) return;
+    const timer = window.setTimeout(() => setArmedFor(approval), APPROVAL_ARM_MS);
+    return () => window.clearTimeout(timer);
+  }, [approval]);
 
   // The page opens with the list focused: Enter would otherwise press the sidebar button that opened it again.
   useEffect(() => {
@@ -86,9 +100,19 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // Keys. One listener for the page; typing and any open menu, popover or dialog are left alone.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const action = needsKey(event, { overlayOpen: hasOpenOverlay(document) });
+      const action = needsKey(event, { overlayOpen: hasOpenOverlay(document), approving });
       if (!action) return;
-      if (action === "next" || action === "previous") {
+      if (action === "approve" || action === "decline") {
+        event.preventDefault();
+        if (!armed) return;
+        if (action === "approve") approval?.approve();
+        else void decline?.send();
+      } else if (action === "reply") {
+        if (reply.current) {
+          event.preventDefault();
+          reply.current.focus();
+        }
+      } else if (action === "next" || action === "previous") {
         const to = stepSelection(order, selectedId, action);
         if (to) {
           event.preventDefault();
@@ -109,7 +133,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, selectedId, selected, narrow, showItem, onBack]);
+  }, [order, selectedId, selected, narrow, showItem, onBack, approving, approval, decline, armed]);
 
   const position = selected ? order.indexOf(selected) + 1 : 0;
   const listPane = (
@@ -121,22 +145,13 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       )}
     >
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all} />
-      <div role="tablist" aria-label="Filter" className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
-        {NEEDS_FILTERS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={filter === id}
-            onClick={() => setFilter(id)}
-            className={clsx(
-              "flex min-h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] max-sm:min-h-11",
-              filter === id ? "bg-pill text-pill-fg" : "bg-pill-soft hover:bg-active",
-            )}
-          >
-            {label} <span className="tabular opacity-70">{counts[id]}</span>
-          </button>
-        ))}
+      <div className="shrink-0 px-3 pb-2">
+        <Segmented
+          label="Filter"
+          value={filter}
+          onChange={setFilter}
+          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] }))}
+        />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {!order.length && <FilterEmpty filter={filter} counts={counts} onShowAll={() => setFilter("all")} />}
@@ -167,22 +182,26 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           ))}
         </div>
       </div>
-      {!narrow && <KeyHints position={position} total={order.length} />}
+      {!narrow && <KeyHints decline={decline?.label ?? null} />}
     </section>
   );
 
   const detailPane = (
     <section aria-label="Selected request" className="flex min-w-0 flex-1 flex-col bg-app">
       {selected ? (
-        <ItemDetail
-          item={selected}
-          now={now}
-          narrow={narrow}
-          position={position}
-          total={order.length}
-          onBack={() => setShowItem(false)}
-          onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
-        />
+        <ApprovalKeys.Provider value={narrow ? null : setApproval}>
+          <ItemDetail
+            item={selected}
+            now={now}
+            narrow={narrow}
+            position={position}
+            total={order.length}
+            replyRef={reply}
+            decline={decline}
+            onBack={() => setShowItem(false)}
+            onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
+          />
+        </ApprovalKeys.Provider>
       ) : counts.all === 0 ? (
         <AllClear />
       ) : (
@@ -215,78 +234,6 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   );
 }
 
-function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack: () => void; total: number }) {
-  return (
-    <header className="shrink-0 px-4 pt-3 pb-2">
-      <div className="flex items-center gap-2">
-        {narrow && (
-          <button
-            className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-hover"
-            aria-label="Back"
-            onClick={onBack}
-          >
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
-        )}
-        <h1 className="font-display text-[20px] font-semibold">Needs you</h1>
-      </div>
-      <p className="text-[12.5px] text-muted" aria-live="polite">
-        {total ? `${total} ${total === 1 ? "thing is" : "things are"} waiting on you` : "Nothing is waiting on you"}
-      </p>
-    </header>
-  );
-}
-
-function NeedsRow({
-  item,
-  now,
-  selected,
-  info,
-  onPick,
-}: {
-  item: NeedsItem;
-  now: number;
-  selected: boolean;
-  info: ReturnType<typeof requestInfo>;
-  onPick: () => void;
-}) {
-  return (
-    <li role="presentation">
-      <button
-        type="button"
-        id={domId(item.id)}
-        role="option"
-        aria-selected={selected}
-        onClick={onPick}
-        className={clsx(
-          "flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-focus",
-          selected ? "bg-active" : "hover:bg-hover",
-        )}
-      >
-        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={32} badgeSilent />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
-            <span className="shrink-0 font-medium text-fg">{item.bot.name}</span>
-            <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
-            <time dateTime={item.at} className="tabular shrink-0">
-              {timeAgo(item.at, now)}
-            </time>
-          </span>
-          <span className="block truncate text-[13.5px] leading-5">{info?.title ?? DEFAULT_TITLE[item.kind]}</span>
-          <span className="flex items-center gap-1.5 text-[12.5px] leading-[18px]">
-            <span
-              className={clsx("shrink-0 font-medium", item.kind === "failed" ? "text-danger-text" : "text-warn-text")}
-            >
-              {KIND_LABEL[item.kind]}
-            </span>
-            {info?.detail && <span className="min-w-0 flex-1 truncate text-muted">{info.detail}</span>}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
 function FilterEmpty({
   filter,
   counts,
@@ -314,44 +261,14 @@ function FilterEmpty({
   );
 }
 
-function Key({ children }: { children: string }) {
-  return (
-    <kbd className="rounded-md border border-line bg-fill-1 px-1.5 py-0.5 font-mono text-[11px] text-fg">
-      {children}
-    </kbd>
-  );
-}
-
-function KeyHints({ position, total }: { position: number; total: number }) {
-  return (
-    <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 text-[12px] text-muted">
-      <span className="flex items-center gap-1.5">
-        <Key>J</Key> next
-      </span>
-      <span className="flex items-center gap-1.5">
-        <Key>K</Key> previous
-      </span>
-      <span className="flex items-center gap-1.5">
-        <Key>↵</Key> open
-      </span>
-      <span className="flex items-center gap-1.5">
-        <Key>Esc</Key> back
-      </span>
-      {total > 0 && (
-        <span className="tabular ml-auto">
-          {position} of {total}
-        </span>
-      )}
-    </footer>
-  );
-}
-
 function ItemDetail({
   item,
   now,
   narrow,
   position,
   total,
+  replyRef,
+  decline,
   onBack,
   onStep,
 }: {
@@ -360,70 +277,39 @@ function ItemDetail({
   narrow: boolean;
   position: number;
   total: number;
+  replyRef: RefObject<HTMLTextAreaElement | null>;
+  decline: ApprovalHandle["decline"];
   onBack: () => void;
   onStep: (key: "next" | "previous") => void;
 }) {
+  const data = useApp((state) => state.threadData[item.id]);
+  const room = useApp((state) => roomThreadsOf(state.rooms).has(item.id));
+  const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
+  // A question is answered in its card; a thread on another machine can't take a message from here.
+  const replyable = item.inApp && item.kind !== "question";
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={botTokens(item.bot.color)}>
-      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-3 sm:px-5">
-        {narrow && (
-          <button
-            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label="Back to the list"
-            onClick={onBack}
-          >
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
-        )}
-        <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={28} badgeSilent />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px]">
-            <span className="font-display font-semibold">{item.bot.name}</span>
-            <span className="text-muted"> · {item.thread}</span>
-          </div>
-          <div className="text-[12px] text-muted">
-            {item.kind === "failed" ? "Failed" : "Asked"} {timeAgo(item.at, now)}
-          </div>
-        </div>
-        {narrow && total > 0 && (
-          <>
-            <span className="tabular shrink-0 text-[12.5px] text-muted">
-              {position} of {total}
-            </span>
-            <button
-              className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover disabled:opacity-40"
-              aria-label="Previous"
-              disabled={position <= 1}
-              onClick={() => onStep("previous")}
-            >
-              <ChevronUp size={18} aria-hidden="true" />
-            </button>
-            <button
-              className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover disabled:opacity-40"
-              aria-label="Next"
-              disabled={position >= total}
-              onClick={() => onStep("next")}
-            >
-              <ChevronDown size={18} aria-hidden="true" />
-            </button>
-          </>
-        )}
-        {!narrow && (
-          <Pill variant="soft" onClick={() => openThread(item)} className="shrink-0">
-            Open thread <ArrowUpRight size={14} aria-hidden="true" />
-          </Pill>
-        )}
-      </header>
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div className="mx-auto flex max-w-[640px] flex-col gap-3">
+      <DetailBar
+        narrow={narrow}
+        position={position}
+        total={total}
+        onBack={onBack}
+        onStep={onStep}
+        onOpen={() => openThread(item)}
+      />
+      <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
+        <div className="mx-auto flex max-w-[640px] flex-col gap-4">
+          <ContextBar
+            item={item}
+            now={now}
+            earlierHidden={!!message?.earlierHidden}
+            onOpen={narrow ? () => openThread(item) : undefined}
+          />
+          {message && <LastMessage item={item} text={message.text} />}
           <ItemBody item={item} />
-          {narrow && (
-            <Pill variant="soft" onClick={() => openThread(item)} className="self-start">
-              Open thread <ArrowUpRight size={14} aria-hidden="true" />
-            </Pill>
-          )}
         </div>
       </div>
+      {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} decline={decline} />}
     </div>
   );
 }

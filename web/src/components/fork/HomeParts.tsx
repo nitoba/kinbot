@@ -15,13 +15,23 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
-import type { HomeBot, HomeChat, HomeModel, HomeRoutine, HomeStat, Mood, RoutineStatus } from "../../lib/fork/home";
+import type {
+  HomeBot,
+  HomeChat,
+  HomeModel,
+  HomeRoutine,
+  HomeStat,
+  LineTone,
+  Mood,
+  RoutineStatus,
+} from "../../lib/fork/home";
 import type { Bot } from "../../lib/types";
 import { botStatus, useApp } from "../../store";
 import { faceStatusOf } from "../../lib/fork/faceBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
 import { StatusFace } from "./StatusFace";
+import { ZoneHint } from "./ZoneHint";
 
 /**
  * A bot's face. The badge says what the bot is doing: working "…", waiting for you (the amber hand), asleep, failed.
@@ -68,6 +78,9 @@ const botName = (bot: Bot) => (
     {bot.name}
   </span>
 );
+
+/** The colour of a status line: amber when it waits on you, the bot's own colour while it works, quiet otherwise. */
+const TONE: Record<LineTone, string> = { warn: "text-warn-text", live: "kin-bot-live", muted: "text-muted" };
 
 export function Card({
   title,
@@ -141,7 +154,9 @@ export function StatCards({
                 </span>
               )}
             </span>
-            <span className="font-display tabular text-[24px] leading-none font-semibold">{stat.value}</span>
+            <span key={stat.value} className="kin-count font-display tabular text-[24px] leading-none font-semibold">
+              {stat.value}
+            </span>
             <span className={clsx("text-[12.5px]", stat.highlight ? "text-warn-text" : "text-muted")}>
               {stat.label}
             </span>
@@ -210,6 +225,7 @@ export function RecentChats({
               <button
                 type="button"
                 data-recent={chat.threadId}
+                style={botTokens(chat.bot.color)}
                 onClick={() => onOpen(chat)}
                 className="flex min-h-[52px] w-full items-center gap-3 rounded-lg py-2 text-left hover:bg-hover"
               >
@@ -218,7 +234,7 @@ export function RecentChats({
                   <span className="block truncate text-[13.5px] font-medium">{chat.title}</span>
                   <span className="flex min-w-0 items-center gap-1.5 text-[12px]">
                     {botName(chat.bot)}
-                    <span className={clsx("min-w-0 truncate", chat.tone === "warn" ? "text-warn-text" : "text-muted")}>
+                    <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
                       · {chat.line}
                     </span>
                   </span>
@@ -252,12 +268,16 @@ export function TodaysRoutines({
   onSeeAll: () => void;
 }) {
   return (
-    <Card title={title} aside={<SeeAll label="See all" onClick={onSeeAll} />} className="w-full md:w-80 md:shrink-0">
-      {zoneNote && (
-        <p data-zone className="pb-1 text-[11.5px] text-muted">
-          Times are in {zoneNote}, the T3 server's time zone.
-        </p>
-      )}
+    <Card
+      title={title}
+      aside={
+        <>
+          {zoneNote && <ZoneHint note={`Times are in ${zoneNote}, the T3 server's time zone.`} />}
+          <SeeAll label="See all" onClick={onSeeAll} />
+        </>
+      }
+      className="w-full md:w-80 md:shrink-0"
+    >
       {rows.length === 0 ? (
         <p className="py-3 text-[13px] text-muted">No routines today.</p>
       ) : (
@@ -311,12 +331,13 @@ export function BotCards({
             <button
               type="button"
               data-bot={card.bot.slug}
+              style={botTokens(card.bot.color)}
               onClick={() => onOpen(card.bot)}
-              className="flex h-full w-full flex-col items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
+              className="kin-lift flex h-full w-full flex-col items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
             >
               <Face bot={card.bot} mood={card.mood} size={44} live />
               <span className="block max-w-full truncate text-[14px]">{botName(card.bot)}</span>
-              <span className={clsx("text-[11.5px]", card.tone === "warn" ? "text-warn-text" : "text-muted")}>
+              <span key={card.line} data-tone={card.tone} className={clsx("kin-swap text-[11.5px]", TONE[card.tone])}>
                 {card.line}
               </span>
             </button>
@@ -360,7 +381,7 @@ const TEMPLATES = [
 /** No bot yet: what a bot is, and the way to make the first one ("Home · First time"). */
 export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: boolean }) {
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col items-start gap-5">
+    <div className="mx-auto flex w-full max-w-[760px] flex-col items-center gap-5 text-center">
       <span className="flex items-end -space-x-3.5 pb-2" aria-hidden="true">
         <Avatar shape="squircle" color="blue" size={56} />
         <Avatar shape="sphere" color="green" size={96} state="happy" />
@@ -378,7 +399,7 @@ export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: 
               type="button"
               onClick={onCreate}
               className={clsx(
-                "flex h-full w-full flex-col items-start gap-2.5 rounded-2xl bg-fill-1 p-[18px] text-left transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus",
+                "kin-lift flex h-full w-full flex-col items-center gap-2.5 rounded-2xl bg-fill-1 p-[18px] text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus",
                 index === 0 ? "border-2 border-success-text" : "border border-line",
               )}
             >
@@ -389,7 +410,7 @@ export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: 
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap items-center gap-2.5 pt-2">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
         <button
           type="button"
           onClick={onCreate}

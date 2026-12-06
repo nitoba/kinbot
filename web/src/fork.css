@@ -8,6 +8,7 @@
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
+@import "./fork-lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

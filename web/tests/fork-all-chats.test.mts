@@ -293,7 +293,8 @@ test("the page's keys: / searches, arrows and J K move, Enter opens, and typing 
   assert.equal(key("Escape"), "escape");
   assert.equal(key("j", { tagName: "INPUT" }), null, "typing in the search box");
   assert.equal(key("Enter", { tagName: "BUTTON" }), null, "a focused button presses itself");
-  assert.equal(key("Enter", { tagName: "BUTTON", getAttribute: () => "option" }), "open", "a row opens");
+  const row = { tagName: "BUTTON", getAttribute: (name: string) => (name === "data-row" ? "" : null) };
+  assert.equal(key("Enter", row), "open", "a chat's row button opens it");
   assert.equal(listKey({ key: "j", target: { tagName: "BODY" } }, dialog), null, "a dialog is open");
   assert.equal(listKey({ key: "j", metaKey: true, target: { tagName: "BODY" } }, none), null);
 });

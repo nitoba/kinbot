@@ -2,6 +2,7 @@
 // chats are listed, how the filters and the search change them, what several selected chats can be told to do, and what
 // a failing source does to the rest.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -209,7 +210,7 @@ const render = () =>
 const page = () => host.querySelector('section[aria-label="All chats"]') as HTMLElement;
 const rowEls = () => [...page().querySelectorAll<HTMLElement>("[data-chat-row]")];
 /** The chats shown, "title (bot)" in order. */
-const shown = () => rowEls().map((row) => row.querySelector("[role=option]").getAttribute("aria-label"));
+const shown = () => rowEls().map((row) => row.querySelector("[data-row]").getAttribute("aria-label"));
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
 const byText = (text: string, scope: ParentNode = document) =>
   buttons(scope).find((el) => el.textContent.trim() === text);
@@ -256,7 +257,7 @@ test("every bot's main conversation and chats are listed, newest first, without 
 
 const badgeOf = (title: string) =>
   rowEls()
-    .find((row) => row.querySelector("[role=option]")?.getAttribute("aria-label")?.startsWith(`${title},`))
+    .find((row) => row.querySelector("[data-row]")?.getAttribute("aria-label")?.startsWith(`${title},`))
     ?.querySelector(".kin-face-badge")
     ?.getAttribute("data-kind") ?? null;
 test("a chat's face wears the badge of its state: the hand, the dots, the cross, and none when it is quiet", async () => {
@@ -461,4 +462,131 @@ test("⌘K groups its results, shows a chat once with its match count and lights
     "with the keys and what is searched",
   );
   useApp.setState({ dialog: null });
+});
+
+// ---- round 6a: the wide page (frames w5OeK, MmbSe): no row lit until picked, chips with icons, hover actions ----
+const renderWide = () =>
+  act(async () => {
+    root.render(h(AllChatsPage, { narrow: false, onBack: () => {} }));
+    await flush();
+  });
+const press = (key: string) =>
+  act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await flush();
+  });
+const rowOf = (title: string) =>
+  rowEls().find((row) => row.querySelector("[data-row]")?.getAttribute("aria-label")?.startsWith(`${title},`))!;
+const withState = (id: string, patch: Record<string, unknown>) => {
+  db[id] = { ...db[id], ...patch };
+  useApp.setState({
+    threads: Object.fromEntries(
+      Object.entries(db).filter(([, t]: [string, { archivedAt: string | null }]) => !t.archivedAt),
+    ),
+  });
+};
+
+test("on a wide screen no row is lit and no preview is open until the person picks a chat", async () => {
+  await renderWide();
+  assert.equal(page().querySelectorAll('[data-row][aria-current="true"]').length, 0, "nothing is picked");
+  assert.equal(page().querySelectorAll("aside").length, 0, "so there is no preview to show");
+  await press("j");
+  const picked = page().querySelectorAll('[data-row][aria-current="true"]');
+  assert.equal(picked.length, 1, "J picks the first chat");
+  assert.equal(picked[0].getAttribute("aria-label"), "Choose a monitor, Atlas");
+  const preview = page().querySelector("aside")!;
+  assert.ok(preview, "and opens its preview");
+  assert.ok(preview.querySelector("header .kin-face"), "with the bot's face in the header");
+  assert.match(preview.querySelector("header")!.textContent!, /Choose a monitor\s*Atlas/);
+});
+
+test("a state chip has an icon and a tint, sits before the time, and a new state is a new chip", async () => {
+  withState("prod", { pendingRuntimeRequest: { id: "r1", kind: "command", blocking: true } });
+  withState("login", { status: "failed" });
+  withState("monitor", { activityRunStatus: "running", status: "running" });
+  await renderWide();
+  const chip = (title: string) => rowOf(title).querySelector<HTMLElement>(".kin-state-chip");
+  assert.equal(chip("Production server")?.getAttribute("data-state"), "approval");
+  assert.ok(chip("Production server")!.className.includes("bg-warn-bg"), "amber");
+  assert.ok(chip("Production server")!.querySelector("svg"), "with the hand");
+  assert.equal(chip("Login refactor")?.getAttribute("data-state"), "failed");
+  assert.ok(chip("Login refactor")!.className.includes("bg-danger-bg"), "red");
+  assert.ok(chip("Login refactor")!.querySelector("svg"), "with the warning");
+  assert.equal(chip("Choose a monitor")?.getAttribute("data-state"), "running");
+  assert.ok(chip("Choose a monitor")!.className.includes("bg-success-bg"), "green");
+  assert.ok(chip("Choose a monitor")!.querySelector(".kin-live-dot"), "with the live dot");
+  const order = [...rowOf("Production server").querySelectorAll(".kin-state-chip, .kin-row-time")].map((el) =>
+    el.classList.contains("kin-state-chip") ? "chip" : "time",
+  );
+  assert.deepEqual(order, ["chip", "time"], "the chip is next to its time");
+  const before = chip("Production server");
+  before!.setAttribute("data-was", "1");
+  withState("prod", { pendingRuntimeRequest: null, status: "failed" });
+  await renderWide();
+  assert.equal(chip("Production server")?.getAttribute("data-state"), "failed");
+  assert.ok(!chip("Production server")!.hasAttribute("data-was"), "a changed state is a new chip, so it pops in");
+});
+
+test("a row's hover buttons rename, pin and archive; the main conversation has none; a phone has none", async () => {
+  await renderWide();
+  const actions = (title: string) =>
+    [...rowOf(title).querySelectorAll<HTMLElement>(".kin-row-actions button")].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+  assert.deepEqual(actions("Production server"), [
+    "Rename: Production server",
+    "Pin to top: Production server",
+    "Archive: Production server",
+  ]);
+  assert.deepEqual(actions("Main"), [], "the main conversation can't be renamed, pinned or archived");
+  await click(rowOf("Production server").querySelector('button[aria-label="Archive: Production server"]')!);
+  assert.deepEqual(
+    dispatched.filter((command) => command.type === "thread.archive").map((command) => command.threadId),
+    ["prod"],
+  );
+  await click(rowOf("Login refactor").querySelector('button[aria-label^="Rename"]')!);
+  assert.ok(page().querySelector('input[aria-label="Chat name"]'), "Rename opens the name field in the row");
+  await act(async () => root.render(h(AllChatsPage, { narrow: true, onBack: () => {} })));
+  assert.equal(page().querySelectorAll(".kin-row-actions").length, 0, "no hover on a phone");
+});
+
+test("only a row with buttons gives its time up on hover: the main chat, Select mode and a phone keep it", async () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/fork-lists.css", import.meta.url)), "utf8");
+  assert.ok(!/\.kin-all-row:hover \.kin-row-time/.test(css), "no rule hides every row's time on hover");
+  assert.ok(
+    css.includes(".kin-all-row:has(.kin-row-actions):hover .kin-row-time"),
+    "only a row whose buttons are there",
+  );
+  await renderWide();
+  assert.ok(!rowOf("Main").querySelector(".kin-row-actions"), "the main chat has no buttons, so it keeps its time");
+  assert.ok(rowOf("Production server").querySelector(".kin-row-actions"));
+  await click(byText("Select", page()));
+  assert.equal(page().querySelectorAll(".kin-row-actions").length, 0, "Select mode has none either");
+});
+
+test("the chats are a plain list: no listbox holding buttons, the row the keys are on is aria-current", async () => {
+  await renderWide();
+  assert.ok(!page().querySelector('[role="listbox"]'), "no listbox (its rows hold a checkbox and buttons)");
+  assert.ok(!page().querySelector('[role="option"]'), "so no options either");
+  assert.ok(!page().querySelector('li[role="presentation"]'), "each chat is a list item");
+  const row = rowOf("Production server").querySelector<HTMLElement>("[data-row]")!;
+  assert.ok(row.tagName === "BUTTON" && row.getAttribute("aria-label") === "Production server, Atlas");
+  await press("j");
+  const current = page().querySelectorAll("[data-row][aria-current]");
+  assert.equal(current.length, 1, "J marks one row");
+});
+
+test("the filters have their icons, Sort is a quiet control, and Select steps aside while a bar ends the selection", async () => {
+  await renderWide();
+  const filter = (name: string) => buttons(page()).find((el) => el.getAttribute("aria-label")?.startsWith(`${name}:`))!;
+  assert.ok(filter("State").querySelector("svg.lucide-circle-dot"), "State has its icon");
+  assert.ok(filter("Period").querySelector("svg.lucide-calendar-days"), "Period has its calendar");
+  assert.ok(filter("Sort").className.includes("border-transparent"), "Sort has no border");
+  assert.ok(filter("Sort").querySelector("svg.lucide-arrow-up-down"), "and ends in the arrows");
+  assert.ok(byText("Select", page()), "Select stays: a keyboard or touch user has no hover to find the checkbox");
+  await click(rowOf("Production server").querySelector('[role="checkbox"]')!);
+  assert.match(toolbar()!.textContent!, /1 selected/);
+  assert.ok(!byText("Select", page()), "with the bar up, its ✕ ends the selection");
+  assert.ok(rowOf("Production server").querySelector('[role="checkbox"]'), "the checkbox is the way in");
+  assert.ok(rowOf("Production server").querySelector(".kin-face"), "and the face stays beside it");
 });

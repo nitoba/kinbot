@@ -10,6 +10,8 @@ import { useApp, watchThread } from "../../store";
 import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
+import { StatusFace } from "./StatusFace";
+import { faceStatusOf } from "../../lib/fork/faceBadge";
 
 export function ChatPreview({
   row,
@@ -45,7 +47,14 @@ export function ChatPreview({
       style={botTokens(bot.color)}
       className="flex min-h-0 w-[400px] shrink-0 flex-col border-l border-line bg-chat"
     >
-      <header className="flex items-center gap-2.5 px-4 py-3.5">
+      <header className="flex items-center gap-3 px-4 py-3.5">
+        <StatusFace
+          bot={bot}
+          status={row.archived ? "idle" : faceStatusOf(row.state)}
+          size={36}
+          threadId={row.threadId}
+          badgeSilent
+        />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
@@ -63,7 +72,11 @@ export function ChatPreview({
           <X size={16} aria-hidden="true" />
         </button>
       </header>
-      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3" aria-live="polite">
+      <div
+        key={row.threadId}
+        className="kin-swap scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3"
+        aria-live="polite"
+      >
         {!loaded && !messages.length && (
           <div className="shimmer-container flex flex-col gap-3" role="status" aria-label="Loading messages">
             <Skeleton width="70%" height={36} radius={14} className="self-end" />

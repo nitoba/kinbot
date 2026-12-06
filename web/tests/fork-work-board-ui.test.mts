@@ -471,13 +471,9 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   await mount(h(NeedsYouPage, { narrow: false, onBack: () => {} }));
   const listed = host.querySelectorAll('[aria-label="Waiting on you"] [role="option"]');
   assert.equal(listed.length, 4, "the page lists the same four");
-  const kinds = [...listed].map((option) => option.querySelector(".kin-face-badge")?.getAttribute("data-kind"));
-  assert.ok(
-    kinds.every((kind) => kind === "waiting" || kind === "failed"),
-    `Needs you faces say why: ${kinds}`,
-  );
-  assert.ok(kinds.includes("failed"), "the failed run wears the cross");
-  assert.ok(kinds.includes("waiting"), "an approval wears the hand");
+  const kinds = [...listed].map((option) => option.querySelector(".kin-kind-badge")?.getAttribute("data-kind"));
+  // fork: round 6a draws the kind on the face (shield, ?, ⚠) instead of the status hand and cross.
+  assert.deepEqual(kinds.toSorted(), ["approval", "failed", "failed", "question"], `Needs you faces say why: ${kinds}`);
 });
 
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {
@@ -517,4 +513,50 @@ test("on a phone with nothing waiting the board opens on Working, and a tab the 
     "a new ask doesn't pull the person away",
   );
   assert.equal(tabEls()[0].textContent, "Needs you 1");
+});
+
+// ---- round 6a (frames M6GsE, r5qXLm) ----
+test("every card ends in the open mark, and the chips carry their icons", async () => {
+  await render(frame());
+  for (const id of ["prod", "login", "p95", "tests", "papers", "debian", "ci", "price", "backup"])
+    assert.ok(card(id).querySelector(".kin-open-mark"), `${id} says it opens`);
+  assert.equal(card("prod").querySelectorAll(".kin-open-mark").length, 1, "one mark per card");
+  assert.equal(card("tests").querySelectorAll(".kin-open-mark").length, 1, "also with a machine chip: still one");
+  const chipOf = (id: string, selector: string) => card(id).querySelector<HTMLElement>(selector);
+  assert.ok(chipOf("prod", "[data-ask]").querySelector("svg.lucide-hand"), "Approval: the hand");
+  assert.ok(chipOf("login", "[data-ask]").querySelector("svg.lucide-hand"), "Question: the hand");
+  const failed = [...card("backup").querySelectorAll("span")].find((el) => el.textContent === "Open to see why");
+  assert.ok(failed.querySelector("svg.lucide-triangle-alert"), "Open to see why: the warning");
+  assert.match(chipOf("prod", "[data-ask]").textContent, /^Approval$/, "the words did not change");
+});
+
+test("the columns are full-height panels that share one row, so no bottom is ragged", async () => {
+  await render(frame());
+  const grid = column("needs").parentElement;
+  assert.ok(grid.className.includes("min-h-full"), "the row fills the page");
+  assert.ok(!grid.className.includes("items-start"), "and each panel stretches to it");
+  assert.equal(grid.children.length, 3);
+});
+
+test("the board draws without a console error, also with a routine that has no prompt and an item with no text", async () => {
+  const errors: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => errors.push(args);
+  try {
+    const routine = done("r", "Check backups", "Failed", ago(2 * HOUR), { kind: "routine", error: null }, dev);
+    const quiet = working("q", "", { kind: "subagent" });
+    useApp.setState({
+      tasks: [{ id: "t1", title: "Check backups", prompt: undefined, schedule: { type: "webhook" } }],
+    });
+    await render([...frame(), routine, quiet]);
+    await click(byText("7 days"));
+    await click(byText("30 days"));
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(
+    errors.map((args) => String(args[0]).slice(0, 120)),
+    [],
+    "nothing logged: no TypeError on .trim()",
+  );
 });

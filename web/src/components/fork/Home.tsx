@@ -1,6 +1,7 @@
 // fork: the Home page (delivery 7; "06 · Home" in docs/design). What is going on with the bots and what needs you, at a
 // glance, and one box to start a chat with any bot. It draws `useHomeModel()` and does nothing else: the stat cards,
 // the chats and the bot cards are doors to pages and chats that already exist.
+import { clsx } from "clsx";
 import { ArrowLeft } from "lucide-react";
 import { useHomeModel } from "../../lib/fork/useHome";
 import type { HomeStat } from "../../lib/fork/home";
@@ -49,7 +50,11 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
       )}
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <div
-          className={narrow ? "flex flex-col gap-6 px-4 py-6" : "mx-auto flex w-full max-w-[960px] flex-col gap-7 p-10"}
+          className={clsx(
+            narrow ? "flex flex-col gap-6 px-4 py-6" : "mx-auto flex w-full max-w-[960px] flex-col gap-7 p-10",
+            // "Meet your first bot" sits in the middle of the page, as in the frame.
+            firstTime && "min-h-full justify-center",
+          )}
         >
           {firstTime ? (
             <FirstTime narrow={narrow} onCreate={() => openDialog("new-bot")} />

@@ -193,7 +193,10 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
     motion,
     /@keyframes kin-count-pop \{\s*0% \{\s*transform: scale\(0\.6\);\s*\}\s*60% \{\s*transform: scale\(1\.15\);/,
   );
-  assert.match(motion, /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count \{\s*animation: none;/);
+  assert.match(
+    motion,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.fade-up,\s*\.kin-count(?:,\s*\.[\w-]+)* \{\s*animation: none;/,
+  );
   // The badges are keyed on their number, so a new number is a new element.
   assert.match(read("components/fork/NeedsYouRow.tsx"), /key=\{count\}[\s\S]{0,40}"kin-count /);
   assert.match(read("components/Sidebar.tsx"), /<span key=\{count\} className=\{clsx\("kin-count /);

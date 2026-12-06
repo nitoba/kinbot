@@ -113,7 +113,7 @@ export function LoadFailedChat({
         )}
       </div>
       <code className="mt-4 max-w-full truncate rounded-md bg-fill-1 px-2 py-1 font-mono text-[11.5px] text-muted">
-        thread {threadId.slice(0, 6)} · {message}
+        thread {threadId.replace(/^thread-/, "").slice(0, 6)} · {message}
       </code>
     </div>
   );

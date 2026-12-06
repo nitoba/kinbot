@@ -63,9 +63,10 @@ function useThreadFace(threadId: string | null | undefined, status: string | nul
 }
 
 /** An Avatar that acts out what its thread is doing. Replaces passing a state by hand. */
-export function ActivityAvatar({ threadId, status, quietWaiting, badge, ...props }: Omit<ComponentProps<typeof Avatar>, "state" | "badge"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean; /** fork: wear the status badge. */ badge?: boolean }) {
+export function ActivityAvatar({ threadId, status, quietWaiting, badge, workPose, ...props }: Omit<ComponentProps<typeof Avatar>, "state" | "badge"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean; /** fork: wear the status badge. */ badge?: boolean; /** fork: act out every kind of work as the one full-size working pose, not the engine's folded effects. */ workPose?: boolean }) {
   const object = useObjectDefinition(props, quietWaiting === true);
   const showsWaiting = object && !isLegacyDefinition(object);
   const face = useThreadFace(threadId, status, { quietWaiting: quietWaiting && !showsWaiting, badge: badge === true }); // fork: one derivation for the pose and the badge
-  return <Avatar {...props} state={face.state} badge={badge ? face.badge : undefined} />;
+  const state = workPose && badgeForState(face.state) === "working" ? "working" : face.state; // fork
+  return <Avatar {...props} state={state} badge={badge ? face.badge : undefined} />;
 }

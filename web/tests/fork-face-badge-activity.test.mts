@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
 
-const env = await forkEnv<{ ActivityAvatar: unknown; useApp: { setState: (patch: object) => void } }>(
+const env = await forkEnv<{ ActivityAvatar: unknown; Face: unknown; useApp: { setState: (patch: object) => void } }>(
   "face-badge-activity",
   (path) => `export { ActivityAvatar } from ${path("components/ActivityAvatar.tsx")};
+             export { Face } from ${path("components/fork/HomeParts.tsx")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
@@ -116,4 +117,48 @@ test("after the snapshot, a real change still pops and shakes", async () => {
   assert.equal(badge()?.getAttribute("data-kind"), "failed");
   assert.notEqual(badge()?.getAttribute("data-pop"), null, "the new kind pops");
   assert.ok(document.querySelector("[data-face-shake]"), "the face shakes once");
+});
+
+// The share of the drawing box the body spans, from the engine's own path.
+const bodySpan = () => {
+  const svg = document.querySelector("svg")!;
+  const d = svg.querySelector("[data-figure] path")!.getAttribute("d")!;
+  const xs = [...d.matchAll(/[MQ](-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+  return (Math.max(...xs) - Math.min(...xs)) / Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+};
+const homeBot = { slug: "beta", name: "Beta", shape: "clover", color: "orange", mainThreadId: "t1" };
+
+test("a working bot on Home is drawn full size, even while its run streams in", async () => {
+  // Home watches the running threads, so their items load and the activity becomes one of the engine's folded effects.
+  const now = new Date().toISOString();
+  await env.act(async () => {
+    mod.useApp.setState({
+      threads: { t1: { id: "t1", createdAt: now, status: "running", activityRunStatus: "running", activeRunId: "r1" } },
+      threadData: {
+        t1: {
+          loaded: true,
+          items: {},
+          runs: { r1: { id: "r1", ordinal: 1, status: "running" } },
+          requests: {},
+          subagents: {},
+        },
+      },
+    });
+  });
+  await env.mount(h(mod.Face, { bot: homeBot, mood: "working", size: 44, live: true }));
+  assert.equal(badge()?.getAttribute("data-kind"), "working");
+  assert.ok(bodySpan() > 0.75, `the body fills the face (${bodySpan().toFixed(2)})`);
+  await wait(600);
+  assert.ok(bodySpan() > 0.75, `and stays that way (${bodySpan().toFixed(2)})`);
+});
+
+test("a Home face whose bot's run failed wears the failed badge, as the sidebar does", async () => {
+  await env.act(async () => {
+    mod.useApp.setState({ threads: { t1: { id: "t1", createdAt: new Date().toISOString(), status: "failed" } } });
+  });
+  await env.mount(h(mod.Face, { bot: homeBot, mood: "failed", size: 44, live: true }));
+  assert.equal(badge()?.getAttribute("data-kind"), "failed");
+  await env.unmount();
+  await env.mount(face({ status: "failed", badge: true, badgeSurface: "sidebar" }));
+  assert.equal(badge()?.getAttribute("data-kind"), "failed", "the sidebar's face says the same");
 });

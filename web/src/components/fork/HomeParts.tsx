@@ -25,8 +25,9 @@ import { StatusFace } from "./StatusFace";
 
 /**
  * A bot's face. The badge says what the bot is doing: working "…", waiting for you (the amber hand), asleep, failed.
- * A face for a bot (`live`: the cards and the crew) reads its main thread, so it can sleep, fail and cheer too; a chat
- * row's face only acts out the chat's mood.
+ * A face for a bot (`live`: the cards and the crew) reads its main thread, so it can sleep, fail and cheer too, and acts
+ * out any work in the full working pose: the engine's folded effects shrink the body to a dot. A chat row's face only
+ * acts out the chat's mood.
  */
 export function Face({
   bot,
@@ -56,6 +57,7 @@ export function Face({
         picture={bot.avatarImage}
         size={size}
         badge={badge}
+        workPose
       />
     );
   return <StatusFace bot={bot} status={faceStatusOf(mood)} size={size} badge={badge} threadId={threadId} />;

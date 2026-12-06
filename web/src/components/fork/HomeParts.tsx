@@ -233,7 +233,8 @@ export function RecentChats({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{chat.title}</span>
                   <span className="flex min-w-0 items-center gap-1.5 text-[12px]">
-                    {botName(chat.bot)}
+                    {/* The name stays on one line; a long preview is what gets cut. */}
+                    <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap">{botName(chat.bot)}</span>
                     <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
                       · {chat.line}
                     </span>

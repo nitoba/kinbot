@@ -6,6 +6,7 @@ import { OBJECT_AVATAR_IDS } from "./object-avatars.mts";
 import { NAMED_COLORS } from "../shared/avatar-color.mts";
 import { renderMemoryBlock, type MemorySnapshot } from "./memory.mts";
 import { desktopLines, type Desktop } from "./desktop.mts";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 
 const COLOR_NAMES = Object.keys(NAMED_COLORS).join(", ");
 
@@ -163,18 +164,19 @@ ${bot.adopted && instructions?.trim() ? `\n## Standing instructions\nFrom ${user
 }
 
 const isLocal = (machine: CodingMachine | null | undefined) => !machine || machine.environmentId === "local";
-const machineName = (machine: CodingMachine) => isLocal(machine) ? "this machine (the one Threebot runs on)" : `**${machine.label}** (environmentId \`${machine.environmentId}\`)`;
+const machineName = (machine: CodingMachine) => isLocal(machine) ? `this machine (the one ${PRODUCT_NAME} runs on)` : `**${machine.label}** (environmentId \`${machine.environmentId}\`)`; // fork
 
 /** Settings → Machines → Where coding work runs. Nothing set keeps coding work on this machine. */
 export function codingWorkSection(work: CodingWork | null, userName = "the user"): string {
   if (!work?.preferred || isLocal(work.preferred) && isLocal(work.fallback)) return "";
   const preferred = work.preferred, fallback = work.fallback && work.fallback.environmentId !== preferred.environmentId ? work.fallback : null;
   const start = (machine: CodingMachine) => isLocal(machine) ? "start it here as usual (no environmentId)" : `start it there: \`delegate_task\` with \`target.environmentId\` "${machine.environmentId}", or \`t3_thread_launch\` with that \`environmentId\``;
+  // fork: the product name below is PRODUCT_NAME (Kinbot), the same name the offline alert starts with.
   return `## Where coding work runs
 - Coding work (repositories, builds, tests, pull requests) runs on ${machineName(preferred)}. ${isLocal(preferred) ? "Keep it here." : `Check \`t3_environment_links\` first: when it shows ${preferred.label} reachable, ${start(preferred)}.`}
 ${!isLocal(preferred) ? `- When ${preferred.label} isn't reachable, ${fallback ? `use ${machineName(fallback)} instead and ${start(fallback)}` : "don't wait for it: do the work on this machine"}. Say which machine you used when you report back.
-` : ""}- This is a setting ${userName} manages in Threebot (Settings → Machines). It replaces any note in your memory about where to do coding work; if your memory has one, remove it.
-- Prefer \`delegate_task\` for work on another machine: Threebot then knows the thread is yours, and if that machine goes offline while it runs, it tells you here in a message starting "From Threebot:". Work that is already pushed can be picked up on another machine.
+` : ""}- This is a setting ${userName} manages in ${PRODUCT_NAME} (Settings → Machines). It replaces any note in your memory about where to do coding work; if your memory has one, remove it.
+- Prefer \`delegate_task\` for work on another machine: ${PRODUCT_NAME} then knows the thread is yours, and if that machine goes offline while it runs, it tells you here in a message starting "From ${PRODUCT_NAME}:". Work that is already pushed can be picked up on another machine.
 
 `;
 }

@@ -146,8 +146,6 @@ test("the web build says Kinbot in every source and leaves every internal name a
 // What the gateway, its scripts and its shared code say is not built, so it says Kinbot in the source
 // (PRODUCT_NAME and CLI_NAME from shared/brand.mts). A sync that brings a new visible "Threebot" lands here.
 const LEFT_ALONE: { file: string; text: string; why: string }[] = [
-  { file: "server/bot-template.mts", text: "the one Threebot runs on", why: "instructions only the Bot reads" },
-  { file: "server/bot-template.mts", text: "manages in Threebot (Settings", why: "instructions only the Bot reads" },
   {
     file: "server/chat-permissions.mts",
     text: "managed by Threebot",

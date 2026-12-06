@@ -153,6 +153,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
       const visible = roster ?? await visibleBots();
       const mainThreads = new Set(visible.flatMap((bot) => bot.mainThreadId ? [bot.mainThreadId] : []));
       if (!mainThreads.size) return;
+      for (const threadId of failedFull.keys()) if (!mainThreads.has(threadId)) failedFull.delete(threadId); // fork: forget the waits of Bots that left
       const shell = await threads().catch((error) => {
         log("Bot Map could not read sender threads", error);
         return [];

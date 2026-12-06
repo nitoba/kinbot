@@ -1,6 +1,7 @@
 import { answerQuestion, requestNotificationPermission, sendMessage, toast, uploadAttachment, useApp, type Attachment } from "../store";
 import { T3RpcError, uuid } from "./t3";
 import { parseReply, withReply } from "./reply";
+import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { questionDraft } from "./questionDrafts";
 import { typedFile } from "./pendingAttachments";
 import { customQuestionAnswer, findRequest, requestQuestions, requestStatus } from "./runtimeRequests";
@@ -9,7 +10,7 @@ import type { Bot } from "./types";
 type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment };
 type UnsentMessage = { id: string; text: string; attachments: Attachment[]; fresh?: boolean };
 /** `fresh`: the next message starts a fresh session in this thread. */
-type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: string | null; fresh: boolean };
+type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: string | null; fresh: boolean; refs: ChatRef[] }; // fork: refs = conversations the message points at
 
 function readText(key: string) {
   try { return localStorage.getItem(key) ?? ""; }
@@ -32,7 +33,7 @@ function unsentMessage(value: unknown): UnsentMessage | null {
   return { id: value.id, text: value.text, attachments: readAttachments(value.attachments), ...("fresh" in value && value.fresh === true ? { fresh: true } : {}) };
 }
 
-function readMetadata(key: string): Pick<DraftSnapshot, "attachments" | "failed" | "replyTo" | "fresh"> & { retryMessageId: string | null } {
+function readMetadata(key: string): Pick<DraftSnapshot, "attachments" | "failed" | "replyTo" | "fresh" | "refs"> & { retryMessageId: string | null } {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "attachments" in value && "failed" in value) {
@@ -43,10 +44,11 @@ function readMetadata(key: string): Pick<DraftSnapshot, "attachments" | "failed"
       if (inFlight && !failed.some((item) => item.id === inFlight.id)) failed.push(inFlight);
       const retryMessageId = "retryMessageId" in value && typeof value.retryMessageId === "string" ? value.retryMessageId : null;
       const replyTo = "replyTo" in value && typeof value.replyTo === "string" ? value.replyTo : null;
-      return { attachments, failed, retryMessageId, replyTo, fresh: "fresh" in value && value.fresh === true };
+      const refs = "refs" in value && Array.isArray(value.refs) ? cleanRefs(value.refs.flatMap((item: unknown) => item && typeof item === "object" && "threadId" in item && "title" in item && typeof item.threadId === "string" && typeof item.title === "string" ? [{ threadId: item.threadId, title: item.title }] : [])) : []; // fork
+      return { attachments, failed, retryMessageId, replyTo, refs, fresh: "fresh" in value && value.fresh === true };
     }
   } catch { /* Storage may be unavailable or contain an older/invalid value. */ }
-  return { attachments: [], failed: [], retryMessageId: null, replyTo: null, fresh: false };
+  return { attachments: [], failed: [], retryMessageId: null, replyTo: null, refs: [], fresh: false };
 }
 
 function metadata({ previewUrl: _preview, ...attachment }: Attachment) { return attachment; }
@@ -92,6 +94,7 @@ class ChatDraft {
         inFlight: this.inFlight ? { ...this.inFlight, attachments: this.inFlight.attachments.map(metadata) } : null,
         retryMessageId: this.retryMessageId,
         replyTo: this.snapshot.replyTo,
+        refs: this.snapshot.refs, // fork
         fresh: this.snapshot.fresh,
       }));
     } catch { /* Quota/private-mode failures must not destroy the in-memory draft. */ }
@@ -101,6 +104,10 @@ class ChatDraft {
   setText = (text: string) => { this.retryMessageId = null; this.update({ text }, true); };
 
   setReply = (replyTo: string | null) => { this.retryMessageId = null; this.update({ replyTo }, true); };
+
+  // fork: the @conversation chips of the draft; a message sent with them carries one block per chip (lib/fork/chatRefs.ts)
+  addRef = (ref: ChatRef) => { this.retryMessageId = null; this.update({ refs: cleanRefs([...this.snapshot.refs, ref]) }, true); };
+  removeRef = (threadId: string) => { this.retryMessageId = null; this.update({ refs: this.snapshot.refs.filter((ref) => ref.threadId !== threadId) }, true); };
 
   setFresh = (fresh: boolean) => { this.retryMessageId = null; this.update({ fresh }, true); };
 
@@ -175,16 +182,20 @@ class ChatDraft {
   }
 
   submit = () => {
-    const { text, attachments, sending, replyTo, fresh } = this.snapshot;
+    const { text, attachments, sending, replyTo, fresh, refs } = this.snapshot;
     if (sending || (!text.trim() && !attachments.length) || attachments.some((item) => item.state === "uploading")) return;
-    if (!attachments.length && !replyTo && !fresh && !this.retryMessageId && this.submitQuestion(text)) return;
-    const message: UnsentMessage = { id: this.retryMessageId ?? uuid(), text: withReply(text, replyTo), attachments: attachments.map((item) => item.attachment), ...(fresh ? { fresh: true } : {}) };
+    // fork: a chip whose conversation was archived or deleted since it was picked is an error on the chip, never dropped
+    const { threads, archivedThreads } = useApp.getState();
+    const broken = brokenRef(refs, threads, archivedThreads);
+    if (broken) return void toast(`“${broken.ref.title}”: ${REF_PROBLEM[broken.status]}`);
+    if (!attachments.length && !replyTo && !fresh && !refs.length && !this.retryMessageId && this.submitQuestion(text)) return;
+    const message: UnsentMessage = { id: this.retryMessageId ?? uuid(), text: withChatRefs(withReply(text, replyTo), refs), attachments: attachments.map((item) => item.attachment), ...(fresh ? { fresh: true } : {}) };
     this.retryMessageId = null;
     this.inFlight = message;
     // Sending is what makes "tell me when this finishes" a reasonable question.
     requestNotificationPermission();
     // Claim synchronously, before React renders or another click/Enter arrives.
-    this.update({ text: "", attachments: [], sending: true, replyTo: null, fresh: false }, true);
+    this.update({ text: "", attachments: [], sending: true, replyTo: null, fresh: false, refs: [] }, true);
     void this.deliver(message, this.revision);
   };
 
@@ -198,12 +209,13 @@ class ChatDraft {
   };
 
   restore = (id: string) => {
-    if (this.snapshot.text || this.snapshot.attachments.length || this.snapshot.sending) return;
+    if (this.snapshot.text || this.snapshot.attachments.length || this.snapshot.refs.length || this.snapshot.sending) return; // fork: refs too
     const message = this.snapshot.failed.find((item) => item.id === id);
     if (!message) return;
     this.retryMessageId = message.id;
-    const { quote, text } = parseReply(message.text);
-    this.update({ text, replyTo: quote, fresh: message.fresh === true, attachments: message.attachments.map((attachment) => ({ state: "ready", attachment })), failed: this.snapshot.failed.filter((item) => item.id !== id) }, true);
+    const { refs, text: afterRefs } = parseChatRefs(message.text); // fork
+    const { quote, text } = parseReply(afterRefs);
+    this.update({ text, replyTo: quote, refs, fresh: message.fresh === true, attachments: message.attachments.map((attachment) => ({ state: "ready", attachment })), failed: this.snapshot.failed.filter((item) => item.id !== id) }, true);
   };
 
   discard = (id: string) => {
@@ -231,8 +243,9 @@ class ChatDraft {
       this.inFlight = null;
       if (clearedRevision === this.revision) {
         this.retryMessageId = message.id;
-        const { quote, text } = parseReply(message.text);
-        this.update({ text, replyTo: quote, fresh: message.fresh === true, attachments: message.attachments.map((attachment) => ({ state: "ready", attachment })), sending: false }, true);
+        const { refs, text: afterRefs } = parseChatRefs(message.text); // fork
+        const { quote, text } = parseReply(afterRefs);
+        this.update({ text, replyTo: quote, refs, fresh: message.fresh === true, attachments: message.attachments.map((attachment) => ({ state: "ready", attachment })), sending: false }, true);
       } else {
         // A failure cannot write over newer edits. Keep the exact original as a
         // separate recoverable message with its own retry/edit/discard actions.

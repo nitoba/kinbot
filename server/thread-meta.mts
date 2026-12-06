@@ -60,6 +60,7 @@ function parsed(value: unknown): any {
 export function previewText(value: unknown): string {
   return String(value ?? "")
     .replace(/^Ultrathink:\s*/i, "")
+    .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // fork: @conversation chips
     .replace(/^<reply-context>[\s\S]*?<\/reply-context>\s*/, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\s*<t3-thread:[^>]*>/g, "")

@@ -2,6 +2,8 @@
 // `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
 // conversation, room members, routines, drawing jobs, side chats and subagents.
 import type { Bot, ThreadShell } from "../types.ts";
+import { cleanTitle, parseChatRefs, type ChatRef } from "./chatRefs.ts";
+import { titleMatches } from "./chatSearch.ts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
 
 export { CHAT_TAG, NEW_CHAT_TITLE };
@@ -37,7 +39,9 @@ function row(thread: ChatThread, main: boolean): ChatRow {
   return {
     threadId: thread.id,
     title: main ? "Main" : thread.title || NEW_CHAT_TITLE,
-    preview: thread.latestVisibleMessage?.text.replace(/\s+/g, " ").trim() ?? "",
+    preview: parseChatRefs(thread.latestVisibleMessage?.text ?? "")
+      .text.replace(/\s+/g, " ")
+      .trim(),
     at: lastActivity(thread),
     main,
     pinned: !!thread.pinnedAt,
@@ -83,4 +87,26 @@ export function titleFromMessage(text: string) {
   const line = text.replace(/\s+/g, " ").trim();
   if (!line) return NEW_CHAT_TITLE;
   return line.length <= 48 ? line : `${line.slice(0, 47).trimEnd()}…`;
+}
+
+/**
+ * The conversations the @ menu offers: this bot's main conversation and open chats (never another bot's, never an
+ * archived one, never the conversation being typed in, never one already chosen), the ones whose title matches the
+ * query first by recency.
+ */
+export function chatRefOptions(
+  bot: Pick<Bot, "projectId" | "mainThreadId">,
+  threads: Record<string, ChatThread>,
+  query: string,
+  skip: readonly string[],
+  limit = 5,
+): ChatRef[] {
+  if (!bot.projectId) return [];
+  const { main, open } = botChats(bot, threads);
+  const rows = [...(main ? [main] : []), ...open.toSorted((a, b) => b.at.localeCompare(a.at))];
+  const needle = query.trim();
+  return rows
+    .filter((chat) => !skip.includes(chat.threadId) && (!needle || titleMatches(chat.title, needle)))
+    .slice(0, limit)
+    .map((chat) => ({ threadId: chat.threadId, title: cleanTitle(chat.title) }));
 }

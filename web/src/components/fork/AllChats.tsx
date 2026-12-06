@@ -43,7 +43,7 @@ import type { Bot } from "../../lib/types";
 import { navigateSearchHit, selectThread, toast } from "../../store";
 import { Menu, type MenuItem } from "../ui";
 import { WorkspaceResourceViewer } from "../WorkspaceResource";
-import { AllChatRowItem, FoundLines } from "./AllChatRowItem";
+import { AllChatRowItem, FoundLines, type RowAction } from "./AllChatRowItem";
 import { AllChatsFilters } from "./AllChatsFilters";
 import { FilesGroup, FirstTime, ListSkeleton, NoResults, Notice, OfflineNotice, SelectionBar } from "./AllChatsParts";
 import { ChatPreview } from "./ChatPreview";
@@ -112,8 +112,8 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     [found, shownGroups],
   );
   const ids = useMemo(() => order.map((row) => row.threadId), [order]);
-  // Wide screens open the first chat's preview, so the panel is never an empty box.
-  const cursor = order.find((row) => row.threadId === cursorId) ?? (!narrow && !previewOff ? (order[0] ?? null) : null);
+  // No row is lit, and no preview open, until the person picks one (a click, J/K or the arrows).
+  const cursor = order.find((row) => row.threadId === cursorId) ?? null;
   // Rows that are gone (deleted, or no longer a chat) are no longer selected.
   const chosen = useMemo(() => rows.filter((row) => picked.has(row.threadId)), [rows, picked]);
   const selecting = manual || chosen.length > 0;
@@ -260,6 +260,52 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     ];
   };
 
+  /** The row's hover buttons: the quick ones of its menu, as icons. None for the main conversation. */
+  const rowActions = (row: AllChatRow): RowAction[] => {
+    if (row.main) return [];
+    if (row.archived)
+      return [
+        {
+          id: "reopen",
+          label: "Reopen",
+          icon: <ArchiveRestore size={14} aria-hidden="true" />,
+          disabled: offline,
+          run: () => void reopen([row]),
+        },
+        {
+          id: "delete",
+          label: "Delete…",
+          icon: <Trash2 size={14} aria-hidden="true" />,
+          danger: true,
+          disabled: offline,
+          run: () => setDeleting([row]),
+        },
+      ];
+    return [
+      {
+        id: "rename",
+        label: "Rename",
+        icon: <Pencil size={14} aria-hidden="true" />,
+        disabled: offline,
+        run: () => setRenaming(row.threadId),
+      },
+      {
+        id: "pin",
+        label: row.pinned ? "Unpin" : "Pin to top",
+        icon: row.pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />,
+        disabled: offline,
+        run: () => void pin([row], !row.pinned),
+      },
+      {
+        id: "archive",
+        label: "Archive",
+        icon: <Archive size={14} aria-hidden="true" />,
+        disabled: offline,
+        run: () => void archive([row]),
+      },
+    ];
+  };
+
   const searching = !!search.query;
   const messageFailure = search.failures.find((failure) => failure.source === "messages");
   const fileFailures = search.failures.filter((failure) => failure.source === "files");
@@ -333,6 +379,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           checked={picked.has(row.threadId)}
           flash={flash.has(row.threadId)}
           found={hit}
+          actions={rowActions(row)}
           renaming={renaming === row.threadId}
           onPick={() => {
             setCursorId(row.threadId);
@@ -485,6 +532,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         onChange={setFilters}
         narrow={narrow}
         selecting={selecting}
+        chosen={chosen.length}
         onSelecting={(on) => {
           setManual(on);
           if (!on) setPicked(new Set());

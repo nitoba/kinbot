@@ -1,7 +1,7 @@
 // fork: the filter bar of the All chats page: Bot, State, Period and Sort, each a small menu, and the button that
 // turns on selecting several. On a phone the bar scrolls sideways and every control is 44 px tall.
 import { clsx } from "clsx";
-import { ArrowUpDown, Check, ChevronDown, ListChecks } from "lucide-react";
+import { ArrowUpDown, CalendarDays, Check, ChevronDown, CircleDot, ListChecks } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
   PERIOD_OPTIONS,
@@ -25,6 +25,8 @@ function FilterButton({
   faces,
   items,
   narrow,
+  quiet = false,
+  trailing,
 }: {
   name: string;
   value: string;
@@ -32,6 +34,9 @@ function FilterButton({
   faces?: ReactNode;
   items: MenuItem[];
   narrow: boolean;
+  /** No border: a control that reads as text until the pointer is on it (Sort). */
+  quiet?: boolean;
+  trailing?: ReactNode;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
@@ -48,13 +53,17 @@ function FilterButton({
         className={clsx(
           "flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] whitespace-nowrap",
           narrow ? "h-11" : "h-[30px]",
-          active ? "border-line-strong bg-active" : "border-line hover:bg-hover",
+          quiet
+            ? "border-transparent hover:bg-hover"
+            : active
+              ? "border-line-strong bg-active"
+              : "border-line hover:bg-hover",
         )}
       >
         {faces}
         <span className="text-muted">{name}</span>
         <span className="font-medium text-fg">{value}</span>
-        <ChevronDown size={12} aria-hidden="true" className="text-text-subtle" />
+        {trailing ?? <ChevronDown size={12} aria-hidden="true" className="kin-chevron text-text-subtle" />}
       </button>
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
@@ -80,6 +89,7 @@ export function AllChatsFilters({
   onChange,
   narrow,
   selecting,
+  chosen,
   onSelecting,
 }: {
   bots: readonly Bot[];
@@ -87,6 +97,8 @@ export function AllChatsFilters({
   onChange: (filters: Filters) => void;
   narrow: boolean;
   selecting: boolean;
+  /** How many chats are ticked: the bar at the bottom ends the selection then, so the button steps aside. */
+  chosen: number;
   onSelecting: (on: boolean) => void;
 }) {
   const only = bots.find((bot) => filters.bots[0] === bot.slug);
@@ -126,6 +138,7 @@ export function AllChatsFilters({
       <FilterButton
         narrow={narrow}
         name="State"
+        faces={<CircleDot size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(STATE_OPTIONS, filters.state)}
         active={filters.state !== "open"}
         items={choices<StateFilter>(STATE_OPTIONS, filters.state, (state) => onChange({ ...filters, state }))}
@@ -133,6 +146,7 @@ export function AllChatsFilters({
       <FilterButton
         narrow={narrow}
         name="Period"
+        faces={<CalendarDays size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(PERIOD_OPTIONS, filters.period)}
         active={filters.period !== "any"}
         items={choices<PeriodFilter>(PERIOD_OPTIONS, filters.period, (period) => onChange({ ...filters, period }))}
@@ -143,21 +157,24 @@ export function AllChatsFilters({
         name="Sort"
         value={labelOf(SORT_OPTIONS, filters.sort)}
         active={false}
-        faces={<ArrowUpDown size={12} aria-hidden="true" className="text-text-subtle" />}
+        quiet
+        trailing={<ArrowUpDown size={12} aria-hidden="true" className="text-text-subtle" />}
         items={choices<SortKey>(SORT_OPTIONS, filters.sort, (sort) => onChange({ ...filters, sort }))}
       />
-      <button
-        type="button"
-        aria-pressed={selecting}
-        onClick={() => onSelecting(!selecting)}
-        className={clsx(
-          "flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] whitespace-nowrap",
-          narrow ? "h-11" : "h-[30px]",
-          selecting ? "border-line-strong bg-active" : "border-line hover:bg-hover",
-        )}
-      >
-        <ListChecks size={14} aria-hidden="true" /> Select
-      </button>
+      {chosen === 0 && (
+        <button
+          type="button"
+          aria-pressed={selecting}
+          onClick={() => onSelecting(!selecting)}
+          className={clsx(
+            "kin-select-toggle flex shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-[12.5px] whitespace-nowrap text-muted hover:bg-hover hover:text-fg",
+            narrow ? "h-11" : "h-[30px]",
+            selecting && "bg-active text-fg",
+          )}
+        >
+          <ListChecks size={14} aria-hidden="true" /> Select
+        </button>
+      )}
     </div>
   );
 }

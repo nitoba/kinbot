@@ -51,3 +51,61 @@
   font-size: 11px;
   line-height: 1;
 }
+
+/* ---- All chats: the state chip, the hover buttons, the selection bar, the sort control. ---- */
+@keyframes kin-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes kin-selbar-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+/* The time gives its place to the row's buttons; the state chip stays, so what a chat is doing is always legible. */
+.kin-row-time {
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-row-actions {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  translate: 6px -50%;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    translate var(--motion-fast) var(--ease-kin);
+}
+.kin-all-row:hover .kin-row-actions,
+.kin-all-row:focus-within .kin-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+  translate: 0 -50%;
+}
+.kin-all-row:hover .kin-row-time,
+.kin-all-row:has(.kin-row-actions:focus-within) .kin-row-time {
+  opacity: 0;
+}
+.kin-select-toggle {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-live-dot {
+    animation: kin-live-pulse 1.4s ease-in-out infinite;
+  }
+  .kin-selbar {
+    animation: kin-selbar-in var(--motion-in) var(--ease-kin);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-row-actions {
+    translate: 0 -50%;
+  }
+}

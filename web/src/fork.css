@@ -1842,3 +1842,90 @@ button.kin-draw-card:hover {
     flex-basis: 100%;
   }
 }
+
+/* ---- Faces: the status badge (Guide · Characters). ----
+ * The chip sits at the face's bottom-right and is drawn by components/fork/FaceBadge.tsx. Its colours are tokens: the
+ * working and sleeping chips are dark in both themes (the guide's), "waiting for you" is the amber every surface uses
+ * for needs-you, failed is the danger red. The ring is the page behind the face, so the chip reads as cut into it. */
+:root {
+  --face-badge-chip: #14171c;
+  --face-badge-chip-fg: #f3f5f7;
+  --face-badge-waiting: var(--warn);
+  --face-badge-waiting-fg: var(--on-warn);
+  --face-badge-failed: var(--danger);
+  --face-badge-failed-fg: #ffffff;
+  --face-badge-ring: var(--bg-chat);
+}
+
+.kin-face-badge {
+  position: absolute;
+  right: -6%;
+  bottom: -6%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--face-badge-chip);
+  color: var(--face-badge-chip-fg);
+  box-shadow: 0 0 0 var(--face-badge-ring-w, 2px) var(--face-badge-ring);
+  pointer-events: none;
+}
+.kin-face-badge[data-surface="sidebar"] {
+  --face-badge-ring: var(--bg-sidebar);
+}
+.kin-face-badge[data-surface="elevated"] {
+  --face-badge-ring: var(--bg-elevated);
+}
+.kin-face-badge[data-kind="waiting"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="failed"] {
+  background: var(--face-badge-failed);
+  color: var(--face-badge-failed-fg);
+}
+.kin-face-badge .kin-working-dots circle {
+  fill: currentColor;
+}
+
+@keyframes kin-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  65% {
+    transform: scale(1.18);
+  }
+}
+@keyframes kin-badge-out {
+  to {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes kin-badge-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-face-badge[data-pop] {
+    animation: kin-badge-pop var(--motion-in) var(--ease-kin) both;
+  }
+  .kin-face-badge[data-leaving] {
+    animation: kin-badge-out var(--motion-out) ease-in forwards;
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle {
+    animation: kin-badge-dot 1.2s ease-in-out infinite;
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}

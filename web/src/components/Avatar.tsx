@@ -8,6 +8,8 @@ import { isObjectShape, objectDefinition, safeDefinition } from "../lib/objectAv
 import { useApp } from "../store";
 import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
+import { FaceBadge, type FaceSurface } from "./fork/FaceBadge"; // fork: status badge
+import { badgeForState, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -27,6 +29,8 @@ export function Avatar({
   picture,
   definition,
   still = false,
+  badge,
+  badgeSurface,
 }: {
   shape?: string;
   color?: string;
@@ -39,6 +43,10 @@ export function Avatar({
   /** A look that isn't saved on a Bot yet, such as an import being previewed. */
   definition?: unknown;
   still?: boolean;
+  /** fork: the status badge. `true` derives it from `state`; a kind or null says it. Left out, the face wears none. */
+  badge?: boolean | FaceBadgeKind | null;
+  /** fork: what the page behind the face is, for the badge's ring. */
+  badgeSurface?: FaceSurface;
 }) {
   const object = useObjectDefinition({ shape, picture, definition });
   const svg = useRef<SVGSVGElement>(null);
@@ -46,6 +54,7 @@ export function Avatar({
   // An object nobody can resolve, such as one a Bot wrote badly, falls back to the ball.
   const engineShape = isObjectShape(shape) ? "ball" : shape;
   const props = { shape: engineShape, fill: botColor(color), size, state };
+  const wearing = badge === true ? badgeForState(state) : badge || null; // fork
   const latest = useRef(props);
   latest.current = props;
 
@@ -71,12 +80,13 @@ export function Avatar({
           role="img"
           title={role}
           aria-label={role}
-          className="absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]"
+          className={clsx("absolute -right-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]", badge === undefined || badge === false ? "-bottom-0.5" : "-top-0.5")} /* fork: the star moves up when a status badge owns the bottom-right */
           style={{ width: Math.max(12, size * 0.32), height: Math.max(12, size * 0.32), fontSize: Math.max(7, size * 0.2) }}
         >
           {role === "Main Bot" ? "★" : <WandSparkles aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}
+      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} />}{/* fork */}
     </span>
   );
 }

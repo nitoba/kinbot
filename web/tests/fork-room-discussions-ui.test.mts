@@ -419,7 +419,7 @@ test("a discussion's card sits under the reply it hangs from, and opens its pane
   assert.match(card.textContent, /Server update/);
   assert.match(card.textContent, /12 replies · last 4 min ago/);
   const bubble = all("[data-message-body=markdown]").find((element) => /opened a discussion/.test(element.textContent));
-  assert.ok(bubble.parentElement.contains(card), "under the bot's own reply");
+  assert.ok(bubble.closest(".items-start").nextElementSibling?.contains(card), "right under the bot's own reply");
   assert.equal(find("[data-discussion-panel]"), null, "nothing is open yet");
   await click(card);
   const panel = find('[data-discussion-panel="d1"]');
@@ -434,6 +434,47 @@ test("a discussion's card sits under the reply it hangs from, and opens its pane
   );
   await click(button("Close the discussion"));
   assert.equal(find("[data-discussion-panel]"), null);
+});
+
+test("every discussion card starts where the bot replies do, under a shown reply or alone in the channel", async () => {
+  const reply = {
+    id: "m1",
+    threadId: "ch-atlas",
+    runId: "run-1",
+    type: "assistant_message",
+    status: "completed",
+    text: "On it, I opened a discussion for it.",
+    ordinal: 2,
+    updatedAt: at(29),
+    startedAt: at(29),
+    completedAt: at(29),
+  };
+  const anchored = discussion("d1", "Server update", { anchor: { turnId: "t1", slug: "atlas" } });
+  const alone = discussion("d2", "Backup failure");
+  const waiting = discussion("d3", "Free up backup disk");
+  await mount({
+    summary: { ...list()[0], discussions: [anchored, alone, waiting] },
+    threads: { "d3-atlas": shell("d3-atlas", { pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } }) },
+  });
+  await act(async () =>
+    useApp.setState({ threadData: { "ch-atlas": { items: { m1: reply }, runs: {}, requests: {}, subagents: {} } } }),
+  );
+  await settle();
+  const bubble = all("[data-message-body=markdown]").find((element) => /opened a discussion/.test(element.textContent));
+  assert.ok(bubble, "the anchor reply is shown");
+  const cards = ["d1", "d2", "d3"].map((id) => find(`[data-discussion-card="${id}"]`));
+  assert.ok(cards.every(Boolean), "all three cards are in the channel");
+  assert.ok(find('[data-discussion-card="d3"][data-waiting]'), "the third is the approval card");
+  const timeline = find(".chat-messages");
+  /** The classes between a card and the channel's timeline: what decides where the card starts. */
+  const placement = (card) => {
+    const chain = [];
+    for (let element = card.parentElement; element && element !== timeline; element = element.parentElement)
+      chain.push(element.className);
+    return chain.join(" > ");
+  };
+  const [underReply, ...elsewhere] = cards.map(placement);
+  for (const other of elsewhere) assert.equal(other, underReply, "one placement for every card");
 });
 
 test("a reply in the panel goes to the discussion's room, with the participants it @mentions", async () => {

@@ -365,7 +365,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 </details>
               </div>
             </div>
-          ) : (
+          ) : (<>{/* fork: the reply, then its discussion cards at the row's level like every card */}
             <div className="fade-up mt-3 flex items-start gap-2">
               <Avatar shape={row.reply.member.shape} color={row.reply.member.color} picture={row.reply.member.avatarImage} size={26} />
               <div className="min-w-0 flex-1">
@@ -377,10 +377,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 <div data-message-body="markdown" className="md bubble fade-up w-fit rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words">
                   <RichMarkdown bots={botNames} components={{ a: BotLink }}>{row.reply.text}</RichMarkdown>
                 </div>
-                {placed.byRun.has(row.reply.runId) && <DiscussionCards roomId={roomId} discussions={placed.byRun.get(row.reply.runId)!} />}{/* fork */}
               </div>
             </div>
-          )}</Fragment>)}
+            {placed.byRun.has(row.reply.runId) && <DiscussionCards roomId={roomId} discussions={placed.byRun.get(row.reply.runId)!} />}
+          </>)}</Fragment>)}
 
           {answering.map((member) => (
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">

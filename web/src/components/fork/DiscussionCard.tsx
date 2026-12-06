@@ -51,7 +51,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
   );
 }
 
-/** The cards under a reply, or alone at the time they were opened. */
+/** The cards under a reply, or alone at the time they were opened; either way they start at the bot bubbles' x. */
 export function DiscussionCards({
   roomId,
   discussions,
@@ -60,7 +60,7 @@ export function DiscussionCards({
   discussions: readonly DiscussionSummary[];
 }) {
   return (
-    <div className="mt-1.5 flex flex-col items-start gap-1.5">
+    <div className="kin-disc-cards mt-1.5 flex flex-col items-start gap-1.5">
       {discussions.map((discussion) => (
         <DiscussionCard key={discussion.id} roomId={roomId} discussion={discussion} />
       ))}

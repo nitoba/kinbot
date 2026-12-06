@@ -103,3 +103,28 @@
   outline-offset: 2px;
 }
 
+/* ---- 4. Disabled and loading (Guide · Interaction rules). ---- */
+/* Disabled: 45 % opacity on the whole piece, cursor not-allowed, and no hover or press (the rules above leave
+ * disabled pieces out; the shared primitives in ui.tsx use `enabled:hover:`). */
+:where(
+    button,
+    input:not([type="hidden"]),
+    select,
+    textarea,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]
+  ):where(:disabled, [aria-disabled="true"]):where(:not([aria-busy="true"])) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Loading: the piece keeps its look and its exact size (Pill pins its width, see ui.tsx), shows the progress cursor.
+ * The label changes to the verb in progress; that is the caller's text. */
+:where(button, [role="button"], [role="switch"])[aria-busy="true"] {
+  cursor: progress;
+}

@@ -12,7 +12,7 @@ export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttr
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40",
+        "grid size-8 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // fork: a disabled piece has no hover
         className,
       )}
     >
@@ -26,25 +26,39 @@ export function RoundButton({ className, children, ...rest }: ButtonHTMLAttribut
     <button
       type="button"
       {...rest}
-      className={clsx("grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors hover:bg-hover hover:text-fg", className)}
+      className={clsx("grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg", className)} // fork: a disabled piece has no hover
     >
       {children}
     </button>
   );
 }
 
-export function Pill({ variant = "primary", className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "soft" | "ghost" | "danger" }) {
+// fork: `loading` keeps the pill's exact size while its label turns into the verb in progress ("Save" → "Saving…"):
+// it pins the width measured on the last idle render, shows the busy state (aria-busy, progress cursor, no hover) and
+// swallows clicks. A caller that only sets `disabled` keeps working as before.
+export function Pill({ variant = "primary", className, children, loading, style, onClick, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; variant?: "primary" | "soft" | "ghost" | "danger"; loading?: boolean }) {
+  const own = useRef<HTMLButtonElement | null>(null);
+  const idleWidth = useRef<number>(0);
+  useLayoutEffect(() => { if (!loading && own.current) idleWidth.current = own.current.offsetWidth; });
+  const enabled = !loading && !rest.disabled;
   return (
     <button
       type="button"
       {...rest}
+      ref={(element) => { own.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }}
+      aria-busy={loading || undefined}
+      onClick={loading ? undefined : onClick}
+      style={loading && idleWidth.current ? { ...style, minWidth: idleWidth.current } : style}
       data-pill={variant}
       className={clsx(
         "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40",
-        variant === "primary" && "bg-pill text-pill-fg hover:opacity-90",
-        variant === "soft" && "bg-pill-soft text-fg hover:bg-active",
-        variant === "ghost" && "text-fg hover:bg-hover",
-        variant === "danger" && "bg-danger text-white hover:opacity-90",
+        variant === "primary" && "bg-pill text-pill-fg",
+        variant === "soft" && "bg-pill-soft text-fg",
+        variant === "ghost" && "text-fg",
+        variant === "danger" && "bg-danger text-white",
+        enabled && (variant === "primary" || variant === "danger") && "hover:opacity-90",
+        enabled && variant === "soft" && "hover:bg-active",
+        enabled && variant === "ghost" && "hover:bg-hover",
         className,
       )}
     >

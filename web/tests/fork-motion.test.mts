@@ -73,3 +73,11 @@ test("focus ring: 2 px, the focus colour, keyboard only, outside the box, and it
   );
 });
 
+test("disabled is 45 % with not-allowed and no hover; loading keeps its look and shows the progress cursor", () => {
+  const disabled = rule(motion, /:where\(:disabled, \[aria-disabled="true"\]\)/);
+  assert.match(disabled, /opacity: 0\.45/);
+  assert.match(disabled, /cursor: not-allowed/);
+  const busy = rule(motion, /\[aria-busy="true"\]$/);
+  assert.match(busy, /cursor: progress/);
+  assert.doesNotMatch(busy, /opacity/);
+});

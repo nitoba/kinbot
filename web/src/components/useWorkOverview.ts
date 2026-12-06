@@ -7,6 +7,8 @@ import { recentWork, routineWorkRoots, workOwner, workRoots, workState, WORK_DAY
 import { isWorkflowStep } from "../lib/workflowSteps";
 import { addNeedsRoots, requestKindOf, workFacts } from "../lib/fork/needsYou"; // fork
 import { useFamilyLoader } from "../lib/fork/useFamilyLoader"; // fork
+import { roomNames, rowFacts } from "../lib/fork/workBoard"; // fork
+import { getTriggerDisplayModelName } from "../lib/modelTraits"; // fork
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
@@ -82,6 +84,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
   const connection = useApp((s) => s.connection);
   const rooms = useApp((s) => s.rooms); // fork: room members' threads are work roots too
   const machines = useApp((s) => s.machines) ?? NO_MACHINES;
+  const providers = useApp((s) => s.providers); // fork: a row names the model it runs on
   const direct = machines.filter((machine) => machine.route === "direct").map((machine) => machine.environmentId).sort().join("\n");
   const remote = useRemoteWorkShells(direct);
   // A step opened from search lands in the store through its projection; it is still not a row.
@@ -211,6 +214,13 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     for (const id of wanted) if (!watched.current.has(id)) watched.current.set(id, watchThread(id));
   });
 
+  const roomOf = roomNames(Object.values(rooms)); // fork: where a room member's thread answers
+  const modelName = (selection: { instanceId: string; model: string }) => { // fork
+    const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
+    const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+    return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
+  };
+  const machineLabel = (environmentId: string) => machines.find((machine) => machine.environmentId === environmentId)?.label ?? environmentId; // fork
   const rows: WorkRow[] = [];
   for (const id of new Set([...Object.keys(threads), ...agents.keys()])) {
     const thread = threads[id];
@@ -225,7 +235,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     const child = agent?.remoteChild;
     const route = child ? routes.get(child.environmentId) : undefined;
     const inApp = !child || !!shell || route === "linked" || route === "direct";
-    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp, ...workFacts(shell) }; // fork: the row says what its own shell said
+    const common = { id, bot, title: shell?.title || agent?.title || thread?.title || "Untitled thread", inApp, ...workFacts(shell), facts: rowFacts({ shell, agent, routine: !!origins[id], room: roomOf.get(id) ?? null, modelName, machineLabel }) }; // fork: the row says what its own shell said, and what it is
     const linked = linkedRequests[id];
     if (route === "linked" && state.group === "working" && linked && agent) {
       rows.push({ ...common, requestKind: requestKindOf(linked.kind), group: "needs", status: "Needs you", request: { kind: "linked" }, at: agent.updatedAt }); // fork: the kind the other machine's projection gave

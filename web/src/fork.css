@@ -1929,3 +1929,40 @@ button.kin-draw-card:hover {
     animation-delay: 0.3s;
   }
 }
+
+/* ---- Faces: halo and inner shading (Guide · Characters). ----
+ * Both come from the bot's colour (--face-fill, set on the face by Avatar) and only on faces of 24 px and up
+ * (`[data-lit]`). The halo is a soft radial under the face, one layer that never repaints with the engine's frames;
+ * the shading is the two gradient layers lib/fork/faceShade.ts puts inside the character, filled from --face-rim and
+ * --face-hi. A light page needs a fainter halo (colour on white goes muddy) and a gentler rim than a dark one. */
+:root {
+  --face-glow-a: 26%;
+  --face-rim: color-mix(in srgb, black 24%, transparent);
+  --face-hi: color-mix(in srgb, white 36%, transparent);
+}
+.dark {
+  --face-glow-a: 44%;
+  --face-rim: color-mix(in srgb, black 34%, transparent);
+  --face-hi: color-mix(in srgb, white 24%, transparent);
+}
+
+.kin-face {
+  isolation: isolate;
+}
+.kin-face[data-lit]::before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--face-fill) var(--face-glow-a), transparent),
+    transparent
+  );
+  transform: translateY(8%);
+  pointer-events: none;
+}
+.kin-face[data-lit] .kin-shade {
+  display: inline;
+}

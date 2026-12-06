@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import clsx from "clsx";
 import { WandSparkles } from "lucide-react";
 import type { BotRole } from "../lib/botRoles";
@@ -9,7 +9,7 @@ import { useApp } from "../store";
 import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./fork/FaceBadge"; // fork: status badge
-import { badgeForState, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
+import { badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -31,6 +31,7 @@ export function Avatar({
   still = false,
   badge,
   badgeSurface,
+  glow = true,
 }: {
   shape?: string;
   color?: string;
@@ -47,6 +48,8 @@ export function Avatar({
   badge?: boolean | FaceBadgeKind | null;
   /** fork: what the page behind the face is, for the badge's ring. */
   badgeSurface?: FaceSurface;
+  /** fork: the halo and inner shading (faces of 24 px and up). */
+  glow?: boolean;
 }) {
   const object = useObjectDefinition({ shape, picture, definition });
   const svg = useRef<SVGSVGElement>(null);
@@ -73,7 +76,7 @@ export function Avatar({
   }, [engineShape, color, size, state, picture]);
 
   return (
-    <span className={clsx("relative inline-block shrink-0", className)} style={{ width: size, height: size }} data-avatar-state={state}>
+    <span className={clsx("kin-face relative inline-block shrink-0", className)} style={{ width: size, height: size, "--face-fill": botColor(color) } as CSSProperties} data-avatar-state={state} data-lit={glow && size >= GLOW_MIN_SIZE ? "" : undefined}>{/* fork: halo and shading */}
       {picture ? <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" /> : object ? <ObjectAvatar key={object.id} definition={object} color={color} size={size} state={state} material={material} still={still} /> : <svg ref={svg} width={size} height={size} className="overflow-visible" aria-hidden="true" />}
       {role && (
         <span

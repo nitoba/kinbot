@@ -143,6 +143,7 @@ function CloudTranscriptionSettings() {
     );
   if (!state) return null;
   const chosen = picked === undefined ? state.provider : picked;
+  // A secret saves only when asked to: blur and leaving the page drop what was typed.
   const saveKey = () => {
     if (!chosen || !key.trim()) return;
     const value = key;
@@ -177,11 +178,13 @@ function CloudTranscriptionSettings() {
               aria-label={`${PROVIDER_LABELS[chosen]} API key`}
               value={key}
               onChange={(event) => setKey(event.target.value)}
-              onBlur={saveKey}
-              onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-              placeholder={state.hasKey[chosen] ? "••••••••" : "API key"}
+              onKeyDown={(event) => event.key === "Enter" && saveKey()}
+              placeholder={state.hasKey[chosen] ? "Stored" : "API key"}
               className="settings-input w-44"
             />
+            <Pill variant="soft" disabled={!key.trim() || apiKey.state.kind === "saving"} onClick={saveKey}>
+              Save
+            </Pill>
             {state.hasKey[chosen] && state.provider !== chosen && (
               <Pill
                 variant="ghost"

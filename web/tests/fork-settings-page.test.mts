@@ -243,6 +243,7 @@ const choose = async (label: string, value: string) =>
     el.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
 const puts = () => requests.filter((req) => req.url === "/api/settings" && req.method === "PUT");
+const cloudWrites = () => requests.filter((req) => req.url === "/api/voice/cloud" && req.method !== "GET");
 const status = (id: string) =>
   row(id).querySelector("[role=status], [role=alert]")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 
@@ -734,6 +735,31 @@ test("Appearance saves each pick at once and shows it before the answer", async 
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { theme: "light" });
   assert.equal(status("appearance.theme"), "✓ Saved");
+});
+
+test("an API key saves only on Save or Enter, never on blur, and is never shown again", async () => {
+  await open("general");
+  const input = labeled<HTMLInputElement>("OpenAI API key")!;
+  input.focus();
+  await type(input, "sk-secret");
+  await blur(input);
+  await settle();
+  assert.equal(cloudWrites().length, 0, "clicking elsewhere sends nothing");
+  assert.equal(input.value, "sk-secret", "what was typed stays until Save");
+
+  await click(button("Save", row("general.cloud-key")));
+  await settle();
+  assert.equal(cloudWrites().length, 1, "Save sends it once");
+  assert.deepEqual(cloudWrites()[0].body, { apiKey: { provider: "openai", value: "sk-secret" }, provider: "openai" });
+  const stored = labeled<HTMLInputElement>("OpenAI API key")!;
+  assert.equal(stored.value, "", "the typed key is gone once saved");
+  assert.equal(stored.placeholder, "Stored");
+  assert.ok(!row("general.cloud-key").outerHTML.includes("sk-secret"), "the key is nowhere on the page");
+
+  await type(stored, "sk-other");
+  await press(stored, "Enter");
+  await settle();
+  assert.equal(cloudWrites().length, 2, "Enter saves too");
 });
 
 // ---------- a phone ----------

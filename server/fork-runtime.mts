@@ -40,16 +40,22 @@ function parseRuntime(value: string, source: string): RuntimeName {
  * text names neither. Only the executable counts: a path like `~/.bun/bin/node` is Node.
  */
 export function runtimeInServiceFile(text: string): RuntimeName | undefined {
+  const exec = executableInServiceFile(text);
+  if (!exec) return undefined;
+  const name = path
+    .basename(exec.replace(/\\/g, "/"))
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  return isRuntime(name) ? name : undefined;
+}
+
+/** The executable an installed service file runs (systemd unit, launchd plist or Windows .cmd), unquoted. */
+export function executableInServiceFile(text: string): string | undefined {
   const exec =
     /^ExecStart=("(?:[^"\\]|\\.)*"|\S+)/m.exec(text)?.[1] ??
     /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(text)?.[1] ??
     /^"([^"]+)"[^\r\n]* serve >> /m.exec(text)?.[1];
-  if (!exec) return undefined;
-  const name = path
-    .basename(exec.replace(/^"|"$/g, "").replace(/\\/g, "/"))
-    .toLowerCase()
-    .replace(/\.exe$/, "");
-  return isRuntime(name) ? name : undefined;
+  return exec?.replace(/^"|"$/g, "") || undefined;
 }
 
 /** The runtime this process runs on. */

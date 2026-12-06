@@ -5,6 +5,8 @@ Threebot for Windows is distributed in two ways:
 1. **One-Click Installer (`Threebot-Setup-<version>.exe`)**: A self-contained Windows setup executable built with Inno Setup. It installs per-user into `%LOCALAPPDATA%\Programs\Threebot` without requiring UAC elevation, sets up Start Menu and Startup shortcuts, and registers with Windows Apps & Features for clean uninstallation.
 2. **Portable Bundle (`Threebot-<version>-win64.zip`)**: One portable folder with `Threebot.exe` and bundled Node runtime. There is no installer and no admin prompt.
 
+Both are built with Node. A build can carry Bun instead (`runtime\bun.exe`, see "Building with Bun"); no release ships one yet.
+
 ## Using the Installer
 
 Download and run `Threebot-Setup-<version>.exe`.
@@ -78,6 +80,24 @@ and compiles the icon and the version from `package.json` into a single Windows
 resource with `goversioninfo`, so the exe, the Start Menu entry, the taskbar and
 Explorer's Details tab all show Threebot's own branding. One resource file is
 required: two `.syso` files with `.rsrc` sections cannot be linked into one exe.
+
+## Building with Bun
+
+`-Runtime bun` puts `runtime\bun.exe` in the bundle where `runtime\node.exe` would be (docs/design/BUN.md, slice 6). It is an option of both scripts; without it nothing below applies and the bundle is the Node one.
+
+```powershell
+# bun.exe from PATH, or -BunExe <path>
+powershell -ExecutionPolicy Bypass -File windows\build-bundle.ps1 -Runtime bun -OutDir dist\windows-bun
+powershell -ExecutionPolicy Bypass -File windows\build-installer.ps1 -Runtime bun -OutDir dist\windows-bun
+```
+
+The output keeps the names of the Node build (`Threebot-<version>-win64.zip`, `Threebot-Setup-<version>.exe`), so give it its own `-OutDir`. The bundle carries `bun.exe` and no `node.exe`, and its `README.txt` says so.
+
+The launcher has no setting for the runtime: it runs what `runtime\` holds. `bun.exe` is started as `bun.exe --no-env-file app\server\cli.mjs serve` with `KINBOT_RUNTIME=bun` in its environment (any inherited value is replaced), so the service file, the updater and the Antigravity bridge the gateway writes stay on Bun. `node.exe` is started as it always was, with no extra flag or variable.
+
+**Switching an existing install.** Running or installing a bundle whose `runtime\` holds other runtimes than the installed one counts as an upgrade even when the app version is the same: the launcher closes its open window, stops the gateway through `gateway.pid`, and replaces the whole `runtime\` folder (the installer does the same through `[InstallDelete]`), so the old `node.exe` or `bun.exe` is gone, not left next to the new one. If a folder does hold both (copied by hand), the launcher reads it as Bun. Going back is the same with a Node bundle. The settings and bots in `%USERPROFILE%\.threebot` are not touched.
+
+A runner script written earlier by `threebot up` (`%USERPROFILE%\.threebot\threebot-serve.cmd`, and the `Threebot Gateway` shortcut that calls it) keeps the path of the runtime it was written with, which a switch removes. The gateway repairs it the next time it starts: when the runner names an executable that no longer exists, it rewrites the runner for the runtime it is running on, and leaves a runner whose executable still exists alone. The `Threebot` Startup shortcut never needed it: it starts `Threebot.exe --background`, which picks the runtime again. To choose the runner's runtime yourself, run the installed runtime's CLI with that choice, for example `runtime\bun.exe --no-env-file app\server\cli.mjs service install --runtime bun` (or `runtime\node.exe app\server\cli.mjs service install --runtime node`).
 
 ## Window
 

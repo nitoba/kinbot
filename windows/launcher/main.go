@@ -25,6 +25,9 @@ import (
 
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
+
+	"golang.org/x/sys/windows"      // fork: the image path of the pid in gateway.pid
+	"threebot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
 )
 
 const (
@@ -138,14 +141,15 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 	payloadApp, payloadNode := filepath.Join(root, "app"), filepath.Join(root, "runtime")
 	if _, statErr := os.Stat(filepath.Join(payloadApp, "server", "cli.mjs")); statErr != nil {
 		// Running from the installed copy already: nothing to copy.
-		return filepath.Join(root, "app"), filepath.Join(root, "runtime", "node.exe"), nil
+		return filepath.Join(root, "app"), forkruntime.Path(filepath.Join(root, "runtime")), nil // fork: node.exe, or bun.exe when the bundle has it
 	}
 
 	installedApp := filepath.Join(installDir, "app")
-	installedNode := filepath.Join(installDir, "runtime", "node.exe")
+	installedRuntime := filepath.Join(installDir, "runtime") // fork: was installedNode, the exe itself
 	// An installed copy without VERSION is incomplete, so treat it as needing a fresh install.
-	if installedVersion := readVersion(installedApp); installedVersion == "" || installedVersion != readVersion(payloadApp) {
-		stopGateway(home) // the running gateway holds the files we are about to replace
+	// fork: a same-version bundle that carries another runtime (Node <-> Bun) is a fresh install too.
+	if installedVersion := readVersion(installedApp); installedVersion == "" || installedVersion != readVersion(payloadApp) || forkruntime.Differs(payloadNode, installedRuntime) {
+		stopGateway(home, installedRuntime) // the running gateway holds the files we are about to replace
 		if err := os.MkdirAll(installDir, 0o755); err != nil {
 			return "", "", err
 		}
@@ -153,7 +157,8 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 			return "", "", err
 		}
 		if _, statErr := os.Stat(payloadNode); statErr == nil {
-			if err := replaceTree(payloadNode, filepath.Dir(installedNode)); err != nil {
+			// fork: replaceTree swaps the whole runtime folder, so the other runtime's exe never lingers.
+			if err := replaceTree(payloadNode, installedRuntime); err != nil {
 				return "", "", err
 			}
 		}
@@ -164,7 +169,7 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 	if packed := filepath.Join(installDir, "Threebot.exe"); self != "" && !strings.EqualFold(filepath.Clean(self), filepath.Clean(packed)) {
 		_ = copyFile(self, packed)
 	}
-	return installedApp, installedNode, nil
+	return installedApp, forkruntime.Path(installedRuntime), nil // fork: node.exe, or bun.exe when the install has it
 }
 
 // bundleUpgrades reports whether this exe carries an app that differs from the installed one.
@@ -174,7 +179,8 @@ func bundleUpgrades(root, installDir string) bool {
 		return false // running from the installed copy
 	}
 	installed := readVersion(filepath.Join(installDir, "app"))
-	return installed == "" || installed != readVersion(payloadApp)
+	// fork: the runtime changing is an upgrade too, and the open window must close for it.
+	return installed == "" || installed != readVersion(payloadApp) || forkruntime.Differs(filepath.Join(root, "runtime"), filepath.Join(installDir, "runtime"))
 }
 
 func readVersion(appDir string) string {
@@ -437,11 +443,12 @@ func cleanGatewayEnv() []string {
 }
 
 func startGateway(appDir, nodeExe, home string) error {
+	rt := forkruntime.FromExe(nodeExe) // fork: nodeExe is the bundle's runtime, node.exe or bun.exe
 	if !fileExists(nodeExe) {
-		if found := findOnPath("node.exe"); found != "" {
+		if found := findOnPath(rt.Exe); found != "" {
 			nodeExe = found
 		} else {
-			return errors.New("Threebot needs its bundled Node runtime; runtime\\node.exe is missing.\n\nRe-download the Threebot bundle.")
+			return errors.New(rt.Missing())
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(home, "logs"), 0o755); err != nil {
@@ -451,9 +458,9 @@ func startGateway(appDir, nodeExe, home string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(nodeExe, filepath.Join(appDir, "server", "cli.mjs"), "serve")
+	cmd := exec.Command(nodeExe, rt.Args(filepath.Join(appDir, "server", "cli.mjs"), "serve")...) // fork: Bun adds --no-env-file
 	cmd.Dir = appDir
-	cmd.Env = append(cleanGatewayEnv(), "THREEBOT_HOME="+home, "THREEBOT_SERVICE=1")
+	cmd.Env = rt.Env(append(cleanGatewayEnv(), "THREEBOT_HOME="+home, "THREEBOT_SERVICE=1")) // fork: Bun adds KINBOT_RUNTIME=bun
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008} // DETACHED_PROCESS
 	if err := cmd.Start(); err != nil {
@@ -464,7 +471,7 @@ func startGateway(appDir, nodeExe, home string) error {
 	return nil
 }
 
-func stopGateway(home string) {
+func stopGateway(home, runtimeDir string) {
 	data, err := os.ReadFile(filepath.Join(home, "gateway.pid"))
 	if err != nil {
 		return
@@ -475,11 +482,31 @@ func stopGateway(home string) {
 		_ = os.Remove(filepath.Join(home, "gateway.pid"))
 		return
 	}
+	// fork: a reused pid is some other program's process tree; only kill the install's own runtime.
+	if !forkruntime.IsGateway(processImage(pid), runtimeDir) {
+		_ = os.Remove(filepath.Join(home, "gateway.pid"))
+		return
+	}
 	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/F", "/T")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Run()
 	_ = os.Remove(filepath.Join(home, "gateway.pid"))
 	time.Sleep(700 * time.Millisecond)
+}
+
+// processImage is the full path of pid's executable, or "" when the process is gone or unreadable.
+func processImage(pid int) string { // fork
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(handle)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(handle, 0, &buf[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
 }
 
 func healthyFor(timeout time.Duration) bool {

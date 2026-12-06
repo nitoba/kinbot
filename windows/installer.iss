@@ -45,6 +45,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; package left in server\node_modules) must not linger and shadow its replacement.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
+; fork: the runtime folder is replaced whole, so an upgrade between a Node and a Bun build leaves only the
+; new bundle's runtime (node.exe or bun.exe) and the launcher never finds the old one next to it.
 
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -77,9 +79,10 @@ begin
     Result := ExpandConstant('{%USERPROFILE}\.threebot');
 end;
 
-// The gateway runs node.exe from {app}\runtime and holds the app's files: stop it the way
-// Threebot.exe does (its pid file), so an upgrade replaces them and the new version starts. The
-// image filter keeps a stale pid that Windows gave to another program from killing that program.
+// The gateway runs node.exe (or bun.exe, in a Bun build) from {app}\runtime and holds the app's
+// files: stop it the way Threebot.exe does (its pid file), so an upgrade replaces them and the new
+// version starts. The image filter keeps a stale pid that Windows gave to another program from
+// killing that program.
 procedure StopGateway();
 var
   PidFile: String;
@@ -90,7 +93,12 @@ begin
   if not LoadStringFromFile(PidFile, Pid) then
     Exit;
   if StrToIntDef(Trim(String(Pid)), 0) > 0 then
+  begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /FI "PID eq ' + Trim(String(Pid)) + '" /FI "IMAGENAME eq node.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    // fork: the same for a gateway on Bun. Installing a Bun build over a Node one (or back) must stop the
+    // old runtime, and each filter still only matches its own image name.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /FI "PID eq ' + Trim(String(Pid)) + '" /FI "IMAGENAME eq bun.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
   DeleteFile(PidFile);
   Sleep(700);
 end;

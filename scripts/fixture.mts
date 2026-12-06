@@ -18,6 +18,7 @@ import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, va
 import { startFakeExecutor } from './fixture-executor.mts';
 import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
+import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const serverDir = path.join(repo, 'server');
@@ -54,11 +55,18 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
 (allow network-outbound (remote ip "localhost:*"))`;
 }
 
-// fork: how the gateway is kept inside the fixture. macOS: sandbox-exec. Node elsewhere: its permission model.
-// Bun has neither yet, so its gateway runs with the environment allowlist below and no filesystem or process
-// limit ('none') until the OS sandbox of docs/design/BUN.md, slice 4.
-export const FIXTURE_ISOLATION: 'macos-sandbox' | 'node-permissions' | 'none' =
-  'bun' in process.versions ? 'none' : process.platform === 'darwin' ? 'macos-sandbox' : 'node-permissions';
+// fork: how the gateway is kept inside the fixture. macOS: sandbox-exec, under Node and Bun. Linux: Node's permission
+// model, or bubblewrap under Bun (scripts/fork-sandbox.mts, docs/design/BUN.md slice 4). Windows: Node's permission
+// model; Bun has nothing there, nor on a Linux without a working bwrap, so its gateway runs with the environment
+// allowlist below and no filesystem or process limit ('none') and the permission proof fails (it never passes).
+const bunWithoutSandbox = 'bun' in process.versions && process.platform !== 'darwin' && !bwrapStatus().ok;
+export const FIXTURE_ISOLATION: 'macos-sandbox' | 'linux-sandbox' | 'node-permissions' | 'none' =
+  process.platform === 'darwin' ? 'macos-sandbox' : 'bun' in process.versions ? (bunWithoutSandbox ? 'none' : 'linux-sandbox') : 'node-permissions';
+/** Why the isolation is 'none', for the proof's failure message; empty otherwise. */
+export const FIXTURE_ISOLATION_NOTE = !bunWithoutSandbox ? '' : process.platform === 'win32'
+  ? 'Windows has no sandbox for Bun here: run the permission proof under Node, which keeps --permission.'
+  : `The Bun gateway has no sandbox: ${(bwrapStatus() as { reason: string }).reason}`;
+if (bunWithoutSandbox && process.platform !== 'win32') console.error(`fixture: ${FIXTURE_ISOLATION_NOTE}\nThe rest of the fixture runs without a filesystem or process limit.`);
 
 // An allowlist, never {...process.env}: ignore production URLs, tokens, NODE_OPTIONS,
 // proxy settings, CF Access, executors, T3_CLI, and the user's actual HOME.
@@ -67,10 +75,13 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
   if (FIXTURE_ISOLATION === 'node-permissions' && !process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.'); // fork: only Node needs it
   const osSandbox = FIXTURE_ISOLATION === 'macos-sandbox';
   const gitBinary = git ? findGit() : null;
+  // fork: bubblewrap shows the gateway what `--permission` lets it read, the same folders; git is the only subprocess.
+  const bwrap = FIXTURE_ISOLATION === 'linux-sandbox'
+    ? bwrapInvocation({ runtime: process.execPath, readOnly: [serverDir, sharedDir, staticDir, ...(gitBinary && !gitBinary.startsWith('/usr/') ? [path.resolve(path.dirname(gitBinary), '..')] : [])], writable: root, subprocesses: gitBinary !== null }) : null;
   return {
-    command: osSandbox ? '/usr/bin/sandbox-exec' : process.execPath,
+    command: bwrap?.command ?? (osSandbox ? '/usr/bin/sandbox-exec' : process.execPath), // fork
     isolation: FIXTURE_ISOLATION,
-    args: [...(osSandbox ? ['-p', macSandboxProfile(root, gitBinary), process.execPath] : FIXTURE_ISOLATION === 'none' ? [] : // fork
+    args: [...(bwrap ? bwrap.args : osSandbox ? ['-p', macSandboxProfile(root, gitBinary), process.execPath] : FIXTURE_ISOLATION === 'none' ? [] : // fork
       ['--permission', `--allow-fs-read=${serverDir}`, `--allow-fs-read=${sharedDir}`, `--allow-fs-read=${staticDir}`,
       `--allow-fs-read=${root}`, `--allow-fs-write=${root}`,
       ...(gitBinary ? ['--allow-child-process'] : []),
@@ -365,7 +376,7 @@ async function main() {
   process.once('SIGINT', () => void quit().catch(fatal));
   process.once('SIGTERM', () => void quit().catch(fatal));
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
-  console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model yet)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
+  console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');

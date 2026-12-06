@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, gatewayInvocation, smokeFixture } from './fixture.mts';
+import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, FIXTURE_ISOLATION_NOTE /* fork */, gatewayInvocation, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
 import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { APPROVAL_OPTIONS, DUMMY_SECRET, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_SIGN_IN_URL, SECRET_FIELDS, fixtureReleases } from './fixture-scenarios.mts';
@@ -68,13 +68,19 @@ test('the landing page is served by itself and shares nothing with the app', { t
   } finally { await fixture.close(); }
 });
 
-// fork: Bun has no permission model, so its gateway runs with no limit until the OS sandbox of docs/design/BUN.md, slice 4.
-test('gateway permissions deny writes and reads outside fixture and deny subprocesses', { timeout: 15000, skip: FIXTURE_ISOLATION === 'none' && 'BUN slice 4: Bun has no --permission; the proof moves to an OS sandbox' }, async () => {
+// fork: Node proves this with --permission and Bun with an OS sandbox (bubblewrap on Linux, sandbox-exec on macOS; docs/design/BUN.md,
+// slice 4). Under Bun with no sandbox the test fails and says why; it is skipped only on Windows, where Node's run is the proof.
+test('gateway permissions deny writes and reads outside fixture and deny subprocesses', { timeout: 15000, skip: FIXTURE_ISOLATION === 'none' && process.platform === 'win32' && FIXTURE_ISOLATION_NOTE }, async () => {
+  assert.notEqual(FIXTURE_ISOLATION, 'none', FIXTURE_ISOLATION_NOTE);
   const outside = await mkdtemp(path.join(tmpdir(), 'bot-parity-outside-'));
   const fixture = await createFixture();
+  const readOnlyDir = fileURLToPath(new URL('../server/', import.meta.url)); // a folder the gateway may read but not write
+  const readOnlyProbe = path.join(readOnlyDir, '.permission-probe-must-not-exist');
   try {
     const sentinel = path.join(outside, 'sentinel.txt');
     await writeFile(sentinel, 'unchanged');
+    // Without the sandbox the same runtime reads the sentinel, so a denial below is the sandbox's, not a missing path.
+    assert.equal(execFileSync(process.execPath, ['-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1], 'utf8'))", sentinel], { encoding: 'utf8' }), 'unchanged');
     const { command, args, env } = gatewayInvocation(fixture.root, 12345, 12346);
     assert.equal(env.HOME, path.join(fixture.root, 'home'));
     assert.equal(env.USERPROFILE, path.join(fixture.root, 'home'));
@@ -86,15 +92,18 @@ test('gateway permissions deny writes and reads outside fixture and deny subproc
       const assert = require('node:assert/strict');
       const fs = require('node:fs');
       const { spawn } = require('node:child_process');
-      const [inside, outside] = process.argv.slice(1);
+      const [inside, outside, readOnly, view] = process.argv.slice(1);
       fs.writeFileSync(inside, 'allowed');
-      const denied = (error) => ['ERR_ACCESS_DENIED', 'EPERM', 'EACCES'].includes(error.code);
+      // bubblewrap shows the gateway no path outside the fixture (ENOENT) and mounts the folders it may only read read-only (EROFS).
+      const denied = (error) => ['ERR_ACCESS_DENIED', 'EPERM', 'EACCES', ...(view === 'mounts' ? ['ENOENT', 'EROFS'] : [])].includes(error.code);
       assert.throws(() => fs.writeFileSync(outside, 'forbidden'), denied);
       assert.throws(() => fs.readFileSync(outside), denied);
+      assert.throws(() => fs.writeFileSync(readOnly, 'forbidden'), denied);
       assert.throws(() => spawn(process.execPath, ['-e', '']), denied);
       console.log('permissions enforced');
     `;
-    const child = spawn(command, [...args.slice(0, -1), '-e', probe, path.join(fixture.root, 'allowed.txt'), sentinel], { cwd: fixture.root, env });
+    const view = FIXTURE_ISOLATION === 'linux-sandbox' ? 'mounts' : 'denials';
+    const child = spawn(command, [...args.slice(0, -1), '-e', probe, path.join(fixture.root, 'allowed.txt'), sentinel, readOnlyProbe, view], { cwd: fixture.root, env });
     let output = '';
     child.stdout.on('data', (data) => { output += data; });
     child.stderr.on('data', (data) => { output += data; });
@@ -102,16 +111,17 @@ test('gateway permissions deny writes and reads outside fixture and deny subproc
     assert.equal(code, 0, output);
     assert.match(output, /permissions enforced/);
     assert.equal(await readFile(sentinel, 'utf8'), 'unchanged');
+    assert.equal(existsSync(readOnlyProbe), false);
     assert.equal(await readFile(path.join(fixture.root, 'allowed.txt'), 'utf8'), 'allowed');
-  } finally { await fixture.close(); await rm(outside, { recursive: true, force: true }); }
+  } finally { await fixture.close(); await rm(outside, { recursive: true, force: true }); await rm(readOnlyProbe, { force: true }); }
 });
 
 test('real Vault contact and login writes are encrypted and survive gateway restart', {
-  timeout: 30000, skip: FIXTURE_ISOLATION !== 'macos-sandbox' && 'Node permissions forbid fsync, and Bun runs unsandboxed; durable Vault fixture requires macOS sandbox-exec', // fork
+  timeout: 30000, skip: FIXTURE_ISOLATION !== 'macos-sandbox' && FIXTURE_ISOLATION !== 'linux-sandbox' && 'Node permissions forbid fsync, and Bun runs unsandboxed; the durable Vault fixture needs an OS sandbox: sandbox-exec on macOS, bubblewrap under Bun on Linux', // fork
 }, async () => {
   const fixture = await createFixture();
   try {
-    assert.equal(fixture.isolation, 'macos-sandbox');
+    assert.equal(fixture.isolation, FIXTURE_ISOLATION); // fork
     const contact = await fixture.request('/api/vault', 'POST', { type: 'contact', title: 'Generic Contact', name: 'Generic Person' });
     assert.equal(contact.status, 200, JSON.stringify(contact.body));
     const password = 'generic-fixture-value-not-a-real-credential';

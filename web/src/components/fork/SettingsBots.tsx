@@ -16,6 +16,7 @@ import { SkillsDialog } from "../SkillsDialog";
 import { UsagePanel } from "../UsagePanel";
 import { Pill } from "../ui";
 import { AccessPerBot } from "./AccessLevel";
+import { IsolationSetting } from "./IsolationSetting";
 import {
   ActionRow,
   FieldStatus,
@@ -203,6 +204,7 @@ export function PermissionsSection({ settings }: { settings: Settings }) {
           checked={settings.chatPermissions !== false}
           save={(chatPermissions) => saveSettings({ chatPermissions })}
         />
+        <IsolationSetting />
       </SettingsCard>
       <p className="permissions-boundary">
         Rules are instructions for your Bots. Provider approval policies determine which actions require confirmation.

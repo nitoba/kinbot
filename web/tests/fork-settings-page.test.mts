@@ -625,6 +625,52 @@ test("a switch and a select save on change and show their own state", async () =
   assert.equal(labeled<HTMLSelectElement>("Approvals")!.value, "full");
 });
 
+test("the isolation switch turns the sandbox on through the gateway and says when the gateway can't", async () => {
+  let state: Record<string, unknown> = { supported: true, enabled: false, active: false, wrapper: null, error: null };
+  const isolation = async (req: Req) => {
+    if (req.url !== "/api/isolation") return defaultHandler(req);
+    if (req.method === "PUT") {
+      if ((req.body as { enabled: boolean }).enabled === false) {
+        state = { ...state, error: "T3 said no" }; // the gateway keeps the reason, so the next read shows it
+        return Response.json(state, { status: 502 });
+      }
+      state = { ...state, enabled: true, active: true, wrapper: "/h/.threebot/bin/kinbot-claude" };
+    }
+    return Response.json(state);
+  };
+  handle = isolation;
+  await open("permissions");
+  await settle();
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /Off\./);
+  await click(labeled("Isolate bots from Kinbot's secrets"));
+  await settle();
+  assert.equal(status("permissions.isolation"), "✓ Saved");
+  assert.match(row("permissions.isolation").parentElement!.textContent!, /On\. Claude Code sessions that start now/);
+  await click(labeled("Isolate bots from Kinbot's secrets"));
+  await settle();
+  assert.equal(status("permissions.isolation"), "Couldn't save · T3 said no Try again");
+  const note = $("[data-isolation]")!;
+  assert.equal(note.getAttribute("role"), "alert");
+});
+
+test("the isolation switch is off and says why where the machine can't run the sandbox", async () => {
+  handle = async (req) =>
+    req.url === "/api/isolation"
+      ? Response.json({
+          supported: false,
+          reason: "The wrapper needs bubblewrap, which is Linux only.",
+          enabled: false,
+          active: false,
+          wrapper: null,
+          error: null,
+        })
+      : defaultHandler(req);
+  await open("permissions");
+  await settle();
+  assert.equal(labeled<HTMLInputElement>("Isolate bots from Kinbot's secrets")!.disabled, true);
+  assert.match($("[data-isolation]")!.textContent!, /Not available here\. The wrapper needs bubblewrap/);
+});
+
 test("a failed select keeps the choice with Try again, and Try again saves it", async () => {
   await open("permissions");
   handle = async (req) =>

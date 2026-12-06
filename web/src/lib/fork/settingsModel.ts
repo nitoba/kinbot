@@ -153,6 +153,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Chats can give permissions",
         "Threads your Bots and other chats start or message act on those requests as if you'd typed them, without asking you to confirm again.",
       ),
+      row(
+        "permissions.isolation",
+        "Isolate bots from Kinbot's secrets",
+        "Linux only. Runs Claude Code for your bots in a sandbox that hides Kinbot's vault key and tokens and keeps the files a bot could use to undo it read-only. The network stays on.",
+      ),
     ],
   },
   {

@@ -1,4 +1,4 @@
-// fork: the keys' folder the isolation wrapper hides whole (fork-app-keys.mts). Temp folders only.
+// fork: Kinbot's keys' folder, outside every folder a bot can write (fork-app-keys.mts). Temp folders only.
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -15,98 +16,142 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { appKeysDir, assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts";
+import { appKeysDir, assertAppKeys, configHome, keysRootOf, prepareAppKeys } from "./fork-app-keys.mts";
 
-function appDir(t: TestContext) {
+/** A temp HOME with a data folder, its bots' `.botapp`, and a config folder. */
+function install(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-app-keys-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dir = path.join(root, ".botapp");
-  mkdirSync(dir);
-  return { root, dir };
+  const threebotHome = path.join(root, ".threebot");
+  const appDir = path.join(threebotHome, "bots", ".botapp");
+  const configDir = path.join(root, ".config");
+  mkdirSync(appDir, { recursive: true });
+  const where = { configDir, threebotHome, appDir };
+  return { root, ...where, where, dir: () => appKeysDir(configDir, threebotHome) };
 }
 
-test("keys an older version kept loose in .botapp move into the keys' folder", async (t) => {
-  const { dir } = appDir(t);
-  writeFileSync(path.join(dir, "session-secret"), "old-session");
-  writeFileSync(path.join(dir, "access.json"), '{"password":{}}');
-  writeFileSync(path.join(dir, "shared-memory.md"), "notes");
-  const keys = await prepareAppKeys(dir);
-  assert.equal(keys, appKeysDir(dir));
+const quiet = () => {};
+
+test("the keys go in the config folder, one folder per install, closed to others", async (t) => {
+  const a = install(t);
+  const keys = await prepareAppKeys(a.where, quiet);
+  assert.equal(keys, a.dir());
+  assert.equal(path.dirname(keys), keysRootOf(a.configDir));
+  assert.ok(!keys.startsWith(a.threebotHome), "nothing a bot writes is on the way");
+  for (const part of [keys, path.dirname(keys), path.dirname(path.dirname(keys))])
+    assert.equal(lstatSync(part).mode & 0o777, 0o700, part);
+  assert.notEqual(appKeysDir(a.configDir, path.join(a.root, "other")), keys, "another install gets its own folder");
+});
+
+test("THREEBOT_HOME spelled through a link names the same folder", async (t) => {
+  const a = install(t);
+  symlinkSync(a.threebotHome, path.join(a.root, "alias"));
+  assert.equal(appKeysDir(a.configDir, path.join(a.root, "alias")), a.dir());
+  // A data folder not made yet is named by its parent's real path, so making it later doesn't move the keys.
+  const later = path.join(a.root, "alias", "nested");
+  assert.equal(appKeysDir(a.configDir, later), appKeysDir(a.configDir, path.join(a.threebotHome, "nested")));
+});
+
+test("XDG_CONFIG_HOME wins when it is an absolute path", () => {
+  assert.equal(configHome({ XDG_CONFIG_HOME: "/x/conf" }, "/h"), "/x/conf");
+  assert.equal(configHome({ XDG_CONFIG_HOME: "rel" }, "/h"), "/h/.config");
+  assert.equal(configHome({}, "/h"), "/h/.config");
+});
+
+test("keys an older version kept in .botapp/keys or loose in .botapp move in once, and the old copies go", async (t) => {
+  const a = install(t);
+  mkdirSync(path.join(a.appDir, "keys"));
+  writeFileSync(path.join(a.appDir, "keys", "session-secret"), "old-session");
+  writeFileSync(path.join(a.appDir, "keys", "access.json"), '{"password":{}}');
+  writeFileSync(path.join(a.appDir, "access.json"), "older-loose");
+  writeFileSync(path.join(a.appDir, "push.json"), '{"subs":[]}');
+  writeFileSync(path.join(a.appDir, "shared-memory.md"), "notes");
+  const keys = await prepareAppKeys(a.where, quiet);
   assert.equal(readFileSync(path.join(keys, "session-secret"), "utf8"), "old-session");
-  assert.equal(readFileSync(path.join(keys, "access.json"), "utf8"), '{"password":{}}');
-  assert.ok(!existsSync(path.join(dir, "session-secret")));
-  assert.ok(!existsSync(path.join(dir, "access.json")));
-  assert.equal(readFileSync(path.join(dir, "shared-memory.md"), "utf8"), "notes", "what bots read stays where it was");
-  assert.equal(lstatSync(keys).mode & 0o777, 0o700);
+  assert.equal(readFileSync(path.join(keys, "access.json"), "utf8"), '{"password":{}}', ".botapp/keys wins");
+  assert.equal(readFileSync(path.join(keys, "push.json"), "utf8"), '{"subs":[]}');
+  for (const old of ["keys", "access.json", "push.json"]) assert.ok(!existsSync(path.join(a.appDir, old)), old);
+  assert.equal(readFileSync(path.join(a.appDir, "shared-memory.md"), "utf8"), "notes", "what bots read stays");
 });
 
-test("a key already in the folder wins, and the loose copy goes", async (t) => {
-  const { dir } = appDir(t);
-  mkdirSync(appKeysDir(dir));
-  writeFileSync(path.join(appKeysDir(dir), "access.json"), "kept");
-  writeFileSync(path.join(dir, "access.json"), "stale");
-  await prepareAppKeys(dir);
-  assert.equal(readFileSync(path.join(appKeysDir(dir), "access.json"), "utf8"), "kept");
-  assert.ok(!existsSync(path.join(dir, "access.json")));
-});
-
-test("a link in the folder's place is replaced by an empty folder, and what lies loose is not moved in", async (t) => {
-  const { root, dir } = appDir(t);
-  mkdirSync(path.join(root, "elsewhere"));
-  symlinkSync(path.join(root, "elsewhere"), appKeysDir(dir));
-  // Whoever planted the link may have planted these too.
-  writeFileSync(path.join(dir, "access.json"), '{"tunnel":{"enabled":true}}');
+test("after the move, keys a bot leaves in .botapp are deleted, never read", async (t) => {
+  const a = install(t);
+  writeFileSync(path.join(a.appDir, "access.json"), '{"password":{}}');
+  const keys = await prepareAppKeys(a.where, quiet);
+  writeFileSync(path.join(a.appDir, "access.json"), '{"tunnel":{"enabled":true}}');
+  mkdirSync(path.join(a.appDir, "keys"));
+  writeFileSync(path.join(a.appDir, "keys", "push.json"), "{}");
   const warnings: string[] = [];
-  await prepareAppKeys(dir, (message) => warnings.push(message));
-  assert.ok(lstatSync(appKeysDir(dir)).isDirectory() && !lstatSync(appKeysDir(dir)).isSymbolicLink());
-  assert.ok(!existsSync(path.join(appKeysDir(dir), "access.json")), "a planted access.json is not taken in");
-  assert.ok(!existsSync(path.join(dir, "access.json")));
-  assert.ok(!existsSync(path.join(root, "elsewhere", "session-secret")));
+  await prepareAppKeys(a.where, (message) => warnings.push(message));
+  assert.equal(readFileSync(path.join(keys, "access.json"), "utf8"), '{"password":{}}');
+  assert.ok(!existsSync(path.join(keys, "push.json")));
+  assert.ok(!existsSync(path.join(a.appDir, "access.json")) && !existsSync(path.join(a.appDir, "keys")));
+  assert.equal(warnings.length, 2, warnings.join("\n"));
+});
+
+test("a .botapp the user linked elsewhere stays a link, with everything behind it", async (t) => {
+  const a = install(t);
+  const data = path.join(a.root, "disk", "botapp");
+  mkdirSync(data, { recursive: true });
+  writeFileSync(path.join(data, "threebot.db"), "db");
+  rmSync(a.appDir, { recursive: true });
+  symlinkSync(data, a.appDir);
+  await prepareAppKeys(a.where, quiet);
+  assert.ok(lstatSync(a.appDir).isSymbolicLink());
+  assert.equal(readFileSync(path.join(a.appDir, "threebot.db"), "utf8"), "db");
+});
+
+test("a link where the keys' folder goes is replaced by an empty folder, and nothing is moved in", async (t) => {
+  const a = install(t);
+  const elsewhere = path.join(a.root, "elsewhere");
+  mkdirSync(elsewhere);
+  mkdirSync(path.join(a.configDir, "kinbot"), { recursive: true });
+  symlinkSync(elsewhere, path.join(a.configDir, "kinbot", "keys"));
+  // Whoever planted the link may have planted these too.
+  writeFileSync(path.join(a.appDir, "access.json"), '{"tunnel":{"enabled":true}}');
+  const warnings: string[] = [];
+  const keys = await prepareAppKeys(a.where, (message) => warnings.push(message));
+  assert.ok(!lstatSync(path.dirname(keys)).isSymbolicLink());
+  assert.deepEqual(readdirSync(elsewhere), [], "nothing was written where the link pointed");
+  assert.ok(!existsSync(path.join(keys, "access.json")), "a planted access.json is not taken in");
+  assert.ok(!existsSync(path.join(a.appDir, "access.json")));
   assert.ok(
     warnings.some((w) => /password set in the app.*gone/.test(w)),
     warnings.join("\n"),
   );
 });
 
-test("a link in .botapp's own place is replaced too", async (t) => {
-  const { root, dir } = appDir(t);
-  rmSync(dir, { recursive: true });
-  mkdirSync(path.join(root, "elsewhere", "keys"), { recursive: true });
-  symlinkSync(path.join(root, "elsewhere"), dir);
-  await prepareAppKeys(dir, () => {});
-  assert.ok(!lstatSync(dir).isSymbolicLink());
-  assert.doesNotThrow(() => assertAppKeys(dir));
-});
-
-test("loose keys move in once: one a bot makes in .botapp later is deleted, not read", async (t) => {
-  const { dir } = appDir(t);
-  writeFileSync(path.join(dir, "access.json"), '{"password":{}}');
-  await prepareAppKeys(dir);
-  writeFileSync(path.join(dir, "access.json"), '{"tunnel":{"enabled":true}}');
-  writeFileSync(path.join(dir, "push.json"), "{}");
-  const warnings: string[] = [];
-  await prepareAppKeys(dir, (message) => warnings.push(message));
-  assert.equal(readFileSync(path.join(appKeysDir(dir), "access.json"), "utf8"), '{"password":{}}');
-  assert.ok(!existsSync(path.join(appKeysDir(dir), "push.json")));
-  assert.ok(!existsSync(path.join(dir, "access.json")) && !existsSync(path.join(dir, "push.json")));
-  assert.equal(warnings.length, 2, warnings.join("\n"));
-});
-
-test("a key write is refused when the folder became a link, a file, or open to others", async (t) => {
-  const { root, dir } = appDir(t);
-  const keys = await prepareAppKeys(dir);
-  assert.doesNotThrow(() => assertAppKeys(dir));
+test("a key write is refused when a folder on the way became a link, or the folder is a file, open or gone", async (t) => {
+  const a = install(t);
+  const keys = await prepareAppKeys(a.where, quiet);
+  assert.doesNotThrow(() => assertAppKeys(keys));
   chmodSync(keys, 0o755);
-  assert.throws(() => assertAppKeys(dir), /open to other users/);
+  assert.throws(() => assertAppKeys(keys), /open to other users/);
   chmodSync(keys, 0o700);
-  // What the review found: a bot moves the folder out and links its place to one of its own, while the switch is off.
-  mkdirSync(path.join(root, "evil"));
-  renameSync(keys, path.join(root, "evil", "k"));
-  symlinkSync(path.join(root, "evil", "k"), keys);
-  assert.throws(() => assertAppKeys(dir), /is a link.*Restart Kinbot/);
-  rmSync(keys);
+  // Something moves `kinbot` out and links its place to a folder of its own.
+  const kinbot = path.join(a.configDir, "kinbot");
+  renameSync(kinbot, path.join(a.root, "evil"));
+  symlinkSync(path.join(a.root, "evil"), kinbot);
+  assert.throws(() => assertAppKeys(keys), /became a link/);
+  rmSync(kinbot);
+  mkdirSync(path.dirname(keys), { recursive: true });
   writeFileSync(keys, "");
-  assert.throws(() => assertAppKeys(dir), /not a folder/);
+  assert.throws(() => assertAppKeys(keys), /not a folder/);
   rmSync(keys);
-  assert.throws(() => assertAppKeys(dir), /missing/);
+  assert.throws(() => assertAppKeys(keys), /missing/);
+});
+
+test("a keys' folder another user owns fails with what to run, not a raw EPERM", async (t) => {
+  const a = install(t);
+  await prepareAppKeys(a.where, quiet);
+  const real = process.getuid!;
+  // The folder stays the user's; Kinbot is made to see it as someone else's (`sudo kinbot password` made it root's).
+  process.getuid = () => real() + 1;
+  t.after(() => (process.getuid = real));
+  await assert.rejects(prepareAppKeys(a.where, quiet), (error: Error) => {
+    assert.match(error.message, /belongs to another user.*sudo chown -R "\$USER" .*kinbot/);
+    assert.doesNotMatch(error.message, /Restart/);
+    return true;
+  });
+  assert.throws(() => assertAppKeys(a.dir()), /sudo chown -R/);
 });

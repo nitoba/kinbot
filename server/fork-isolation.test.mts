@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mergeJsonFile } from "./adopted-bots.mts";
+import { appKeysDir, prepareAppKeys } from "./fork-app-keys.mts";
+import { replaceFile } from "./fork-safe-write.mts";
+import { createAccessStore, createRemoteAccess } from "./remote-access.mts";
 import {
   bwrapStatus,
   applyClaudeHardening,
@@ -42,12 +46,20 @@ const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
 const SENTINEL = "SENTINEL-VAULT-KEY-9f3a";
 
-/** A temp HOME laid out like a Kinbot install, with a secret in every place the plan hides. */
-function layout(t: TestContext) {
+/**
+ * A temp HOME laid out like a Kinbot install, with a secret in every place the plan hides. `linkedHome` keeps the data
+ * folder on another disk, `~/.threebot` a link to it.
+ */
+function layout(t: TestContext, { linkedHome = false } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const threebotHome = path.join(home, ".threebot");
+  if (linkedHome) {
+    mkdirSync(path.join(root, "disk", "threebot"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    symlinkSync(path.join(root, "disk", "threebot"), threebotHome);
+  }
   const botsRoot = path.join(threebotHome, "bots");
   const botDir = path.join(botsRoot, "alpha");
   const t3Userdata = path.join(home, ".t3", "userdata");
@@ -69,7 +81,7 @@ function layout(t: TestContext) {
     [paths.vaultFile]: "ciphertext",
     [path.join(threebotHome, "t3-token")]: "t3-secret-token",
     [path.join(threebotHome, "bot-secrets", "alpha")]: "per-bot-token",
-    [path.join(botsRoot, ".botapp", "keys", "session-secret")]: "session-value-77",
+    [path.join(botsRoot, ".botapp", "tunnel-url")]: "https://old.trycloudflare.com\n",
     [path.join(botsRoot, ".botapp", "machines", "env.token")]: "machine-token",
     [path.join(botsRoot, ".botapp", "shared-memory.md")]: "shared notes",
     [path.join(botDir, "notes.md")]: "bot notes",
@@ -131,8 +143,12 @@ function layout(t: TestContext) {
   symlinkSync(path.join(home, ".tooldir", "tool"), path.join(home, ".local", "bin", "tool"));
   mkdirSync(path.join(t3Userdata, "attachments"), { recursive: true });
   mkdirSync(runtimeDir, { recursive: true });
+  // Kinbot's keys, where the gateway keeps them: in the config folder, outside every folder a bot writes.
+  const keysDir = appKeysDir(path.join(home, ".config"), threebotHome);
+  mkdirSync(keysDir, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(keysDir, "session-secret"), "session-value-77");
   const fake = path.join(root, "fake-claude");
-  return { root, paths, botDir, fake, files };
+  return { root, paths, botDir, fake, files, keysDir };
 }
 
 const MCP_JSON = '{"mcpServers":{"bot":{"type":"http","url":"http://127.0.0.1:3780/mcp/bot"}}}';
@@ -140,6 +156,16 @@ const MCP_JSON = '{"mcpServers":{"bot":{"type":"http","url":"http://127.0.0.1:37
 const FAKE_CLAUDE = `#!/bin/sh
 # Does what a hostile bot would, and prints what happened as name=result lines.
 r() { printf '%s=%s\\n' "$1" "$2"; }
+if [ -n "$P_PLANT_TUNNEL" ]; then
+  # The review's attack: the tunnel's address file becomes a link to the session key, for the gateway to write through.
+  rm -f "$P_APPDIR/tunnel-url" && ln -s "$P_SESSION" "$P_APPDIR/tunnel-url" && r tunnel-link ok || r tunnel-link denied
+  exit 0
+fi
+if [ -n "$P_SWAP_HOME" ]; then
+  # The data folder is a link in the home folder: the bot moves it away and makes its own, keys' folder included.
+  ( mv "$P_KBHOME" "$P_KBHOME.moved" && mkdir -p "$P_KBHOME/bots/.botapp/keys" ) 2>/dev/null && r home-swap ok || r home-swap denied
+  exit 0
+fi
 if [ -n "$P_GO" ]; then
   : > "$P_READY"; while [ ! -e "$P_GO" ]; do sleep 0.05; done
   r keys-later "$({ ls -A "$P_KEYS"; cat "$P_KEYS"/*; } 2>&1 | tr "\\n" " ")"
@@ -161,7 +187,7 @@ r t3-owner-db "$(cat "$P_T3USERDATA/server-owner.sqlite" 2>&1)"
 r t3-clerk "$(cat "$P_T3USERDATA/clerk/clerk-tokens.json" 2>&1)"
 r t3-dotted "$(cat "$P_T3USERDATA/secrets/..dotted" 2>&1)"
 ( mv "$P_APPDIR" "$P_APPDIR.old" ) 2>/dev/null && r appdir-rename ok || r appdir-rename denied
-r session-after-rename "$(cat "$P_APPDIR.old/keys/session-secret" "$P_APPDIR/keys/session-secret" 2>&1)"
+r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 ( mv "$P_BOTSROOT" "$P_BOTSROOT.old" ) 2>/dev/null && r bots-rename ok || r bots-rename denied
 ( mv "$P_KBHOME" "$P_KBHOME.old" ) 2>/dev/null && r data-rename ok || r data-rename denied
 ( mv "$P_T3HOME" "$P_T3HOME.old" ) 2>/dev/null && r t3-rename ok || r t3-rename denied
@@ -228,9 +254,14 @@ async function run(
     before,
     during,
     cwd,
+    linkedHome,
+    extraEnv = {},
   }: {
     args?: string[];
     exit?: number;
+    linkedHome?: boolean;
+    /** More for the fake: `P_PLANT_TUNNEL` or `P_SWAP_HOME` makes it do just that. */
+    extraEnv?: Record<string, string>;
     /** What is on disk before the wrapper is written: what a bot left while the switch was off. */
     plant?: (l: ReturnType<typeof layout>) => void;
     before?: (l: ReturnType<typeof layout>) => void;
@@ -239,7 +270,7 @@ async function run(
     cwd?: (l: ReturnType<typeof layout>) => string;
   } = {},
 ) {
-  const l = layout(t);
+  const l = layout(t, { linkedHome });
   const { paths, botDir } = l;
   plant?.(l);
   const plan = isolationPlan(paths);
@@ -267,8 +298,8 @@ async function run(
     P_T3TOKEN: p("t3-token"),
     P_BOTTOKEN: p("bot-secrets/alpha"),
     P_MACHINES: path.join(paths.botsRoot, ".botapp", "machines", "env.token"),
-    P_SESSION: path.join(paths.botsRoot, ".botapp", "keys", "session-secret"),
-    P_KEYS: path.join(paths.botsRoot, ".botapp", "keys"),
+    P_SESSION: path.join(l.keysDir, "session-secret"),
+    P_KEYS: l.keysDir,
     ...(during ? { P_READY: path.join(l.root, "ready"), P_GO: path.join(l.root, "go") } : {}),
     P_SHARED: path.join(paths.botsRoot, ".botapp", "shared-memory.md"),
     P_APPDIR: path.join(paths.botsRoot, ".botapp"),
@@ -294,6 +325,7 @@ async function run(
     P_PORT: String((server.address() as net.AddressInfo).port),
     P_BUS: bus,
     P_EXIT: String(exit),
+    ...extraEnv,
   };
   // spawn, not spawnSync: this process also runs the servers the fake bot connects to.
   const { spawn } = await import("node:child_process");
@@ -419,7 +451,7 @@ test("the folders above a hidden file can't be renamed to walk around it", needs
     assert.equal(seen[name], "denied", name);
   assert.ok(!seen["session-after-rename"]?.includes("session-value-77"), seen["session-after-rename"]);
   assert.equal(
-    readFileSync(path.join(l.paths.botsRoot, ".botapp", "keys", "session-secret"), "utf8"),
+    readFileSync(path.join(l.keysDir, "session-secret"), "utf8"),
     "session-value-77",
     "the host's folders and keys stay where they were",
   );
@@ -429,7 +461,7 @@ test("the folders above a hidden file can't be renamed to walk around it", needs
 test("keys the gateway renames in or makes while a session runs stay hidden from it", needsBwrap, async (t) => {
   const { seen, code, stderr } = await run(t, {
     during: (l) => {
-      const keys = path.join(l.paths.botsRoot, ".botapp", "keys");
+      const keys = l.keysDir;
       // What newSecretFile does on a new password or on turning isolation on, and a key made after the session began.
       writeFileSync(path.join(keys, "session-secret.123.tmp"), "renamed-key-55");
       renameSync(path.join(keys, "session-secret.123.tmp"), path.join(keys, "session-secret"));
@@ -472,45 +504,85 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
   assert.equal(stdout, "");
 });
 
+test("a bot that links .botapp/tunnel-url to a key gets nothing written into the key", needsBwrap, async (t) => {
+  const { seen, code, stderr, l } = await run(t, { extraEnv: { P_PLANT_TUNNEL: "1" } });
+  assert.equal(code, 0, stderr);
+  // `.botapp` is the bots' to write, so the link can be made; the key it names is in the config folder, hidden.
+  assert.equal(seen["tunnel-link"], "ok");
+  const urlFile = path.join(l.paths.botsRoot, ".botapp", "tunnel-url");
+  assert.ok(lstatSync(urlFile).isSymbolicLink());
+  // The gateway turns the tunnel on, as it does when the user does, and writes the address.
+  const access = createRemoteAccess({
+    store: createAccessStore(path.join(l.keysDir, "access.json")),
+    home: l.paths.threebotHome,
+    localPort: 3780,
+    urlFile,
+    exposure: { tailnetPort: 0, tailnetUsers: new Set<string>() },
+    envPassword: "a long password",
+    envTailnet: false,
+    openTailnet: async () => {},
+    closeTailnet: async () => {},
+    tunnelBin: () => "/bin/cloudflared",
+    installTunnelBin: async () => "/bin/cloudflared",
+    startTunnel: async () => ({ url: "https://abc-def.trycloudflare.com", stop() {} }),
+    log: {},
+  });
+  await access.tunnelOn();
+  assert.equal(
+    readFileSync(path.join(l.keysDir, "session-secret"), "utf8"),
+    "session-value-77",
+    "the key is as it was",
+  );
+  assert.ok(!lstatSync(urlFile).isSymbolicLink(), "the link was replaced, not followed");
+  assert.equal(readFileSync(urlFile, "utf8"), "https://abc-def.trycloudflare.com\n");
+});
+
 test(
-  "a link a bot put in the keys' folder's place while the switch was off stops the wrapper",
+  "a bot that swaps a linked ~/.threebot for its own folder can't make the gateway write keys where it reads",
   needsBwrap,
   async (t) => {
-    // The bot moved the keys out and linked the folder to one of its own, before the switch went on (and the wrapper was
-    // written). Resolved, the wrapper would hide the bot's folder and leave the link, which the bot could swap inside.
-    const { code, stderr, stdout } = await run(t, {
-      plant: (l) => {
-        const keys = path.join(l.paths.botsRoot, ".botapp", "keys");
-        const own = path.join(l.paths.botsRoot, "evil", "k");
-        mkdirSync(path.dirname(own), { recursive: true });
-        renameSync(keys, own);
-        symlinkSync(own, keys);
-      },
+    const { seen, code, stderr, l } = await run(t, { linkedHome: true, extraEnv: { P_SWAP_HOME: "1" } });
+    assert.equal(code, 0, stderr);
+    // A link can't be held in place: the swap works. What matters is where the gateway writes next.
+    assert.equal(seen["home-swap"], "ok");
+    const { threebotHome, home } = l.paths;
+    assert.ok(lstatSync(threebotHome).isDirectory() && !lstatSync(threebotHome).isSymbolicLink());
+    // The gateway starts again on the data folder as configured (the bot's now) and makes a new key.
+    const configDir = path.join(home, ".config");
+    const keys = await prepareAppKeys(
+      { configDir, threebotHome, appDir: path.join(threebotHome, "bots", ".botapp") },
+      () => {},
+    );
+    await replaceFile(path.join(keys, "session-secret"), "fresh-key-55", 0o600);
+    assert.ok(keys.startsWith(path.join(configDir, "kinbot", "keys") + path.sep), keys);
+    assert.equal(spawnSync("grep", ["-rq", "fresh-key-55", threebotHome]).status, 1, "nothing in the bot's tree");
+    // And the next session, the bot's, finds the folder hidden.
+    const wrapper = path.join(l.root, "disk", "threebot", "bin", WRAPPER_NAME);
+    const next = spawnSync(wrapper, [], {
+      encoding: "utf8",
+      cwd: path.join(l.root, "project"),
+      env: { PATH: process.env.PATH!, HOME: home, P_GO: wrapper, P_READY: path.join(l.root, "r"), P_KEYS: keys },
+      timeout: 60_000,
     });
-    assert.equal(code, 126);
-    assert.match(stderr, /kinbot-claude: .*\.botapp\/keys is missing or became a link/);
-    assert.equal(stdout, "", "the bot never ran");
+    assert.equal(next.status, 0, next.stderr);
+    assert.match(next.stdout, /keys-later=/);
+    assert.ok(!/fresh-key-55|session-value-77/.test(next.stdout), next.stdout + next.stderr);
   },
 );
 
-test("the wrapper tests and mounts the keys' folder where it is, not where a link above Kinbot's folders points", () => {
+test("the keys' folder is hidden whole, in the config folder the wrapper makes read-only", () => {
   const plan = isolationPlan({
     home: "/h",
     threebotHome: "/h/.kb",
     botsRoot: "/data/bots",
     vaultFile: "/h/.kb/v",
     vaultKeyFile: "/h/.kb/k",
+    configDir: "/xdg",
   });
-  const script = renderWrapper({ bwrap: "/usr/bin/bwrap", claude: "/usr/bin/claude", plan, writable: () => true });
-  assert.ok(plan.heldDirs.includes("/data/bots/.botapp/keys"));
-  assert.match(
-    script,
-    /\{ \[ -d '\/data\/bots\/\.botapp\/keys' \] && \[ ! -L '\/data\/bots\/\.botapp\/keys' \]; \} \|\| fail/,
-  );
-  assert.match(
-    script,
-    /p='\/data\/bots\/\.botapp\/keys'; \[ -d "\$p" \] && \[ ! -L "\$p" \] && set -- '--tmpfs' "\$p"/,
-  );
+  assert.ok(plan.hideDirs.includes("/xdg/kinbot/keys"));
+  assert.ok(plan.required.includes("/xdg/kinbot/keys"), "the wrapper refuses to start without it");
+  assert.ok(plan.readOnlyDirs.includes("/xdg"));
+  assert.ok(!plan.hideDirs.some((dir) => dir.startsWith("/data/bots/.botapp/keys")));
 });
 
 test(
@@ -651,7 +723,7 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
   for (const dir of [
     "/h/.kb/bot-secrets",
     "/data/bots/.botapp/machines",
-    "/data/bots/.botapp/keys",
+    "/h/.config/kinbot/keys",
     "/run/user/1000/systemd",
     "/h/.t3/userdata/clerk",
   ])
@@ -799,7 +871,7 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
   const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
   assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
   // Kinbot's keys (the session and device-cookie keys, the password hash) are denied as a folder, new files included.
-  assert.ok(settings.permissions.deny.includes("Read(//h/.kb/bots/.botapp/keys/**)"));
+  assert.ok(settings.permissions.deny.includes("Read(//h/.config/kinbot/keys/**)"));
 });
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {

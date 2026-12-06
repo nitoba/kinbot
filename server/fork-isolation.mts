@@ -7,22 +7,12 @@
 // `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  accessSync,
-  chmodSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { appKeysDir } from "./fork-app-keys.mts";
+import { keysRootOf } from "./fork-app-keys.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
-import { removeInside, writeInside } from "./fork-safe-write.mts";
+import { removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
@@ -44,7 +34,7 @@ export type IsolationPaths = {
   runtimeDir?: string;
   /** Claude's own folder, `~/.claude`. */
   claudeDir?: string;
-  /** `~/.config`. */
+  /** `$XDG_CONFIG_HOME` or `~/.config`, where Kinbot's own keys are (`fork-app-keys.mts`). */
   configDir?: string;
   /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
   runtime?: string;
@@ -84,13 +74,6 @@ export type IsolationPlan = {
    */
   required: string[];
   /**
-   * Folders of `required` that must be real folders at the path as written, not what a link in their place points to:
-   * the gateway writes its keys through that path, and a bot could swap a link there for a folder of its own while a
-   * session runs. The wrapper tests and mounts each on that path (the links above it resolved), so inside the sandbox
-   * it is a mount point and can't be renamed (EBUSY).
-   */
-  heldDirs: string[];
-  /**
    * The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`), and
    * every other bot's `.claude` folder (its hooks and its hardening).
    */
@@ -128,9 +111,10 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // THREEBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
   const secretDirs = [...new Set([secrets, p.threebotHome])];
   const appDir = path.join(p.botsRoot, ".botapp");
-  const keysDir = appKeysDir(appDir);
   const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
   const configDir = p.configDir ?? path.join(p.home, ".config");
+  // Every install's keys, inside the config folder made read-only below: nothing in it can be swapped from inside.
+  const keysRoot = keysRootOf(configDir);
   const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
   const hideFiles = [
     p.vaultFile,
@@ -158,7 +142,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     path.join(appDir, "machines"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
-    keysDir,
+    keysRoot,
     path.join(userdata, "clerk"),
     path.join(userdata, "relay-clients"),
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
@@ -197,7 +181,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
   // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
-  const required = [p.threebotHome, secrets, p.botsRoot, appDir, keysDir, userdata];
+  const required = [p.threebotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
   return {
     hideFiles,
     hideDirs,
@@ -208,7 +192,6 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     toolLockedFiles: [path.join(p.home, ".claude.json")],
     appDataDirs: [configDir],
     required,
-    heldDirs: [appDir, keysDir],
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
   };
@@ -281,6 +264,8 @@ export function canonicalPath(file: string): string {
   }
 }
 
+const real = (list: string[]) => list.map(canonicalPath);
+
 /** Every name in a folder, for a shell `for`: `.[!.]*` alone misses `..x`, so `..?*` takes those. */
 const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
 
@@ -325,20 +310,6 @@ export function renderWrapper({
   plan: IsolationPlan;
   writable?: (dir: string) => boolean;
 }): string {
-  // A path in or at a held folder keeps the held part as written: resolving a link there would test and mount what it
-  // points to, and leave the link (and the folder the gateway writes through it) to the bot.
-  const outermostHeld = (file: string) => {
-    let found: string | undefined;
-    for (let dir = path.resolve(file); dir !== path.dirname(dir); dir = path.dirname(dir))
-      if (plan.heldDirs.includes(dir)) found = dir;
-    return found;
-  };
-  const resolve = (file: string) => {
-    const held = outermostHeld(file);
-    if (!held) return canonicalPath(file);
-    return path.join(canonicalPath(path.dirname(held)), path.relative(path.dirname(held), path.resolve(file)));
-  };
-  const real = (list: string[]) => list.map(resolve);
   const c: IsolationPlan = {
     hideFiles: real(plan.hideFiles),
     hideDirs: real(plan.hideDirs),
@@ -349,7 +320,6 @@ export function renderWrapper({
     toolLockedFiles: real(plan.toolLockedFiles),
     appDataDirs: real(plan.appDataDirs),
     required: real(plan.required),
-    heldDirs: real(plan.heldDirs),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
   };
@@ -400,9 +370,6 @@ export function renderWrapper({
   );
   const step = ({ target, test, flags }: (typeof steps)[number]) => {
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
-    // A held folder is mounted on as written; the checks above already refused a link there.
-    if (c.heldDirs.includes(target))
-      return `p=${quote(target)}; [ ${test} "$p" ] && [ ! -L "$p" ] && set -- ${words} "$@"`;
     return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
   };
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
@@ -418,7 +385,7 @@ export function renderWrapper({
   ].toReversed();
   const checks = c.required.map(
     (file) =>
-      `{ [ ${c.heldDirs.includes(file) ? "-d" : "-e"} ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
   );
   return `#!/bin/sh
 # Written by Kinbot (server/fork-isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
@@ -525,10 +492,8 @@ export function installWrapper({
 }): string {
   mkdirSync(binDir, { recursive: true });
   const target = path.join(binDir, name);
-  const temporary = `${target}.${process.pid}.tmp`;
-  writeFileSync(temporary, script, { mode: 0o755 });
-  chmodSync(temporary, 0o755);
-  renameSync(temporary, target);
+  replaceFileSync(target, script, 0o755);
+  chmodSync(target, 0o755);
   return target;
 }
 
@@ -536,9 +501,7 @@ export function installWrapper({
 export function installGuard(binDir: string): string {
   mkdirSync(binDir, { recursive: true });
   const target = path.join(binDir, GUARD_NAME);
-  const temporary = `${target}.${process.pid}.tmp`;
-  writeFileSync(temporary, readFileSync(new URL("./fork-isolation-guard.mts", import.meta.url)), { mode: 0o644 });
-  renameSync(temporary, target);
+  replaceFileSync(target, readFileSync(new URL("./fork-isolation-guard.mts", import.meta.url)));
   return target;
 }
 
@@ -810,9 +773,7 @@ export async function syncClaudeHardening({
     record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });
-    const temporary = `${recordFile}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
-    await fs.rename(temporary, recordFile);
+    await replaceFile(recordFile, JSON.stringify(record, null, 2) + "\n", 0o600);
     await write(settings);
     return "done";
   }

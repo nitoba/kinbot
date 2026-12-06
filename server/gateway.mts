@@ -6,7 +6,7 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerRespon
 import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { promises as fs, existsSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, readFileSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,7 +53,7 @@ import { createPushNotifier, createPushStore, type PushPayload } from "./push.mt
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { holdsFolder, removeInside, writeInside } from "./fork-safe-write.mts"; // fork
+import { createFileOnce, holdsFolder, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -108,7 +108,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { guardCommand, hardeningRecordFile, isolationPlan, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { assertAppKeys, configHome, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -177,15 +177,18 @@ if (!token) {
   process.exit(1);
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
-// fork: the keys' folder, which the isolation wrapper hides whole; made here, before T3 can start a wrapped session.
-const keysDir = await prepareAppKeys(appDir);
-/** fork: every key write checks first that the folder is still the real one, not a link a bot put there. */
-const checkKeys = () => assertAppKeys(appDir);
+await fs.mkdir(appDir, { recursive: true });
+// fork: the keys live outside every folder a bot can write (fork-app-keys.mts), at a path fixed here, once; made before
+// T3 can start a wrapped session, which hides the folder whole.
+const configDir = configHome();
+const keysDir = await prepareAppKeys({ configDir, threebotHome: dataRoot, appDir });
+/** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
+const checkKeys = () => assertAppKeys(keysDir);
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(), configDir, threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
@@ -204,16 +207,19 @@ const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), befor
  */
 async function newSecretFile(file: string) {
   const secret = randomBytes(32).toString("hex");
-  const temporary = `${file}.${process.pid}.tmp`;
   checkKeys(); // fork
-  await fs.writeFile(temporary, secret, { mode: 0o600 });
-  await fs.rename(temporary, file);
+  await replaceFile(file, secret, 0o600);
   return secret;
 }
-/** fork: the secret in `file`, or a new one when it is missing or too short to be one (a write cut off). */
+/**
+ * fork: the secret in `file`, as `newSecretFile` writes it (64 hex digits), or a new one: anything else was cut off, or
+ * written there by something other than Kinbot, whose content its writer may know.
+ */
 async function loadSecret(file: string) {
   const secret = (readIfExists(file) ?? "").trim();
-  return secret.length >= 32 ? secret : newSecretFile(file);
+  if (/^[0-9a-f]{64}$/.test(secret)) return secret;
+  if (secret) console.warn(`[keys] ${file} didn't hold a key Kinbot made; it has a new one, and every device signs in again.`);
+  return newSecretFile(file);
 }
 const secretPath = path.join(keysDir, "session-secret"); // fork: keysDir
 let sessionSecret = await loadSecret(secretPath); // fork
@@ -236,7 +242,7 @@ let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ??
 if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
   await fs.mkdir(path.dirname(botMcpTokenPath), { recursive: true });
-  await fs.writeFile(botMcpTokenPath, botMcpToken + "\n", { mode: 0o600 });
+  await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // fork: never through a link
 }
 const vault = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
@@ -674,17 +680,7 @@ async function readJson<T>(p: string, fallback: T): Promise<any> {
 }
 async function writeJson(p: string, data: unknown) {
   await fs.mkdir(path.dirname(p), { recursive: true });
-  const tmp = p + ".tmp";
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n");
-  // Windows briefly refuses to replace a file another reader (the memory watcher, a GET) has open.
-  for (let attempt = 1; ; attempt++) {
-    try { return await fs.rename(tmp, p); }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
-  }
+  await replaceFile(p, JSON.stringify(data, null, 2) + "\n"); // fork: never through a link a bot put at a fixed name
 }
 
 // ---------- bots & settings ----------
@@ -850,7 +846,7 @@ async function trustInCodex(dir: string) {
   if (existing.includes(header)) return false;
   const prefix = existing ? (existing.endsWith("\n") ? existing : existing + "\n") + "\n" : "# Bot folders are trusted so Codex loads each Bot's own .codex/config.toml (Executor MCP).\n";
   await fs.mkdir(path.dirname(codexGlobalConfig), { recursive: true });
-  await fs.writeFile(codexGlobalConfig, `${prefix}${codexTrustLines(dir)}`, { mode: 0o600 });
+  await replaceFile(codexGlobalConfig, `${prefix}${codexTrustLines(dir)}`, 0o600); // fork
   return true;
 }
 /** Takes back the trust entry adoption added, exactly as it was written. */
@@ -858,7 +854,7 @@ async function untrustInCodex(dir: string) {
   const existing = await fs.readFile(codexGlobalConfig, "utf8").catch(() => null);
   const lines = codexTrustLines(dir);
   if (existing === null || !existing.includes(lines)) return;
-  await fs.writeFile(codexGlobalConfig, existing.replace(`\n${lines}`, "").replace(lines, ""), { mode: 0o600 });
+  await replaceFile(codexGlobalConfig, existing.replace(`\n${lines}`, "").replace(lines, ""), 0o600); // fork
 }
 
 // Harnesses cache workspace MCP headers. Keep them valid across rewrites and restarts until an explicit rotation.
@@ -1129,11 +1125,10 @@ async function createBot(input: NewBot) {
   await fs.mkdir(path.join(dir, "memory"), { recursive: true });
   await fs.mkdir(path.join(dir, "library"), { recursive: true });
   const mem = path.join(dir, "memory", "MEMORY.md");
-  if (!existsSync(mem)) await fs.writeFile(mem, `# ${input.name} memory\n\n`);
-  const log = path.join(dir, "memory", "log.md");
-  if (!existsSync(log)) await fs.writeFile(log, `# Work log\n\n`);
-  const shared = path.join(appDir, "shared-memory.md");
-  if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
+  // fork: made only where nothing is, a link included (an existence check follows one, and the write would too)
+  await createFileOnce(mem, `# ${input.name} memory\n\n`);
+  await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
+  await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
   freshBotDirs.add(path.resolve(dir)); // fork: a running session may have written its .claude already
   const bot = await mainBots.save(slug, {
     name: input.name,
@@ -1229,8 +1224,7 @@ async function adoptProject(input: AdoptRequest) {
   if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry)); // fork
   try {
     await createAdoptedData(dir, name); // fork
-    const shared = path.join(appDir, "shared-memory.md");
-    if (!existsSync(shared)) await fs.writeFile(shared, "# Shared facts (all Bots)\n\n");
+    await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n"); // fork
     await registerAdopted(cfg.botsRoot, entry);
     adoptedProjectsChanged(); // fork
     await mainBots.save(slug, {
@@ -1498,7 +1492,7 @@ const accessRoutes = createAccessRoutes({
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
   beforeOn: async () => {
-    checkKeys(); // fork: a link planted while the switch was off fails the change; a restart repairs it
+    checkKeys(); // fork: a link planted while the switch was off fails the change; a restart repairs it (fork-app-keys.mts)
     await rotateSecrets();
     dropUpgraded();
   },
@@ -2385,7 +2379,7 @@ const onListening = () => {
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
-    try { writeFileSync(pidFile, String(process.pid)); } catch { /* best effort */ }
+    try { replaceFileSync(pidFile, String(process.pid)); } catch { /* best effort */ } // fork: never through a link
   }
 };
 if (anyPort) listenOnHeld(server, anyPort, onListening); // fork: Bun can't hand a net listener to an HTTP server

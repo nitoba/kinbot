@@ -19,10 +19,25 @@ export type SearchAction = {
 export const modifierCap = (platform = typeof navigator === "undefined" ? "" : navigator.platform) =>
   /mac|iphone|ipad/i.test(platform) ? "⌘" : "Ctrl";
 
-/** What a shortcut's chip says: "⌘N", "Ctrl N". */
-export const shortcutLabel = (keys: string, platform?: string) => {
+/** Keys a browser tab never gets with Ctrl (Ctrl N opens a new window); an installed app's window does get them. */
+const BROWSER_KEYS = new Set(["N"]);
+
+/** Running as an installed app (PWA window), where the app receives the shortcuts a browser tab keeps for itself. */
+const installedApp = () =>
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  ["standalone", "window-controls-overlay", "fullscreen"].some(
+    (mode) => window.matchMedia(`(display-mode: ${mode})`).matches,
+  );
+
+/** What a shortcut's chip says: "⌘N", "Ctrl ,"; null for a Ctrl key the browser keeps, so no chip promises it. */
+export const shortcutLabel = (
+  keys: string,
+  { platform, installed = installedApp() }: { platform?: string; installed?: boolean } = {},
+): string | null => {
   const mod = modifierCap(platform);
-  return mod === "⌘" ? `${mod}${keys}` : `${mod} ${keys}`;
+  if (mod === "⌘") return `${mod}${keys}`;
+  return BROWSER_KEYS.has(keys) && !installed ? null : `${mod} ${keys}`;
 };
 
 /** The palette's actions, in order. New chat is there only when there is a bot with a project to start it in. */

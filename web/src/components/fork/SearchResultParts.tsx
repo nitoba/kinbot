@@ -1,8 +1,11 @@
 // fork: the parts ⌘K draws for chats and files (delivery 5; "07 · Modal · Search ⌘K" in docs/design): a group's heading,
-// a chat with its match count and the excerpt lit up, a file with the line that matched, and the footer with the keys.
+// a chat with its match count and the excerpt lit up, a file with the line that matched, an action's shortcut, the
+// filter's spoken name, and the footer with the keys.
+import { useRef } from "react";
 import { FileText } from "lucide-react";
 import type { ChatResult } from "../../lib/fork/allChats";
 import { excerpt, type FileHit } from "../../lib/fork/chatSearch";
+import { shortcutLabel } from "../../lib/fork/searchActions";
 import { Highlight } from "./Highlight";
 
 export const matchesLabel = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
@@ -12,6 +15,27 @@ export function GroupHeading({ label }: { label: string }) {
     <div role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-semibold text-muted">
       {label}
     </div>
+  );
+}
+
+/** An action's shortcut, where the app really gets it; none for a key the browser keeps (Ctrl N off a Mac). */
+export function ActionKeys({ keys }: { keys?: string }) {
+  const label = keys ? shortcutLabel(keys) : null;
+  return label ? <kbd className="font-mono text-[11px] text-faint">{label}</kbd> : null;
+}
+
+/**
+ * Says the filter Tab moved to, since focus stays in the input. Quiet when the palette opens; once the filter has
+ * moved, every filter is said, "All" included.
+ */
+export function FilterStatus({ filter }: { filter: string }) {
+  const first = useRef(filter);
+  const moved = useRef(false);
+  if (filter !== first.current) moved.current = true;
+  return (
+    <span role="status" className="sr-only">
+      {moved.current ? `Showing ${filter}` : ""}
+    </span>
   );
 }
 

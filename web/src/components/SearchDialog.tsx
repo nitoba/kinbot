@@ -1,15 +1,15 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { CornerDownLeft, FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react";
+import { CornerDownLeft, FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react"; // fork: CornerDownLeft
 import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
 import { botReferenceKey, loadArchivedThreads, navigateSearchHit, openDialog, selectThread, showRoom, toast, useApp, type SearchFilter } from "../store"; // fork: the actions moved to lib/fork/searchActions
 import { allChatRows, chatResults, type ChatResult } from "../lib/fork/allChats"; // fork
 import { foldHits, roomThreadsOf, searchFiles, searchMessages } from "../lib/fork/chatSearch"; // fork
 import { Highlight } from "./fork/Highlight"; // fork
-import { searchActions, shortcutLabel } from "../lib/fork/searchActions"; // fork
+import { searchActions } from "../lib/fork/searchActions"; // fork
 import { t3Search } from "../lib/fork/useChatSearch"; // fork
-import { ChatDetail, ChatMeta, FileDetail, GroupHeading, SearchFooter } from "./fork/SearchResultParts"; // fork
+import { ActionKeys, ChatDetail, ChatMeta, FileDetail, FilterStatus, GroupHeading, SearchFooter } from "./fork/SearchResultParts"; // fork
 import { executorApi, type ExecutorApp } from "../lib/executor";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
@@ -174,11 +174,11 @@ export function SearchDialog() {
           />
         </span>
         <kbd aria-hidden="true" className="kin-esc-chip shrink-0 rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-text-subtle">Esc</kbd>{/* fork */}
-        <span role="status" className="sr-only">{filter === "All" ? "" : `Showing ${filter}`}</span>{/* fork: Tab changes the filter without moving focus */}
+        <FilterStatus filter={filter} />{/* fork: Tab changes the filter without moving focus */}
         <button type="button" className="search-close hidden" aria-label="Close search" onClick={() => openDialog(null)}><X size={20} aria-hidden="true" /></button>
       </div>
       <div style={{ order: 1 }} className="search-filters flex gap-1.5 overflow-x-auto px-3 py-2" role="group" aria-label="Filter results">
-        {FILTERS.map((name) => <button key={name} type="button" aria-pressed={filter === name} onClick={() => { setFilter(name); input.current?.focus({ preventScroll: true }); }} className={clsx("shrink-0 rounded-full px-3 py-1 text-[13px]", filter === name ? "bg-fill-2 font-medium text-fg" : "text-muted hover:bg-hover")}>{name}</button>)}
+        {FILTERS.map((name) => <button key={name} type="button" aria-pressed={filter === name} onClick={() => { setFilter(name); input.current?.focus({ preventScroll: true }); }} className={clsx("shrink-0 rounded-full px-3 py-1 text-[13px]", filter === name ? "bg-fill-2 font-medium text-fg" : "text-muted hover:bg-hover")}>{name}</button>)}{/* fork: the lit chip is filled, the rest are bare */}
       </div>
       <div ref={resultsRef} onScroll={(event) => useApp.setState({ searchSession: { ...useApp.getState().searchSession, scrollTop: event.currentTarget.scrollTop } })} style={{ order: 2 }} role="listbox" aria-label="Search results" className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5">
         {loading && <p role="status" className="px-3 py-2 text-[13px] text-muted">Searching…</p>}
@@ -188,13 +188,13 @@ export function SearchDialog() {
         {results.map((r, idx) => (
           <Fragment key={r.key}>
           {(idx === 0 || groupOf(results[idx - 1]!) !== groupOf(r)) && <GroupHeading label={groupOf(r)} />}
-          <button role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("kin-search-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>
+          <button role="option" aria-selected={idx === i} onMouseEnter={() => setI(idx)} onClick={() => go(r)} className={clsx("kin-search-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left", idx === i && "bg-active")}>{/* fork: kin-search-row */}
             {r.kind === "room" ? <GroupAvatar members={r.room.members} size={30} /> : r.kind === "action" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Sparkles size={16} /></span> : r.kind === "app" || r.kind === "file" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">{r.kind === "file" ? <FileText size={16}/> : <Grid2x2Plus size={16}/>}</span> : r.kind === "routine" ? <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted"><Clock size={16} /></span> : <Avatar shape={r.bot.shape} color={r.bot.color} picture={r.bot.avatarImage} size={30} />}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px]">{r.kind === "room" ? r.room.name : r.kind === "message" ? <Highlight text={r.chat.title} query={needle} /> : "title" in r ? r.title : r.bot.name}</span>
               <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">{r.kind === "message" ? <ChatDetail chat={r.chat} bot={r.bot.name} query={needle} /> : r.kind === "file" ? <FileDetail file={{ path: r.path, line: r.line }} bot={r.bot.name} query={needle} /> : <span className="min-w-0 truncate">{r.detail}</span>}</span>
             </span>
-            {r.kind === "message" ? <ChatMeta chat={r.chat} /> : r.kind === "action" ? (r.keys ? <kbd className="font-mono text-[11px] text-faint">{shortcutLabel(r.keys)}</kbd> : null) : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : "Routine"}</span>}
+            {r.kind === "message" ? <ChatMeta chat={r.chat} /> : r.kind === "action" ? <ActionKeys keys={r.keys} /> : <span className="text-[11.5px] text-faint">{r.kind === "bot" ? "Bot" : r.kind === "room" ? "Room" : r.kind === "file" ? "File" : r.kind === "app" ? "App" : "Routine"}</span>}{/* fork: an action shows its shortcut, not "Action" */}
             {idx === i && <kbd aria-hidden="true" className="kin-enter-hint kin-swap grid h-5 w-6 shrink-0 place-items-center rounded border border-line text-text-subtle"><CornerDownLeft size={11} /></kbd>}{/* fork: the key that opens the lit row */}
           </button>
           </Fragment>

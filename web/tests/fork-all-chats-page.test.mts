@@ -63,7 +63,8 @@ const bundle = await buildOnce({
              export { AllChatsPage } from ${JSON.stringify(`${src}components/fork/AllChats.tsx`)};
              export { SearchDialog } from ${JSON.stringify(`${src}components/SearchDialog.tsx`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+             export { shortcutLabel } from ${JSON.stringify(`${src}lib/fork/searchActions.ts`)};`
           : undefined,
     },
   ],
@@ -82,6 +83,7 @@ const {
   SearchDialog,
   useApp,
   t3,
+  shortcutLabel,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -517,7 +519,10 @@ test("⌘K lists its Actions with the shortcuts the app really binds, and a key 
     !action("New chat with Atlas").querySelector("kbd:not(.kin-enter-hint)"),
     "no key is bound to it, so no chip",
   );
-  assert.match(action("Create New Bot").querySelector("kbd")!.textContent!, /^(⌘N|Ctrl N)$/);
+  const mac = /mac/i.test(navigator.platform);
+  const newBotKey = action("Create New Bot").querySelector("kbd:not(.kin-enter-hint)");
+  if (mac) assert.equal(newBotKey?.textContent, "⌘N");
+  else assert.ok(!newBotKey, "Ctrl N belongs to the browser off a Mac, so no chip promises it");
   assert.match(action("Open Settings").querySelector("kbd")!.textContent!, /^(⌘,|Ctrl ,)$/);
   const permissions = action("Permissions");
   assert.match(permissions.textContent!, /Permissions\s*Settings/);
@@ -528,6 +533,15 @@ test("⌘K lists its Actions with the shortcuts the app really binds, and a key 
   useApp.setState({ dialog: null });
 });
 
+test("a shortcut chip says only what the app receives: Ctrl N off a Mac only in an installed app", () => {
+  assert.equal(shortcutLabel("N", { platform: "MacIntel", installed: false }), "⌘N");
+  assert.equal(shortcutLabel("N", { platform: "Linux x86_64", installed: false }), null, "a browser tab opens a window");
+  assert.equal(shortcutLabel("N", { platform: "Win32", installed: false }), null);
+  assert.equal(shortcutLabel("N", { platform: "Linux x86_64", installed: true }), "Ctrl N", "an installed app gets it");
+  assert.equal(shortcutLabel(",", { platform: "Linux x86_64", installed: false }), "Ctrl ,");
+  assert.equal(shortcutLabel(",", { platform: "MacIntel", installed: false }), "⌘,");
+});
+
 test("⌘K's Actions narrow with the query", async () => {
   useApp.setState({ selected: "atlas" });
   const dialog = await openSearch("settings");
@@ -535,6 +549,12 @@ test("⌘K's Actions narrow with the query", async () => {
   assert.ok(titles.some((text) => text.includes("Open Settings")));
   assert.ok(titles.some((text) => text.includes("Permissions")));
   assert.ok(!titles.some((text) => text.includes("Create New Bot")), "only what matches");
+  useApp.setState({ dialog: null });
+});
+
+test("⌘K opens quiet: nothing is said about the filter until it moves", async () => {
+  const dialog = await openSearch("pool");
+  assert.equal(dialog.querySelector(".search-field [role=status]")!.textContent, "");
   useApp.setState({ dialog: null });
 });
 
@@ -553,6 +573,11 @@ test("Tab steps through the filters from the input, Shift+Tab goes back, and foc
   await key(input, "Tab", { shiftKey: true });
   await key(input, "Tab", { shiftKey: true });
   assert.equal(pressedFilter(dialog), "Apps", "backwards from All wraps to the last");
+  const status = () => dialog.querySelector(".search-field [role=status]")!.textContent;
+  assert.equal(status(), "Showing Apps");
+  await key(input, "Tab");
+  assert.equal(pressedFilter(dialog), "All");
+  assert.equal(status(), "Showing All", "coming back to All is said too");
   assert.ok(document.activeElement === input, "the typing stays in the input");
   await click(buttons(dialog).find((el) => el.textContent === "Files"));
   assert.equal(pressedFilter(dialog), "Files", "the chips still work for the mouse");

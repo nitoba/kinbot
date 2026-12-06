@@ -10,12 +10,13 @@ type MapThread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: read
 type MapItem = { id?: string; messageId?: string; type?: string; senderThreadId?: unknown; startedAt?: unknown; updatedAt?: unknown };
 type ItemRow = (MapItem & { item?: MapItem | null }) | null;
 type Messages = Record<string, string>;
-/** fork: `times` is when each message arrived (message id to ISO time); older state files have none. */
+/**
+ * fork: `times` is when each message arrived (message id to ISO time). A receiver saved before times existed has none,
+ * so it is read in full (never from its cursor) until a pass saves it with its times, across restarts too.
+ */
 type Receiver = { sequence: number; messages: Messages; times?: Messages };
 type ThreadRead = Receiver & { full: boolean };
-type State = { receivers: Record<string, Receiver>; senders: Record<string, MapThread>; version?: number };
-/** fork: 2 added `times`. A state saved before it re-reads each thread in full once, so old messages get their time. */
-const STATE_VERSION = 2;
+type State = { receivers: Record<string, Receiver>; senders: Record<string, MapThread> };
 type Edge = { from: string; to: string; count: number };
 
 const REFRESH_MS = 60_000;
@@ -114,8 +115,6 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
   now?: () => number; // fork: the clock that ages the saved times out
 }) {
   let state: Promise<State> | undefined;
-  /** fork: threads whose saved state predates `times`; each is read in full once (and never from a cursor). */
-  const unmarked = new Set<string>();
   let pending: Promise<void> | undefined;
   let refreshedAt = 0;
 
@@ -123,10 +122,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
     return state ??= fs.readFile(file, "utf8").then((raw) => {
       let parsed: unknown;
       try { parsed = JSON.parse(raw); } catch {}
-      if (isState(parsed)) {
-        if (parsed.version !== STATE_VERSION) for (const id of Object.keys(parsed.receivers)) unmarked.add(id); // fork
-        return parsed;
-      }
+      if (isState(parsed)) return parsed;
       log("Bot Map could not load its saved state", "Invalid JSON or state shape");
       return { receivers: {}, senders: {} };
     }, (error: NodeJS.ErrnoException) => {
@@ -140,7 +136,6 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     await fs.rm(tmp, { force: true });
-    next = { ...next, version: STATE_VERSION }; // fork
     await fs.writeFile(tmp, JSON.stringify(next) + "\n", { mode: 0o600, flag: "wx" });
     await fs.rename(tmp, file);
     state = Promise.resolve(next);
@@ -171,16 +166,15 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
       for (const threadId of mainThreads) {
         try {
           const previous = current.receivers[threadId];
-          const next = await readThread(threadId, unmarked.has(threadId) ? undefined : previous?.sequence); // fork: unmarked
+          const next = await readThread(threadId, previous?.times ? previous.sequence : undefined); // fork: untimed reads in full
           // fork: a time older than the longest range the app shows is dropped; its message still counts all-time.
           const times = recentTimes(next.full ? next.times : { ...previous?.times, ...next.times }, now());
           const aged = Object.keys(times ?? {}).length !== Object.keys(previous?.times ?? {}).length; // fork
           if (!next.full && next.sequence === previous?.sequence && !Object.keys(next.messages).length && !aged) continue;
           const messages = next.full ? next.messages : { ...previous?.messages, ...next.messages };
-          const receivers = { ...current.receivers, [threadId]: { sequence: next.sequence, messages, ...(times ? { times } : {}) } };
+          const receivers = { ...current.receivers, [threadId]: { sequence: next.sequence, messages, times: times ?? {} } };
           const updated = { receivers, senders: senderDetails(receivers) };
           await save(updated);
-          unmarked.delete(threadId); // fork
           current = updated;
         } catch (error) {
           log(`Bot Map could not refresh thread ${threadId}`, error);
@@ -198,7 +192,7 @@ export function createBotMap({ file, bots, threads, readThread, log = () => {}, 
     const [visible, current] = await Promise.all([visibleBots(), load()]);
     if (Date.now() - refreshedAt >= REFRESH_MS) void refresh(visible);
     // fork: a Bot is still being counted until its thread has been read, and again when it only has the old, untimed state.
-    const unread = visible.filter((bot) => bot.mainThreadId && (!current.receivers[bot.mainThreadId] || unmarked.has(bot.mainThreadId)));
+    const unread = visible.filter((bot) => bot.mainThreadId && !current.receivers[bot.mainThreadId]?.times);
     return { visible, current, unread: unread.map((bot) => bot.slug) };
   }
 

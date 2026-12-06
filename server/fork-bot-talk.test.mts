@@ -128,7 +128,6 @@ test("Bot map saves the times, serves them from talk(), and reads a state saved 
     ],
     unread: [],
   });
-  assert.equal(JSON.parse(await readFile(file, "utf8")).version, 2);
   // The next pass goes back to the cursor.
   await map.refresh();
   assert.deepEqual(reads, [undefined, 6]);
@@ -157,4 +156,53 @@ test("a refresh drops the times older than the longest range and keeps every mes
   assert.deepEqual(saved.receivers["main-a"].times, { fresh: "2026-12-06T11:00:00Z" });
   assert.deepEqual(saved.receivers["main-a"].messages, { old: "main-b", fresh: "main-b" });
   assert.deepEqual((await map.read()).edges, [{ from: "beta", to: "alpha", count: 2 }]);
+});
+
+test("a receiver whose full read failed during the move to times is read in full again after a restart", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "kinbot-talk-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "bot-map.json");
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  // Both Bots were saved before times existed.
+  const receivers = {
+    "main-a": { sequence: 4, messages: { toA: "main-b" } },
+    "main-b": { sequence: 5, messages: { toB: "main-a" } },
+  };
+  await writeFile(file, JSON.stringify({ receivers, senders: {} }) + "\n");
+  const timed = {
+    "main-a": { sequence: 6, full: true, messages: { toA: "main-b" }, times: { toA: "2026-12-06T10:00:00Z" } },
+    "main-b": { sequence: 7, full: true, messages: { toB: "main-a" }, times: { toB: "2026-12-06T11:00:00Z" } },
+  };
+  const reads: [string, number | undefined][] = [];
+  const options = (failing?: string) => ({
+    file,
+    now: () => now,
+    bots: async () => [alpha, beta],
+    threads: async () => [],
+    readThread: async (threadId: string, afterSequence?: number) => {
+      reads.push([threadId, afterSequence]);
+      if (threadId === failing) throw new Error("T3 timed out");
+      return timed[threadId as keyof typeof timed];
+    },
+  });
+  await createBotMap(options("main-b")).refresh();
+  // The gateway restarts and reloads the saved file.
+  const restarted = createBotMap(options());
+  assert.deepEqual((await restarted.talk(now)).unread, ["beta"], "beta is still being counted");
+  await restarted.refresh();
+  assert.deepEqual(
+    reads.slice(2),
+    [
+      ["main-a", 6],
+      ["main-b", undefined],
+    ],
+    "beta is read from the start, not its cursor",
+  );
+  assert.deepEqual(await restarted.talk(now), {
+    messages: [
+      { id: "toA", from: "beta", to: "alpha", at: "2026-12-06T10:00:00.000Z", threadId: "main-b" },
+      { id: "toB", from: "alpha", to: "beta", at: "2026-12-06T11:00:00.000Z", threadId: "main-a" },
+    ],
+    unread: [],
+  });
 });

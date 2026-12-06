@@ -55,6 +55,7 @@ export {
   saveFallbackModel,
   resolvedSnoozes,
   saveSettings,
+  changeSettings, // fork
   ensureBotSection,
 } from "./store/botsSlice";
 

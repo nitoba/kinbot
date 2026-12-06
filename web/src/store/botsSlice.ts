@@ -419,6 +419,14 @@ export function saveSettings(patch: Partial<Settings>) {
   return queueSettingsSave(() => persistSettings(patch));
 }
 
+/** fork: a settings change worked out from the settings as they are once every earlier save has landed; null saves nothing. */
+export function changeSettings(change: (settings: Settings | null) => Partial<Settings> | null) {
+  return queueSettingsSave(async () => {
+    const patch = change(get().settings);
+    if (patch) await persistSettings(patch);
+  });
+}
+
 export function ensureBotSection(name: string) {
   return queueSettingsSave(async () => {
     const section = name.trim();

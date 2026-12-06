@@ -2,15 +2,16 @@
 // A card beside the bot's face: its live status, what it's waiting on, its chats and quick actions.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, Hand, MessageSquare, SquarePen } from "lucide-react";
+import { ArrowUpRight, MessageSquare, SquarePen } from "lucide-react";
 import { botStatus, selectThread, toast, useApp } from "../../store";
 import { botChats, groupChats } from "../../lib/fork/chats";
 import { createChat } from "../../lib/fork/chatActions";
 import { botTokens } from "../../lib/fork/botTokens";
+import { peekActivity, peekAsk, peekMeta } from "../../lib/fork/peek";
 import { timeAgo } from "../../lib/projects";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
-import { ShimmerText } from "./Shimmer";
+import { PeekActivityList, PeekAskBlock, PeekCounts } from "./PeekParts";
 
 const OPEN_DELAY_MS = 300;
 const CLOSE_DELAY_MS = 150;
@@ -68,11 +69,18 @@ function PeekCard({
   const [top, setTop] = useState(0);
   const status = useApp(() => botStatus(bot));
   const threads = useApp((s) => s.threads);
+  const threadData = useApp((s) => s.threadData);
+  const providers = useApp((s) => s.providers);
+  const settings = useApp((s) => s.settings);
   const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
   const { main: mainRow, open } = botChats(bot, threads);
   const recent = groupChats(mainRow, open)
     .flatMap((group) => group.chats)
-    .slice(0, 4);
+    .slice(0, 3);
+  const ask = peekAsk(bot, threads, threadData);
+  const activity = peekActivity(bot, threads);
+  const meta = peekMeta(bot, threads, providers, settings);
+  const chatCount = (mainRow ? 1 : 0) + open.length;
   useLayoutEffect(() => {
     const height = card.current?.offsetHeight ?? 0;
     setTop(Math.max(8, Math.min(box.top + box.height / 2 - 40, window.innerHeight - height - 8)));
@@ -84,9 +92,7 @@ function PeekCard({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
-  const waiting = status === "waiting";
-  const working = status === "working";
-  const line = waiting ? "Waiting for you" : working ? "Working…" : (main?.latestVisibleMessage?.text ?? "");
+  const line = main?.latestVisibleMessage?.text ?? "";
   const go = (threadId: string) => {
     selectThread(bot, threadId);
     onClose();
@@ -115,36 +121,35 @@ function PeekCard({
         />
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[16px] font-semibold text-fg">{bot.name}</div>
-          <div className="truncate text-[12.5px] text-text-subtle">{bot.label || "Bot"}</div>
+          <div className="truncate text-[12.5px] text-text-subtle">{meta || "Bot"}</div>
         </div>
       </div>
-      <div className="flex flex-col gap-2 px-3.5 py-3">
-        {waiting ? (
-          <div className="flex items-center gap-2 rounded-xl border border-warn bg-warn-bg px-3 py-2 text-[12.5px] font-semibold text-warn-text">
-            <Hand size={14} aria-hidden="true" /> Waiting for you
-          </div>
-        ) : working ? (
-          <ShimmerText className="text-[13px]">{line}</ShimmerText>
-        ) : (
-          line && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{line}</p>
+      <div className="kin-peek-body flex flex-col gap-2.5 px-3.5 py-3">
+        {ask && <PeekAskBlock ask={ask} onOpen={go} />}
+        <PeekActivityList items={activity} onOpen={go} />
+        {!ask && activity.length === 0 && (
+          <>
+            {line && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{line}</p>}
+            {recent.length > 0 && (
+              <ul aria-label="Chats" className="flex flex-col gap-0.5">
+                {recent.map((chat) => (
+                  <li key={chat.threadId}>
+                    <button
+                      type="button"
+                      onClick={() => go(chat.threadId)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
+                    >
+                      <MessageSquare size={13} className="shrink-0 text-text-subtle" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{chat.title}</span>
+                      <span className="tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
-        {recent.length > 0 && (
-          <ul aria-label="Chats" className="mt-1 flex flex-col gap-0.5">
-            {recent.map((chat) => (
-              <li key={chat.threadId}>
-                <button
-                  type="button"
-                  onClick={() => go(chat.threadId)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
-                >
-                  <MessageSquare size={13} className="shrink-0 text-text-subtle" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{chat.title}</span>
-                  <span className="tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <PeekCounts bot={bot} chats={chatCount} />
       </div>
       <div className="flex gap-2 border-t border-line px-3.5 py-2.5">
         <button

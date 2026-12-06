@@ -186,7 +186,7 @@ const KIND_LABEL: Record<string, string> = {
   "mcp-elicitation": "Use a connected app",
 };
 
-const sameRequest = (item: TurnItem, requestId: string) =>
+export const sameRequest = (item: TurnItem, requestId: string) =>
   typeof item.requestId === "string" &&
   (item.requestId === requestId || item.requestId.endsWith(requestId) || requestId.endsWith(item.requestId));
 

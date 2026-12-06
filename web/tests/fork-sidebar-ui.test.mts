@@ -16,6 +16,13 @@ const env = await forkEnv<{
   RailScroll: unknown;
   NewBotRail: unknown;
   RoomsRail: unknown;
+  BotPeek: unknown;
+  peek: {
+    peekAsk: (...args: unknown[]) => unknown;
+    peekActivity: (...args: unknown[]) => { kind: string; title: string }[];
+    peekCounts: (chats: number, routines: number, memories: number | null) => { text: string }[];
+    elapsed: (ms: number) => string;
+  };
   WorkRows: { Provider: unknown };
   roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
   useApp: Store;
@@ -29,10 +36,15 @@ const env = await forkEnv<{
              export { RailScroll } from ${path("components/fork/RailScroll.tsx")};
              export { NewBotRail } from ${path("components/fork/SidebarBots.tsx")};
              export { RoomsRail } from ${path("components/fork/SidebarRooms.tsx")};
+             export { BotPeek } from ${path("components/fork/BotPeek.tsx")};
+             import * as peek from ${path("lib/fork/peek.ts")};
+             export { peek };
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
+// The hover card reads and builds boxes; the harness does not hand over the window's DOMRect.
+Object.defineProperty(globalThis, "DOMRect", { configurable: true, value: env.window.DOMRect });
 after(() => env.close());
 afterEach(async () => {
   await env.unmount();
@@ -46,6 +58,8 @@ afterEach(async () => {
     selected: null,
     selectedThreadId: null,
     selectedRoom: null,
+    providers: [],
+    settings: null,
     page: "home",
     connection: "closed",
     dialog: null,
@@ -528,4 +542,155 @@ test("the rail's rooms are '#' with the members' faces, and its + starts a bot",
 test("no rooms, no rooms on the rail", async () => {
   await env.mount(h(mod.RoomsRail));
   assert.ok(!document.querySelector(".kin-rail-rooms"));
+});
+
+// ---- the hover card ----
+
+const wait = (ms: number) =>
+  env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+/** The card opens 300 ms after the pointer arrives; it is a dialog on the body. */
+async function hover(who: unknown, remembers = true) {
+  globalThis.fetch = async (url) =>
+    String(url).startsWith("/api/memory")
+      ? !remembers
+        ? Response.json({}, { status: 500 })
+        : Response.json({
+            bot: { path: "MEMORY.md", text: "- likes tea\n- lives in Porto\n", revision: "1" },
+            shared: { path: "", text: "", revision: "" },
+          })
+      : Response.json([]);
+  await env.mount(h(mod.BotPeek, { bot: who }, h("button", { "aria-label": "face" }, "face")));
+  const wrap = document.querySelector("main span")!;
+  await env.act(async () => {
+    wrap.dispatchEvent(new window.PointerEvent("pointerover", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 340));
+  });
+  return document.querySelector<HTMLElement>(".kin-peek");
+}
+
+test("the card says role, model and access under the name, from what the bot holds", async () => {
+  const atlas = bot("atlas", "Atlas", { label: "Code", accessLevel: "full-access" });
+  await seed(
+    { "atlas-main": main("atlas", { modelSelection: { instanceId: "p1", model: "gpt-5", options: [] } }) },
+    { providers: [{ instanceId: "p1", driver: "codex", models: [{ slug: "gpt-5", name: "GPT-5" }] }] },
+  );
+  assert.ok(await hover(atlas), "the card opened");
+  const header = document.querySelector(".kin-peek")!.firstElementChild!.textContent!;
+  assert.ok(header.includes("Code"), header);
+  assert.ok(header.includes("Full access"), header);
+});
+
+test("a bot that waits shows the ask in amber, with answers it can send and a way into the chat", async () => {
+  const dev = bot("dev", "Dev");
+  const asked: unknown[] = [];
+  await seed(
+    { "dev-main": main("dev", { pendingRuntimeRequest: { id: "req-1", kind: "user_input", blocking: true } }) },
+    {
+      threadData: {
+        "dev-main": {
+          loaded: true,
+          runs: {},
+          items: {
+            q: {
+              id: "q",
+              type: "user_input_request",
+              requestId: "req-1",
+              status: "pending",
+              questions: [
+                {
+                  id: "lib",
+                  question: "Which session library?",
+                  options: [{ label: "iron-session" }, { label: "lucia" }],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  );
+  await hover(dev);
+  const ask = document.querySelector<HTMLElement>(".kin-peek-ask")!;
+  assert.ok(ask, "the ask block");
+  assert.ok(ask.textContent!.includes("Waits on your answer"));
+  assert.ok(ask.textContent!.includes("Which session library?"));
+  const labels = [...ask.querySelectorAll("button")].map((button) => button.textContent);
+  assert.deepEqual(labels, ["iron-session", "lucia", "Answer…"]);
+  void asked;
+});
+
+test("an approval asks for review and never offers quick answers", async () => {
+  await seed({
+    "dev-main": main("dev", { pendingRuntimeRequest: { id: "r", kind: "command_execution_approval", blocking: true } }),
+  });
+  await hover(bot("dev", "Dev"));
+  const ask = document.querySelector<HTMLElement>(".kin-peek-ask")!;
+  assert.ok(ask.textContent!.includes("Wants your approval"));
+  assert.deepEqual(
+    [...ask.querySelectorAll("button")].map((button) => button.textContent),
+    ["Review…"],
+  );
+});
+
+test("activity lists live work with its clock and the runs that ended, nothing when there is none", async () => {
+  const atlas = bot("atlas", "Atlas");
+  const threads = {
+    "atlas-main": main("atlas"),
+    "atlas-vps": side("atlas", "atlas-vps", "Compare VPS providers", { ...RUNNING, latestRunStartedAt: ago(3) }),
+    "atlas-old": side("atlas", "atlas-old", "Budget", { latestRunCompletedAt: ago(40) }),
+  };
+  const items = mod.peek.peekActivity(atlas, threads);
+  assert.deepEqual(
+    items.map((item) => `${item.kind}:${item.title}`),
+    ["working:Compare VPS providers", "done:Main", "done:Budget"],
+  );
+  assert.deepEqual(mod.peek.peekActivity(atlas, {}), [], "no threads, no activity");
+  await seed(threads);
+  await hover(atlas);
+  const list = document.querySelector<HTMLElement>('[aria-label="Activity"]')!;
+  assert.ok(list, "the list");
+  assert.ok(list.querySelector(".kin-shimmer-text"), "live work shimmers");
+  assert.ok(list.textContent!.includes("3m"), "and shows how long it has been going");
+  assert.equal(list.querySelectorAll("li").length, 3);
+});
+
+test("the card leaves out what has no data: no ask, no activity, no counts", async () => {
+  await seed({});
+  await hover(bot("new", "Newcomer", { mainThreadId: null, projectId: null }), false);
+  assert.ok(!document.querySelector(".kin-peek-ask"));
+  assert.ok(!document.querySelector('[aria-label="Activity"]'));
+  assert.ok(!document.querySelector(".kin-peek-counts"), "nothing to count");
+});
+
+test("counts: chats, the routines the bot owns and what it remembers, each only when above zero", async () => {
+  assert.deepEqual(
+    mod.peek.peekCounts(4, 1, 12).map((count) => count.text),
+    ["4 chats", "1 routine", "12 memories"],
+  );
+  assert.deepEqual(
+    mod.peek.peekCounts(1, 0, null).map((count) => count.text),
+    ["1 chat"],
+  );
+  assert.deepEqual(mod.peek.peekCounts(0, 0, 0), []);
+  await seed(
+    { "atlas-main": main("atlas"), "atlas-a": side("atlas", "atlas-a", "A") },
+    {
+      bots: { atlas: bot("atlas", "Atlas") },
+      tasks: [{ id: "t1", projectId: "p-atlas", threadId: "atlas-main", title: "Digest", enabled: true }],
+    },
+  );
+  await hover(bot("atlas", "Atlas"));
+  await wait(20);
+  const counts = document.querySelector(".kin-peek-counts")!.textContent!;
+  assert.ok(counts.includes("2 chats"), counts);
+  assert.ok(counts.includes("1 routine"), counts);
+  assert.ok(counts.includes("2 memories"), counts);
+});
+
+test("elapsed reads like a clock", () => {
+  assert.equal(mod.peek.elapsed(12_000), "12s");
+  assert.equal(mod.peek.elapsed(192_000), "3m 12s");
+  assert.equal(mod.peek.elapsed(3_900_000), "1h 05m");
 });

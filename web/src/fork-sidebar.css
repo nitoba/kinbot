@@ -232,3 +232,25 @@
 .kin-rail-list::-webkit-scrollbar {
   display: none;
 }
+
+/* ---- The hover card's contents: the ask arrives with a small rise, live work pulses, the chips answer the pointer ---- */
+.kin-peek-row[data-kind="working"] .kin-peek-icon {
+  color: var(--success-text);
+  background: color-mix(in srgb, var(--success-text) 14%, transparent);
+}
+.kin-peek-row[data-kind="failed"] .kin-peek-icon {
+  color: var(--danger-text);
+}
+@keyframes kin-peek-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-peek-ask {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-peek-row[data-kind="working"] .kin-peek-icon {
+    animation: kin-peek-pulse 1.6s ease-in-out infinite;
+  }
+}

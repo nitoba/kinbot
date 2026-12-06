@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { allChatRows, type ChatShell } from "../src/lib/fork/allChats.ts";
 import { CHAT_TAG } from "../src/lib/fork/chats.ts";
 import {
+  clock,
   defaultAsker,
   greetingText,
   homeModel,
@@ -320,7 +321,6 @@ test("today ends at the next local midnight, also on a day the clocks move", () 
     const now = new Date(2026, 2, 8, 10, 0).getTime();
     const late = new Date(2026, 2, 8, 23, 30).getTime();
     const after = new Date(2026, 2, 9, 0, 30).getTime();
-    const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const tasks = [
       task("late", "Late check", atlas, { nextRunAt: new Date(late).toISOString() }),
       task("after", "After midnight", atlas, { nextRunAt: new Date(after).toISOString() }),

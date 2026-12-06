@@ -227,9 +227,11 @@ export function homeModel(input: HomeInput): HomeModel {
   }
   // What each working bot is doing: a chat first (its main conversation says nothing more), else what Work shows.
   const running = new Map<string, string | null>();
-  for (const row of open) if (row.state === "running" && !running.has(row.slug)) running.set(row.slug, row.main ? null : row.title);
+  for (const row of open)
+    if (row.state === "running" && !running.has(row.slug)) running.set(row.slug, row.main ? null : row.title);
   for (const row of input.work) {
-    if (row.group === "working" && slugs.has(row.bot.slug) && !running.has(row.bot.slug)) running.set(row.bot.slug, row.title);
+    if (row.group === "working" && slugs.has(row.bot.slug) && !running.has(row.bot.slug))
+      running.set(row.bot.slug, row.title);
   }
   const chatCount = (slug: string) => open.filter((row) => row.slug === slug).length;
 

@@ -74,9 +74,9 @@
   }
 }
 
-/* Names and titles in the display face. Opt in with the class; Threebot's markup stays as it is. */
+/* Names and titles in the display face. Opt in with the class; Threebot's markup stays as it is.
+ * The face comes from fork-theme.css's utility: the inline theme defines no --font-display variable. */
 .font-display {
-  font-family: var(--font-display);
   letter-spacing: -0.01em;
 }
 

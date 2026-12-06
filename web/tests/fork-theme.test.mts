@@ -56,3 +56,13 @@ test("Kinbot's fonts still win over Threebot's", () => {
   const mono = [...css.matchAll(/\.font-mono\{font-family:([^}]*)\}/g)].map(([, value]) => value);
   assert.equal(mono.at(-1), "var(--font-mono)");
 });
+
+test("names and titles get the display face", () => {
+  const families = [...css.matchAll(/\.font-display\{[^}]*font-family:([^;}]*)/g)].map(([, value]) => value);
+  assert.ok(
+    families.some((value) => value.includes("Bricolage Grotesque Variable")),
+    "the theme builds .font-display",
+  );
+  // An unlayered rule beats the utilities layer: it must not point at a variable the inline theme never defines.
+  assert.ok(!families.includes("var(--font-display)"), families.join(" | "));
+});

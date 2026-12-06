@@ -196,3 +196,12 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
   const index = readFileSync(fileURLToPath(new URL("../src/index.css", import.meta.url)), "utf8");
   assert.match(index, /@keyframes fade-up/, "the keyframe being reused is still Threebot's");
 });
+
+test("the rail's column never takes over the sidebar's height, so the list scrolls and the footer stays at the bottom", () => {
+  // The list is `min-h-0 flex-1` and the footer is pinned below it; a `flex` here (unlayered) beats both utilities.
+  for (const selector of [/^\.compact-sidebar > \*$/, /^\.kin-sidebar-expanding > \*$/]) {
+    assert.doesNotMatch(rule(motion, selector), /\bflex\b/, String(selector));
+  }
+  assert.match(rule(motion, /^\.compact-sidebar > \*$/), /width: 72px/);
+  assert.match(rule(motion, /^\.kin-sidebar-expanding > \*$/), /width: var\(--kin-sidebar-w\)/);
+});

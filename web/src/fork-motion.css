@@ -162,10 +162,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The faces' column keeps its place while the rail changes width underneath it. */
+  /* The faces' column keeps its place while the rail changes width underneath it. Only the width: the list keeps its
+   * `min-h-0 flex-1`, so it scrolls and the footer stays at the bottom. */
   .compact-sidebar > * {
     width: 72px;
-    flex: none;
   }
   .kin-sidebar-expanding,
   .kin-sidebar-collapsing {
@@ -184,7 +184,6 @@
   }
   .kin-sidebar-expanding > * {
     width: var(--kin-sidebar-w);
-    flex: none;
   }
 }
 

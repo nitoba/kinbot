@@ -26,6 +26,7 @@ import (
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 
+	"golang.org/x/sys/windows"      // fork: the image path of the pid in gateway.pid
 	"threebot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
 )
 
@@ -148,7 +149,7 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 	// An installed copy without VERSION is incomplete, so treat it as needing a fresh install.
 	// fork: a same-version bundle that carries another runtime (Node <-> Bun) is a fresh install too.
 	if installedVersion := readVersion(installedApp); installedVersion == "" || installedVersion != readVersion(payloadApp) || forkruntime.Differs(payloadNode, installedRuntime) {
-		stopGateway(home) // the running gateway holds the files we are about to replace
+		stopGateway(home, installedRuntime) // the running gateway holds the files we are about to replace
 		if err := os.MkdirAll(installDir, 0o755); err != nil {
 			return "", "", err
 		}
@@ -470,7 +471,7 @@ func startGateway(appDir, nodeExe, home string) error {
 	return nil
 }
 
-func stopGateway(home string) {
+func stopGateway(home, runtimeDir string) {
 	data, err := os.ReadFile(filepath.Join(home, "gateway.pid"))
 	if err != nil {
 		return
@@ -481,11 +482,31 @@ func stopGateway(home string) {
 		_ = os.Remove(filepath.Join(home, "gateway.pid"))
 		return
 	}
+	// fork: a reused pid is some other program's process tree; only kill the install's own runtime.
+	if !forkruntime.IsGateway(processImage(pid), runtimeDir) {
+		_ = os.Remove(filepath.Join(home, "gateway.pid"))
+		return
+	}
 	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/F", "/T")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Run()
 	_ = os.Remove(filepath.Join(home, "gateway.pid"))
 	time.Sleep(700 * time.Millisecond)
+}
+
+// processImage is the full path of pid's executable, or "" when the process is gone or unreadable.
+func processImage(pid int) string { // fork
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(handle)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(handle, 0, &buf[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
 }
 
 func healthyFor(timeout time.Duration) bool {

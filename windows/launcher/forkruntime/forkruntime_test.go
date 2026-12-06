@@ -134,3 +134,28 @@ func TestMissingNodeKeepsTheMessageItAlwaysHad(t *testing.T) {
 		t.Fatalf("Bun.Missing() = %q, want %q", got, want)
 	}
 }
+
+func TestIsGatewayOnlyTrustsTheInstallsRuntime(t *testing.T) {
+	const dir = `C:\Users\me\AppData\Local\Programs\Threebot\runtime`
+	for name, tc := range map[string]struct {
+		image string
+		want  bool
+	}{
+		"the installed node.exe":                      {dir + `\node.exe`, true},
+		"the installed bun.exe":                       {dir + `\bun.exe`, true},
+		"case does not matter on Windows":             {`c:\users\ME\appdata\local\programs\threebot\RUNTIME\Bun.EXE`, true},
+		"the long-path prefix Windows can report":     {`\\?\` + dir + `\node.exe`, true},
+		"a reused pid running something else":         {`C:\Windows\System32\notepad.exe`, false},
+		"a node.exe from somewhere else":              {`C:\Program Files\nodejs\node.exe`, false},
+		"another program in the runtime folder":       {dir + `\npm.exe`, false},
+		"a runtime nested below the folder":           {dir + `\sub\node.exe`, false},
+		"a sibling folder sharing the prefix":         {dir + `-old\node.exe`, false},
+		"no image: the process is gone or unreadable": {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := IsGateway(tc.image, dir); got != tc.want {
+				t.Fatalf("IsGateway(%q) = %v, want %v", tc.image, got, tc.want)
+			}
+		})
+	}
+}

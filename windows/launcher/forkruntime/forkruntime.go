@@ -135,3 +135,30 @@ func (r Runtime) Env(env []string) []string {
 func (r Runtime) Missing() string {
 	return "Threebot needs its bundled " + r.Label + " runtime; runtime\\" + r.Exe + " is missing.\n\nRe-download the Threebot bundle."
 }
+
+// IsGateway reports whether image, the full path Windows reports for the process gateway.pid names,
+// is a runtime from runtimeDir: node.exe or bun.exe directly inside it. Anything else means the pid
+// is stale and Windows reused it, so the launcher must not taskkill that process tree. Windows paths
+// ignore case, and the comparison is textual so it reads the same on any OS. An empty image (the
+// process is gone, or Windows would not say) is never the gateway.
+func IsGateway(image, runtimeDir string) bool {
+	clean := func(p string) string {
+		p = strings.ToLower(strings.ReplaceAll(p, "/", `\`))
+		p = strings.TrimPrefix(p, `\\?\`)
+		return strings.TrimRight(p, `\`)
+	}
+	dir, exe := clean(runtimeDir), clean(image)
+	if image == "" || dir == "" {
+		return false
+	}
+	rest, found := strings.CutPrefix(exe, dir+`\`)
+	if !found {
+		return false
+	}
+	for _, runtime := range precedence {
+		if rest == strings.ToLower(runtime.Exe) {
+			return true
+		}
+	}
+	return false
+}

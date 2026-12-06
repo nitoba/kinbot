@@ -65,7 +65,7 @@ func TestStopGatewayIgnoresMalformedPid(t *testing.T) {
 	if err := os.WriteFile(file, []byte("not-a-pid\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stopGateway(home)
+	stopGateway(home, filepath.Join(home, "runtime"))
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatalf("malformed pid file should be discarded, got %v", err)
 	}

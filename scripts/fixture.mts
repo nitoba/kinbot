@@ -16,6 +16,7 @@ import { MODEL, SAMPLE_IMAGE, SAMPLE_TEXT, samplesFor, STAMP, startFakeT3, type 
 import { T3Client } from '../server/t3rpc.mts';
 import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, validateScenario } from './fixture-scenarios.mts';
 import { startFakeExecutor } from './fixture-executor.mts';
+import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const serverDir = path.join(repo, 'server');
@@ -364,6 +365,8 @@ async function main() {
     finally { await quit(); }
     return;
   }
+  // fork: the rooms frames' state, made through the gateway's own routes (not by `createFixture`, so the tests start empty)
+  if (scenario === 'room-discussions') await seedRoomDiscussions(fixture, console.log).catch((error) => { console.error(error); });
   console.log('Commands: restart (preserve data), reset (restore samples), quit (remove data).');
   input = createInterface({ input: process.stdin });
   input.on('line', (line) => {
@@ -372,7 +375,7 @@ async function main() {
     if (['quit', 'q'].includes(command)) return void quit().catch(fatal);
     queue = queue.then(async () => {
       if (command === 'restart') await fixture.restart();
-      else if (command === 'reset') await fixture.reset();
+      else if (command === 'reset') { await fixture.reset(); if (scenario === 'room-discussions') await seedRoomDiscussions(fixture, console.log); } // fork
       else { console.log('Commands: restart, reset, quit'); return; }
       console.log(`Ready: ${fixture.url} (gateway PID ${fixture.gatewayPid})`);
     }).catch((error) => { console.error(error); });

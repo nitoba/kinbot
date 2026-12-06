@@ -248,18 +248,26 @@ export function addChatRoots(roots: Map<string, Bot>, bots: readonly Bot[], thre
   return roots;
 }
 
-/** A room's threads: each member answers in its own thread of its bot's project, so an approval there is the bot's. */
+/**
+ * A room's threads: each member answers in its own thread of its bot's project, so an approval there is the bot's. A
+ * channel's discussions are rooms of their own with threads of their own, and the channel list nests them.
+ */
 export function addRoomRoots(
   roots: Map<string, Bot>,
   bots: readonly Bot[],
-  rooms: readonly { members: readonly { slug: string; threadId?: string | null; removed?: boolean }[] }[],
+  rooms: readonly {
+    members: readonly { slug: string; threadId?: string | null; removed?: boolean }[];
+    discussions?: readonly { members: readonly { slug: string; threadId?: string | null }[] }[];
+  }[],
 ) {
   const bySlug = new Map(bots.map((bot) => [bot.slug, bot]));
+  const add = (member: { slug: string; threadId?: string | null; removed?: boolean }) => {
+    const bot = bySlug.get(member.slug);
+    if (bot && member.threadId && !member.removed && !roots.has(member.threadId)) roots.set(member.threadId, bot);
+  };
   for (const room of rooms) {
-    for (const member of room.members) {
-      const bot = bySlug.get(member.slug);
-      if (bot && member.threadId && !member.removed && !roots.has(member.threadId)) roots.set(member.threadId, bot);
-    }
+    room.members.forEach(add);
+    for (const discussion of room.discussions ?? []) discussion.members.forEach(add);
   }
   return roots;
 }

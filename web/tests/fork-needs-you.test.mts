@@ -393,6 +393,45 @@ test("a room member's approval reaches Needs you: its thread is a work root of t
   assert.deepEqual([...all.keys()].toSorted(), ["chat", "room-atlas", "room-dev"]);
 });
 
+test("an approval inside a room's discussion reaches Needs you: the channel list nests each discussion's threads", () => {
+  const rooms = [
+    {
+      members: [{ slug: "atlas", threadId: "channel-atlas" }],
+      discussions: [
+        {
+          members: [
+            { slug: "atlas", threadId: "disc-atlas" },
+            { slug: "dev", threadId: "disc-dev" },
+            { slug: "dev", threadId: null },
+            { slug: "ghost", threadId: "disc-ghost" },
+          ],
+        },
+        { members: [{ slug: "atlas", threadId: "channel-atlas" }] },
+      ],
+    },
+  ];
+  const roots = addRoomRoots(new Map(), [atlas, dev], rooms);
+  assert.deepEqual(
+    [...roots].map(([id, owner]) => [id, owner.slug]),
+    [
+      ["channel-atlas", "atlas"],
+      ["disc-atlas", "atlas"],
+      ["disc-dev", "dev"],
+    ],
+    "a discussion thread belongs to its bot; a thread listed twice and a bot nobody owns are left out",
+  );
+  const rows = [fromShell(needs("disc-dev", ago(MIN), { bot: roots.get("disc-dev")! }), shell("command"))];
+  assert.deepEqual(
+    needsItems(rows, NOW).map((entry) => [entry.id, entry.bot.slug, entry.kind]),
+    [["disc-dev", "dev", "approval"]],
+  );
+  assert.deepEqual(
+    [...addRoomRoots(new Map(), [atlas], [{ members: [{ slug: "atlas", threadId: "x" }] }]).keys()],
+    ["x"],
+    "a list from before discussions has no `discussions` and still works",
+  );
+});
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 test("a root's family is fetched until it arrives, then not again; a reconnect fetches them all again", async () => {

@@ -255,6 +255,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
+  const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;
   let sequence = 0;
@@ -270,7 +271,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
-  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: (items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? {}) });
+  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: (items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
   const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
@@ -442,6 +443,18 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
+        if (roomsLike && tag === 'orchestration.dispatchCommand' && payload.type === 'runtime-request.respond') { // fork: answering that approval ends the scripted run
+          const thread = threads.find((entry) => entry.id === payload.threadId);
+          const request = discussionRequests.get(payload.threadId)?.find((entry) => entry.id === payload.requestId && entry.status === 'pending');
+          if (!thread || !request) return fail(ws, id, 'Unknown fixture request');
+          const now = new Date().toISOString();
+          Object.assign(request, { status: 'resolved', resolvedAt: now, decision: payload.decision });
+          for (const run of runs.get(thread.id) ?? []) if (run.status === 'running' || run.status === 'waiting') Object.assign(run, { status: 'completed', completedAt: now });
+          Object.assign(thread, { status: 'idle', activityRunStatus: null, activeRunId: null, pendingRuntimeRequest: null, latestRunCompletedAt: now, updatedAt: now });
+          for (const entry of items.get(thread.id) ?? []) if (entry.requestId === request.id) Object.assign(entry, { status: 'completed', completedAt: now, updatedAt: now });
+          publish();
+          return exit(ws, id, { sequence: ++sequence });
+        }
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);
@@ -579,6 +592,17 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
                     Object.assign(thread, { updatedAt: wakeAt });
                     publish();
                   }, 600);
+                  return;
+                }
+                // fork: "approval" in a discussion's message leaves the run waiting for the user's OK, so Needs you has something to show
+                if (thread.title.includes(' › ') && /The user.s message:\n[^\n]*approval/i.test(payload.text)) {
+                  const requestId = `fixture-approval-${answered.id}`;
+                  entries.push(item(thread.id, entries.length + 1, 'assistant_message', { text: `${name} here. I can free 140 GB by deleting snapshots older than 60 days. I need your OK first.`, runId: answered.id, startedAt: done, completedAt: done, updatedAt: done }));
+                  entries.push(item(thread.id, entries.length + 1, 'approval_request', { requestId, requestKind: 'file-change', title: 'Delete old snapshots?', prompt: 'rm 14 snapshots · frees 140 GB', options: [{ decision: 'accept', label: 'Approve and run' }, { decision: 'decline', label: 'Decline' }], runId: answered.id, status: 'waiting', startedAt: done, updatedAt: done, completedAt: null }));
+                  discussionRequests.set(thread.id, [{ id: requestId, kind: 'file-change', status: 'pending', responseCapability: { type: 'live' }, createdAt: done, resolvedAt: null }]);
+                  Object.assign(answered, { status: 'waiting' });
+                  Object.assign(thread, { status: 'waiting', activityRunStatus: 'waiting', activeRunId: answered.id, pendingRuntimeRequest: { id: requestId, kind: 'file-change', blocking: true }, updatedAt: done });
+                  publish();
                   return;
                 }
                 entries.push(item(thread.id, entries.length + 1, 'assistant_message', { text: `${name} here. A scripted reply from the local fixture; no model runs.`, runId: answered.id, startedAt: done, completedAt: done, updatedAt: done }));

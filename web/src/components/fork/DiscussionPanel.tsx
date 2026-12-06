@@ -1,0 +1,472 @@
+// fork: a discussion's right panel: title, who is in it, how the user follows it, the message it started from, the
+// replies, and a composer to reply in it. A resolved discussion says by whom and its composer becomes Reopen.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { clsx } from "clsx";
+import { ArrowUp, Bell, BellOff, Check, ChevronDown, Square, X } from "lucide-react";
+import { Avatar } from "../Avatar";
+import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
+import { BotLink } from "../BotMention";
+import { RichMarkdown } from "../RichMarkdown";
+import { UserMessageText } from "../UserMessageText";
+import { IconButton, Pill, Spinner } from "../ui";
+import { loadRooms, toast, useApp } from "../../store";
+import { stopRoom } from "../../lib/rooms";
+import { botTextColor } from "../../lib/character";
+import { closeDiscussionPanel } from "../../lib/fork/discussionPanel";
+import { changeDiscussion } from "../../lib/fork/roomDiscussionsApi";
+import { useDiscussion } from "../../lib/fork/useDiscussion";
+import {
+  FOLLOW_COPY,
+  FOLLOW_LEVELS,
+  joinNames,
+  resolvedHeadline,
+  type FollowLevel,
+} from "../../lib/fork/roomDiscussions";
+import { mentionsInText } from "../../../../server/mention-rules.mts";
+import type { MemberView, RoomView } from "../../lib/rooms";
+import { YouMark } from "./DiscussionParts";
+
+/** The discussion's room is named `<channel> › <title>`; when the channel list has not arrived, the title is what is after it. */
+const titleOf = (name: string) => name.split(" › ").slice(1).join(" › ") || name;
+
+export function DiscussionPanel({
+  channel,
+  discussionId,
+}: {
+  channel: Pick<RoomView, "id" | "name">;
+  discussionId: string;
+}) {
+  const summary = useApp((s) => s.rooms[channel.id]?.discussions?.find((entry) => entry.id === discussionId));
+  const offline = useApp((s) => s.offline);
+  const version = summary
+    ? [summary.replies, summary.running, summary.lastActivityAt, summary.state.state, summary.follow].join("|")
+    : "";
+  const { load, room, lines, cards, send, retry } = useDiscussion(discussionId, version);
+  const title = summary?.title ?? (room ? titleOf(room.name) : "Discussion");
+  const members: MemberView[] = room?.members ?? [];
+  const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
+  const resolved = summary?.state.state === "resolved" ? summary.state : null;
+  const [changing, setChanging] = useState(false);
+
+  const change = async (what: Parameters<typeof changeDiscussion>[2]) => {
+    if (changing) return;
+    setChanging(true);
+    try {
+      await changeDiscussion(channel.id, discussionId, what);
+      await loadRooms().catch(() => {});
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "Couldn't change the discussion");
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const timeline = useMemo(() => {
+    type Row =
+      | { kind: "user"; id: string; at: string; text: string }
+      | { kind: "reply"; id: string; at: string; line: (typeof lines)[number] }
+      | { kind: "card"; id: string; at: string; card: (typeof cards)[number] }
+      | { kind: "note"; id: string; at: string; text: string };
+    const rows: Row[] = [
+      ...(room?.turns ?? [])
+        .slice(1)
+        .map((turn) => ({ kind: "user" as const, id: `turn:${turn.id}`, at: turn.at, text: turn.text })),
+      ...lines
+        .filter((line) => !line.pass)
+        .map((line) => ({ kind: "reply" as const, id: `reply:${line.id}`, at: line.at, line })),
+      ...cards.map((card) => ({ kind: "card" as const, id: card.id, at: card.at, card })),
+      ...(room?.turns ?? []).flatMap((turn) =>
+        turn.runs
+          .filter((run) => run.status === "failed")
+          .map((run) => ({
+            kind: "note" as const,
+            id: `failed:${turn.id}:${run.slug}`,
+            at: run.at ?? turn.at,
+            text: `${room?.members.find((member) => member.slug === run.slug)?.name ?? run.slug} couldn't answer`,
+          })),
+      ),
+    ];
+    return rows.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+  }, [room, lines, cards]);
+
+  const root = room?.turns[0];
+  const scroller = useRef<HTMLDivElement>(null);
+  const rowCount = timeline.length;
+  useEffect(() => {
+    const element = scroller.current;
+    if (element && rowCount >= 0) element.scrollTop = element.scrollHeight; // a new row keeps the end in view
+  }, [rowCount]);
+
+  return (
+    <aside data-discussion-panel={discussionId} aria-label={`Discussion ${title}`} className="kin-disc-panel">
+      <header className="flex h-[55.5px] shrink-0 items-center gap-2 pr-3.5 pl-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <h2 className="truncate text-[14px] leading-5 font-semibold">{title}</h2>
+          <p className="truncate text-[11.5px] text-muted">
+            #{channel.name}
+            {members.length > 0 && ` · ${joinNames(members.map((member) => member.name))}`}
+          </p>
+        </div>
+        {summary && (
+          <FollowMenu follow={summary.follow} disabled={changing} onChange={(follow) => void change({ follow })} />
+        )}
+        {summary && !resolved && (
+          <IconButton
+            onClick={() => void change({ state: "resolved" })}
+            disabled={changing}
+            title="Mark as resolved"
+            aria-label="Mark as resolved"
+            className="size-7"
+          >
+            <Check size={15} />
+          </IconButton>
+        )}
+        <IconButton onClick={closeDiscussionPanel} title="Close" aria-label="Close the discussion" className="size-7">
+          <X size={15} />
+        </IconButton>
+      </header>
+
+      {load.status === "gone" ? (
+        <Centered title="This discussion no longer exists" body="It may have been deleted on another device." />
+      ) : !room ? (
+        load.status === "error" ? (
+          <Centered
+            title="Couldn't load this discussion"
+            body={offline ? "You're offline. It will load when the gateway is reachable." : "Try again in a moment."}
+            action={
+              <Pill variant="soft" onClick={retry}>
+                Try again
+              </Pill>
+            }
+          />
+        ) : (
+          <div className="grid min-h-0 flex-1 place-items-center">
+            <Spinner size={18} />
+          </div>
+        )
+      ) : (
+        <>
+          {resolved && summary && (
+            <div
+              data-resolved-bar=""
+              className="mx-4 mb-1 flex items-center gap-2.5 rounded-lg bg-[var(--success-bg)] px-3 py-2.5"
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-px">
+                <p className="text-[12.5px] font-semibold text-[var(--success-text)]">
+                  {resolvedHeadline(resolved, nameOf)}
+                </p>
+                <p className="text-[12px] text-muted">{resolved.summary}</p>
+              </div>
+              <Pill
+                variant="ghost"
+                disabled={changing}
+                onClick={() => void change({ state: "active" })}
+                className="h-7 rounded-lg border border-line px-3.5"
+              >
+                Reopen
+              </Pill>
+            </div>
+          )}
+          {load.status === "error" && (
+            <p role="status" className="mx-4 mb-1 text-[12px] text-muted">
+              {offline ? "Offline · showing what was loaded" : "Couldn't refresh this discussion"}
+            </p>
+          )}
+          <div ref={scroller} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5">
+            {root && (
+              <div data-origin-quote="" className="flex items-start gap-2 rounded-lg bg-[var(--fill-2)] px-2.5 py-2">
+                <YouMark size={18} />
+                <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-[var(--text-subtle)] line-clamp-3 break-words">
+                  {root.text}
+                </p>
+              </div>
+            )}
+            {timeline.map((row) =>
+              row.kind === "user" ? (
+                <div key={row.id} className="flex items-start gap-2.5">
+                  <YouMark />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-[12.5px] font-semibold">You</span>
+                      <span className="text-[10.5px] text-muted">
+                        <MessageTime at={row.at} />
+                      </span>
+                    </div>
+                    <p className="text-[13px] leading-[19px] break-words whitespace-pre-wrap">
+                      <UserMessageText text={row.text} muted />
+                    </p>
+                  </div>
+                </div>
+              ) : row.kind === "note" ? (
+                <p key={row.id} role="status" className="text-[12px] text-[var(--danger-text)]">
+                  {row.text}
+                </p>
+              ) : row.kind === "card" ? (
+                <div key={row.id} id={`disc-card:${row.id}`} className="flex items-start gap-2.5">
+                  <Avatar
+                    shape={row.card.member.shape}
+                    color={row.card.member.color}
+                    picture={row.card.member.avatarImage}
+                    size={24}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span
+                      className="font-display text-[12.5px] font-semibold"
+                      style={{ color: botTextColor(row.card.member.color) }}
+                    >
+                      {row.card.member.name}{" "}
+                      <span className="font-sans text-[10.5px] font-normal text-muted">needs you</span>
+                    </span>
+                    {row.card.entry.kind === "approval" ? (
+                      <ApprovalCard entry={row.card.entry} threadId={row.card.threadId} />
+                    ) : row.card.entry.kind === "question" ? (
+                      <QuestionCard entry={row.card.entry} threadId={row.card.threadId} />
+                    ) : (
+                      <SecretCard entry={row.card.entry} threadId={row.card.threadId} />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div key={row.id} className="flex items-start gap-2.5">
+                  <Avatar
+                    shape={row.line.member.shape}
+                    color={row.line.member.color}
+                    picture={row.line.member.avatarImage}
+                    size={24}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span
+                        className="font-display text-[12.5px] font-semibold"
+                        style={{ color: botTextColor(row.line.member.color) }}
+                      >
+                        {row.line.member.name}
+                      </span>
+                      <span className="text-[10.5px] text-muted">
+                        <MessageTime at={row.line.at} />
+                      </span>
+                    </div>
+                    <div data-message-body="markdown" className="md text-[13px] leading-[19px] break-words">
+                      <RichMarkdown bots={[]} components={{ a: BotLink }}>
+                        {row.line.text}
+                      </RichMarkdown>
+                    </div>
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+          {resolved ? (
+            <div className="shrink-0 p-3">
+              <button
+                type="button"
+                disabled={changing}
+                onClick={() => void change({ state: "active" })}
+                className="flex h-11 w-full items-center justify-center rounded-[14px] border border-line bg-card text-[13.5px] font-medium hover:bg-hover disabled:opacity-50"
+              >
+                Reopen to reply
+              </button>
+            </div>
+          ) : (
+            <Reply
+              title={title}
+              members={members}
+              running={(summary?.running ?? false) || room.turns.some((turn) => turn.status === "running")}
+              onSend={send}
+              roomId={discussionId}
+            />
+          )}
+        </>
+      )}
+    </aside>
+  );
+}
+
+function Centered({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
+  return (
+    <div className="grid min-h-0 flex-1 place-items-center px-6 text-center" role="status">
+      <div className="flex max-w-[280px] flex-col items-center gap-1">
+        <h3 className="text-[16px] font-medium">{title}</h3>
+        <p className="text-[13.5px] text-muted">{body}</p>
+        {action && <div className="mt-2">{action}</div>}
+      </div>
+    </div>
+  );
+}
+
+function FollowMenu({
+  follow,
+  onChange,
+  disabled,
+}: {
+  follow: FollowLevel;
+  onChange: (level: FollowLevel) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => {
+      if (!host.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  const Icon = follow === "muted" ? BellOff : Bell;
+  return (
+    <div ref={host} className="relative shrink-0">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--fill-2)] px-2.5 text-[12px] text-[var(--text-subtle)] hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
+      >
+        <Icon size={12} aria-hidden="true" />
+        {FOLLOW_COPY[follow].label}
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Follow"
+          className="pop-in absolute top-full right-0 z-30 mt-1 w-[240px] rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
+        >
+          {FOLLOW_LEVELS.map((level) => (
+            <button
+              key={level}
+              type="button"
+              role="menuitemradio"
+              aria-checked={level === follow}
+              onClick={() => {
+                setOpen(false);
+                if (level !== follow) onChange(level);
+              }}
+              className={clsx(
+                "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-hover",
+                level === follow && "bg-hover",
+              )}
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-px">
+                <span className="text-[13px] font-medium">{FOLLOW_COPY[level].label}</span>
+                <span className="text-[11.5px] text-muted">{FOLLOW_COPY[level].detail}</span>
+              </span>
+              {level === follow && <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
+            </button>
+          ))}
+          <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted">
+            Approvals always break through mute and land in Needs you.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Reply({
+  title,
+  members,
+  running,
+  onSend,
+  roomId,
+}: {
+  title: string;
+  members: MemberView[];
+  running: boolean;
+  onSend: (text: string, mentions: string[]) => Promise<void>;
+  roomId: string;
+}) {
+  const offline = useApp((s) => s.offline);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    const trimmed = text.trim();
+    if (!trimmed || sending || offline) return;
+    const names = members.map((member) => member.name);
+    const mentions = [
+      ...new Set(
+        mentionsInText(trimmed, names, "anywhere").flatMap((name) => {
+          const member = members.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+          return member ? [member.slug] : [];
+        }),
+      ),
+    ];
+    setSending(true);
+    setError("");
+    try {
+      await onSend(trimmed, mentions);
+      setText("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn't send the message");
+    } finally {
+      setSending(false);
+    }
+  };
+  const halt = async () => {
+    setStopping(true);
+    try {
+      await stopRoom(roomId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn't stop the discussion");
+    } finally {
+      setStopping(false);
+    }
+  };
+  return (
+    <div className="shrink-0 p-3">
+      {error && (
+        <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">
+          {error}
+        </p>
+      )}
+      {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">You're offline. Reconnect to reply.</p>}
+      <div className="flex items-end gap-2 rounded-[14px] border border-line bg-card py-1.5 pr-1.5 pl-3 focus-within:border-line-strong">
+        <textarea
+          value={text}
+          rows={1}
+          placeholder={`Reply in ${title}`}
+          aria-label={`Reply in ${title}`}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+          className="scroll-thin max-h-[120px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[13.5px] leading-5 outline-none placeholder:text-faint"
+        />
+        {running && (
+          <IconButton
+            onClick={() => void halt()}
+            disabled={stopping}
+            className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg"
+            title="Stop"
+            aria-label="Stop the discussion"
+          >
+            {stopping ? <Spinner /> : <Square size={12} fill="currentColor" />}
+          </IconButton>
+        )}
+        <IconButton
+          onClick={() => void submit()}
+          disabled={offline || sending || !text.trim()}
+          className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg disabled:opacity-40"
+          title="Send"
+          aria-label="Send reply"
+        >
+          {sending ? <Spinner /> : <ArrowUp size={16} />}
+        </IconButton>
+      </div>
+    </div>
+  );
+}

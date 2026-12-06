@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, ChevronRight, RefreshCw, Square, Users, X } from "lucide-react";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { BotLink } from "./BotMention";
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
-import { MentionMenu } from "./MentionMenu";
 import { RichMarkdown } from "./RichMarkdown";
 import { RoomMembers } from "./RoomMembers";
 import { IconButton, Pill, Spinner } from "./ui";
@@ -13,7 +12,7 @@ import { ComposerActions } from "./ComposerActions";
 import { usePendingAttachments } from "../lib/pendingAttachments";
 import { UserMessageText } from "./UserMessageText";
 import { ensureRoom, loadRoom, resetRoom, sendRoomMessage, stopRoom, stopRoomPoll, toast, useApp, watchThread } from "../store";
-import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
+import { activeMentionQuery, mentionCaret, mentionEdit, type MentionBot } from "../lib/mentionMenu";
 import { replaceText } from "../lib/chatBehavior";
 import { botTextColor } from "../lib/character";
 import { roomCards, type RoomCard } from "../lib/roomCards";
@@ -23,6 +22,14 @@ import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../l
 import { subagentStatus } from "../lib/threadFamily";
 import { mentionsInText } from "../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn } from "../lib/rooms";
+import { DiscussionCards } from "./fork/DiscussionCard"; // fork: discussions
+import { JoinLine } from "./fork/JoinLine"; // fork
+import { RoomActivity } from "./fork/RoomActivity"; // fork
+import { RoomMentionMenu } from "./fork/RoomMentionMenu"; // fork
+import { RoomPanelToggle } from "./fork/RoomWorkspace"; // fork
+import { RoomWelcome } from "./fork/RoomWelcome"; // fork
+import { useComposerFill } from "../lib/fork/composerFill"; // fork
+import { needsYouCount, outsideBots, placeDiscussions, sectionedSuggestions, visibleJoins, type DiscussionSummary, type JoinSummary } from "../lib/fork/roomDiscussions"; // fork
 import "../mobile-chat.css";
 
 type Reply = RoomLine;
@@ -33,6 +40,8 @@ type TimelineRow =
   | { kind: "pass"; id: string; at: string; reply: Reply }
   | { kind: "delegated"; id: string; at: string; row: DelegatedRow }
   | EventRow
+  | { kind: "discussion"; id: string; at: string; discussion: DiscussionSummary } // fork
+  | { kind: "join"; id: string; at: string; join: JoinSummary } // fork
   | RoomCard;
 
 /**
@@ -88,6 +97,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     [room?.turns, delegated],
   );
   const cards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  // fork: the channel's discussions hang under the reply they came from, and a bot an @ added gets its line
+  const listed = useApp((s) => s.rooms[roomId]);
+  const placed = useMemo(() => placeDiscussions(listed?.discussions ?? [], room?.turns ?? [], replies), [listed?.discussions, room?.turns, replies]);
+  const joinRows = useMemo(() => visibleJoins(listed?.joins ?? [], room?.turns ?? []), [listed?.joins, room?.turns]);
 
   const nameOf = useMemo(() => {
     const names = new Map(historyMembers.map((member) => [member.slug, member.name]));
@@ -136,9 +149,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         : { kind: "reply" as const, id: `reply:${reply.id}`, at: reply.at, reply }),
       ...delegated.map((row) => ({ kind: "delegated" as const, id: row.id, at: row.at, row })),
       ...cards,
+      ...placed.loose.map((discussion) => ({ kind: "discussion" as const, id: `discussion:${discussion.id}`, at: discussion.openedAt, discussion })), // fork
+      ...joinRows.map((join) => ({ kind: "join" as const, id: `join:${join.id}`, at: join.at, join })), // fork
     ];
     return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  }, [room?.turns, events, replies, delegated, cards]);
+  }, [room?.turns, events, replies, delegated, cards, placed.loose, joinRows]);
 
   /** A member with a pending card is not "answering": it stopped and needs the user. */
   const waiting = useMemo(() => new Set(cards.map((card) => card.member.slug)), [cards]);
@@ -237,6 +252,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             <ChevronLeft size={24} />
           </IconButton>
         )}
+        <RoomPanelToggle count={needsYouCount(listed?.discussions ?? [], threads)} />{/* fork */}
         <button
           type="button"
           onClick={() => setMembersOpen(true)}
@@ -267,7 +283,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               {unavailableMembers.length > 0 && <>{unavailableMembers.join(", ")} {unavailableMembers.length === 1 ? "is" : "are"} unavailable.</>}
             </p>
           )}
-          {timeline.length === 0 && !running && (
+          {timeline.length === 0 && !running && room.turns.length === 0 && <RoomWelcome room={room} />}{/* fork: replaces "No messages yet" */}
+          {timeline.length === 0 && !running && room.turns.length > 0 && (
             <div className="room-empty">
               <GroupAvatar members={room.members} size={44} />
               <p className="text-[14px] font-medium text-fg">No messages yet</p>
@@ -291,6 +308,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             </div>
           ) : row.kind === "event" ? (
             <p role="status" className={`room-event ${row.tone === "danger" ? "room-event-danger" : ""}`}>{row.text}</p>
+          ) : row.kind === "join" ? (
+            <JoinLine roomId={roomId} roomName={room.name} join={row.join} />
+          ) : row.kind === "discussion" ? (
+            <DiscussionCards roomId={roomId} discussions={[row.discussion]} />
           ) : row.kind === "pass" ? (
             <p className="fade-up mt-1.5 pl-9 text-[11.5px] text-faint">{row.reply.member.name} passed</p>
           ) : row.kind === "card" ? (
@@ -344,7 +365,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 </details>
               </div>
             </div>
-          ) : (
+          ) : (<>{/* fork: the reply, then its discussion cards at the row's level like every card */}
             <div className="fade-up mt-3 flex items-start gap-2">
               <Avatar shape={row.reply.member.shape} color={row.reply.member.color} picture={row.reply.member.avatarImage} size={26} />
               <div className="min-w-0 flex-1">
@@ -358,7 +379,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 </div>
               </div>
             </div>
-          )}</Fragment>)}
+            {placed.byRun.has(row.reply.runId) && <DiscussionCards roomId={roomId} discussions={placed.byRun.get(row.reply.runId)!} />}
+          </>)}</Fragment>)}
 
           {answering.map((member) => (
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
@@ -391,6 +413,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       {actionError && <p role="alert" className="shrink-0 px-5 pb-1 text-[12.5px] text-danger">{actionError}</p>}
       <RoomComposer
         roomId={room.id}
+        roomName={room.name}
         members={room.members}
         mentionPolicy={room.settings.mentionPolicy}
         lead={room.settings.lead}
@@ -404,8 +427,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   );
 }
 
-function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, running, stopping, onStop }: {
+function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead, defaultResponder, running, stopping, onStop }: {
   roomId: string;
+  roomName?: string; // fork: the placeholder and the picker's sections name the room
   members: MemberView[];
   mentionPolicy: "anywhere" | "leading";
   lead: string;
@@ -434,25 +458,40 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
   const composingData = useRef("");
   const ta = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
+  // fork: a suggestion in the welcome puts its words here
+  useComposerFill(roomId, useCallback((words: string) => { setText(words); requestAnimationFrame(() => ta.current?.focus({ preventScroll: true })); }, []));
 
-  const candidates = useMemo<MentionBot[]>(() => [
+  // fork: a bot that is not in the room can be @-mentioned too; sending adds it (and says so, with Undo)
+  const allBots = useApp((s) => s.bots);
+  const outside = useMemo(() => outsideBots(Object.values(allBots), members.map((member) => member.slug)), [allBots, members]);
+  const inside = useMemo<MentionBot[]>(() => [
     ...members.map((member) => ({ slug: member.slug, name: member.name, label: member.label, shape: member.shape, color: member.color, avatarImage: member.avatarImage })),
     { slug: "all", name: "all", label: "Everyone in the room" },
   ], [members]);
+  const candidates = useMemo<MentionBot[]>(() => [...inside, ...outside], [inside, outside]);
+  // fork: only a pick from "Not in #room" adds a bot; typed text never does. A pick counts while its @Name is in the draft.
+  const [outsidePicks, setOutsidePicks] = useState<MentionBot[]>([]);
+  const pickedOutside = useMemo(() => outsidePicks.filter((bot) => mentionsInText(text, [bot.name], mentionPolicy).length > 0), [outsidePicks, text, mentionPolicy]);
+  useEffect(() => { if (pickedOutside.length !== outsidePicks.length) setOutsidePicks(pickedOutside); }, [pickedOutside, outsidePicks]);
 
-  const suggestions = useMemo(() => (mention ? mentionSuggestions(mention.query, candidates) : []), [mention, candidates]);
+  const sections = useMemo(() => (mention ? sectionedSuggestions(mention.query, inside, outside) : null), [mention, inside, outside]);
+  const suggestions = sections?.all ?? [];
 
   // Who this draft addresses, read with the same rules the server uses (mention-rules.mts). The chips
   // answer "who is going to see this?" before sending, and a room has no other way to show it.
   const addressed = useMemo(() => {
     if (!text.trim()) return [] as { key: string; name: string; member?: MemberView }[];
-    const matched = new Set(mentionsInText(text, [...members.map((member) => member.name), "everyone"], mentionPolicy).map((name) => name.toLowerCase()));
+    const matched = new Set(mentionsInText(text, [...members.map((member) => member.name), ...pickedOutside.map((bot) => bot.name), "everyone"], mentionPolicy).map((name) => name.toLowerCase()));
     return [...matched].map((key) => {
       if (key === "all" || key === "everyone") return { key, name: "Everyone" };
       const member = members.find((candidate) => candidate.name.toLowerCase() === key);
+      if (!member) {
+        const other = pickedOutside.find((bot) => bot.name.toLowerCase() === key);
+        if (other) return { key, name: other.name, member: { shape: other.shape ?? "sphere", color: other.color ?? "gray", avatarImage: other.avatarImage ?? null } as MemberView };
+      }
       return { key, name: member?.name ?? key, member };
     });
-  }, [text, members, mentionPolicy]);
+  }, [text, members, pickedOutside, mentionPolicy]);
 
   // The draft belongs to the room, not to this mount: going back or reloading keeps it, files included.
   useEffect(() => {
@@ -490,7 +529,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     const query = activeMentionQuery(value, cursor, candidates);
     if (!query) { setMention(null); return; }
     setMention((current) => {
-      const list = mentionSuggestions(query.query, candidates);
+      const list = sectionedSuggestions(query.query, inside, outside).all; // fork: the picker's two sections are one list to the keys
       return { start: query.start, query: query.query, index: Math.min(current?.index ?? 0, Math.max(0, list.length - 1)) };
     });
   };
@@ -513,6 +552,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
       replaceText(element, edit, setText);
     }
     setMention(null);
+    if (outside.some((bot) => bot.slug === picked.slug)) setOutsidePicks((current) => [...current.filter((bot) => bot.slug !== picked.slug), picked]); // fork
   };
 
   useEffect(() => {
@@ -528,12 +568,12 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     if (offline || savedCopy) return;
     const trimmed = text.trim();
     if ((!trimmed && attachments.ready.length === 0) || sending || resetting || attachments.busy) return;
-    const names = members.map((member) => member.name);
+    const names = [...members.map((member) => member.name), ...pickedOutside.map((bot) => bot.name)]; // fork: a picked outside bot's @ is sent as a slug too
     // The server's explicit list wins and ignores "@all" as a slug, so it expands to every member.
     // `@all` and `@everyone` both mean every member, as on the server.
     const mentions = Array.from(new Set(mentionsInText(trimmed, [...names, "everyone"], mentionPolicy).flatMap((name) => {
       if (name === "all" || name.toLowerCase() === "everyone") return members.map((member) => member.slug);
-      const member = members.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+      const member = [...members, ...pickedOutside].find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
       return member ? [member.slug] : [];
     })));
     setSending(true);
@@ -541,6 +581,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
     try {
       await sendRoomMessage(roomId, trimmed, mentions, null, attachments.ready);
       setText("");
+      setOutsidePicks([]); // fork
       attachments.clear();
       clearRoomDraft(roomId);
       setMention(null);
@@ -587,17 +628,19 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
       <div className="composer-content mx-auto w-full max-w-[820px]">
         {error && <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">{error}</p>}
         <div className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
-          {mention && suggestions.length > 0 && (
-            <MentionMenu
+          {mention && sections && suggestions.length > 0 && (
+            <RoomMentionMenu
               id={listId}
-              bots={suggestions}
-              query={mention.query}
+              roomId={roomId}
+              roomName={roomName}
+              members={members}
+              sections={sections}
               activeIndex={mention.index}
               onPick={pick}
               onHover={(index) => setMention((current) => current ? { ...current, index } : null)}
-              hint="@all brings in every member"
             />
           )}
+          <RoomActivity room={{ id: roomId, name: roomName, members }} />{/* fork: who is at work, and on what */}
           {(addressed.length > 0 || focused) && (
             <div className="flex min-h-[24px] flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px]">
               {addressed.length > 0 ? (
@@ -648,7 +691,7 @@ function RoomComposer({ roomId, members, mentionPolicy, lead, defaultResponder, 
               ref={ta}
               value={text}
               rows={1}
-              placeholder="Message the room"
+              placeholder={`Message #${roomName} · @ to call a bot`}
               aria-label="Message the room"
               aria-autocomplete="list"
               aria-controls={mention ? listId : undefined}

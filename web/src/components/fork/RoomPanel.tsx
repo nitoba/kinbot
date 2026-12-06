@@ -1,0 +1,212 @@
+// fork: the room's left panel: its name and topic, who is in it and what each is doing, "+ Add bot", the discussions
+// grouped Needs you / Active / Resolved, and "New discussion". The channel's own list is the sidebar; this is the room.
+import { useMemo, useState } from "react";
+import { clsx } from "clsx";
+import { BellOff, Hash, MessageSquare, Plus } from "lucide-react";
+import { Avatar } from "../Avatar";
+import { openDialog, useApp } from "../../store";
+import { botTextColor } from "../../lib/character";
+import { openDiscussionPanel, useOpenDiscussion } from "../../lib/fork/discussionPanel";
+import {
+  GROUP_LABEL,
+  activityRows,
+  groupDiscussions,
+  memberStatus,
+  repliesLabel,
+  rowStamp,
+  rowTime,
+  type DiscussionRow,
+} from "../../lib/fork/roomDiscussions";
+import type { RoomView } from "../../lib/rooms";
+import { Faces, YouMark } from "./DiscussionParts";
+import { NewDiscussion } from "./NewDiscussion";
+import { useNow } from "./useNeedsYou";
+
+export function RoomPanel({ room }: { room: RoomView }) {
+  const summary = useApp((s) => s.rooms[room.id]);
+  const threads = useApp((s) => s.threads);
+  const open = useOpenDiscussion(room.id);
+  const now = useNow();
+  const [creating, setCreating] = useState(false);
+  const discussions = useMemo(() => summary?.discussions ?? [], [summary?.discussions]);
+  const groups = useMemo(() => groupDiscussions(discussions, threads), [discussions, threads]);
+  const rows = useMemo(
+    () => activityRows({ members: room.members, discussions, shells: threads }),
+    [room.members, discussions, threads],
+  );
+  return (
+    <aside data-room-panel="" aria-label={`${room.name} room`} className="kin-room-panel">
+      <div className="flex flex-col gap-3 px-4 pt-[18px] pb-3.5">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
+            aria-hidden="true"
+          >
+            <Hash size={20} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 className="truncate font-display text-[20px] leading-6 font-semibold">{room.name}</h2>
+            {room.description.trim() ? (
+              <p className="truncate text-[12.5px] text-muted">{room.description}</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openDialog({ kind: "room", id: room.id })}
+                className="truncate text-left text-[12.5px] text-muted hover:text-fg"
+              >
+                Add a topic so bots know the subject
+              </button>
+            )}
+          </div>
+        </div>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Members">
+          {room.members.map((member) => {
+            const status = memberStatus(member, rows, room.name);
+            return (
+              <li key={member.slug} className="flex min-w-0 items-center gap-2.5">
+                <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={24} />
+                <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(member.color) }}>
+                  {member.name}
+                </span>
+                <span className={clsx("min-w-0 truncate text-[12px]", status.live ? "kin-shimmer-text" : "text-muted")}>
+                  {status.text}
+                </span>
+              </li>
+            );
+          })}
+          <li className="flex items-center gap-2.5">
+            <YouMark />
+            <span className="text-[13px] font-semibold">You</span>
+            <button
+              type="button"
+              onClick={() => openDialog({ kind: "room", id: room.id })}
+              className="ml-auto rounded px-1 text-[12px] text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
+            >
+              + Add bot
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 py-1.5">
+        {groups.length === 0 ? (
+          <div
+            className="m-auto flex max-w-[232px] flex-col items-center gap-2 px-3.5 text-center"
+            data-discussions-empty=""
+          >
+            <span
+              className="grid size-10 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
+              aria-hidden="true"
+            >
+              <MessageSquare size={18} />
+            </span>
+            <p className="text-[13.5px] font-semibold">No discussions yet</p>
+            <p className="text-[12.5px] leading-[18px] text-muted">
+              When a bot's work takes more than one message, it opens a discussion here.
+            </p>
+          </div>
+        ) : (
+          groups.map(({ group, rows: list }) => (
+            <section key={group} aria-label={GROUP_LABEL[group]} data-discussion-group={group}>
+              <div className="flex items-center px-2 pt-2.5 pb-1">
+                <h3
+                  className={clsx(
+                    "text-[11.5px] font-semibold",
+                    group === "needs-you" ? "text-[var(--warn-text)]" : "text-muted",
+                  )}
+                >
+                  {GROUP_LABEL[group]}
+                </h3>
+                <span className="tabular ml-auto text-[11px] text-faint">{list.length}</span>
+              </div>
+              {list.map((row) => (
+                <DiscussionRowItem
+                  key={row.discussion.id}
+                  roomId={room.id}
+                  row={row}
+                  selected={open === row.discussion.id}
+                  now={now}
+                />
+              ))}
+            </section>
+          ))
+        )}
+      </div>
+
+      <div className="shrink-0 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          className="flex h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--fill-2)] text-[13px] font-medium hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
+        >
+          <Plus size={14} aria-hidden="true" /> New discussion
+        </button>
+      </div>
+      {creating && <NewDiscussion room={room} onClose={() => setCreating(false)} />}
+    </aside>
+  );
+}
+
+function DiscussionRowItem({
+  roomId,
+  row,
+  selected,
+  now,
+}: {
+  roomId: string;
+  row: DiscussionRow;
+  selected: boolean;
+  now: number;
+}) {
+  const { discussion, group, waiting } = row;
+  const meta = waiting
+    ? "Waiting for you"
+    : discussion.state.state === "resolved"
+      ? discussion.state.summary
+      : discussion.running
+        ? `${repliesLabel(discussion.replies)} · working…`
+        : repliesLabel(discussion.replies);
+  return (
+    <button
+      type="button"
+      data-discussion-row={discussion.id}
+      data-group={group}
+      aria-current={selected ? "true" : undefined}
+      onClick={() => openDiscussionPanel(roomId, discussion.id)}
+      className={clsx(
+        "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-[9px] text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-[var(--focus)]",
+        selected && "bg-active",
+        group === "resolved" && "opacity-60",
+      )}
+    >
+      <span
+        className="mt-px grid size-6 shrink-0 place-items-center rounded-[7px] bg-[var(--fill-2)] text-muted"
+        aria-hidden="true"
+      >
+        <MessageSquare size={13} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-center gap-1.5">
+          <span className={clsx("min-w-0 flex-1 truncate text-[13.5px]", selected ? "font-semibold" : "font-medium")}>
+            {discussion.title}
+          </span>
+          {discussion.follow === "muted" && <BellOff size={11} className="shrink-0 text-faint" aria-label="Muted" />}
+          <span className="shrink-0 text-[11px] text-muted">{rowStamp(rowTime(discussion), now)}</span>
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Faces slugs={discussion.members.map((member) => member.slug)} size={16} />
+          <span
+            className={clsx("min-w-0 flex-1 truncate text-[12px]", waiting ? "text-[var(--warn-text)]" : "text-muted")}
+          >
+            {meta}
+          </span>
+          {waiting && (
+            <span className="shrink-0 rounded-[5px] bg-[var(--warn-bg)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--warn-text)]">
+              {waiting.kind === "approval" ? "Approval" : "Question"}
+            </span>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}

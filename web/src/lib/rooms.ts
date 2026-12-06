@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { DiscussionSummary, JoinSummary } from "./fork/roomDiscussions"; // fork
 import type { ModelSelection } from "./types";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
@@ -78,6 +79,9 @@ export type RoomSummary = {
   lastText: string;
   queued: number;
   running: boolean;
+  /** fork: the channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
+  discussions?: DiscussionSummary[];
+  joins?: JoinSummary[];
 };
 
 export type RoomView = {
@@ -88,6 +92,8 @@ export type RoomView = {
   section: string | null;
   pinned: boolean;
   createdAt: string;
+  /** fork: set on a discussion's room, the channel it belongs to. */
+  parentId?: string | null;
   settings: RoomSettings;
   members: MemberView[];
   formerMembers: MemberView[];

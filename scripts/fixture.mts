@@ -29,7 +29,7 @@ const packageVersion: string = JSON.parse(readFileSync(path.join(repo, 'package.
 
 // Node's permission model forbids fsync even for an allowed FileHandle. On macOS,
 // enforce paths in the OS instead so the real Vault's atomic writes stay intact.
-function macSandboxProfile(root: string, git: string | null = null) {
+export function macSandboxProfile(root: string, git: string | null = null) {
   const executable = realpathSync(process.execPath);
   const runtimeReads = [path.resolve(path.dirname(executable), '../lib')];
   for (const binary of git ? [executable, git] : [executable]) {
@@ -50,10 +50,15 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
   ${subpaths.map((dir) => `(subpath ${JSON.stringify(dir)})`).join(' ')}
   (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null"))
-(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (subpath ${JSON.stringify(path.resolve(path.dirname(git), '..'))})` : ''})
+(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)}) (subpath ${JSON.stringify(gitCore(git))})` : ''})
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))`;
+}
+
+/** fork: the folder of the helpers git runs (git-core), so the sandbox lets git run them and not everything beside git (all of /usr). */
+function gitCore(git: string) {
+  return realpathSync(execFileSync(git, ['--exec-path'], { encoding: 'utf8' }).trim());
 }
 
 // fork: how the gateway is kept inside the fixture. macOS: sandbox-exec, under Node and Bun. Linux: Node's permission

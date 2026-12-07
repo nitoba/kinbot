@@ -6,6 +6,7 @@ import { RotateCw } from "lucide-react";
 import { useState } from "react";
 import { dismissFailure } from "../../lib/fork/needsDismissedSync";
 import { runTaskNow, toast } from "../../store";
+import { ShimmerText } from "./Shimmer";
 
 export function RetryRoutine({ taskId, botName, className }: { taskId: string; botName: string; className?: string }) {
   const [state, setState] = useState<"idle" | "running" | "started">("idle");
@@ -32,8 +33,8 @@ export function RetryRoutine({ taskId, botName, className }: { taskId: string; b
         className,
       )}
     >
-      <RotateCw size={13} aria-hidden="true" className={clsx(state === "running" && "animate-spin")} />
-      {state === "running" ? "Running…" : state === "started" ? "Running again" : "Try again"}
+      <RotateCw size={13} aria-hidden="true" />
+      {state === "running" ? <ShimmerText>Running…</ShimmerText> : state === "started" ? "Running again" : "Try again"}
     </button>
   );
 }

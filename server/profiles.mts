@@ -612,7 +612,9 @@ async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>): Pr
       if (port !== 0 && (error.code === "EADDRINUSE" || error.code === "EACCES")) resolve(null);
       else reject(error);
     });
-    listener.listen(port, "127.0.0.1", () => resolve(listener.unref()));
+    // fork: reusePort, so the gateway can listen on the port beside this held socket (see `startOnce`); a process that
+    // asks for the port without it still gets EADDRINUSE, which is what the hold is for.
+    listener.listen({ port, host: "127.0.0.1", reusePort: true }, () => resolve(listener.unref()));
   });
   let candidate = primaryPort + 1;
   for (let tried = 0; tried < 200; tried++, candidate++) {
@@ -778,18 +780,29 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      // fork: a new profile's port is held here until now. Upstream hands that socket to the gateway over Node's "ipc"
-      // (a handle in flight); the fd-3 channel Bun can use carries JSON lines only, so the port is let go right before
-      // the spawn and the gateway binds it itself, as it did before the hold existed.
-      releaseHeldListener(profile.id);
+      // fork: a new profile's port is held here from the moment it was picked. Upstream hands that socket to the gateway
+      // over Node's "ipc" (a handle in flight); the fd-3 channel Bun can use carries JSON lines only. So the gateway opens
+      // its own listener on the same port (SO_REUSEPORT, `KINBOT_PROFILE_PORT_HELD`) and this side lets go of the held
+      // one once the gateway says it is listening (or ends, or after 30 s): the port is never free in between.
+      const held = heldListeners.get(profile.id);
+      const holding = !!held && (held.address() as AddressInfo | null)?.port === profile.port;
+      if (held && !holding) releaseHeldListener(profile.id);
       const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
         ...inherited, THREEBOT_HOME: dir, THREEBOT_PROFILE_ROOT: home, THREEBOT_PROFILE_ID: profile.id,
         THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
+        ...(holding ? { KINBOT_PROFILE_PORT_HELD: "1" } : {}), // fork
         ...t3, STATIC_DIR: staticDir,
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
       }) });
       entry.child = child;
       entry.channel = openParentChannel(child); // fork
+      if (holding) {
+        const release = () => releaseHeldListener(profile.id);
+        entry.channel?.on("message", (message) => { if ((message as { type?: unknown } | null)?.type === "listening") release(); });
+        child.once("exit", release);
+        child.once("error", release);
+        setTimeout(release, 30_000).unref();
+      }
       entry.healthyTimer = setTimeout(() => {
         entry.healthyTimer = undefined;
         if (entry.child === child && wanted(entry)) {

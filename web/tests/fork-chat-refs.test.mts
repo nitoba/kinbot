@@ -70,6 +70,19 @@ test("a message carries one block per chip and parses back to the same chips and
   assert.equal(withChatRefs("hello", []), "hello");
 });
 
+// A delegated task's thread id already holds %3A (T3 writes ids into links as they are): it must reach the bot, and come
+// back out of the message, exactly as it is, never decoded and never encoded again (upstream #204/#205).
+test("a delegated thread whose id holds %3A is referenced and parsed back as it is", () => {
+  const threadId = "thread:delegated-task:command%3Amcp%3A0f07eb9d%3Adelegate-task%3A5d71cd8e";
+  const refs = [{ threadId, title: "Delegated task" }];
+  const sent = withChatRefs("Look at that one", refs);
+  assert.ok(sent.includes(`t3-thread://v1/${threadId}`), "the link carries the id untouched");
+  assert.ok(sent.includes(`threadId ${threadId})`), "and so does the tool call the bot is told to make");
+  assert.deepEqual(parseChatRefs(sent), { refs, text: "Look at that one" });
+  assert.equal(sent.includes("%253A"), false, "no id was encoded a second time");
+  assert.equal(parseChatRefs(sent).refs[0].threadId.includes(":mcp:"), false, "no id was decoded");
+});
+
 test("references and a reply quote share one message and each comes back out", () => {
   const sent = withChatRefs(withReply("And this?", "an earlier line"), [
     { threadId: "monitor", title: "Choose a monitor" },

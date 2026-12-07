@@ -167,9 +167,13 @@ const cfg: {
 // socket that could take it, and the HTTP server takes this listener over below. Nothing knows the port
 // until the startup line prints it, so no request arrives before then.
 // A new profile's gateway gets its port already bound: the default gateway held it since picking it.
+// fork: a new profile's port is also held by its parent (profiles.mts `startOnce`); this gateway listens beside that
+// socket (SO_REUSEPORT), on a plain `net` server that `listenOnHeld` gives to the HTTP server, since Bun's HTTP server
+// ignores reusePort. The parent lets go once `listening` reaches it.
+const portHeldByParent = process.env.KINBOT_PROFILE_PORT_HELD === "1";
 const anyPort = process.env.THREEBOT_LISTENER === "parent" ? await listenerFromParent()
-  : cfg.port === 0 ? createNetServer() : undefined;
-if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
+  : cfg.port === 0 || portHeldByParent ? createNetServer() : undefined;
+if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(portHeldByParent ? { port: cfg.port, host: cfg.host, reusePort: true } : { port: 0, host: cfg.host }, resolve); });
 if (anyPort) cfg.port = (anyPort.address() as AddressInfo).port;
 function listenerFromParent() {
   // The default gateway stopping first ends this profile's gateway, as it does later on.
@@ -195,11 +199,13 @@ function listenerFromParent() {
 const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
+let parentChannel: ReturnType<typeof openChannelToParent>; // fork
 if (secondaryProfile) {
   // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
   const parent = openChannelToParent();
   if (!parent) process.exit(0);
   parent.once("disconnect", () => onProfileDisconnect());
+  parentChannel = parent;
 }
 const profileRoot = secondaryProfile ? process.env.THREEBOT_PROFILE_ROOT! : dataRoot;
 const profileRootPort = secondaryProfile ? Number(process.env.THREEBOT_PROFILE_ROOT_PORT) : cfg.port;
@@ -2598,6 +2604,7 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
+  parentChannel?.send({ type: "listening" }); // fork: the profiles' parent lets go of the port it held for this gateway
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`

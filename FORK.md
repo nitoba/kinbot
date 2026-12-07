@@ -268,6 +268,7 @@ Settings is a page ("07 · Settings" in docs/design), in place of Threebot's mod
 - **Compressed chat and on-demand loading** (0.1.35): the chat loads older rows on demand and `App.tsx` loads what a person opens later (`ComputerOverlay`, Share, Projects, the room dialog) with `lazy`; the fork's own screens, ⌘K and the dialogs behind a sidebar button stay in the main bundle. `ThreadData.loadError` is the fork's message (a string), not Threebot's boolean.
 - **Delegated threads whose id holds `%3A`** (upstream #204/#205): the regression tests came with the sync (`instant-open`, `bot-messages`, `t3-client`).
 - **Also arrived, drawn by Threebot's own components inside the fork's screens**: dev servers (a row in Details), the Active machine row and the failover banner (`ChatBanners`), the Machines pane, double-Esc and expired questions, partial quote replies, updatable page cards, the Memory tab's topic notes and guards.
+- **A new profile's port stays held** from the moment it is picked (upstream, to stop another process taking it). Upstream hands that socket to the gateway over Node's `"ipc"`, which the fork's fd-3 channel can't do. Instead the parent holds it with `SO_REUSEPORT` (`bindProfilePort`), the gateway listens beside it on a `net` server it gives to the HTTP server (`KINBOT_PROFILE_PORT_HELD`, `listenOnHeld`; Bun's HTTP server ignores `reusePort`) and tells the parent `{ type: "listening" }` over the channel, which then lets go (also when the gateway ends, or after 30 s). A process that asks for the port without `reusePort` still gets `EADDRINUSE`.
 
 Left out of the fork's screens for now (the server and the logic are in; each is a follow-up):
 
@@ -275,7 +276,6 @@ Left out of the fork's screens for now (the server and the logic are in; each is
 - The dev server pill in the conversation header (`ConversationHeader`); the Details row is there.
 - Dragging a Bot between sections in the sidebar (Threebot's rows). "Move to", the Bot map and Settings › Bots do it.
 - Threebot's semantic dots and `StarReminder` (it asks for a star on Threebot's repository): the fork's rosters and status badges say the same things, and the reminder is not mounted.
-- The held port a new profile's gateway took over through Node's `"ipc"` handle: the fork's fd-3 channel (`server/fork-ipc.mts`) can't pass a handle, so `server/profiles.mts` lets the port go right before the spawn and the gateway binds it itself, as before the hold existed.
 
 ## Branding: what says Kinbot
 

@@ -482,6 +482,10 @@
   font-size: 12px;
   line-height: 1.4;
 }
+/* A footer of actions only (Cancel, then the one that does it) sits at the end, like the dialog frames' footers. */
+.kin-modal-foot-end {
+  justify-content: flex-end;
+}
 .kin-modal .dialog-footer {
   padding: 13px 20px;
   border-top: 1px solid var(--border);

@@ -142,6 +142,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Each bot, its folder and the section it is in. A bot made from a project can turn back into a plain project.",
       ),
       row(
+        "bots.import",
+        "Import Bot…",
+        "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory, skills and routines before anything is written.",
+      ),
+      row(
         "bots.spending",
         "Spending limits",
         "Cap what each bot may spend in a month. It warns at 80% and pauses at 100%, and you can continue anyway.",

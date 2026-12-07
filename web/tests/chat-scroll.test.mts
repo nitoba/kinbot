@@ -49,7 +49,7 @@ const bundle = await buildOnce({
       export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};
       export { createElement, act } from 'react';
       export { createRoot } from 'react-dom/client';` : undefined,
-    transform: (code, id) => id.endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
+    transform: (code, id) => id.replaceAll('\\', '/').endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
   }], ssr: { noExternal: true }, build: { ssr: 'virtual:chat-scroll', write: false },
 });
 const entry = entryChunk(bundle);
@@ -103,6 +103,83 @@ test('opening a large child bounds rendered history and earlier messages remain 
   while (earlier()) await act(async () => earlier().click());
   assert.equal(host.querySelector('[data-chat-entry="history-0"] [data-message-body]')?.textContent, 'Message 0');
   assert.match(host.textContent, /Message 749/);
+});
+
+test('an entry that arrives between messages leaves a reader above it where they were', async () => {
+  const items = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`mid-${index}`, { ...message(`mid-${index}`, index * 2), text: `Message ${index}` }]));
+  await act(async () => useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } }));
+  await render(alpha, childId);
+  await scroll(scroller(), 40);
+  const inserted = { ...message('mid-between', 9), text: 'Between' };
+  await act(async () => { useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { ...items, [inserted.id]: inserted }, runs: {}, requests: {} } } }); height += 200; });
+  assert.ok(host.querySelector('[data-chat-entry="mid-between"]'));
+  assert.equal(scroller().scrollTop, 40);
+});
+
+test('an earlier message from the same day keeps the reader in place though the day divider changes', async () => {
+  const day = (id, ordinal, at) => [id, { ...message(id, ordinal), text: id, createdAt: at, startedAt: at, updatedAt: at }];
+  const first = Array.from({ length: 6 }, (_, index) => day(`day1-${index}`, index, '2026-01-01T12:00:00Z'));
+  const second = Array.from({ length: 19 }, (_, index) => day(`day2-${index}`, 20 + index, '2026-01-03T12:00:00Z'));
+  const items = Object.fromEntries([...first, ...second]);
+  await act(async () => useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } }));
+  await render(alpha, childId);
+  assert.equal(host.querySelector('[data-chat-entry]')?.getAttribute('data-chat-entry'), 'date-day2-0', 'the day divider is the first entry shown');
+  await scroll(scroller(), 40);
+  const [id, earlier] = day('day2-earlier', 10, '2026-01-03T12:00:00Z');
+  await act(async () => { useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { ...items, [id]: earlier }, runs: {}, requests: {} } } }); height += 100; });
+  assert.equal(host.querySelector('[data-chat-entry]')?.getAttribute('data-chat-entry'), 'date-day2-earlier');
+  assert.equal(scroller().scrollTop, 140);
+});
+
+test('scrolling up loads earlier messages until one load fails, and the button tries again', async (t) => {
+  const seen = new Set<() => void>();
+  const install = (value: unknown) => Object.defineProperty(globalThis, 'IntersectionObserver', { configurable: true, value });
+  const original = globalThis.IntersectionObserver;
+  t.after(() => install(original));
+  install(class {
+    notify: () => void;
+    constructor(callback: IntersectionObserverCallback) { this.notify = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
+    observe() { seen.add(this.notify); } unobserve() {} disconnect() { seen.delete(this.notify); }
+  });
+  const reachTop = () => act(async () => { for (const notify of [...seen]) notify(); });
+  const rows = (from, to) => Array.from({ length: to - from }, (_, index) => ({ ...message(`row-${from + index}`, from + index), text: `Message ${from + index}` }));
+  await act(async () => useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: Object.fromEntries(rows(100, 130).map((row) => [row.id, row])), runs: {}, requests: {}, hasMoreHistory: true, historyCursor: 'page-1' } } }));
+  const requests = [];
+  let failing = true;
+  globalThis.fetch = async (url) => {
+    if (!String(url).includes('/history')) throw new Error('Unexpected HTTP');
+    requests.push(url);
+    if (failing) throw new Error('Unreachable');
+    return new Response(JSON.stringify({ items: rows(90, 100).map((item) => ({ item })), hasMoreHistory: false }));
+  };
+  const count = () => host.querySelectorAll('[data-chat-entry]').length;
+  await render(alpha, childId);
+  await reachTop();
+  assert.equal(count(), 20, 'a chat at its latest message loads nothing by itself');
+  await scroll(scroller(), 40);
+  await reachTop();
+  assert.ok(count() > 20, 'mounted from what is already here');
+  assert.equal(requests.length, 0);
+  await reachTop(); await reachTop(); await reachTop();
+  assert.equal(requests.length, 1, 'a failed load is not repeated by scrolling');
+  failing = false;
+  await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent.includes('Load earlier')).click());
+  await reachTop();
+  assert.equal(requests.length, 2);
+  assert.match(host.textContent, /Message 90/);
+});
+
+test('earlier messages that arrive after switching chats leave the new chat at its latest message', async () => {
+  const rows = (from, to) => Object.fromEntries(Array.from({ length: to - from }, (_, index) => [`row-${from + index}`, message(`row-${from + index}`, from + index)]));
+  const long = { ...projection(alpha.mainThreadId), items: rows(0, 30) };
+  await act(async () => useApp.setState({ threadData: { ...data, [alpha.mainThreadId]: long, [childId]: { ...long, items: rows(100, 110), hasMoreHistory: true, historyCursor: 'page-1' } } }));
+  let answer;
+  globalThis.fetch = (url) => new Promise<Response>((resolve) => { if (String(url).includes('/history')) answer = resolve; });
+  await render(alpha, childId);
+  await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent.includes('Load earlier')).click());
+  await render(alpha);
+  await act(async () => { answer(new Response(JSON.stringify({ items: Object.values(rows(90, 100)).map((item) => ({ item })), hasMoreHistory: false }))); await new Promise((resolve) => setTimeout(resolve)); });
+  assert.equal(host.querySelectorAll('[data-chat-entry]').length, 20);
 });
 
 test('a long chat shows the day of its latest messages before earlier ones are loaded', async () => {
@@ -252,4 +329,65 @@ test('focusing the chat after changing time zone updates labels and their day gr
     if (previousZone === undefined) delete process.env.TZ;
     else process.env.TZ = previousZone;
   }
+});
+
+test('jump to a quoted message reveals its exact hidden origin and moves focus', async () => {
+  const origin = { threadId: childId, itemId: 'target-0', replyPart: true };
+  const items = Object.fromEntries(Array.from({ length: 30 }, (_, index) => {
+    const value = { ...message(`target-${index}`, index), text: 'Repeated text' };
+    return [value.id, value];
+  }));
+  items.answer = { ...message('answer', 40), type: 'user_message', text: `<reply-context data-origin="${encodeURIComponent(JSON.stringify(origin))}">\nRepeated text\n</reply-context>\n\nAnswer` };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } });
+  const seen = [];
+  const previous = window.HTMLElement.prototype.scrollIntoView;
+  window.HTMLElement.prototype.scrollIntoView = function () { seen.push(this.dataset.chatEntry); };
+  try {
+    await render(alpha, childId);
+    assert.equal(Boolean(host.querySelector('[data-chat-entry="target-0"]')), false);
+    const jump = host.querySelector('[aria-description="Jump to quoted message"]');
+    assert.ok(jump);
+    await act(async () => { jump.click(); await Promise.resolve(); });
+    assert.deepEqual(seen, ['target-0']);
+    assert.equal(document.activeElement?.getAttribute('data-chat-entry'), 'target-0');
+    assert.match(host.textContent, /Original message reached/);
+  } finally { window.HTMLElement.prototype.scrollIntoView = previous; }
+});
+
+test('a jump result clears itself so the next identical result is announced again', async () => {
+  const answer = { ...message('answer', 60), type: 'user_message', text: `<reply-context data-origin="${encodeURIComponent(JSON.stringify({ threadId: childId, itemId: 'deleted', replyPart: true }))}">\nGone words\n</reply-context>\n\nAnswer` };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { answer }, runs: {}, requests: {}, hasMoreHistory: false } } });
+  await render(alpha, childId);
+  const chip = host.querySelector('[aria-description="Jump to quoted message"]');
+  assert.ok(chip);
+  await act(async () => { chip.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.match(host.textContent, /Original message unavailable/);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+  assert.doesNotMatch(host.textContent, /Original message unavailable/, 'the settled status clears for the next jump');
+  await act(async () => { chip.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.match(host.textContent, /Original message unavailable/, 'the repeated result is announced again');
+});
+
+test('jump loads older pages by identity and announces an unavailable origin', async () => {
+  const quote = (itemId) => `<reply-context data-origin="${encodeURIComponent(JSON.stringify({ threadId: childId, itemId, replyPart: true }))}">\nSame words\n</reply-context>\n\nAnswer`;
+  const answer = { ...message('answer', 50), type: 'user_message', text: quote('older-target') };
+  const missing = { ...message('missing-answer', 51), type: 'user_message', text: quote('deleted') };
+  useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items: { answer, 'missing-answer': missing }, runs: {}, requests: {}, hasMoreHistory: true, historyCursor: 'older' } } });
+  let requests = 0;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\/history/); requests++;
+    return new Response(JSON.stringify({ items: [{ item: { ...message('older-target', 1), text: 'Same words' } }], hasMoreHistory: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const previous = window.HTMLElement.prototype.scrollIntoView;
+  window.HTMLElement.prototype.scrollIntoView = function () {};
+  try {
+    await render(alpha, childId);
+    const buttons = [...host.querySelectorAll('[aria-description="Jump to quoted message"]')];
+    assert.equal(buttons.length, 2);
+    await act(async () => { buttons[0].click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.equal(requests, 1);
+    assert.equal(document.activeElement?.getAttribute('data-chat-entry'), 'older-target');
+    await act(async () => { buttons[1].click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.match(host.textContent, /Original message unavailable/);
+  } finally { window.HTMLElement.prototype.scrollIntoView = previous; }
 });

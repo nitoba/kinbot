@@ -6,6 +6,7 @@ export type Palette = Settings["palette"];
 export const PALETTES: { id: Palette; label: string; dark: [bg: string, accent: string]; light?: [bg: string, accent: string] }[] = [
   { id: "kinbot", label: "Kinbot", dark: ["#0b0c0e", "#edeef0"], light: ["#f0f0f3", "#1c2024"] },
   { id: "amoled", label: "AMOLED", dark: ["#000000", "#f5f5f7"] },
+  { id: "graphite", label: "Graphite", dark: ["#121212", "#4d9bff"] },
   { id: "midnight", label: "Midnight", dark: ["#121020", "#8c8ef2"], light: ["#f9f8fd", "#5b55e0"] },
   { id: "t3", label: "T3", dark: ["#0a0a0a", "#60a5fa"], light: ["#fcfcfc", "#3b82f6"] },
   { id: "t3-chat", label: "T3 Chat", dark: ["oklch(0.228 0.02 307)", "oklch(0.75 0.16 4)"], light: ["oklch(0.982 0.01 326)", "oklch(0.59 0.22 1)"] },
@@ -16,6 +17,58 @@ export const PALETTES: { id: Palette; label: string; dark: [bg: string, accent: 
 ];
 
 export const DEFAULT_PALETTE: Palette = "kinbot";
+
+/**
+ * Semantic notification-dot colours. `threebot.css` carries the same values as CSS custom
+ * properties (shared JS cannot style the row); the test keeps the two in step and checks contrast.
+ * Dot tokens are graphics (WCAG 1.4.11, >= 3:1); text tokens are for any visible words (>= 4.5:1).
+ */
+export type DotTokens = {
+  needsYou: string;
+  needsYouText: string;
+  failed: string;
+  failedSeen: string;
+  failedText: string;
+  unread: string;
+  unreadText: string;
+};
+
+export const DOT_TOKENS: Readonly<Record<"light" | "dark" | "graphite", DotTokens>> = {
+  light: {
+    needsYou: "#a05a00",
+    needsYouText: "#8a5200",
+    failed: "#c4503e",
+    failedSeen: "#bf5a49",
+    failedText: "#a9402f",
+    unread: "#1a1c1f",
+    unreadText: "#1a1c1f",
+  },
+  dark: {
+    needsYou: "#f0a030",
+    needsYouText: "#f0a030",
+    failed: "#e07a66",
+    failedSeen: "#b87868",
+    failedText: "#f09a88",
+    unread: "#f2f0fb",
+    unreadText: "#f2f0fb",
+  },
+  graphite: {
+    needsYou: "#f0a030",
+    needsYouText: "#f0a030",
+    failed: "#e07a66",
+    failedSeen: "#b87868",
+    failedText: "#f09a88",
+    unread: "#f2f0fb",
+    unreadText: "#f2f0fb",
+  },
+};
+
+/** Row backgrounds the dots must be distinguishable on: normal, hover and selected. */
+export const DOT_BACKGROUNDS: Readonly<Record<"light" | "dark" | "graphite", readonly string[]>> = {
+  light: ["#ffffff", "#f4f4f5", "#e4e2ef"],
+  dark: ["#0e0e0e", "#1b1b1b", "#232323"],
+  graphite: ["#0e0e0e", "#1a1a1a", "#212121"],
+};
 
 export function paletteLabel(id: string | undefined) {
   return PALETTES.find((palette) => palette.id === id)?.label ?? PALETTES[0].label;

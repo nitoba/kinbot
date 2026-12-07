@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
+import { buildOnce, domWindow, entryChunk } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
 // Run the actual Composer, AttachmentPicker, React DOM and store. Only the RPC
@@ -33,12 +33,11 @@ const bundle = await buildOnce({
     load: (id) => id === "\0chat-drafts" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { Composer } from ${JSON.stringify(`${src}components/Chat.tsx`)};
+      export { ChatComposer as Composer } from ${JSON.stringify(`${src}components/ChatComposer.tsx`)};
       export { Modal } from ${JSON.stringify(`${src}components/ui.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3, T3RpcError } from ${JSON.stringify(`${src}lib/t3.ts`)};
       export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};` : undefined,
-    transform: (code, id) => isModule(id, `${src}components/Chat.tsx`) ? { code: `${code}\nexport { Composer };`, map: null } : undefined,
   }],
   ssr: { noExternal: true }, build: { ssr: "virtual:chat-drafts", write: false },
 });
@@ -458,4 +457,17 @@ test("a bot chat still called New chat is named after its first message, once", 
   assert.equal(renames().length, 1, "only the first message names the chat");
   await sendIn("named", "Something else entirely");
   assert.equal(renames().length, 1, "a name the user chose is kept");
+});
+
+test("partial quote keeps the draft and restores origin after a failed send", async () => {
+  await render(); await type("Draft in progress");
+  const quote = { text: "selected words", threadId: bot.mainThreadId, itemId: "item-original", replyPart: true };
+  await runtime.act(async () => runtime.chatDraft(bot, bot.mainThreadId).setReply(quote));
+  assert.equal(textarea().value, "Draft in progress");
+  assert.match(host.querySelector(".composer-reply").textContent, /selected words/);
+  await click(send());
+  assert.match(sends[0].command.text, /data-origin=/);
+  await rejectSend();
+  assert.deepEqual(runtime.chatDraft(bot, bot.mainThreadId).getSnapshot().replyTo, quote);
+  assert.equal(textarea().value, "Draft in progress");
 });

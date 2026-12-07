@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import "../mobile-settings.css";
@@ -86,7 +86,7 @@ export function Switch({ checked, onChange, label, labelledBy, describedBy, busy
   );
 }
 
-export function Modal({ onClose, onDismiss, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName, bare }: { onClose: () => void; /** fork: the caller draws its own head (title and ×), so the dialog adds none: a phone sheet showed both */ bare?: boolean; /** fork: the click outside and Esc, when they must not do what × does (default: onClose) */ onDismiss?: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string }) {
+export function Modal({ onClose, onDismiss, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName, bare, initialFocus }: { onClose: () => void; /** fork: the caller draws its own head (title and ×), so the dialog adds none: a phone sheet showed both */ bare?: boolean; /** fork: the click outside and Esc, when they must not do what × does (default: onClose) */ onDismiss?: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string; initialFocus?: RefObject<HTMLElement | null> }) {
   const panel = useRef<HTMLDivElement>(null);
   const previousFocus = useRef(document.activeElement);
   const close = useRef(onDismiss ?? onClose); // fork: onDismiss
@@ -94,8 +94,8 @@ export function Modal({ onClose, onDismiss, onBack, children, className, title, 
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
-    // fork: a dialog opens on its first field, or on the panel: never on × or "Got it", which would draw a focus ring on open (lib/fork/modalFocus.ts)
-    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (openingFocus(elements()) ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
+    // fork: a dialog opens on a field its caller names, else its first text field, else the panel: never on × or "Got it", which would draw a focus ring on open (lib/fork/modalFocus.ts)
+    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (initialFocus?.current ?? openingFocus(elements()) ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
     const onKey = (e: KeyboardEvent) => {
       if (modalPanels().at(-1) !== panel.current) return; // fork: modalPanels() skips a ghost
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close.current(); }
@@ -107,7 +107,12 @@ export function Modal({ onClose, onDismiss, onBack, children, className, title, 
       else if (!e.shiftKey && (document.activeElement === last || !panel.current?.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); if (previousFocus.current instanceof HTMLElement && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true }); };
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      // A remembered control restores focus; the page itself was never a trigger, and focusing it would steal
+      // the focus a closing dialog's caller set deliberately.
+      if (previousFocus.current instanceof HTMLElement && previousFocus.current !== document.body && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true });
+    };
   }, []);
   // fork: `kin-modal-backdrop`, `kin-modal` and `kin-modal-sheet|page` carry Kinbot's shell (fork.css, "Modal shell")
   return createPortal(

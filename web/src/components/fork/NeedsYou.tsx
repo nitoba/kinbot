@@ -35,6 +35,7 @@ import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHead
 import { Segmented } from "./Segmented";
 import { Pill } from "../ui";
 import { dismissFailure } from "../../lib/fork/needsDismissedSync";
+import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useNeedsItems, useNow } from "./useNeedsYou";
@@ -405,6 +406,7 @@ function AllClear() {
                   <StatusFace bot={row.bot} status="working" size={24} />
                   <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
                       {durationText(now - Date.parse(factsOf(row).startedAt!))}

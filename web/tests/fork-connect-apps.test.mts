@@ -181,13 +181,29 @@ test("the foot is the last part of the dialog: its order is after the list the s
   );
 });
 
-test("at the root there is one way out: the × on the right, no second × on the left", async () => {
+const buttonNames = (header: Element) =>
+  [...header.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+
+test("at the root there is one way out: the × on the right, and Back, when a caller has somewhere to go back to, is a chevron, not a second ×", async () => {
+  await env.mount(h(ConnectApps, { onClose() {} }));
+  await settle();
+  assert.deepEqual(
+    buttonNames(document.querySelector(".connect-apps-sheet .bot-modal-header")!).filter(
+      (name) => name === "Close" || name === "Back",
+    ),
+    ["Close"],
+    "Kinbot's Settings page passes no onBack: one ×",
+  );
+  await env.unmount();
   await env.mount(h(ConnectApps, { onClose() {}, onBack() {} }));
   await settle();
-  const header = document.querySelector(".connect-apps-sheet .bot-modal-header")!;
-  const names = [...header.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-  assert.deepEqual(
-    names.filter((name) => name === "Close" || name === "Back"),
-    ["Close"],
-  );
+  const back = document.querySelector('.connect-apps-sheet .bot-modal-header button[aria-label="Back"]');
+  assert.ok(back, "a caller with somewhere to go back to keeps its Back");
+  assert.ok(back.querySelector("svg.lucide-chevron-left"), "drawn as a chevron");
+});
+
+test("Kinbot's Settings page opens Connect apps without a Back that would only close it", async () => {
+  const source = await readFile(new URL("../src/components/fork/SettingsAccess.tsx", import.meta.url), "utf8");
+  assert.match(source, /<ConnectApps onClose=\{\(\) => setApps\(false\)\} \/>/);
+  assert.doesNotMatch(source, /<ConnectApps[^>]*onBack/);
 });

@@ -28,11 +28,15 @@ export {
   refreshRoutineRuns,
   refreshBots,
   refreshPreviews,
+  subscribeTasks,
+  syncRemoteTasks,
   setTaskEnabled,
   runTaskNow,
   deleteTask,
+  botMainThreadKey,
   botProject,
   mainThread,
+  quietRoutinePass,
   botReferenceKey,
   isSnoozed,
   isSettled,
@@ -68,10 +72,12 @@ export {
   forgetThreadCopy,
   loadOlderMessages,
   watchThread,
+  retryThread,
   conversationStatus,
   botThreadStatus,
   selectThread,
   markThreadRead,
+  markVisibleThreadRead,
   markThreadUnread,
   loadThreadFamily,
   uploadAttachment,
@@ -105,7 +111,6 @@ export {
   bringBackSideChat,
   deleteSideChat,
   navigateSearchHit,
-  retryThread, // fork
 } from "./store/threadsSlice";
 
 export {

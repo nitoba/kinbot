@@ -2,9 +2,9 @@
 // many chats it has. Everything is read from the thread shells the app already holds, with the same rules the face's
 // badge and the conversation screen use (`chatLive`, `deriveActivity`): a line with no source is never drawn.
 import { deriveActivity } from "../avatarActivity.ts";
-import type { Bot } from "../types.ts";
+import type { Bot, ThreadShell } from "../types.ts";
 import { botChats, type ChatThread } from "./chats.ts";
-import { chatLive, requestLine } from "./chatStatus.ts";
+import { chatLive, requestLine, type QuietPass } from "./chatStatus.ts";
 import { requestKindOf } from "./needsYou.ts";
 
 export type RosterTone = "working" | "waiting" | "failed" | "sleeping" | "idle";
@@ -37,7 +37,13 @@ export type BotRoster = {
 type Threads = Record<string, ChatThread & Parameters<typeof chatLive>[0]>;
 
 /** The facts about a bot's chats. `openThreadId` is the chat on screen: reading it is not "unread". */
-export function rosterOf(bot: Bot, threads: Threads, openThreadId: string | null, now: number): BotRoster {
+export function rosterOf(
+  bot: Bot,
+  threads: Threads,
+  openThreadId: string | null,
+  now: number,
+  quiet?: QuietPass,
+): BotRoster {
   const { main, open } = botChats(bot, threads);
   const rows = [...(main ? [main] : []), ...open];
   let waiting = 0;
@@ -48,7 +54,7 @@ export function rosterOf(bot: Bot, threads: Threads, openThreadId: string | null
   let unread = 0;
   for (const row of rows) {
     const shell = threads[row.threadId];
-    const live = chatLive(shell);
+    const live = chatLive(shell, undefined, !!shell && !!quiet?.(shell as ThreadShell));
     if (live.kind === "approval" || live.kind === "question") {
       waiting += 1;
       waitingKind ??= shell?.pendingRuntimeRequest?.kind ?? null;
@@ -129,6 +135,7 @@ export function rostersOf(
   threads: Threads,
   selected: { slug: string | null; threadId: string | null },
   now: number,
+  quiet?: QuietPass,
 ): Record<string, BotRoster> {
   const byProject = new Map<string, Threads>();
   for (const [id, thread] of Object.entries(threads)) {
@@ -142,7 +149,7 @@ export function rostersOf(
     const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
     if (main && bot.mainThreadId) own[bot.mainThreadId] = main;
     const open = bot.slug === selected.slug ? (selected.threadId ?? bot.mainThreadId ?? null) : null;
-    result[bot.slug] = rosterOf(bot, own, open, now);
+    result[bot.slug] = rosterOf(bot, own, open, now, quiet);
   }
   return result;
 }

@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, FolderGit2, Pencil } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderGit2, Laptop, Pencil, Server } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { AvatarEditorDialog, AvatarPicker, type AvatarDraft } from "./AvatarEditor";
 import { Modal, Pill, Spinner } from "./ui";
 import { createBot, defaultModel, deleteBot, ensureBotSection, openDialog, releaseBot, toast, updateBot, useApp } from "../store";
 import { DEFAULT_AVATAR } from "../lib/character";
 import { sharedObjects } from "../lib/objectAvatars";
-import type { Bot } from "../lib/types";
+import type { Bot, Machine } from "../lib/types";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { composeBotInstructions, BOT_INSTRUCTIONS_MAX } from "../lib/botInstructions";
 import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTemplates";
+import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
 import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 import { FileButton } from "./fork/FileButton"; // fork: the app's file button, not the browser's file field
@@ -18,11 +19,23 @@ export { AvatarPicker } from "./AvatarEditor";
 
 const SECTION_PREFIX = "section:";
 
+/** Other machines that can host a Bot: online and paired directly (a session there, not only T3's link). */
+export function botHostMachines(machines: Machine[] | null | undefined): Machine[] {
+  return (machines ?? []).filter((machine) => !machine.local && machine.route === "direct" && machine.status === "online");
+}
+
 export function NewBotDialog() {
   const bots = useApp((s) => s.bots);
   const rooms = useApp((s) => s.rooms);
   const savedSections = useApp((s) => s.settings?.sections);
   const sections = useMemo(() => availableSections(savedSections, bots, rooms), [savedSections, bots, rooms]);
+  const machines = useApp((s) => s.machines);
+  // This machine is always a host, so one other online direct machine makes two to choose from.
+  const hosts = useMemo(() => botHostMachines(machines), [machines]);
+  const [hostChoice, setHostChoice] = useState("");
+  // A machine that went offline or was unpaired since it was picked falls back to this one.
+  const host = hosts.find((machine) => machine.environmentId === hostChoice) ?? null;
+  const moreSummary = host ? `On ${host.label} · section, role, instructions, look` : hosts.length ? "Machine, section, role, instructions, look" : "Section, role, instructions, look";
   const first = Object.keys(bots).length === 0;
   const [name, setName] = useState(first ? "Threebot" : "");
   const [sectionChoice, setSectionChoice] = useState("");
@@ -33,6 +46,7 @@ export function NewBotDialog() {
   const [style, setStyle] = useState("");
   const [avatar, setAvatar] = useState<AvatarDraft>({ ...DEFAULT_AVATAR });
   const [picker, setPicker] = useState(false);
+  const [importing, setImporting] = useState(false);
   // "More options" starts collapsed and only the person opens or closes it.
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,6 +88,7 @@ export function NewBotDialog() {
       const section = newSection ? await ensureBotSection(sectionName) : sectionChoice.slice(SECTION_PREFIX.length) || null;
       await createBot({
         name: name.trim(), label: label.trim(), section, instructions, ...avatar, model: defaultModel(), primary: first,
+        ...(host ? { environmentId: host.environmentId } : {}),
       });
       if (first) await updateBot(Object.values(useApp.getState().bots)[0].slug, { pinned: true });
       close();
@@ -86,6 +101,7 @@ export function NewBotDialog() {
   return (
     <Modal onClose={close} title="Create New Bot" className="new-bot-sheet w-[440px]">
       <div className="dialog-body">
+        <div className="px-5 pt-3"><button type="button" className="min-h-11 rounded-xl border border-line px-4 text-[13px]" onClick={() => setImporting(true)}>Import Bot…</button><span className="ml-2 text-[12px] text-muted">From a ZIP archive</span></div>
         <div className="new-bot-preview flex flex-col items-center px-5 pt-5">
           <button type="button" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}><Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={184} state="idle" /></button>
           <input
@@ -108,9 +124,16 @@ export function NewBotDialog() {
         <div className="new-bot-more mx-5 mt-2">
           <button type="button" aria-expanded={more} aria-controls="new-bot-more-panel" onClick={() => setMore(!more)} className="new-bot-more-toggle flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[13.5px] text-muted hover:bg-hover hover:text-fg">
             <ChevronRight size={14} aria-hidden="true" className={more ? "shrink-0 rotate-90 transition-transform" : "shrink-0 transition-transform"} /> <span className="shrink-0 whitespace-nowrap">More options</span>
-            <span className="ml-auto min-w-0 truncate text-[12px] font-normal text-faint">Section, role, instructions, look</span>
+            <span className="ml-auto min-w-0 truncate text-[12px] font-normal text-faint">{moreSummary}</span>
           </button>
           {more && <div id="new-bot-more-panel" className="new-bot-more-panel space-y-3 px-1 pt-2 pb-1">
+            {hosts.length > 0 && <span className="relative block w-full">
+              {/* fork: the app's list, not the browser's <select> */}
+              <ListSelect aria-label="Host machine" value={host?.environmentId ?? ""} disabled={busy} onChange={setHostChoice} className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px]"
+                options={[{ value: "", label: "This machine" }, ...hosts.map((machine) => ({ value: machine.environmentId, label: machine.label }))]} />
+              {host?.laptop ? <Laptop size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" /> : <Server size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />}
+              <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
+            </span>}
             <span className="relative block w-full">
               {/* fork: the app's list, not the browser's <select> */}
               <ListSelect aria-label="Section" centered value={sectionChoice} disabled={busy} onChange={setSectionChoice} className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px]"
@@ -132,7 +155,7 @@ export function NewBotDialog() {
                 </button>
               ))}
               {/* fork: a button that opens the picker, reachable with the keyboard */}
-              <FileButton inputLabel="Import a Bot file" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
+              <FileButton inputLabel="Import a JSON template" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
             </div>
             <label className="block text-[12.5px] text-muted">What should it do?
               <textarea value={does} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoes(e.target.value)} rows={2} placeholder="Review code changes and tell me what blocks a merge." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />
@@ -158,6 +181,7 @@ export function NewBotDialog() {
           <FolderGit2 size={14} aria-hidden="true" /> From an existing project
         </button>
       </div>
+      {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={close} />}
       {picker && <AvatarEditorDialog initial={avatar} onSave={async draft => { setAvatar(draft); }} onClose={() => setPicker(false)} />}
     </Modal>
   );

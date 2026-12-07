@@ -695,6 +695,8 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       serial(async () => {
         if (!standing((await load()).caps[key])) throw Object.assign(new Error("No cap there."), { status: 404 });
         await step(key, () => ({ type: "continue", at: new Date(now()).toISOString() }));
+        // Past an anomaly the cap goes back to what was really spent, and says so at once if that is over the limit.
+        await judgeLocked(key);
       }),
     setStallMinutes: (minutes: number) =>
       serial(async () => {

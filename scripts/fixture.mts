@@ -29,7 +29,7 @@ const packageVersion: string = JSON.parse(readFileSync(path.join(repo, 'package.
 
 // Node's permission model forbids fsync even for an allowed FileHandle. On macOS,
 // enforce paths in the OS instead so the real Vault's atomic writes stay intact.
-function macSandboxProfile(root: string, git: string | null = null) {
+export function macSandboxProfile(root: string, git: string | null = null) {
   const executable = realpathSync(process.execPath);
   const runtimeReads = [path.resolve(path.dirname(executable), '../lib')];
   for (const binary of git ? [executable, git] : [executable]) {
@@ -38,7 +38,8 @@ function macSandboxProfile(root: string, git: string | null = null) {
   }
   // The adopt scenario's gateway runs git (and only git) on the fixture's own repo.
   if (git) runtimeReads.push(path.resolve(path.dirname(git), '..'));
-  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', ...runtimeReads];
+  // fork: Bun on macOS reads the system's ICU data there; without it, toLocaleString throws "Failed to format a number".
+  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', '/usr/share/icu', ...runtimeReads];
   return `(version 1)
 (allow default)
 (deny file-read-data)
@@ -49,10 +50,15 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
   ${subpaths.map((dir) => `(subpath ${JSON.stringify(dir)})`).join(' ')}
   (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null"))
-(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)})` : ''})
+(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)}) (subpath ${JSON.stringify(gitCore(git))})` : ''})
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))`;
+}
+
+/** fork: the folder of the helpers git runs (git-core), so the sandbox lets git run them and not everything beside git (all of /usr). */
+function gitCore(git: string) {
+  return realpathSync(execFileSync(git, ['--exec-path'], { encoding: 'utf8' }).trim());
 }
 
 // fork: how the gateway is kept inside the fixture. macOS: sandbox-exec, under Node and Bun. Linux: Node's permission
@@ -120,7 +126,14 @@ function findGit() {
     // Windows ships git as git.exe; every other platform calls it git.
     for (const name of process.platform === 'win32' ? ['git.exe', 'git'] : ['git']) {
       const candidate = path.join(dir, name);
-      if (existsSync(candidate)) return realpathSync(candidate);
+      if (!existsSync(candidate)) continue;
+      // fork: macOS's /usr/bin/git is Xcode's xcrun shim, which the sandbox can't let read and run the Command Line
+      // Tools behind it: the real git sits two folders above its own exec path (Homebrew's too).
+      if (process.platform === 'darwin') {
+        const real = path.resolve(execFileSync(candidate, ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', 'bin', 'git');
+        if (existsSync(real)) return realpathSync(real);
+      }
+      return realpathSync(candidate);
     }
   }
   throw new Error('The adopt scenario needs git on PATH.');
@@ -167,6 +180,15 @@ async function seed(root: string, scenario = 'basic') {
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
     from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
+  // fork: the notice and last run of an automatic update the guard undid (docs/self-hosting.md, "Updates that undo themselves"): the app shows
+  // "Update undone: <why>. You're on v…" once, and Settings → Updates keeps the card.
+  if (scenario === 'update-undone') {
+    const next = fixtureReleases(packageVersion).next, at = new Date().toISOString();
+    const reason = `v${next} started, but it can't reach T3 Code (T3 timed out)`;
+    await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, skip: [next], notice: { kind: 'rolledBack', version: next, from: packageVersion, reason, url: `https://github.com/nitoba/kinbot/releases/tag/v${next}`, at } }) + '\n');
+    await mkdir(path.join(root, 'home', '.threebot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
+    await writeFile(path.join(root, 'home', '.threebot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
+  }
 }
 
 async function stopChild(child: ChildProcess | undefined) {
@@ -350,7 +372,7 @@ export async function smokeFixture(fixture: Fixture) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|providers|fresh-install] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let port = 0;

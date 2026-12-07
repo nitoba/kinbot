@@ -1,6 +1,6 @@
 # Architecture
 
-Threebot is a messaging app on top of T3 Code. T3 Code and Executor are the backend. Our code is the web app plus a thin gateway that stores nothing but small JSON files.
+Kinbot is a messaging app on top of T3 Code. T3 Code and Executor are the backend. Our code is the web app plus a thin gateway that stores nothing but small JSON files.
 
 ```
 browser (web/)  ──HTTP + WS──>  gateway (server/)  ──WS + HTTP, bearer──>  t3 serve :3773
@@ -31,9 +31,9 @@ browser (web/)  ──HTTP + WS──>  gateway (server/)  ──WS + HTTP, bear
 | Bot persona, memory, library | `AGENTS.md` (+ `CLAUDE.md` link), `memory/MEMORY.md`, `library/` in the Bot folder |
 | Helper Bots | New Bot projects created by agents (they follow the same folder convention) |
 | Subagents / tasks | T3 provider subagents and `delegate_task` child threads |
-| Routines | T3 scheduled tasks bound to the Bot's chat, or to a conversation of their own with a model of their own. Threebot keeps per-routine ownership and alert choices in `bots/.botapp/routine-alerts.json`, keyed by task id (never in T3's schema) |
+| Routines | T3 scheduled tasks bound to the Bot's chat, or to a conversation of their own with a model of their own. Kinbot keeps per-routine ownership and alert choices in `bots/.botapp/routine-alerts.json`, keyed by task id (never in T3's schema) |
 | Staying active | T3 0.1.8+ settles threads idle for a week; at start and hourly the gateway sends `thread.auto-settle.set` (`enabled: false`) for Bot main, room and routine threads that still have it on. A T3 without `autoSettleDisabledAt` is left alone |
-| Settled in T3 (beta) | With `beta.settleBotThreads` on, every minute the gateway sends `thread.settle` for quiet Bot threads: main and room threads, threads in a non-adopted Bot project, and descendants of a main thread. It skips archived, settled, pinned, snoozed, busy, waiting, background-work, usage-limit, merge-wait and PR-watched threads, and any whose last run or message is under 2 minutes old. Threebot then shows a settled main thread as idle, not finished |
+| Settled in T3 (beta) | With `beta.settleBotThreads` on, every minute the gateway sends `thread.settle` for quiet Bot threads: main and room threads, threads in a non-adopted Bot project, and descendants of a main thread. It skips archived, settled, pinned, snoozed, busy, waiting, background-work, usage-limit, merge-wait and PR-watched threads, and any whose last run or message is under 2 minutes old. Kinbot then shows a settled main thread as idle, not finished |
 | Approval cards | T3 `approval_request` turn items + `runtime-request.respond` |
 | Question cards | T3 `user_input_request` turn items |
 | Secure secret card | T3 `secret_request` + `secrets.answerRequest` |
@@ -81,7 +81,7 @@ A Bot's memory is plain Markdown: `memory/MEMORY.md` in its folder, plus `.botap
 
 ## Standing instructions
 
-A Bot's standing instructions are its owner's words on how it should work. Threebot never mixes them with the block it generates: each side only writes its own part.
+A Bot's standing instructions are its owner's words on how it should work. Kinbot never mixes them with the block it generates: each side only writes its own part.
 
 - **Where they live**: for a Bot in its own folder, the text after `<!-- bot:managed:end -->` in `AGENTS.md`. A save reads the current managed block from disk and replaces only what follows, and every managed-block rewrite goes through the same per-file lock (`server/file-lock.mts`), so neither side can restore stale text. A Bot made from a project keeps them in `.bot/INSTRUCTIONS.md`; the gateway copies them, sanitized, into a "Standing instructions" section at the end of the managed block of `CLAUDE.local.md` and `AGENTS.override.md`. The text after those blocks is the user's own, so the tab never writes there, and releasing the Bot archives the file with the rest of `.bot/`.
 - **App API** (behind the normal login): `GET /api/instructions?slug=...` returns the text with its revision, its size and the size of the largest file it ends up in; `PUT /api/instructions` (`{slug, text, expectedRevision}`) saves it. A stale revision gets a 409 with the current text. Saves are limited to 12,000 characters and a 32 KB file; over 24 KB the tab warns that some harnesses may cut it. Managed markers, `<memory>` tags and control characters are stripped.
@@ -114,20 +114,20 @@ A Room is a named conversation between the user and several Bots (2–8). The us
 
 ## Machines
 
-Settings → Machines lists the machines the local T3 Code links, with status, last seen, T3 and Threebot versions, and how the gateway reaches each one (`server/machines.mts`).
+Settings → Machines lists the machines the local T3 Code links, with status, last seen, T3 and Kinbot versions, and how the gateway reaches each one (`server/machines.mts`).
 
-- **Discovery**: T3 keeps its links (Settings → Connections → Linked environments, T3 0.1.9+). The gateway reads them with `peerLinks.list` when the descriptor at `/.well-known/t3/environment` has `capabilities.peerLinks`, and also reads online Tailscale peers from `tailscale status --json` (`server/remote-access.mts`) to auto-discover tailnet T3 and Threebot hosts. T3's `alwaysOn: false` (or `platform.machine: "laptop"`) marks unreachable machines as asleep.
+- **Discovery**: T3 keeps its links (Settings → Connections → Linked environments, T3 0.1.9+). The gateway reads them with `peerLinks.list` when the descriptor at `/.well-known/t3/environment` has `capabilities.peerLinks`, and also reads online Tailscale peers from `tailscale status --json` (`server/remote-access.mts`) to auto-discover tailnet T3 and Kinbot hosts. T3's `alwaysOn: false` (or `platform.machine: "laptop"`) marks unreachable machines as asleep.
 - **Multi-environment pool & zero-code direct pairing** (`server/environment-pool.mts`, `server/machines.mts`): Every directly paired machine gets its own lazy reconnecting `T3Client` and `T3Adapter` on the server, and its own live `orchestration.subscribeShell` in the web store (`web/src/store/threadsSlice.ts`).
-  - *Auto-pair*: When local T3 advertises `capabilities.linkClientPairing`, Threebot calls T3's `peerLinks.pairClient` to mint a one-time 3-minute credential for full-access links and upgrades them to `direct` routes automatically (or in 1 click via `POST /api/machines/:env/auto-pair`), with zero manual pairing codes.
+  - *Auto-pair*: When local T3 advertises `capabilities.linkClientPairing`, Kinbot calls T3's `peerLinks.pairClient` to mint a one-time 3-minute credential for full-access links and upgrades them to `direct` routes automatically (or in 1 click via `POST /api/machines/:env/auto-pair`), with zero manual pairing codes.
   - *Linked* (no direct session): When local T3 advertises `capabilities.linkThreadStream`, `GET /api/machines/:env/threads/:thread/stream` relays T3's native `peerLinks.subscribeThread` stream as SSE (`web/src/components/RemoteThread.tsx`), falling back to `t3_thread_read` polling on older T3s.
   - *Direct*: Direct machines carry full live chats, workspace files, Rooms, Vault browser fills, native handoffs, and writable MCP management (including T3's Labs MCP Gateway via `mcpGateway.*` and fleet MCP sync via `POST /api/mcp/sync`).
 - **Portable Bots, native T3 Thread Handoff & unplanned failover** (`server/bot-git.mts`, `server/handoff.mts`, `server/bot-placement.mts`, `server/node-sync.mts`):
   - Non-adopted Bot folders are initialized as Git repositories (`ensureBotGitRepo`) so T3 Code's native `threadHandoff.options` / `threadHandoff.start` / `threadHandoff.adopt` can move a Bot's main thread (conversation + workspace edits) across linked machines (`/api/handoff/*`).
-  - Threebot nodes can join a peer-to-peer failover cluster over HTTPS (`/api/cluster/join-code`, `/api/cluster/join`, `/api/cluster/sync`), bootstrapping `.vault-key` and `session-secret` once and replicating `.botapp/`, `vault.enc`, Bot folders, and periodic portable context snapshots (`.bot/last-context.md`) with `placementEpoch`-based conflict resolution.
-  - If a Bot's active machine goes offline unexpectedly (e.g., NAS down), another online Threebot node (e.g., Air M5) offers 1-click **Continue on [machine]** (`POST /api/bots/:slug/failover`), waking the Bot from its synced workspace + `.bot/last-context.md` with a bumped `placementEpoch`, and the PWA (`web/src/lib/nodeFailover.ts`) remembers peer Threebot URLs to switch hosts when the current gateway stops answering.
+  - Kinbot nodes can join a peer-to-peer failover cluster over HTTPS (`/api/cluster/join-code`, `/api/cluster/join`, `/api/cluster/sync`), bootstrapping `.vault-key` and `session-secret` once and replicating `.botapp/`, `vault.enc`, Bot folders, and periodic portable context snapshots (`.bot/last-context.md`) with `placementEpoch`-based conflict resolution.
+  - If a Bot's active machine goes offline unexpectedly (e.g., NAS down), another online Kinbot node (e.g., Air M5) offers 1-click **Continue on [machine]** (`POST /api/bots/:slug/failover`), waking the Bot from its synced workspace + `.bot/last-context.md` with a bumped `placementEpoch`, and the PWA (`web/src/lib/nodeFailover.ts`) remembers peer Kinbot URLs to switch hosts when the current gateway stops answering.
 - **Thread links** (`/api/thread-link`) open in the app for any linked or direct machine and hand off to T3 otherwise. A small machine badge marks remote threads in the chat header, task rows and message links.
 - **Where coding work runs**: `settings.codingWork` (and a Bot's own `codingWork` in `bot.json`, which wins) holds a preferred machine and a fallback, by environment id (`"local"` is this machine). AGENTS.md then gets a "Where coding work runs" section telling the Bot to check `t3_environment_links` and start coding work there with `delegate_task`, and to drop any memory rule about it.
-- **Offline alerts** (`server/machine-alerts.mts`): once a minute the gateway looks at the machines. A machine that has been quiet for two looks in a row, while a Bot's main thread has `delegate_task` work running there (`subagents[].remoteChild` in its projection), gets one message per Bot in that Bot's main thread, "From Threebot: <machine> went offline/to sleep with these threads running…", and one more when it's back. Outages are kept in `.botapp/machines/outages.json`, so a restart doesn't repeat them. Work a Bot started with `t3_thread_launch` isn't tracked, since T3 records no owner for it.
+- **Offline alerts** (`server/machine-alerts.mts`): once a minute the gateway looks at the machines. A machine that has been quiet for two looks in a row, while a Bot's main thread has `delegate_task` work running there (`subagents[].remoteChild` in its projection), gets one message per Bot in that Bot's main thread, "From Kinbot: <machine> went offline/to sleep with these threads running…", and one more when it's back. Outages are kept in `.botapp/machines/outages.json`, so a restart doesn't repeat them. Work a Bot started with `t3_thread_launch` isn't tracked, since T3 records no owner for it.
 
 ## Routine results
 
@@ -163,7 +163,7 @@ run id and is never painted as routine attention or failure.
 Ownership is not inferred from a project alone. A task bound to a Bot's own chat is that Bot's, as
 is the memory tidy linked by `memoryTidyRoutineId`; an explicit link
 (`PUT /api/routine-alerts/<task id>`) resolves a conversation of its own or a new thread in a
-shared project. The project fallback only applies to a project Threebot created for a single Bot.
+shared project. The project fallback only applies to a project Kinbot created for a single Bot.
 An adopted project is the user's own work even when this install has one Bot in it, so a routine
 on a user thread, a room, or a new thread there stays unowned until linked. An ambiguous routine is
 shown in each candidate Bot's Details with `Bot association unavailable` and a link action, and is
@@ -232,7 +232,7 @@ request keeps its per-conversation tag so it is never replaced by a completion. 
 replaced by that Bot's completion or by another side chat. Every Bot push (a completion, a wait, a
 room's) shows a Bot's face: its uploaded picture or its drawn avatar from
 `/api/bots/<slug>/avatar.png?v=<look>`, and as Android's status-bar badge its white silhouette from
-`/badge.png`, or Threebot's own monochrome badge (`/api/push/badge.png`) for a Bot with a photo. A
+`/badge.png`, or Kinbot's own monochrome badge (`/api/push/badge.png`) for a Bot with a photo. A
 room has no avatar of its own, so a room push shows the Bot that is waiting or spoke last. A routine
 push is titled `<Bot> · <routine>`, so the lock screen says which owner and which routine. The `v`
 changes with the look, so no cache keeps an old face. The worker hands the browser these images as

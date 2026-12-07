@@ -242,8 +242,8 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
  * so the updater has to run outside it. systemd-run also starts it with a clean environment, so pass
  * on what the updater needs.
  */
-export function startUpdater(version: string, { preview = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
-  const command = updaterCommand(version, { cli, preview, env, platform }); // fork: on the runtime that runs the gateway, with its flags
+export function startUpdater(version: string, { preview = false, resume = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; resume?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
+  const command = updaterCommand(version, { cli, preview, resume, env, platform }); // fork: on the runtime that runs the gateway, with its flags; `resume` finishes an update whose updater died
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", env });
   child.unref();
   return child;
@@ -275,14 +275,27 @@ export async function activate(versionDir: string, home: string = homeDir()): Pr
   return before;
 }
 
+/** fork: The version `rollback` would go back to; throws when there is none. Ask it before stopping anything, since it is the part that can say no. */
+export async function previousVersionDir(home: string = homeDir()): Promise<string> {
+  const previous = await readLink(runtimePaths(home).previous);
+  if (!previous || !existsSync(previous)) throw new Error("There is no earlier version to go back to.");
+  return previous;
+}
+
 /** Undo the last activate. */
 export async function rollback(home: string = homeDir()): Promise<string> {
   const paths = runtimePaths(home);
-  const previous = await readLink(paths.previous);
-  if (!previous || !existsSync(previous)) throw new Error("There is no earlier version to go back to.");
+  const previous = await previousVersionDir(home);
   await swapLink(paths.current, previous);
   await fs.rm(paths.previous, { force: true });
   return previous;
+}
+
+/** fork: Put `current` back on `versionDir`, a version we know, and forget `previous`. Safe to run twice, which `rollback` is not: an update that died mid-rollback is finished by running it again. */
+export async function returnTo(versionDir: string, home: string = homeDir()): Promise<void> {
+  const paths = runtimePaths(home);
+  if ((await readLink(paths.current)) !== path.resolve(versionDir)) await swapLink(paths.current, versionDir);
+  await fs.rm(paths.previous, { force: true });
 }
 
 /** Remove versions other than current and previous. */

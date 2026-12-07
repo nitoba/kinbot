@@ -1,8 +1,12 @@
 # Self-hosting
 
-Threebot is one Bun process next to a T3 Code server (Node 22.18+ also runs it). It keeps everything in `THREEBOT_HOME` (default `~/.threebot`).
+Kinbot is one Bun process next to a T3 Code server (Node 22.18+ also runs it). It keeps everything in `THREEBOT_HOME` (default `~/.threebot`).
+
+Many folder, file and setting names below still say Threebot (`~/.threebot`, `THREEBOT_HOME`, `threebot.service`, `threebot.db`). Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) and keeps those names on purpose, so it can keep taking in Threebot's updates.
 
 ## Install, run and update
+
+For the plain-language walkthrough, from the command to the guided setup in the browser, read [Install Kinbot on Linux](install.md). This section has the details.
 
 One command installs everything that is missing, and opens Kinbot (on Linux and macOS):
 
@@ -13,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 Each step prints one short line, and a step that is already right is skipped, so running it again is safe (and updates Kinbot to the newest release):
 
 1. **Bun 1.4.4 or newer.** One that is missing or older is replaced by Bun's official installer, into `~/.bun` with no sudo (it needs `unzip`). The `kinbot` launcher runs Bun by its full path.
-2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
+2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers but the T3 Code desktop app is installed, the installer asks you to open it and waits 30 seconds (`KINBOT_T3_WAIT`); with no token saved yet it stops and asks you to open T3 Code and run the command again. If nothing answers and T3 Code isn't there, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
 3. **Kinbot**: the release is downloaded, checked against `SHA256SUMS` and unpacked in `~/.threebot/runtime/versions/<version>`; a version that is already there isn't downloaded again.
 4. **`kinbot up`**: the T3 token, the background service (systemd user unit on Linux) and the address. When an older Kinbot is already running, it is restarted onto the new version, the same as `kinbot update`. `loginctl enable-linger` runs where the system allows, so Kinbot and T3 Code keep running after you log out.
 5. **The browser** opens at `http://127.0.0.1:3780/?welcome=1` on a first install (nothing opens on a machine without a screen; the address is printed).
@@ -22,8 +26,8 @@ Afterwards the `kinbot` command (`threebot` still works) is there:
 
 ```sh
 kinbot status          # version, service, remote access
-kinbot update          # newest release; rolls back if it doesn't start
-kinbot rollback        # the version before the last update
+kinbot update          # newest release; goes back by itself, database included, if it doesn't start or can't reach T3 Code
+kinbot rollback        # the version before the last update (--restore-database also puts the database back)
 kinbot uninstall       # removes the service, the command and the installed versions; keeps ~/.threebot
 kinbot uninstall --purge   # also deletes ~/.threebot, after asking
 ```
@@ -37,7 +41,7 @@ On Windows, `install.ps1` still installs only Kinbot: have T3 Code installed, th
 - **What `.env` may set.** Only Kinbot's settings are read from `THREEBOT_HOME/.env` (`T3_URL`, `PORT`, `BOT_PASSWORD`, `EXECUTOR_*` and the rest in `.env.example`). Variables a runtime or the loader reads (`NODE_OPTIONS`, `LD_PRELOAD`, `PATH`), program paths (`CLOUDFLARED_PATH`, `TAILSCALE_PATH`, `T3_CLI`), the release source and `THREEBOT_HOME` are ignored with a warning: set them in the service's environment. With isolation on, a `.env` (or `.vault-key`, `t3-token`) that is a link is refused like the folders above: replace the link with the file.
 - **Programs, with isolation on.** Kinbot downloads cloudflared to `~/.threebot/bin/tools/` and checks its checksum before every start. `git`, `tar`, `tailscale`, `t3`, `systemctl` and the rest are run only from a system folder or one a bot can't write; install them with the system's package manager.
 - **`kinbot password` with sudo.** A keys' folder owned by root stops Kinbot from starting, with the command that fixes it: `sudo chown -R "$USER" ~/.config/kinbot`.
-- **Releases** are GitHub release assets: `threebot-<version>.tar.gz` and `SHA256SUMS`. Pushing a `v<version>` tag that matches `package.json` builds and publishes them (`.github/workflows/release.yml`). Tags with a `-` are previews, which `threebot update --preview` installs.
+- **Releases** are GitHub release assets: `threebot-<version>.tar.gz` and `SHA256SUMS`. Pushing a `v<version>` tag that matches `package.json` builds and publishes them (`.github/workflows/release.yml`). Tags with a `-` are previews, which `kinbot update --preview` installs.
 - **Release notes** follow T3 Code's format, and the app shows them in Settings → Updates, in the update button's popover and after an automatic update: a header (`**v0.1.7** · 23 changes from 4 contributors`, bots not counted), up to seven highlights, `### Plus N more changes.`, and GitHub's "What's Changed" list under a "Full changelog" fold. The release workflow publishes GitHub's generated notes; to replace them, write the highlights and run the script once the tag is pushed:
 
   ```sh
@@ -48,8 +52,18 @@ On Windows, `install.ps1` still installs only Kinbot: have T3 Code installed, th
   ```
 
   It asks GitHub (through `gh`) for the generated notes between the two tags and for each PR's author. `--target <ref>` names the commit when the new tag isn't pushed yet; `--repo owner/name` points it at another repository. Without `--highlights` the notes are the header and the full list.
-- **Layout:** `~/.threebot/runtime/versions/<version>` holds each installed version, `runtime/current` links to the one running, and `runtime/previous` to the one before. `~/.local/bin/threebot` runs `current`.
-- **Service:** launchd agent `tools.threebot.gateway` on macOS, systemd user unit `threebot.service` on Linux. Both run `threebot serve`, which reads `~/.threebot/.env`. Logs are in `~/.threebot/logs/`. On a headless Linux server, run `loginctl enable-linger $USER` so it keeps running after you log out. On Linux, `t3 service protect` (T3 Code 0.1.6 or newer) also keeps the T3 server alive when a Bot's commands fill the machine's memory.
+- **Updates that undo themselves.** An update, whoever starts it (`kinbot update`, Settings → Updates, the automatic update), is one run of a state machine saved in `~/.threebot/runtime/update-run.json`: `checking → downloading → backingUp → switching → verifying → done`, or `deferred (reason)` before the switch and `rollingBack → rolledBack (reason)` after it. The updater is the old version's code, on purpose: the version that works watches the new one.
+  - **Where its files are.** The run file, the lock and the backups all live in `~/.threebot/runtime/`, the folder the bots' sandbox makes read-only (the updater acts on them outside the sandbox, so a bot must not be able to write them). They are read back as untrusted anyway: the versions must look like versions, the way back must be `runtime/versions/<the version the update started from>`, and the backup must be a backup that version took, directly in `runtime/backups/update`, with no link on the way. A run file that fails any check is ignored and said once in `logs/update.log`, never acted on.
+  - **One updater at a time.** `runtime/update.lock` (created with `O_EXCL`, naming the process and the boot) is held while an update, a resume or `kinbot rollback --restore-database` runs. A holder that is gone, or from before the last reboot, no longer holds it. A new update also waits while an earlier one is still going or was left unfinished (Kinbot finishes that one by itself within a minute, or run `kinbot update --resume`). The automatic update doesn't count a release whose updater was turned away this way as failed: it is looked at again at the next check. The way back is always the version the updater came from, so a second updater can never return to the broken version.
+  - **Checking.** The gateway that runs now must answer and reach T3 Code, or the update waits (a failed check later could not be blamed on it). The downloaded release names the T3 Code versions it was built for in its `package.json` (`kinbot.t3`: `min`, and `before`, the first version it isn't built for). T3 Code outside that range defers the update with "Update T3 Code first" or "Kinbot waits for a release that supports it"; the release stays downloaded and is looked at again when T3 Code's version changes. A release with no range, or a T3 Code whose version can't be read, is not held back.
+  - **Backup.** Before the switch the database (`.botapp/threebot.db`) is copied with SQLite's `VACUUM INTO` to `~/.threebot/runtime/backups/update/threebot-<from>-<time>.db` (the last three are kept, the newest by time: a name is always later than the ones there, so a clock that went backwards never makes the copy just taken the one that is removed). The copy is written to `<name>.partial`, checked, and renamed only when it is whole, so a full disk leaves no backup that looks like one. The database is in a folder the bots write, so a database that is a link is never copied (and the connection that copies checks it opened the real file): the update ends with "the database couldn't be backed up". The backups folder reads as empty inside the sandbox. No copy, no switch; and with a service to restart but no `versions/<the version the update started from>` kept, no way back means no switch either.
+  - **Verifying.** After the switch and the restart the new gateway has 90 seconds to pass `GET /api/health/ready` (this device only, given up to 40 seconds to answer): it is the version that was asked for, it reaches T3 Code, and a Bot's threads list through it. Only a version too old to have that route (a 404) is checked for `/api/health` alone; a check that errors or doesn't answer in time fails.
+  - **Rolling back.** If it doesn't pass, `current` goes back to the earlier version, the service stops, the database is put back from the backup (what the failed version wrote is kept beside it as `threebot.db.rolled-back-<time>`, with its `-wal` and `-shm` as `…-wal` and `…-shm`; the last three such copies are kept and older ones are removed). Then the service starts and the old version has 60 seconds to answer. The restore never writes through a link at the database or at its temporary name: a link there is moved aside by name, like a file. `kinbot rollback --restore-database` uses the newest copy taken by the version it goes back to, and refuses when there is none. `logs/update.log` has each step. `kinbot rollback` by hand leaves the data alone unless you pass `--restore-database`.
+  - **A crash in the middle.** Each phase is written before its work starts and every step can run again. A run whose updater stopped writing and is gone (killed, rebooted) is finished by the gateway, which starts `kinbot update --resume` once a minute if needed, from the earlier version when it is still there: before the switch the run ends as deferred, after it the new version is verified for the time it had left (at least 30 seconds) or rolled back. An updater that fails after the switch lets go of its run, so the next one finishes it at once, and a restart that fails is judged by whether the new version answers. A run counts as abandoned when its updater let go of it, ran before the last reboot (a reboot can give its pid to another process), or stopped writing with no process behind it. The same check runs in `kinbot serve` before the gateway starts, so a version that crash-loops after a reboot is still resumed. After a reboot the new version gets 5 minutes to pass the check (T3 Code starts at the same time); otherwise at least 30 seconds.
+  - **What the app says.** The toast reads "Update undone: <reason>. You're on v…" (or "Update waiting: …"), and Settings → Updates keeps a card with the reason, the version in use and whether the data was put back. A held-back update is not tried again until T3 Code changes (or answers); an undone one is not tried again until a newer release comes or T3 Code changes; one that stopped for good (download, backup, interrupted) is not tried again by itself, and the card says so and where to update by hand.
+  - **Limits.** The first update to a version with this guard is started by the updater of the older version, which has none. If the updater is killed *and* the new version's CLI can't start at all (not just its gateway), nothing runs the resume until the service is repaired by hand (`kinbot rollback --restore-database`, which refuses to replace the database under a gateway that was started by hand, and starts the service again if the restore fails). `THREEBOT_UPDATE_VERIFY_SECONDS` (1 to 600) changes the 90 seconds, for tests.
+- **Layout:** `~/.threebot/runtime/versions/<version>` holds each installed version, `runtime/current` links to the one running, and `runtime/previous` to the one before. `~/.local/bin/kinbot` runs `current` (`~/.local/bin/threebot` is the same command, kept for older scripts).
+- **Service:** launchd agent `tools.threebot.gateway` on macOS, systemd user unit `threebot.service` on Linux. Both run `kinbot serve`, which reads `~/.threebot/.env`. Logs are in `~/.threebot/logs/`. On a headless Linux server, run `loginctl enable-linger $USER` so it keeps running after you log out. On Linux, `t3 service protect` (T3 Code 0.1.6 or newer) also keeps the T3 server alive when a Bot's commands fill the machine's memory.
 - **Installer settings:** `THREEBOT_VERSION`, `THREEBOT_HOME`, `THREEBOT_INSTALL_BIN_DIR` and `THREEBOT_RELEASE_BASE_URL` (a mirror holding `v<version>/` folders). `KINBOT_T3_URL` is where the installer looks for a running T3 Code; `KINBOT_BUN_INSTALL_URL` and `KINBOT_T3_INSTALL_URL` replace the two helper installers (a mirror, or a test). `BUN_INSTALL`, `T3CODE_HOME` and `T3CODE_INSTALL_BIN_DIR` go to those installers.
 - **Runtime:** Kinbot runs on Bun 1.4.4 or newer, and Node is not needed. The installer, `kinbot up`, the update and the background service all use Bun unless you choose Node: `--runtime node` (`curl -fsSL <install.sh url> | sh -s -- --runtime node`), `KINBOT_RUNTIME=node` (on Windows `$env:KINBOT_RUNTIME = "node"` before `irm … | iex`) or `kinbot service install --runtime node`. A runtime chosen that way is written to `~/.threebot/runtime-choice`, and running the installer again without a choice keeps it.
 - **From Node to Bun, once.** An install that ran on Node moves to Bun by itself, with no command to run. The first time the new version starts under the service on Node, with Bun installed (1.4.4 or newer) and the service file still naming Node, it starts a helper that rewrites the unit, plist or `.cmd` for Bun and restarts the service once. If Bun doesn't answer within 90 seconds the helper writes Node back, and says so in Settings → Updates and in `~/.threebot/logs/update.log`. It tries once per version (`~/.threebot/runtime-migration.json`). Without Bun it stays on Node and says so; install Bun from https://bun.sh and restart Kinbot, or run `kinbot service migrate`, to move. If you chose Node (`KINBOT_RUNTIME=node`, the `runtime-choice` file, `--runtime node`) it is never moved. A copy of the service file Node had is kept next to it as `<file>.node-backup`. On Windows the bundle carries its runtime, so a bundle moves to Bun when you install the newest one (see `windows/README.md`).
@@ -60,10 +74,10 @@ Bots only run while T3 Code and the gateway do, so run both as services on a mac
 
 ```ini
 [Unit]
-Description=Threebot
+Description=Kinbot
 
 [Service]
-WorkingDirectory=%h/threebot
+WorkingDirectory=%h/kinbot
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 
@@ -73,11 +87,11 @@ WantedBy=default.target
 
 ## Reaching it from your phone
 
-**Settings → Remote access** sets these up in one click, and so do `threebot tailscale on` and `threebot tunnel on`:
+**Settings → Remote access** sets these up in one click, and so do `kinbot tailscale on` and `kinbot tunnel on`:
 
-- **Tailscale.** Threebot opens its Tailscale listener on `PORT + 1` and runs `tailscale serve --bg --https=<port>` on the first free port of 443, 8443, 8444, 8445 and 9443, leaving routes it didn't make alone. Only the Tailscale user this machine is signed in as gets in. Your tailnet needs [HTTPS certificates](https://login.tailscale.com/admin/dns) turned on. Turning it off removes only Threebot's route.
-- **Shared failover URL (Tailscale Service).** With Tailscale on, the same pane can also host a [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services), `svc:threebot`, at `https://threebot.<tailnet>.ts.net`. Turn it on on every machine that runs Threebot and that one address opens whichever is up. Threebot runs `tailscale serve --service=svc:threebot --https=443` to the same listener, so the same users get in, and `tailscale serve clear svc:threebot` when you turn it off; it never touches a Service route it didn't make. Tailscale's own rules apply: it needs Tailscale 1.86 or later, the machine has to be [tagged](https://tailscale.com/kb/1068/tags) (a machine signed in as a person can't host a Service), the Service has to exist in the [admin console](https://login.tailscale.com/admin/services) with `tcp:443`, and an admin (or `autoApprovers.services`) has to approve each host. A tagged machine has no Tailscale user of its own, so set `TAILNET_PORT` and `TAILNET_USERS` in `.env` there (below). Tailscale moves traffic when a host goes offline or stops hosting; it does not check that Threebot itself is answering.
-- **Cloudflare quick tunnel.** `cloudflared tunnel --protocol http2 --url http://127.0.0.1:<PORT>` gives a public `https://*.trycloudflare.com` link, with no account. It only starts once the app has a password, and the link changes each time Threebot restarts. If `cloudflared` isn't installed, Threebot downloads the same pinned version T3 Code uses, checked against its SHA-256, into `~/.threebot/tools/`. For a fixed address on your own domain, use a named tunnel with Cloudflare Access instead (below).
+- **Tailscale.** Kinbot opens its Tailscale listener on `PORT + 1` and runs `tailscale serve --bg --https=<port>` on the first free port of 443, 8443, 8444, 8445 and 9443, leaving routes it didn't make alone. Only the Tailscale user this machine is signed in as gets in. Your tailnet needs [HTTPS certificates](https://login.tailscale.com/admin/dns) turned on. Turning it off removes only Kinbot's route.
+- **Shared failover URL (Tailscale Service).** With Tailscale on, the same pane can also host a [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services), `svc:threebot`, at `https://threebot.<tailnet>.ts.net`. Turn it on on every machine that runs Kinbot and that one address opens whichever is up. Kinbot runs `tailscale serve --service=svc:threebot --https=443` to the same listener, so the same users get in, and `tailscale serve clear svc:threebot` when you turn it off; it never touches a Service route it didn't make. Tailscale's own rules apply: it needs Tailscale 1.86 or later, the machine has to be [tagged](https://tailscale.com/kb/1068/tags) (a machine signed in as a person can't host a Service), the Service has to exist in the [admin console](https://login.tailscale.com/admin/services) with `tcp:443`, and an admin (or `autoApprovers.services`) has to approve each host. A tagged machine has no Tailscale user of its own, so set `TAILNET_PORT` and `TAILNET_USERS` in `.env` there (below). Tailscale moves traffic when a host goes offline or stops hosting; it does not check that Kinbot itself is answering.
+- **Cloudflare quick tunnel.** `cloudflared tunnel --protocol http2 --url http://127.0.0.1:<PORT>` gives a public `https://*.trycloudflare.com` link, with no account. It only starts once the app has a password, and the link changes each time Kinbot restarts. If `cloudflared` isn't installed, Kinbot downloads the same pinned version T3 Code uses, checked against its SHA-256, into `~/.threebot/bin/tools/`. For a fixed address on your own domain, use a named tunnel with Cloudflare Access instead (below).
 
 The password set in the app is stored as an scrypt hash in `~/.config/kinbot/keys/<install>/access.json`; `BOT_PASSWORD` in `.env` takes its place if set. Changing it signs every other device out.
 
@@ -101,18 +115,18 @@ Back up `THREEBOT_HOME`. It holds your Bots, memory and the encrypted Vault. `va
 
 ## Updating
 
-Installed copies update from **Settings → Updates** or with `threebot update`. A checkout updates with:
+Installed copies update from **Settings → Updates** or with `kinbot update`. A checkout updates with:
 
 ```sh
 git pull
 bun run setup
 ```
 
-Then restart the gateway. Threebot needs T3 Code 0.1.6 or later and is tested on stable releases, so update both together.
+Then restart the gateway. Kinbot needs T3 Code 0.1.6 or later and is tested on stable releases, so update both together.
 
 ## Keep the app off the public internet
 
-Threebot can drive agents on your machines, so don't leave it open to the internet if you can avoid it. Tailscale gives you a private address with HTTPS, so the app works as a PWA:
+Kinbot can drive agents on your machines, so don't leave it open to the internet if you can avoid it. Tailscale gives you a private address with HTTPS, so the app works as a PWA:
 
 ```sh
 # in .env
@@ -133,11 +147,11 @@ If you serve the app from another address, list it in `ALLOWED_ORIGINS`. The gat
 ## User profiles
 
 User profiles are a beta feature. Turn them on in **Settings → Beta → User profiles** on the
-computer running Threebot. Until then nothing changes: there is no profile switcher, no other
-gateway runs, and Threebot doesn't read or write `profiles.json`. Turning it off again stops the
+computer running Kinbot. Until then nothing changes: there is no profile switcher, no other
+gateway runs, and Kinbot doesn't read or write `profiles.json`. Turning it off again stops the
 other profiles and keeps their data.
 
-Each profile has its own Bots, rooms, settings, Vault, sign-in and browser storage, its own Threebot
+Each profile has its own Bots, rooms, settings, Vault, sign-in and browser storage, its own Kinbot
 gateway and its own T3 Code environment. It never gets the default profile's T3 Code token, Vault
 or sessions, and it only opens on this computer: remote access links always open the default
 profile. To add one, open the profile menu, choose **Add profile**, and enter a name and the T3 Code
@@ -146,30 +160,30 @@ cards.
 
 **Manage profiles** lets you edit the appearance, open profiles side by side, archive them, and
 restore their data later. **Show on startup** displays the picker in new tabs. The manager also
-shows whether each T3 Code environment and Threebot gateway is available. If a profile's token
-expires, use **Renew T3 Code token**. Threebot checks the environment's identity before accepting
+shows whether each T3 Code environment and Kinbot gateway is available. If a profile's token
+expires, use **Renew T3 Code token**. Kinbot checks the environment's identity before accepting
 the token or forwarding requests.
 
 ### Profile CLI commands
 
-Use `threebot profile` (or `node server/cli.mjs profile` from a source checkout) to manage profiles
+Use `kinbot profile` (or `node server/cli.mjs profile` from a source checkout) to manage profiles
 from a terminal:
 
 ```sh
-threebot profile list                          # list profiles, URLs, and archive state
-threebot profile status                        # show gateway and T3 connection status
-threebot profile add <id> --name <Name> ...    # register a new profile
-threebot profile archive <id>                  # stop a profile and mark it archived
-threebot profile restore <id>                  # unarchive a profile and start it
-threebot profile remove <id>                   # permanently delete an archived profile (Threebot stopped)
-threebot profile renew-token <id> --t3-token-file <path>
+kinbot profile list                          # list profiles, URLs, and archive state
+kinbot profile status                        # show gateway and T3 connection status
+kinbot profile add <id> --name <Name> ...    # register a new profile
+kinbot profile archive <id>                  # stop a profile and mark it archived
+kinbot profile restore <id>                  # unarchive a profile and start it
+kinbot profile remove <id>                   # permanently delete an archived profile (Kinbot stopped)
+kinbot profile renew-token <id> --t3-token-file <path>
 ```
 
 On Linux and macOS, the other mutating profile commands (`add`, `archive`, `restore`, and
 `renew-token`) automatically send `SIGHUP` to a running primary gateway (via `gateway.pid`) so
-profile changes take effect without restarting the main gateway. On Windows, restart Threebot after
+profile changes take effect without restarting the main gateway. On Windows, restart Kinbot after
 these commands. Changing a profile's T3 Code URL also needs a token from that environment. `remove` runs only
-while Threebot is stopped (otherwise use **Manage profiles → Delete**, which stops the profile's
+while Kinbot is stopped (otherwise use **Manage profiles → Delete**, which stops the profile's
 gateway first), and it deletes only the profile's own folder under `profiles/`, not a custom T3
 secrets directory.
 
@@ -184,20 +198,20 @@ t3 serve --base-dir "$HOME/.t3-research" --host 127.0.0.1 --port 4773 --no-brows
 
 In another terminal, issue a token for the Add profile form. To register the profile from the
 command line instead, use the following example. The token file can be removed after registration
-because Threebot saves its own copy inside the new profile:
+because Kinbot saves its own copy inside the new profile:
 
 ```sh
 token_file=$(mktemp)
-t3 auth session issue --base-dir "$HOME/.t3-research" --label "Threebot Research" --ttl 365d --token-only > "$token_file"
-threebot profile add research --name Research --port 4780 --t3-url http://127.0.0.1:4773 \
+t3 auth session issue --base-dir "$HOME/.t3-research" --label "Kinbot Research" --ttl 365d --token-only > "$token_file"
+kinbot profile add research --name Research --port 4780 --t3-url http://127.0.0.1:4773 \
   --t3-token-file "$token_file" --t3-secrets-dir "$HOME/.t3-research/userdata/secrets/files"
 rm "$token_file"
-threebot service restart
+kinbot service restart
 ```
 
 For a source checkout or a gateway running in a terminal, run the `profile add` command via
 `node server/cli.mjs` and restart that gateway instead. Use the same `THREEBOT_HOME`, `PORT`, and
-`T3_URL` for profile setup and the gateway. The profile starts once **User profiles** is on in Settings → Beta. `threebot profile list` shows each profile's address.
+`T3_URL` for profile setup and the gateway. The profile starts once **User profiles** is on in Settings → Beta. `kinbot profile list` shows each profile's address.
 Once the new profile is running, switch back using the same menu. Set up model providers for its
 environment in T3 Code. A profile separates app data for one computer user. For separate users
 with independent filesystem permissions, use separate operating-system accounts.

@@ -34,12 +34,15 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 /** What the last automatic update did, until the app has shown it once. */
-export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited"; version: string; from: string; url: string; at: string };
+// fork: `deferred` is an update held back for T3 Code; `reason` says why a rolled-back, failed or held-back one was.
+export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred"; version: string; from: string; url: string; at: string; reason?: string };
+/** fork: the guarded update's last run (phase, versions, why it ended), kept in update-run.json. */
+export type LastUpdate = { phase: string; from: string; to: string; at: string; reason: string | null; restored: boolean | null; code?: string | null }; // `code` says why a held-back one was held back
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
 export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
   auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null;
-  runtime?: "node" | "bun"; runtimeNote?: string | null }; // fork: the runtime the gateway runs on, and a sentence when it stays on Node or went back to it
+  runtime?: "node" | "bun"; runtimeNote?: string | null; lastUpdate?: LastUpdate | null }; // fork: the runtime the gateway runs on, and a sentence when it stays on Node or went back to it
 /** The shared failover URL: a Tailscale Service (`svc:threebot`) this machine can host next to its own link. */
 export type TailscaleServiceState = { enabled: boolean; name: string; url: string | null; serving: boolean; approved: boolean; tagged: boolean; supported: boolean };
 export type TailscaleState = { installed: boolean; running?: boolean; needsLogin?: boolean; state?: string; authUrl: string | null; dnsName?: string | null; https?: boolean; login?: string | null; enabled: boolean; fromEnv: boolean; users: string[]; url?: string; serving?: boolean; error?: string;

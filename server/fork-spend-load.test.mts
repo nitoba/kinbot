@@ -46,6 +46,24 @@ test("with no cap at all the minute reconcile asks T3 for nothing", async () => 
   }
 });
 
+test("a view with no cap makes no call to T3 at all: no prices, no ledger refresh, no routines", async () => {
+  const h = await harness();
+  try {
+    const view = await h.guard.view();
+    assert.equal(view.pricedModels, 0, "nothing was priced, because nothing is shown in money");
+    await h.guard.view();
+    assert.deepEqual([h.world.priceReads, h.world.beforeViews, h.world.reads], [0, 0, 0]);
+    await h.guard.view({ fresh: true });
+    assert.ok(h.world.priceReads > 0, "a screen that shows money gets the prices");
+    const prices = h.world.priceReads;
+    await h.guard.setCap(BOT, 5);
+    await h.guard.view();
+    assert.ok(h.world.priceReads > prices, "and so does a person who has a cap");
+  } finally {
+    await h.cleanup();
+  }
+});
+
 test("an empty price book is remembered for five minutes, not thirty seconds", async () => {
   let clock = 0;
   let calls = 0;

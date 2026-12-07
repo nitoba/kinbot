@@ -38,7 +38,7 @@ test("Continue anyway after an anomaly goes back to real spend: the money cap st
   }
 });
 
-test("Continue anyway after an anomaly judges the spend at once: a bot already over its limit pauses again", async () => {
+test("Continue anyway after an anomaly, over the limit, goes from pause to pause: routines are not switched on and off", async () => {
   const h = await harness();
   try {
     await h.guard.setCap(BOT, 10);
@@ -47,9 +47,48 @@ test("Continue anyway after an anomaly judges the spend at once: a bot already o
     await h.guard.watchAnomalies();
     // While the bot was stopped for the anomaly, another $12 of spend reached the ledger.
     h.world.entries.push(usd(12, { run: "other" }));
+    const before = h.world.calls.length;
     await h.guard.continueAnyway("bot:scout");
     const cap = (await h.guard.view()).caps["bot:scout"]!;
     assert.deepEqual(cap.state.phase === "paused" && cap.state.cause, { kind: "budget" });
+    assert.deepEqual(h.world.calls.slice(before), [], "nothing was switched on, and nothing needed switching off");
+    assert.deepEqual(enabled(h), [false, false, false]);
+    assert.deepEqual(
+      h.world.notices.map((n) => n.kind),
+      ["paused", "paused"],
+      "the person hears the new reason, and never 'running again'",
+    );
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("the stuck-run guard stays on after Continue anyway on a budget pause", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 5);
+    h.world.entries.push(usd(6));
+    await h.guard.judgeAll();
+    await h.guard.continueAnyway("bot:scout");
+    assert.deepEqual(enabled(h), [true, true, false]);
+    // With no ceiling left, a run that reads millions of tokens and writes nothing is stopped all the same.
+    heavy(h);
+    await settleLoop();
+    await h.guard.watchAnomalies();
+    const cap = (await h.guard.view()).caps["bot:scout"]!;
+    assert.deepEqual(cap.state.phase === "paused" && cap.state.cause, { kind: "anomaly", why: "heavy-context" });
+    assert.deepEqual(h.world.interrupts, ["main:heavy"]);
+    assert.deepEqual(enabled(h), [false, false, false]);
+    // Continuing past it keeps the budget quiet, as the person chose: $500 more doesn't pause it for money.
+    await h.guard.continueAnyway("bot:scout");
+    h.world.entries.push(usd(500));
+    await h.guard.judgeAll();
+    assert.equal((await h.guard.view()).caps["bot:scout"]!.state.phase, "continued");
+    assert.deepEqual(enabled(h), [true, true, false]);
+    assert.deepEqual(
+      h.world.notices.map((n) => n.kind),
+      ["paused", "resumed", "paused", "resumed"],
+    );
   } finally {
     await h.cleanup();
   }

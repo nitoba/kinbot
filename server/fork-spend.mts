@@ -100,14 +100,16 @@ export const lastRunOf = (task: string, entries: readonly SpendEntry[]): string 
 
 /**
  * The spend a cap counts, and the period it counts it in. A bot: this month. A routine: its latest run, unless that is
- * `after`: the run that had already finished when the cap was made, which no limit existed for.
+ * `record.after`: the run that had already finished when the cap was made, which no limit existed for. A routine paused
+ * by its budget stays on the run that paused it: a run T3 starts afterwards (and the guard stops) is not a new period,
+ * so it can't lift the pause; only a person's action does.
  */
 export function capSpend(
   scope: CapScope,
   entries: readonly SpendEntry[],
   prices: PriceBook,
   today: string,
-  after?: string,
+  record?: Pick<CapRecord, "after" | "period" | "state">,
 ): { period: string; spend: Spend } {
   if (scope.kind === "bot") {
     const month = monthKey(today);
@@ -119,8 +121,9 @@ export function capSpend(
       ),
     };
   }
-  const run = lastRunOf(scope.task, entries);
-  if (!run || run === after) return { period: "none", spend: spendOf([], prices) };
+  const pinned = record?.state.phase === "paused" && record.period !== "none" ? record.period : undefined;
+  const run = pinned ?? lastRunOf(scope.task, entries);
+  if (!run || run === record?.after) return { period: "none", spend: spendOf([], prices) };
   return {
     period: run,
     spend: spendOf(
@@ -166,7 +169,7 @@ export function buildSpendView({
   for (const [key, record] of Object.entries(caps)) {
     const scope = parseCapKey(key);
     if (!scope || record.removed) continue;
-    const { spend } = capSpend(scope, entries, prices, today, record.after);
+    const { spend } = capSpend(scope, entries, prices, today, record);
     capViews[key] = {
       key,
       limitUsd: record.limitUsd,
@@ -240,6 +243,8 @@ const MAX_LIMIT_USD = 1_000_000;
 const SETTLE_DELAY_MS = 1_500;
 /** A run that is going is looked at again no sooner than this, not on every item it writes. */
 const LIVE_EVERY_MS = 15_000;
+/** T3 answering "no routines" this long, with nothing else in between, is believed. */
+const EMPTY_TRUSTED_MS = 2 * 60_000;
 /** A second stalled run of one bot within this long pauses the bot; the first only stops its own run. */
 const STALL_WINDOW_MS = 60 * 60_000;
 
@@ -367,17 +372,26 @@ export function createSpendGuard(deps: SpendGuardDeps) {
 
   /** What T3 answered, and whether it answered at all: a failed read keeps the last list, which is empty after a restart. */
   type TaskRead = { tasks: GuardTask[]; ok: boolean };
+  /** Since when T3 has answered with no routines at all, with no routine and no failure in between. */
+  let emptySince: number | null = null;
   async function readTasks(): Promise<TaskRead> {
     try {
       lastTasks = await deps.tasks();
+      if (lastTasks.length) emptySince = null;
+      else emptySince ??= now();
       return { tasks: lastTasks, ok: true };
     } catch (error) {
+      emptySince = null;
       log(`spend: couldn't read T3's routines: ${(error as Error).message}`);
       return { tasks: lastTasks, ok: false };
     }
   }
-  /** An answer the guard may act on. An empty list is also what T3 sends while it starts, so it proves nothing is gone. */
-  const trusted = (read: TaskRead) => read.ok && read.tasks.length > 0;
+  /**
+   * An answer the guard may act on. A list with routines is. An empty one is also what T3 sends while it starts, so one
+   * proves nothing is gone; but T3 that keeps saying it has none for two minutes has none (the person deleted them all).
+   */
+  const trusted = (read: TaskRead) =>
+    read.ok && (read.tasks.length > 0 || (emptySince !== null && now() - emptySince >= EMPTY_TRUSTED_MS));
 
   // ---- Carrying a cap's effects out ----
 
@@ -661,7 +675,6 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         const key = `bot:${run.owner}`;
         const record = standing(s.caps[key]);
         if (!record || record.state.phase === "paused") continue;
-        if (record.state.phase === "continued" && record.state.after === "budget") continue;
         if (run.waiting || run.background) {
           run.lastProgressAt = now();
           continue;
@@ -718,7 +731,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       for (const [key, record] of Object.entries(s.caps)) {
         const scope = parseCapKey(key);
         if (!scope || !standing(record)) continue;
-        const { period } = capSpend(scope, entries, prices, day, record.after);
+        const { period } = capSpend(scope, entries, prices, day, record);
         if (period !== record.period && period !== "none") await judgeLocked(key);
       }
       let changed = false;
@@ -779,12 +792,14 @@ export function createSpendGuard(deps: SpendGuardDeps) {
      */
     async view({ fresh = false }: { fresh?: boolean } = {}): Promise<SpendView> {
       const s = await load();
-      if (fresh || Object.values(s.caps).some(standing))
-        await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
+      // The app's background watch (no cap, no money on screen) is answered from what the guard holds: T3 is asked
+      // for no prices and no ledger pass, since nothing it reads is shown in dollars.
+      const priced = fresh || Object.values(s.caps).some(standing);
+      if (priced) await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
       const { day, zone } = await today();
       return buildSpendView({
         entries: await entriesNow(),
-        prices: await deps.prices().catch(() => EMPTY_PRICES),
+        prices: priced ? await deps.prices().catch(() => EMPTY_PRICES) : EMPTY_PRICES,
         today: day,
         zone,
         caps: s.caps,
@@ -832,7 +847,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
           // low neither switches routines on and off nor says the bot is running again.
           const { day } = await today();
           const prices = await deps.prices().catch(() => EMPTY_PRICES);
-          const { spend } = capSpend(scope, await entriesNow(), prices, day, record.after);
+          const { spend } = capSpend(scope, await entriesNow(), prices, day, record);
           const next = stepCap(record, {
             type: "limit-changed",
             limitUsd,
@@ -854,9 +869,15 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     /** "Continue anyway". */
     continueAnyway: (key: string) =>
       serial(async () => {
-        if (!standing((await load()).caps[key])) throw Object.assign(new Error("No cap there."), { status: 404 });
-        await step(key, () => ({ type: "continue", at: new Date(now()).toISOString() }));
-        // Past an anomaly the cap goes back to what was really spent, and says so at once if that is over the limit.
+        const record = standing((await load()).caps[key]);
+        const scope = parseCapKey(key);
+        if (!record || !scope) throw Object.assign(new Error("No cap there."), { status: 404 });
+        // Past an anomaly the budget is judged by what was really spent before anything is switched on: over the limit,
+        // the bot goes from one pause to the other, and the routines are not switched on and off in between.
+        const { day } = await today();
+        const prices = await deps.prices().catch(() => EMPTY_PRICES);
+        const { spend } = capSpend(scope, await entriesNow(), prices, day, record);
+        await step(key, () => ({ type: "continue", at: new Date(now()).toISOString(), spentUsd: spend.usd }));
         await judgeLocked(key);
       }),
     setStallMinutes: (minutes: number) =>
@@ -877,7 +898,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     const { day } = await today();
     const record = s.caps[key]!;
     const prices = await deps.prices().catch(() => EMPTY_PRICES);
-    const { period, spend } = capSpend(scope, await entriesNow(), prices, day, record.after);
+    const { period, spend } = capSpend(scope, await entriesNow(), prices, day, record);
     if (scope.kind === "routine" && period === "none") return;
     await step(key, () => ({ type: "spend", spentUsd: spend.usd, period, at: new Date(now()).toISOString() }));
   }

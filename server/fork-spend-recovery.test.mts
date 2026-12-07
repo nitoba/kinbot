@@ -225,3 +225,57 @@ test("the routines about to be switched off are written down before T3 is asked"
     await h.cleanup();
   }
 });
+
+test("an orphan record clears when T3 has really no routines, and nobody asks T3 every minute forever", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 5);
+    h.world.entries.push(usd(6));
+    await h.guard.judgeAll();
+    // The person deletes every routine in T3 and removes the cap while T3 refuses the switch.
+    h.world.failSwitch = true;
+    await h.guard.setCap(BOT, null);
+    h.world.failSwitch = false;
+    h.world.tasks = [];
+    await h.guard.reconcile();
+    assert.deepEqual(
+      Object.keys((await saved(h.file)).caps),
+      ["bot:scout"],
+      "one empty answer is not proof: T3 may be starting",
+    );
+    h.world.clock += 60_000;
+    await h.guard.reconcile();
+    assert.deepEqual(Object.keys((await saved(h.file)).caps), ["bot:scout"]);
+    // Two minutes of empty answers in a row: T3 has no routines, so there is nothing left to switch on.
+    h.world.clock += 60_000;
+    await h.guard.reconcile();
+    assert.deepEqual((await saved(h.file)).caps, {});
+    const reads = h.world.reads;
+    h.world.clock += 60_000;
+    await h.guard.reconcile();
+    assert.equal(h.world.reads, reads, "and the reconcile stops asking");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("an empty answer followed by routines starts the count over", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 5);
+    h.world.entries.push(usd(6));
+    await h.guard.judgeAll();
+    h.world.failSwitch = true;
+    await h.guard.setCap(BOT, null);
+    h.world.failSwitch = false;
+    h.world.t3empty = true;
+    await h.guard.reconcile();
+    h.world.clock += 90_000;
+    h.world.t3empty = false;
+    await h.guard.reconcile();
+    assert.deepEqual(enabled(h), [true, true, false], "T3 was only starting: its routines are switched on again");
+    assert.deepEqual((await saved(h.file)).caps, {});
+  } finally {
+    await h.cleanup();
+  }
+});

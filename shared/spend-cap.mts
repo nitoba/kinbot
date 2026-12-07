@@ -33,13 +33,15 @@ export type PauseCause = { kind: "budget" } | { kind: "anomaly"; why: "stalled" 
  *   (a new period, or a new limit, starts again at ok) ◀───────────┘
  *
  * `continued` is the person's decision to keep going, and it remembers what they continued past (`after`). Past a budget
- * pause the money cap stays quiet until its period ends or the limit changes. Past an anomaly it doesn't: the run was
+ * pause the money cap stays quiet until its period ends or the limit changes, but the stuck-run guard stays on: with no
+ * ceiling left it matters most, so an anomaly still pauses the bot (`pastBudgetAt` keeps the choice through that pause,
+ * and continuing past the anomaly returns to a quiet budget). Past an anomaly the budget is not quiet: the run was
  * stuck, the money was never the problem, so the cap goes back to `ok`, `warned` or `paused` by what was really spent.
  */
 export type CapState =
   | { phase: "ok" }
   | { phase: "warned"; at: string }
-  | { phase: "paused"; at: string; cause: PauseCause; warnedAt?: string }
+  | { phase: "paused"; at: string; cause: PauseCause; warnedAt?: string; pastBudgetAt?: string }
   | { phase: "continued"; at: string; after: PauseCause["kind"]; warnedAt?: string };
 
 /** What the gateway keeps for one cap. `period` is the month (`2026-12`) for a bot and the run id for a routine. */

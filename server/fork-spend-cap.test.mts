@@ -191,11 +191,53 @@ test("a cap warned before its anomaly is not warned again after Continue anyway"
   assert.equal(record.state.phase, "warned");
 });
 
-test("a second anomaly after Continue anyway pauses again; a continued budget pause ignores it", () => {
-  const again = run([anomaly(), { type: "continue", at: T }, spend(1), anomaly("stalled")]);
+const cont = (spentUsd?: number): CapEvent => ({
+  type: "continue",
+  at: T,
+  ...(spentUsd === undefined ? {} : { spentUsd }),
+});
+
+test("a second anomaly after Continue anyway pauses again", () => {
+  const again = run([anomaly(), cont(), spend(1), anomaly("stalled")]);
   assert.deepEqual(again.effects, [["pause"], ["resume"], [], ["pause"]]);
-  const budget = run([spend(11), { type: "continue", at: T }, anomaly("stalled")]);
-  assert.deepEqual(budget.effects, [["pause"], ["resume"], []]);
+});
+
+test("the stuck-run guard stays on after Continue anyway on a budget pause: an anomaly pauses the bot", () => {
+  const { record, effects } = run([spend(11), cont(), anomaly("stalled")]);
+  assert.deepEqual(effects, [["pause"], ["resume"], ["pause"]]);
+  assert.deepEqual(record.state.phase === "paused" && record.state.cause, { kind: "anomaly", why: "stalled" });
+});
+
+test("continuing past that anomaly keeps the budget quiet: the person had already gone past it for the period", () => {
+  const { record, effects } = run([spend(11), cont(), anomaly(), cont(), spend(40), spend(80), anomaly("stalled")]);
+  assert.deepEqual(effects, [["pause"], ["resume"], ["pause"], ["resume"], [], [], ["pause"]]);
+  assert.equal(record.state.phase, "paused", "the guard went on watching, and stopped the next stuck run");
+  const quiet = run([spend(11), cont(), anomaly(), cont(), spend(80)]);
+  assert.equal(quiet.record.state.phase, "continued");
+});
+
+test("a new limit ends the choice to go past the budget, even while an anomaly holds the bot", () => {
+  const held = run([spend(11), cont(), anomaly()]).record;
+  const raised = stepCap(held, limit(12, 11));
+  assert.equal(raised.record.state.phase, "paused", "the anomaly pause stands");
+  // Continuing past the anomaly now goes back to real spend: $14 is over $12.
+  const after = stepCap(raised.record, cont(14));
+  assert.deepEqual(after.record.state.phase === "paused" && after.record.state.cause, { kind: "budget" });
+});
+
+test("Continue anyway after an anomaly, over the limit, goes from one pause to the other: nothing is lifted", () => {
+  const { effects, record } = run([anomaly(), cont(12)]);
+  assert.deepEqual(effects, [["pause"], ["pause"]], "no 'resume', so no routines switched on and off again");
+  assert.deepEqual(record.state.phase === "paused" && record.state.cause, { kind: "budget" });
+});
+
+test("Continue anyway after an anomaly, under the limit, resumes; near it, resumes and warns once", () => {
+  const under = run([anomaly(), cont(2)]);
+  assert.deepEqual(under.effects, [["pause"], ["resume"]]);
+  assert.equal(under.record.state.phase, "ok");
+  const near = run([anomaly(), cont(8.5)]);
+  assert.deepEqual(near.effects, [["pause"], ["resume", "warn"]]);
+  assert.equal(near.record.state.phase, "warned");
 });
 
 const seen = (at = T): CapEvent => ({ type: "seen", at });

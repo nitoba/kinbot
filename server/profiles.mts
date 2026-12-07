@@ -13,6 +13,7 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
 import { canHoldPort, listenRefusing } from "./fork-port-hold.mts"; // fork
+import { forwardedFromThisMachine, localName, viaLocalProxy } from "./fork-local-names.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -669,10 +670,14 @@ export function isLocalProfileRequest(req: IncomingMessage, id: string, port: nu
   const host = req.headers.host;
   const address = req.socket.remoteAddress;
   const loopbackHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  // fork: a proxy's headers still refuse the request, unless it is the exact shape a portless proxy on this machine sends
+  // (issue #88): loopback hops and this process's own name in X-Forwarded-Host. A lone X-Forwarded-Proto is refused as before.
+  const proxied = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers);
   return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "")
-    && !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers)
+    && forwardedFromThisMachine(req.headers)
+    && (!proxied || viaLocalProxy(req.headers))
     && (id === primary.id
-      ? loopbackHosts.includes(host ?? "")
+      ? loopbackHosts.includes(host ?? "") || localName(host)
       : host === `${profileHost(id)}:${port}` || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
 }
 

@@ -32,6 +32,7 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -274,7 +275,8 @@ PORT=${port}
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
   say(`\n${PRODUCT_NAME} ${h.version} is running: http://127.0.0.1:${port}`); // fork
-  if (process.platform === "linux") say("On a server, run `loginctl enable-linger $USER` so it keeps running after you log out.");
+  const note = loginNote(process.platform); // fork: Linux's linger line as it was, and what a Mac does instead
+  if (note) say(note);
   say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
 }
 
@@ -388,12 +390,16 @@ async function profilesCommand(args: string[], flags: Flags) {
   say(`Added ${profile.name}.${reloaded ? " Reloaded running gateway." : ` Turn on Settings → Beta → User profiles, or restart ${PRODUCT_NAME} if it's already on, to open it from the profile switcher.`}`); // fork
 }
 
+/** On macOS with the service installed: what `launchctl print` says about its job (fork). Null anywhere else. */
+const launchdOf = () => launchdIfMac({ platform: process.platform, installed: serviceInstalled(spec()), label: spec().label, exec: run });
+
 async function status(flags: Flags) {
   const h = await health();
   const saved = await (await accessStore({ read: true })).read();
+  const launchd = await launchdOf(); // fork: null off macOS
   const out = {
     version: currentVersion(), home, installed: installedRuntime(),
-    service: { supported: serviceSupported(), installed: serviceSupported() && serviceInstalled(spec()) },
+    service: { supported: serviceSupported(), installed: serviceSupported() && serviceInstalled(spec()), ...(launchd ? { launchd } : {}) },
     gateway: h ? { running: true, version: h.version, url: `http://127.0.0.1:${portOf()}` } : { running: false },
     t3: { url: settings().T3_URL || "http://127.0.0.1:3773" },
     access: { password: Boolean(saved.password) || Boolean(settings().BOT_PASSWORD), tailscale: Boolean(saved.tailscale?.enabled), tunnel: Boolean(saved.tunnel?.enabled) },
@@ -401,7 +407,7 @@ async function status(flags: Flags) {
   if (flags.json) return say(JSON.stringify(out, null, 2));
   say(`${PRODUCT_NAME} ${out.version}${out.installed ? "" : " (source checkout)"}`); // fork
   say(`Data:      ${home}`);
-  say(`Service:   ${!out.service.supported ? "not supported here" : out.service.installed ? "installed" : "not installed"}`);
+  say(`Service:   ${!out.service.supported ? "not supported here" : out.service.installed ? "installed" : "not installed"}${launchd ? `, ${describeLaunchd(launchd)}` : ""}`); // fork
   say(`Gateway:   ${h ? `running ${h.version} at ${out.gateway.url}` : "not running"}`);
   say(`T3 Code:   ${out.t3.url}`);
   say(`Password:  ${out.access.password ? "set" : "none"}`);
@@ -512,7 +518,12 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
   if (action === "migrate") return migrateCommand(); // fork
-  if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
+  if (action === "status") { // fork: on macOS the file existing isn't the job running; ask launchd
+    say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
+    const launchd = await launchdOf();
+    if (launchd) say(`launchd: ${describeLaunchd(launchd)}`);
+    return;
+  }
   fail(`Unknown service action: ${action}`);
 }
 

@@ -141,7 +141,9 @@ async function seedRepo(root: string) {
 }
 
 async function seed(root: string, scenario = 'basic') {
-  for (const dir of ['home', 'codex', 'tmp', 'secrets', 'vault', 'samples', 'bots/.botapp']) await mkdir(path.join(root, dir), { recursive: true });
+  // fork: fresh-install is a first start ever: the gateway makes bots/.botapp itself, so it seeds the first-run guide (server/fork-onboarding.mts)
+  const fresh = scenario === 'fresh-install';
+  for (const dir of ['home', 'codex', 'tmp', 'secrets', 'vault', 'samples', ...(fresh ? ['bots'] : ['bots/.botapp'])]) await mkdir(path.join(root, dir), { recursive: true });
   await writeFile(path.join(root, 'tmp', 'openssl.cnf'), '# Disposable fixture: use the default OpenSSL providers.\n');
   await writeFile(path.join(root, 'samples/sample-image.svg'), SAMPLE_IMAGE);
   await writeFile(path.join(root, 'samples/sample-notes.txt'), SAMPLE_TEXT);
@@ -160,7 +162,7 @@ async function seed(root: string, scenario = 'basic') {
   const settings = landing
     ? { userName: LANDING_USER, theme: 'dark', palette: 'amoled', timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
-  await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
+  if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt') await seedRepo(root);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
@@ -357,7 +359,7 @@ export async function smokeFixture(fixture: Fixture) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let port = 0;
@@ -387,6 +389,7 @@ async function main() {
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
+  if (scenario === 'fresh-install') console.log('Scenario: fresh-install. A first start ever: no bots, no saved settings, and the first-run guide active at T3 Code. The providers are the providers scenario\'s (one signed in, one to sign in, one to install); nothing does any work.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');
   if (scenario === 'executor') console.log(`Scenario: executor. Fake Executor: ${fixture.executorUrl}. Synthetic account links only; not Cloud OAuth or MCP authentication.`);

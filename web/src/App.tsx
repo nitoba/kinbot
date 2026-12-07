@@ -45,6 +45,7 @@ import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
 import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, not the browser's
 import { KinbotMark } from "./components/fork/KinbotMark"; // fork
 import { useFavicon, useMarkState } from "./lib/fork/useMarkState"; // fork
+import { FirstRun } from "./components/fork/FirstRun"; // fork: the first-run guide takes the place of the whole shell while it is active
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -105,7 +106,7 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <Shell />
+      <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>
   );
 }

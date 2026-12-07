@@ -11,6 +11,8 @@ export type GatewayEventHandlers = {
   onMachines: () => void;
   onMcp: () => void;
   onReconnect: () => void;
+  /** fork: the first-run guide changed (on this device or another): its whole state. */
+  onOnboarding?: (state: unknown) => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -31,6 +33,9 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("rooms", () => handlers.onRooms());
     es.addEventListener("machines", () => handlers.onMachines());
     es.addEventListener("mcp", () => handlers.onMcp());
+    es.addEventListener("onboarding", (event) => { // fork
+      try { handlers.onOnboarding?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
+    });
     es.onerror = () => {
       if (source !== es) return;
       es.close();

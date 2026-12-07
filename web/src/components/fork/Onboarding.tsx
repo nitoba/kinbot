@@ -1,0 +1,321 @@
+// fork: the first-run guide as a page of its own ("09 · Onboarding", docs/design/ROUND-APP.md R6). While the guide is active it
+// takes the place of the whole app: a rail of the six steps on the left (a top bar with a progress bar on a phone), the step in
+// a rounded panel on the right, Kinbot hosting and the crew watching above it. The guide's state is lib/fork/onboarding.ts;
+// what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
+import { clsx } from "clsx";
+import { Check, Lock, Minus, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { STEPS, stepIndex, type StepId } from "../../../../shared/fork-onboarding.mts";
+import { restOf, TIMING } from "../../lib/fork/crewReactions";
+import { acknowledgeElsewhere, onboard, useOnboarding } from "../../lib/fork/onboarding";
+import { canPause, progressOf, providerEvent, railOf, reachable, type RailItem } from "../../lib/fork/onboardingModel";
+import { useProviders } from "../../lib/fork/providers";
+import { useCrew } from "../../lib/fork/useCrew";
+import { useNarrow, useOnline } from "../../lib/fork/useNarrow";
+import { useOnboardingLive } from "../../lib/fork/useOnboardingLive";
+import { useApp } from "../../store";
+import { Pill } from "../ui";
+import { KinbotMark } from "./KinbotMark";
+import { OnboardingCrew } from "./OnboardingCrew";
+import { FirstBotStep } from "./OnboardingFirstBot";
+import { Step, type StepContext } from "./OnboardingParts";
+import { AppStep, NotifyStep, ProvidersStep, ReadyStep, T3Step } from "./OnboardingSteps";
+
+const BODIES: Record<StepId, () => React.JSX.Element> = {
+  t3: T3Step,
+  providers: ProvidersStep,
+  bot: FirstBotStep,
+  app: AppStep,
+  notify: NotifyStep,
+  ready: ReadyStep,
+};
+
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+/**
+ * The step on show: it leaves for 160 ms when the guide moves, then the next one slides in over 240 ms. Reduced motion swaps at once.
+ * `shown` lags `at` by the leave, and "leaving" is just that gap.
+ */
+function useShown(at: StepId) {
+  const [shown, setShown] = useState(at);
+  const reduced = reducedMotion();
+  useEffect(() => {
+    if (reduced || at === shown) return;
+    const swap = setTimeout(() => setShown(at), TIMING.slideOut);
+    return () => clearTimeout(swap);
+  }, [at, shown, reduced]);
+  return { shown: reduced ? at : shown, leaving: !reduced && at !== shown };
+}
+
+export function Onboarding({ elsewhere = false }: { elsewhere?: boolean }) {
+  const { state } = useOnboarding();
+  if (!state) return null;
+  return <Guide state={state} elsewhere={elsewhere} />;
+}
+
+function Guide({
+  state,
+  elsewhere,
+}: {
+  state: NonNullable<ReturnType<typeof useOnboarding>["state"]>;
+  elsewhere: boolean;
+}) {
+  const narrow = useNarrow();
+  const online = useOnline();
+  const { live, setNotifying } = useOnboardingLive(state.botSlug);
+  const person = useApp((s) => s.settings?.userName);
+  const bot = useApp((s) => (state.botSlug ? s.bots[state.botSlug] : undefined));
+  const { shown, leaving } = useShown(state.at);
+  const locked = shown === "bot" && live.providersKnown && live.connected.length === 0;
+  const rest = useMemo(
+    () => restOf(shown, { t3: live.t3, locked, person: person || undefined, bot: bot?.name }),
+    [shown, live.t3, locked, person, bot?.name],
+  );
+  const { view, send } = useCrew(rest);
+  const rail = railOf(state, live);
+
+  // The crew arrives with the page, and celebrates on the last step.
+  useEffect(() => send({ type: "arrive" }), [send]);
+  useEffect(() => {
+    if (shown === "ready") send({ type: "finish" });
+  }, [shown, send]);
+
+  // What the providers' list does (a sign-in ends, an install fails) is the crew's news on the providers step.
+  const list = useProviders((s) => s.list);
+  const before = useRef(list);
+  useEffect(() => {
+    const event = shown === "providers" ? providerEvent(before.current, list) : null;
+    before.current = list;
+    if (event) send(event);
+  }, [list, shown, send]);
+
+  const context: StepContext = {
+    state,
+    live,
+    narrow,
+    send,
+    setNotifying,
+    next: (step, botSlug) => {
+      send({ type: "step-done" });
+      void onboard({ op: "complete", step, ...(botSlug ? { botSlug } : {}) });
+    },
+    skip: (step, sub) => {
+      send({ type: "skip", ...(sub ? { sub } : {}) });
+      void onboard({ op: "skip", step });
+    },
+    go: (step) => {
+      send({ type: "click" });
+      void onboard({ op: "go", at: step });
+    },
+    back: () => {
+      const previous = STEPS[Math.max(0, stepIndex(state.at) - 1)]!;
+      context.go(previous);
+    },
+  };
+
+  // The crew watches the page: a press blinks, typing is listened to, a row or "Skip" under the pointer is looked at.
+  const row = useRef<Element | null>(null);
+  const lastTyping = useRef(0);
+  const down = (event: PointerEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest("button, a, [role=button], summary")) send({ type: "click" });
+  };
+  const input = () => {
+    const now = Date.now();
+    if (now - lastTyping.current < 500) return;
+    lastTyping.current = now;
+    send({ type: "typing" });
+  };
+  const over = (event: PointerEvent<HTMLElement>) => {
+    const skip = (event.target as HTMLElement).closest("[data-skip]");
+    if (skip === row.current) return;
+    row.current = skip;
+    if (skip) send({ type: "hover-skip" });
+  };
+  const pause = () => {
+    send({ type: "skip" });
+    void onboard({ op: "pause" });
+  };
+  const Body = BODIES[shown];
+  return (
+    <Step.Provider value={context}>
+      <div
+        className="kin-ob"
+        data-narrow={narrow || undefined}
+        data-testid="onboarding"
+        onPointerDown={down}
+        onPointerOver={over}
+        onInput={input}
+      >
+        {!narrow && (
+          <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
+        )}
+        <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
+          {narrow && <TopBar state={state} onSkip={canPause(state.at) ? pause : undefined} />}
+          {!online && (
+            <div className="kin-ob-offline" role="status">
+              <WifiOff size={15} aria-hidden="true" />
+              <div>
+                <b>You're offline</b>
+                <span>Kinbot keeps your progress and picks up when the connection is back.</span>
+              </div>
+            </div>
+          )}
+          <div className="kin-ob-col" inert={!online || undefined}>
+            <OnboardingCrew
+              view={view}
+              lamp={live.t3 === "open" ? "ok" : live.t3 === "down" ? "down" : "reconnecting"}
+              newcomer={
+                shown === "ready" && bot
+                  ? {
+                      name: bot.name,
+                      shape: bot.shape,
+                      color: bot.color,
+                      material: bot.material,
+                      picture: bot.avatarImage,
+                    }
+                  : null
+              }
+              narrow={narrow}
+            />
+            {elsewhere ? (
+              <Elsewhere />
+            ) : (
+              <div key={shown} className="kin-ob-swap" data-leaving={leaving || undefined}>
+                <Body />
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </Step.Provider>
+  );
+}
+
+/** The guide ended on another device while this page was open: it says so, then goes to Home. */
+function Elsewhere() {
+  return (
+    <section className="kin-ob-step" aria-labelledby="kin-ob-title">
+      <div className="kin-ob-body">
+        <h1 id="kin-ob-title" className="kin-ob-title">
+          Setup is done
+        </h1>
+        <div className="kin-ob-card" data-tone="good">
+          <div className="kin-ob-card-main">
+            <p className="kin-ob-card-title">You finished it on another device a moment ago.</p>
+            <Pill className="kin-ob-light" onClick={acknowledgeElsewhere}>
+              Go to Home
+            </Pill>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ICON = { done: Check, skipped: Minus, locked: Lock } as const;
+
+function Rail({
+  items,
+  current,
+  onGo,
+  onSkip,
+}: {
+  items: RailItem[];
+  current: StepId;
+  onGo: (step: StepId) => void;
+  onSkip?: () => void;
+}) {
+  return (
+    <aside className="kin-ob-rail" aria-label="Setup steps">
+      <div className="kin-ob-brand">
+        <KinbotMark size={28} />
+        <span>Kinbot</span>
+      </div>
+      <h2 className="kin-ob-rail-title">Set up Kinbot</h2>
+      <p className="kin-ob-rail-sub">About five minutes. Every step can wait.</p>
+      <ol className="kin-ob-steps">
+        {items.map((item) => {
+          const Icon =
+            item.status === "done" || item.status === "skipped" || item.status === "locked" ? ICON[item.status] : null;
+          const clickable =
+            reachable(item) && item.id !== current && (item.status === "done" || item.status === "skipped");
+          const body = (
+            <>
+              <span className="kin-ob-dot" aria-hidden="true">
+                {Icon ? <Icon size={13} /> : item.number}
+              </span>
+              <span className="kin-ob-step-text">
+                <span className="kin-ob-step-title">{item.title}</span>
+                {item.sub && (
+                  <span key={item.sub} className="kin-swap kin-ob-step-sub" data-tone={item.tone ?? undefined}>
+                    {item.sub}
+                  </span>
+                )}
+              </span>
+            </>
+          );
+          return (
+            <li
+              key={item.id}
+              data-status={item.status}
+              data-step={item.id}
+              aria-current={item.id === current ? "step" : undefined}
+            >
+              {clickable ? (
+                <button type="button" className="kin-ob-step-row" onClick={() => onGo(item.id)}>
+                  {body}
+                </button>
+              ) : (
+                <div className="kin-ob-step-row" aria-disabled={item.status === "locked" || undefined}>
+                  {body}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {onSkip && (
+        <div className="kin-ob-rail-foot">
+          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
+            Skip setup for now
+          </button>
+          <p>Finish it later from Home or Settings.</p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; onSkip?: () => void }) {
+  const { at, total } = progressOf(state);
+  return (
+    <header className="kin-ob-top">
+      <div className="kin-ob-top-row">
+        <KinbotMark size={26} />
+        <span className="kin-ob-top-title">Set up Kinbot</span>
+        {onSkip && (
+          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
+            Skip
+          </button>
+        )}
+      </div>
+      <div
+        className="kin-ob-progress"
+        role="progressbar"
+        aria-label="Setup progress"
+        aria-valuemin={1}
+        aria-valuemax={total}
+        aria-valuenow={at}
+      >
+        <div className="kin-ob-segs">
+          {STEPS.map((id, index) => (
+            <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
+          ))}
+        </div>
+        <span className="kin-ob-count">
+          {at} of {total}
+        </span>
+      </div>
+    </header>
+  );
+}

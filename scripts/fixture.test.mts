@@ -1794,6 +1794,20 @@ test('home-first-time scenario: the gateway starts with no bots', { timeout: 300
   } finally { await fixture.close(); }
 });
 
+// fork: the first-run guide (R6) is seeded by the gateway's first start: a fresh install begins it, an install that ran does not see it.
+test('fresh-install scenario: the first start begins the guide; the other scenarios, already installed, have it done', { timeout: 60000 }, async () => {
+  const fresh = await createFixture({ scenario: 'fresh-install' });
+  try {
+    assert.deepEqual((await fresh.request('/api/bots')).body.bots, []);
+    const { state } = (await fresh.request('/api/onboarding')).body;
+    assert.deepEqual([state.status, state.at, state.outcomes], ['active', 't3', {}]);
+  } finally { await fresh.close(); }
+  const existing = await createFixture({ scenario: 'basic' });
+  try {
+    assert.equal((await existing.request('/api/onboarding')).body.state.status, 'done');
+  } finally { await existing.close(); }
+});
+
 // fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a
 // worktree that doesn't, delegates on two machines) and what finished, today, this week and this month.
 test('work scenario: every column of the Work board has its cards, and the linked machines are online and asleep', { timeout: 60000 }, async () => {

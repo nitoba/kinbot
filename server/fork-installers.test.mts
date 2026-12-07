@@ -143,6 +143,10 @@ type Machine = {
   browser?: boolean;
   /** A gateway of this version (or `version`) already answers on its port. Default: no. */
   gateway?: string | false;
+  /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: this machine's own. */
+  darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
+  /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
+  sha256sum?: boolean;
 };
 
 function machine({
@@ -157,6 +161,8 @@ function machine({
   loginctl = false,
   browser = false,
   gateway = false,
+  darwin = false,
+  sha256sum = true,
 }: Machine = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "kb-installers-"));
   const tools = path.join(root, "tools");
@@ -164,9 +170,11 @@ function machine({
   mkdirSync(tools);
   mkdirSync(home);
   mkdirSync(path.join(root, "tmp"));
+  // macOS answers `uname` with Darwin and has no sha256sum, no loginctl and no xdg-open: the fakes below stand in for it.
+  const fakeTools = new Set([...(darwin ? ["uname"] : []), ...(sha256sum ? [] : ["sha256sum", "shasum"])]);
   for (const name of TOOLS) {
     const file = onPath(name);
-    if (file) symlinkSync(file, path.join(tools, name));
+    if (file && !fakeTools.has(name)) symlinkSync(file, path.join(tools, name));
   }
   const script = (name: string, text: string, dir = tools) => {
     writeFileSync(path.join(dir, name), text);
@@ -226,7 +234,21 @@ function machine({
       `#!/bin/sh\nall="$*"\n[ "$1" = --no-ask-password ] && shift\ncase "$1" in show-user) cat "${lingerFile}" ;; enable-linger) echo "loginctl $all" >> "${calls}"; echo Linger=yes > "${lingerFile}" ;; esac\n`,
     );
   }
-  if (browser) script("xdg-open", `#!/bin/sh\necho "xdg-open $*" >> "${calls}"\n`);
+  if (browser)
+    script(darwin ? "open" : "xdg-open", `#!/bin/sh\necho "${darwin ? "open" : "xdg-open"} $*" >> "${calls}"\n`);
+  if (darwin) {
+    script("uname", `#!/bin/sh\ncase "$1" in -m) echo ${darwin.arch} ;; *) echo Darwin ;; esac\n`);
+    script(
+      "sysctl",
+      `#!/bin/sh\n[ "$*" = "-n sysctl.proc_translated" ] || exit 1\necho ${darwin.translated ? 1 : 0}\n`,
+    );
+    // `arch -arm64 <command>` runs the command as arm64: logged, then run.
+    script("arch", `#!/bin/sh\necho "arch $*" >> "${calls}"\nshift\nexec "$@"\n`);
+  }
+  if (!sha256sum) {
+    const realSum = onPath("sha256sum");
+    script("shasum", `#!/bin/sh\necho "shasum $*" >> "${calls}"\nshift 2\nexec "${realSum}" "$@"\n`);
+  }
   if (token) {
     mkdirSync(path.join(home, ".threebot"), { recursive: true });
     writeFileSync(path.join(home, ".threebot", "t3-token"), "token\n");
@@ -267,7 +289,7 @@ function machine({
     // The installer starts the browser in the background (`xdg-open … &`) and may exit first: wait a little for it.
     if (browser) {
       const until = Date.now() + 2000;
-      while (!lines().some((line) => line.startsWith("xdg-open")) && Date.now() < until)
+      while (!lines().some((line) => /^(xdg-)?open /.test(line)) && Date.now() < until)
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
     return lines();
@@ -962,6 +984,123 @@ test("lingering is asked for without a password prompt and without a terminal", 
   assert.match(readFileSync(installSh, "utf8"), /--no-ask-password enable-linger "\$who" <\/dev\/null/);
 });
 
+// macOS (docs: FORK.md, "macOS"). The installer is run for real with a `uname` that answers Darwin, and the tools a Mac
+// has instead (`open`, `shasum`, no `loginctl`). Nothing here runs on a Mac; it only proves what the script does there.
+const mac = { arch: "arm64" } as const;
+
+test(
+  "Darwin: the browser opens through `open`, lingering is never asked for, and the Mac's own tools are used",
+  posix,
+  (t) => {
+    const m = machine({ darwin: mac, loginctl: "off", browser: true, sha256sum: false });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    const log = m.log();
+    assert.ok(log.includes("open http://127.0.0.1:3780/?welcome=1"), log.join("\n"));
+    assert.equal(
+      log.some((line) => line.startsWith("loginctl")),
+      false,
+      "macOS has no linger",
+    );
+    assert.equal(
+      log.some((line) => line.startsWith("xdg-open")),
+      false,
+    );
+    // Without sha256sum the archive is checked with `shasum -a 256`, and it passes.
+    assert.ok(
+      log.some((line) => /^shasum -a 256 .*threebot-0\.2\.0\.tar\.gz$/.test(line)),
+      log.join("\n"),
+    );
+    // The Mac keeps Kinbot on while the user is logged in: the installer says so, in place of the linger line.
+    const said_ = said(result.stdout);
+    assert.ok(
+      said_.includes(
+        "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia).",
+      ),
+      result.stdout,
+    );
+    assert.equal(
+      said_.some((line) => /linger|Mantendo o Kinbot ligado/.test(line)),
+      false,
+    );
+  },
+);
+
+test("Darwin: the PATH hint is the line for ~/.zprofile (or ~/.bash_profile for bash), ready to paste", posix, (t) => {
+  const m = machine({ darwin: mac });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const hint = (rc: string) => [
+    "Para usar o comando kinbot no terminal, rode a linha abaixo e abra um novo Terminal (ou rode " +
+      m.bin +
+      "/kinbot):",
+    `  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ${rc}`,
+  ];
+  const zsh = m.run([], { SHELL: "/bin/zsh" });
+  assert.equal(zsh.status, 0, zsh.stderr);
+  assert.deepEqual(
+    said(zsh.stdout).filter((line) => /^Para usar o comando kinbot|^ {2}echo/.test(line)),
+    hint("~/.zprofile"),
+  );
+  const bash = m.run([], { SHELL: "/bin/bash" });
+  assert.deepEqual(
+    said(bash.stdout).filter((line) => /^Para usar o comando kinbot|^ {2}echo/.test(line)),
+    hint("~/.bash_profile"),
+  );
+  // Already on PATH: no hint at all.
+  const onIt = m.run([], { PATH: `${m.tools}${path.delimiter}${m.bin}` });
+  assert.equal(
+    said(onIt.stdout).some((line) => /PATH/.test(line)),
+    false,
+  );
+  // Linux keeps the sentence it always had.
+  const linux = machine();
+  assert.ok(said(linux.run().stdout).includes(pathHint(linux)));
+});
+
+test("a Bun installer that fails points to Homebrew on a Mac and keeps the unzip hint on Linux", posix, () => {
+  for (const darwin of [mac, false] as const) {
+    const m = machine({ bun: false, darwin });
+    writeFileSync(path.join(m.root, "bun-installer.sh"), "#!/bin/bash\necho boom >&2\nexit 1\n");
+    const result = m.run();
+    assert.equal(result.status, 1);
+    if (darwin) {
+      assert.match(
+        result.stderr,
+        /kinbot install: o instalador do Bun falhou\. Instale o Bun pelo Homebrew \(brew install oven-sh\/bun\/bun\) e rode este comando de novo\./,
+      );
+      assert.doesNotMatch(result.stderr, /dnf|apt/);
+    } else {
+      assert.match(
+        result.stderr,
+        /Se faltar o programa unzip, instale-o \(sudo dnf install unzip, ou sudo apt install unzip\)/,
+      );
+    }
+  }
+});
+
+test(
+  "T3 Code's service that never answers: the hint is `t3 service status` on a Mac, systemctl on Linux",
+  posix,
+  (t) => {
+    for (const darwin of [mac, false] as const) {
+      const m = machine({ t3Running: false, t3Cli: true, darwin });
+      if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+      // `t3 service install` works but T3 Code does not come up.
+      writeFileSync(path.join(m.tools, "t3"), `#!/bin/sh\necho "t3 $*" >> "${m.root}/calls.log"\nexit 0\n`);
+      const result = m.run();
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        darwin
+          ? new RegExp(`o T3 Code não respondeu em http://t3\\.invalid:3773\\. Veja: ${m.tools}/t3 service status\n`)
+          : /Veja: systemctl --user status t3code\n/,
+      );
+    }
+  },
+);
+
 test("a download cut short anywhere runs nothing", posix, () => {
   const lines = readFileSync(installSh, "utf8").split("\n");
   const cuts = [20, 40, 70, 100, 140, 180, 220, lines.length - 3, lines.length - 2].filter((n) => n < lines.length);
@@ -982,6 +1121,9 @@ test("install.sh stays valid POSIX sh", posix, () => {
     const result = spawnSync(shell, ["-n", installSh], { encoding: "utf8" });
     assert.equal(result.status, 0, `${shell}: ${result.stderr}`);
   }
+  // macOS runs `sh` as bash 3.2 in POSIX mode.
+  const bash = onPath("bash");
+  if (bash) assert.equal(spawnSync(bash, ["--posix", "-n", installSh], { encoding: "utf8" }).status, 0);
 });
 
 // install.ps1 can't run here (no PowerShell). What can be checked is that the launcher it writes for Node is the text

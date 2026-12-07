@@ -109,6 +109,9 @@ if [ -n "$RUNTIME_SOURCE" ]; then
 elif [ -f "$HOME_DIR/runtime-choice" ] && [ "$(tr -d '[:space:]' < "$HOME_DIR/runtime-choice" | tr 'A-Z' 'a-z')" = node ]; then RUNTIME_NAME=node
 else RUNTIME_NAME=bun; fi
 
+# fork: the system this runs on, asked once (Darwin is macOS).
+OS="$(uname -s)"
+
 command -v tar >/dev/null 2>&1 || die "preciso do tar"
 [ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
 [ "$RUNTIME_NAME" = bun ] || node_ok "$(command -v node)" \
@@ -130,6 +133,11 @@ find_bun() {
 }
 # The tail of what a helper installer printed, so a failure says why.
 explain() { sed 's/^/  /' "$1" | tail -n 6 >&2; }
+# fork: what to do when Bun's installer fails: macOS ships unzip, so the way out there is Homebrew's Bun.
+bun_failed() {
+  if [ "$OS" = Darwin ]; then die "o instalador do Bun falhou. Instale o Bun pelo Homebrew (brew install oven-sh/bun/bun) e rode este comando de novo."; fi
+  die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."
+}
 say "Conferindo o Bun..."
 BUN="$(find_bun || true)"
 if [ -z "$BUN" ]; then
@@ -137,7 +145,7 @@ if [ -z "$BUN" ]; then
   fetch "$BUN_INSTALL_URL" "$TMP/bun-install.sh" || die "não consegui baixar o instalador do Bun: $BUN_INSTALL_URL"
   command -v bash >/dev/null 2>&1 || die "o instalador do Bun precisa do bash"
   bash "$TMP/bun-install.sh" </dev/null >"$TMP/bun-install.log" 2>&1 \
-    || { explain "$TMP/bun-install.log"; die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."; }
+    || { explain "$TMP/bun-install.log"; bun_failed; }
   BUN="$(find_bun || true)"
   [ -n "$BUN" ] || die "o Bun foi instalado, mas não é a versão 1.4.4 ou mais nova. Rode \`bun upgrade\` e tente de novo."
 fi
@@ -195,9 +203,11 @@ if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && { [ -z "$T3_RUNNING" ] || ! have_token
   T3="$(find_t3 || true)"
   [ -n "$T3" ] || die "o T3 Code foi instalado, mas não achei o comando t3 em $T3_BIN_DIR."
 fi
+# fork: where to look when T3 Code's service does not come up: systemd's unit on Linux, T3's own command on macOS.
+t3_status_hint() { if [ "$OS" = Darwin ]; then printf '%s service status' "$T3"; else printf 'systemctl --user status t3code'; fi; }
 # fork: services (T3 Code's and Kinbot's) keep running after the session ends, where the system allows it (Linux, systemd).
 enable_linger() {
-  [ "$(uname -s)" = Linux ] || return 0
+  [ "$OS" = Linux ] || return 0
   command -v loginctl >/dev/null 2>&1 || return 0
   who="$(id -un)"
   if loginctl show-user "$who" -p Linger 2>/dev/null | grep -q '^Linger=yes'; then return 0; fi
@@ -211,7 +221,7 @@ if [ -z "$T3_RUNNING" ] && [ -z "$T3_CLOSED" ]; then
   T3_WAIT=0
   until probe "$T3_URL/.well-known/t3/environment"; do
     T3_WAIT=$((T3_WAIT + 1))
-    [ "$T3_WAIT" -lt 90 ] || { explain "$TMP/t3-service.log"; die "o T3 Code não respondeu em $T3_URL. Veja: systemctl --user status t3code"; }
+    [ "$T3_WAIT" -lt 90 ] || { explain "$TMP/t3-service.log"; die "o T3 Code não respondeu em $T3_URL. Veja: $(t3_status_hint)"; }
     sleep 1
   done
   say "T3 Code no ar."
@@ -321,11 +331,23 @@ fi
 say ""
 say "Pronto! O Kinbot $VERSION está em $APP_URL"
 [ -z "${MOVED_TO_BUN:-}" ] || say "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node."
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)." ;; esac
+# fork: on a Mac the zsh login shell does not have ~/.local/bin: the line to add is printed ready (the file is not edited).
+path_hint() {
+  if [ "$OS" != Darwin ]; then say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)."; return 0; fi
+  shown="$BIN_DIR"
+  case "$BIN_DIR" in "$HOME"/*) shown="\$HOME/${BIN_DIR#"$HOME"/}" ;; esac
+  rc="~/.zprofile"
+  case "${SHELL:-}" in */bash) rc="~/.bash_profile" ;; esac
+  say "Para usar o comando kinbot no terminal, rode a linha abaixo e abra um novo Terminal (ou rode $BIN_DIR/kinbot):"
+  say "  echo 'export PATH=\"$shown:\$PATH\"' >> $rc"
+}
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) path_hint ;; esac
+# fork: macOS has no linger: a LaunchAgent runs while the user is logged in (and `claude` keeps its login in the Keychain).
+[ "$OS" != Darwin ] || say "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia)."
 # fork: only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
 if [ -z "$RUNNING" ]; then
   OPEN=""
-  if [ "$(uname -s)" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
+  if [ "$OS" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
   elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then OPEN="$(command -v xdg-open 2>/dev/null || true)"; fi
   if [ -n "$OPEN" ]; then
     say "Abrindo o Kinbot no navegador..."

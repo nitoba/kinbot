@@ -32,6 +32,10 @@ export type RoomRun = {
   status?: "replied" | "passed" | "no-reply" | "failed" | "timeout" | "stopped";
   error?: string;
   at?: string;
+  /** fork: brought in by another bot (a cross-mention wave): nobody waited for it. */
+  viaBot?: boolean;
+  /** fork: a reply that still reaches the person: it @mentions them, or it closes a turn they asked for. */
+  toUser?: boolean;
 };
 /** A file the user sent with a room message: the room keeps this much, T3 keeps the bytes. */
 export type RoomAttachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number };
@@ -75,6 +79,8 @@ export type RoomSummary = {
   lastTurnAt: string | null;
   /** The newest user message or member reply; used for ordering and the unread dot. */
   lastActivityAt: string | null;
+  /** fork: the last moment something was for the person; bots answering each other leaves it alone. Absent in a copy saved before it existed. */
+  lastAttentionAt?: string | null;
   /** A one-line preview of the last user message (or the room's description). */
   lastText: string;
   queued: number;

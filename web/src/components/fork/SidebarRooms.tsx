@@ -10,6 +10,7 @@ import { useRoomMenu } from "../Rooms";
 import { HoldButton } from "../ui";
 import { Fold, SectionHeader, useFolded } from "./SidebarBots";
 import { ShimmerText } from "./Shimmer";
+import { roomUnread } from "../../lib/fork/roomUnread";
 
 const stamp = (room: RoomSummary) => room.lastActivityAt ?? room.lastTurnAt ?? "";
 
@@ -78,8 +79,7 @@ function useRoomState() {
   const roomSeen = useApp((state) => state.roomSeen);
   const list = useMemo(() => roomOrder(rooms), [rooms]);
   const selected = (room: RoomSummary) => page === "room" && selectedRoom === room.id;
-  const unread = (room: RoomSummary) =>
-    !selected(room) && !!room.lastActivityAt && (!roomSeen[room.id] || room.lastActivityAt > roomSeen[room.id]);
+  const unread = (room: RoomSummary) => roomUnread(room, roomSeen[room.id], selected(room));
   return { list, selected, unread };
 }
 

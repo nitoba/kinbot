@@ -71,8 +71,9 @@ async function gateway(root: string, t3Url = 'http://127.0.0.1:1', allowGlobalCo
       child.kill();
       await exited;
     },
+    // fork: a browser sends Origin on every POST, PUT and DELETE; the push heartbeat refuses a call without one (#61).
     async request(route: string, method = 'GET', body?: unknown) {
-      const response = await fetch(url + route, { method, signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const response = await fetch(url + route, { method, signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json', ...(method === 'GET' ? {} : { origin: url }) }, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: response.status, body: await response.json() };
     },
   };

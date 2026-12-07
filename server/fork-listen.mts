@@ -12,6 +12,8 @@ export function listenOnHeld(
   onListening: () => void,
   versions: Record<string, string | undefined> = process.versions,
 ): void {
+  // Until now the held socket refused what connected (a connection nobody answers would hang): from here it is served.
+  held.removeAllListeners("connection");
   if (!versions.bun) {
     server.listen(held, onListening);
     return;

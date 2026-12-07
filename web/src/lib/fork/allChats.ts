@@ -7,6 +7,7 @@ import { parseChatRefs } from "./chatRefs.ts";
 import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
 import type { KeyLike } from "./needsYou.ts";
 import { hasOpenOverlay } from "./overlayExit.ts";
+import type { QuietPass } from "./chatStatus.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 
 export type ChatState = "running" | "approval" | "question" | "failed";
@@ -14,7 +15,13 @@ export type ChatShell = ChatThread &
   Partial<
     Pick<
       ThreadShell,
-      "status" | "activityRunStatus" | "pendingRuntimeRequest" | "lastVisitedAt" | "latestRunCompletedAt"
+      | "status"
+      | "activityRunStatus"
+      | "pendingRuntimeRequest"
+      | "lastVisitedAt"
+      | "latestRunCompletedAt"
+      | "latestRunId"
+      | "lastErrorClass"
     >
   >;
 
@@ -40,8 +47,8 @@ function stateOf(thread: ChatShell | undefined): ChatState | null {
   return status === "failed" ? "failed" : null;
 }
 
-function unreadOf(thread: ChatShell | undefined) {
-  if (!thread) return false;
+function unreadOf(thread: ChatShell | undefined, quiet?: QuietPass) {
+  if (!thread || quiet?.(thread as ThreadShell)) return false; // a routine's quiet pass is not news
   const last = thread.latestVisibleMessage;
   const completed = thread.latestRunCompletedAt;
   const at = completed === undefined ? (last?.role === "assistant" ? last.updatedAt : null) : completed;
@@ -53,6 +60,7 @@ export function allChatRows(
   bots: readonly Bot[],
   threads: Record<string, ChatShell>,
   previews: ChatPreviews = {},
+  quiet?: QuietPass,
 ): AllChatRow[] {
   return bots.flatMap((bot) => {
     const { main, open, archived } = botChats(bot, threads, previews);
@@ -63,7 +71,7 @@ export function allChatRows(
         slug: bot.slug,
         botName: bot.name,
         state: stateOf(thread),
-        unread: unreadOf(thread),
+        unread: unreadOf(thread, quiet),
         createdAt: thread?.createdAt ?? null,
       };
     });

@@ -15,6 +15,13 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // No single test takes more than a few seconds, so one that runs for 2 minutes is hung: fail it.
 const TEST_TIMEOUT_MS = 120000; // fork
 const TEST_TIMEOUT = `--test-timeout=${TEST_TIMEOUT_MS}`;
+// A test whose code loops while allocating (say, a render loop under a test DOM) grows until the host
+// runs out of memory, long before the timeout above. Cap each Node heap so it fails fast instead
+// (2026-12-07: one such run took a NAS to a 17 GB OOM). Keeps any NODE_OPTIONS already set.
+const HEAP_CAP = '--max-old-space-size=4096';
+if (!(process.env.NODE_OPTIONS ?? '').includes('--max-old-space-size')) {
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${HEAP_CAP}`.trim();
+}
 const run = (command: string, args: string[], cwd = root) => {
   // fork: Bun runs the package scripts; it ships a real executable on every platform, so no shim.
   const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' });

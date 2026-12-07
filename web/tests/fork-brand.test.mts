@@ -153,6 +153,11 @@ const LEFT_ALONE: { file: string; text: string; why: string }[] = [
   },
   { file: "server/chat-permissions.mts", text: "Threebot Bots (a thread", why: "instructions only the Bot reads" },
   {
+    file: "server/bot-placement.mts",
+    text: "[Threebot Failover]",
+    why: "the prompt a Bot gets when it moves to another machine; only the Bot reads it",
+  },
+  {
     file: "server/projects-mcp.mts",
     text: "Ship Threebot projects page",
     why: "a tool's parameter description, read by the Bot",

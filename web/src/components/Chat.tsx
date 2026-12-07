@@ -1,45 +1,43 @@
-import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps } from "react-markdown";
-import { ArrowDown, ArrowUp, AudioLines, ChevronLeft, Eraser, Globe, MessageCircle, Mic, Monitor, PanelRight, Square, X } from "lucide-react";
+import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Globe, Monitor, PanelRight } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
-import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
-import { BudgetBanner } from "./fork/BudgetBanner"; // fork: a bot its cap has stopped says why, above the input
-import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
 import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles, QueuedBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived, in line
 import { useConversationFrame } from "./fork/useConversationFrame"; // fork
 import { allT3Clients } from "../lib/t3"; // fork: Retry now
 import { botTextColor, bubbleColors } from "../lib/character";
-import { BotMention, BotEvent } from "./BotMention";
+import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { BotExchange } from "./BotExchange";
+import { StuckNotice } from "./fork/StuckNotice"; // fork: the watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import { ApprovalCard, AutomatedCard, DateSep, ErrorLine, EventLine, FileCard, MessageTime, PageCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard, ToolImage, useBotsByThread } from "./Cards";
 import { McpSignInCard } from "./McpServers";
+import { DevServerPill, runningServers, useDevServers } from "./DevServers";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
 import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
 import { RichMarkdown } from "./RichMarkdown";
-import { BoardItemChip } from "./Projects";
+import { BoardItemChip } from "./BoardItemChip";
 import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
-import { ChatAttachmentList, PendingAttachments } from "./ChatAttachments";
-import { ComposerActions, type ComposerAction } from "./ComposerActions";
+import { ChatAttachmentList } from "./ChatAttachments";
+import { ChatComposer } from "./ChatComposer";
+import { ChatBanners } from "./ChatBanners";
 import { MessageImages } from "./ImageViewer";
 import { ExecutorConnectCard } from "./ExecutorConnectCard";
-import { useVoiceSettings, VoiceDock, voiceChatSupported } from "./VoiceDock";
-import { requestMicrophone, readVoiceSettings, voiceLang } from "../lib/voiceChat";
-import { appendDictation, dictationEngine, speechLanguage, speechProblem, speechStatus, SPEECH_SAMPLE_RATE, startRecording, transcribe, type Recording } from "../lib/t3Speech";
-import { cloudTranscription, PROVIDER_LABELS, transcribeInCloud } from "../lib/cloudSpeech";
-import { startLiveDictation, type LiveDictation } from "../lib/cloudLive";
+import { VoiceDock, voiceChatSupported } from "./VoiceDock";
+import { requestMicrophone } from "../lib/voiceChat";
 import { isExecutorUrl } from "../lib/executor";
 import { IconButton, Spinner } from "./ui";
-import { ActivityAvatar, useReportLocalActivity } from "./ActivityAvatar";
-import { canStartFresh, openDialog, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, selectThread, sendMessage, setDetailsOpen, startSideChat, toast, useApp, useProjectsOn, watchThread } from "../store";
+import { ActivityAvatar } from "./ActivityAvatar";
+import { botMainThreadKey, botReferenceKey, openDialog, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, markVisibleThreadRead, selectThread, sendMessage, setDetailsOpen, toast, useApp, useProjectsOn, watchThread } from "../store";
 import { threadKey, threadTarget } from "../lib/t3";
+import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { parseThreadLink } from "../lib/botMessages";
@@ -48,25 +46,21 @@ import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } 
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
-import { canStartSideChat, parseSideCommand } from "../lib/sideChats";
 import { SideChatPill, SideChatSheet } from "./SideChat";
 import type { Bot } from "../lib/types";
-import { composerFocusBehavior, isClearCommand, listNewline, MOBILE_CHAT_QUERY, replaceText, splitBubbles } from "../lib/chatBehavior";
+import { splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
-import { citation, parseReply, replyLabel, withReply } from "../lib/reply";
-import { activeWork, messageCommand, useRuntimeWork, useWorkCommand } from "../lib/runtimeApi";
-import { QueuedWork, WorkFeedback } from "./QueuedWork";
+import { replyLabel, replyText, type ReplyQuote } from "../lib/reply";
+import { useRuntimeWork } from "../lib/runtimeApi";
+import { QueuedWork } from "./QueuedWork";
 import { PlanMessage, PlanItemMessage } from "./PlanMessage";
 import { GoalCard } from "./GoalCard";
 import { TaskChanges } from "./TaskChanges";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
-import { MentionMenu } from "./MentionMenu";
-import { chatMentionEdit, parseChatRefs, type ChatRef } from "../lib/fork/chatRefs"; // fork
-import { chatRefOptions, isBotChat } from "../lib/fork/chats"; // fork
-import { ComposerChatRefs, ConversationOptions, MessageChatRefs } from "./fork/ChatRefs"; // fork
+import { isBotChat } from "../lib/fork/chats"; // fork
+import { MessageChatRefs } from "./fork/ChatRefs"; // fork
 import { UserMessageText } from "./UserMessageText";
-import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
 import { useChatScroll } from "../lib/chatScroll";
 import "../mobile-chat.css";
 
@@ -93,21 +87,14 @@ const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan }: { threadId: 
   return inTranscript || beforeLoaded ? null : <PlanMessage plan={plan} />;
 });
 
-function StopAllButton({ threadId }: { threadId: string }) {
-  const state = useRuntimeWork(threadId);
-  const shell = useApp(s => s.threads[threadId]);
-  const action = useWorkCommand(`${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs.filter(run => ["preparing", "running", "starting", "waiting"].includes(run.status)).map(run => `${run.id}:${run.status}`).join(",")}:${state.background}`);
-  return <div className="composer-stop relative"><IconButton disabled={action.disabled} onClick={() => void action.send({ type: "thread.stop", threadId, stopDelegatedTasks: true })} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Stop" aria-label="Stop"><Square size={13} fill="currentColor" /></IconButton>{action.state === "error" && <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg"><WorkFeedback action={action} /></div>}</div>;
-}
-
-export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = false }: { bot: Bot; threadId?: string | null; onBack?: () => void; embedded?: boolean }) {
+export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded = false }: { bot: Bot; threadId?: string | null; onBack?: () => void; embedded?: boolean }) {
   useEffect(() => (threadId ? watchThread(threadId) : undefined), [threadId]);
   const data = useApp((s) => (threadId ? s.threadData[threadId] : undefined));
   const offline = useApp((s) => s.offline);
   const shell = useApp((s) => (threadId ? s.threads[threadId] : undefined));
   const threads = useApp((s) => s.threads);
   const identity = threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot; // fork: a chat of the bot speaks as the bot, not as a subagent
-  const isChild = !!threadId && threadId !== bot.mainThreadId;
+  const isChild = !!threadId && threadId !== bot.mainThreadId && threadId !== botMainThreadKey(bot);
   const tasks = useApp((s) => s.tasks);
   const bots = useApp((s) => s.bots);
   const routineRecords = useApp((s) => s.routineAlerts);
@@ -135,11 +122,30 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
     return () => window.clearTimeout(timer);
   }, [unresolvedNewThread, routineRetry, ownRoutineKey]);
   const detailsOpen = useApp((s) => s.detailsOpen);
+  const dialog = useApp((s) => s.dialog);
   const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
   const exchangeBot = useApp((s) => exchangeBotSlug ? s.bots[exchangeBotSlug] ?? s.historicalBots[exchangeBotSlug] : undefined);
+  // Read receipts are strict: a hidden tab, a modal or a narrow-screen drawer does not clear unread.
+  // Opening, closing an overlay, returning to the tab, or a new completion retries the acknowledgement.
+  // Keyed on news, not lastVisitedAt, so marking the open chat unread is not undone at once.
+  const newsAt = threadNewsAt(shell);
+  useEffect(() => {
+    void markVisibleThreadRead();
+  }, [threadId, dialog, detailsOpen, exchangeBotSlug, newsAt, shell?.pendingRuntimeRequest?.id]);
+  useEffect(() => {
+    const read = () => { if (document.visibilityState === "visible") void markVisibleThreadRead(); };
+    document.addEventListener("visibilitychange", read);
+    window.addEventListener("focus", read);
+    return () => {
+      document.removeEventListener("visibilitychange", read);
+      window.removeEventListener("focus", read);
+    };
+  }, [threadId]);
   const archived = useApp((s) => s.bots[bot.slug]?.mainThreadId !== bot.mainThreadId);
   const settings = useApp((s) => s.settings);
   const botsByThread = useBotsByThread();
+  // The title only gives up room when the dev server pill actually takes it.
+  const hasDevServers = runningServers(useDevServers(bot)).length > 0;
   const vault = useApp((s) => s.vault);
   const vaultSites = useMemo(() => Object.fromEntries((vault ?? []).flatMap((i) => (i.type === "login" ? [[i.id, i.domain || i.title]] : []))), [vault]);
   const [openFile, setOpenFile] = useState<string | null>(null);
@@ -170,8 +176,16 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
     const model = provider?.models.find((m) => m.slug === selection.model);
     return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
   }), [runs, providers]);
+  // Titles of the local threads that sent reports here; a string, so other threads' updates don't rebuild the chat.
+  const senderIds = useMemo(() => [...new Set(items.flatMap((i) => i.type === "user_message" && typeof i.senderThreadId === "string" ? [i.senderThreadId] : []))], [items]);
+  const senderTitles = useApp((s) => JSON.stringify(senderIds.map((id) => s.threads[id]?.title ?? null)));
+  const threadTitle = useMemo(() => {
+    const titles: (string | null)[] = JSON.parse(senderTitles);
+    const byId = new Map(senderIds.map((id, index) => [id, titles[index] ?? undefined]));
+    return (id: string) => byId.get(id) ?? undefined;
+  }, [senderIds, senderTitles]);
   const timeZone = useLocalCalendar();
-  const entries = useMemo(() => buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports }), [items, bot, botsByThread, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, timeZone]);
+  const entries = useMemo(() => buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle }), [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, timeZone]);
   const activeRun = runs.filter(run => isActiveRun(run) && run.status !== "queued").sort((a, b) => b.ordinal - a.ordinal)[0];
   // A stale paint is history: it cannot say a run is going on right now.
   const working = Boolean(activeRun) && !shell?.pendingRuntimeRequest && data?.stale !== true;
@@ -191,28 +205,74 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
     ? (data?.stale ? "Offline · Saved copy" : "Offline")
     : data?.stale ? "Saved copy" : statusLine(status);
 
-  const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
+  const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
   const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
   const [olderLoading, setOlderLoading] = useState(false);
-  const [revealOlder, setRevealOlder] = useState(false);
-  useEffect(() => { if (revealOlder && hiddenCount > 0) { setRevealOlder(false); loadEarlier(); } }, [revealOlder, hiddenCount, loadEarlier]);
+  const [revealOlder, setRevealOlder] = useState<string | null>(null);
+  const [stuckThread, setStuckThread] = useState<string | null>(null);
+  useEffect(() => { if (revealOlder && revealOlder === threadId && hiddenCount > 0) { setRevealOlder(null); loadEarlier(); } }, [revealOlder, threadId, hiddenCount, loadEarlier]);
   const showEarlier = () => {
     if (hiddenCount > 0) return loadEarlier();
     if (!threadId || olderLoading) return;
     setOlderLoading(true);
-    void loadOlderMessages(threadId).then((added) => setRevealOlder(added)).finally(() => setOlderLoading(false));
+    void loadOlderMessages(threadId).then((added) => { setRevealOlder(added ? threadId : null); setStuckThread(added ? null : threadId); }).finally(() => setOlderLoading(false));
   };
+  // Scrolling up loads earlier messages before the top is reached. After a failed load, the button is there to try again.
+  const earlierButton = useRef<HTMLButtonElement>(null);
+  const loadAhead = useEffectEvent((seen: IntersectionObserverEntry[]) => { if (seen.at(-1)?.isIntersecting) showEarlier(); });
+  const hasEarlier = hiddenCount > 0 || (!!data?.hasMoreHistory && !offline && !data.stale);
+  useEffect(() => {
+    if (!hasEarlier || !earlierButton.current || !showJump || olderLoading || stuckThread === threadId) return;
+    const observer = new IntersectionObserver(loadAhead, { root: scroller.current, rootMargin: "2000px 0px 0px" });
+    observer.observe(earlierButton.current);
+    return () => observer.disconnect();
+  }, [hasEarlier, showJump, olderLoading, stuckThread, threadId, visibleEntries]);
   const workspace = useMemo(() => ({ workspaceRoot: bot.workspaceRoot, threadId, openFile: setOpenFile }), [bot.workspaceRoot, threadId]);
   // Ask in the conversation on screen (a side chat or child thread, not always the main one); a failed send must not vanish with the closed viewer.
-  const askAboutFile = useCallback((fileName: string, text: string, path: string | null = null) => {
-    if (!threadId) return;
-    void sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId).catch((error: unknown) => toast(`Couldn't send your message: ${error instanceof Error ? error.message : String(error)}`));
+  const askAboutFile = useCallback(async (fileName: string, text: string, path: string | null = null) => {
+    if (!threadId) throw new Error("Conversation unavailable");
+    await sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId);
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
-  const reply = (text: string) => chatDraft(bot, threadId).setReply(text);
+  const reply = (text: string, itemId?: string, partial?: boolean) => chatDraft(bot, threadId).setReply(threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text);
+  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  const [jumpStatus, setJumpStatus] = useState("");
+  const jumpThread = useRef(threadId);
+  jumpThread.current = threadId;
+  useEffect(() => { setJumpTarget(null); setJumpStatus(""); }, [threadId]);
+  // A jump's result is a live message: clear it so the next, even identical, result is announced again.
+  useEffect(() => {
+    if (!jumpStatus) return;
+    const timer = window.setTimeout(() => setJumpStatus(""), 1000);
+    return () => window.clearTimeout(timer);
+  }, [jumpStatus]);
+  const jumpToQuote = async (quote: ReplyQuote) => {
+    if (typeof quote === "string" || quote.threadId !== threadId || !threadId) { setJumpStatus("Original message unavailable"); return; }
+    setJumpStatus("Loading original message…");
+    while (!useApp.getState().threadData[threadId]?.items[quote.itemId]) {
+      const added = await loadOlderMessages(threadId);
+      if (jumpThread.current !== threadId) return;
+      if (!added) { setJumpStatus("Original message unavailable"); return; }
+    }
+    setJumpTarget(quote.itemId);
+  };
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const entry = entries.find((candidate) => candidate.id === jumpTarget);
+    if (!entry) { setJumpStatus("Original message unavailable"); setJumpTarget(null); return; }
+    const element = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-chat-entry]") ?? []).find((node) => node.dataset.chatEntry === jumpTarget);
+    if (!element) { revealEntry(jumpTarget); return; }
+    element.scrollIntoView({ block: "center" });
+    element.focus({ preventScroll: true });
+    element.classList.remove("chat-jump-highlight");
+    void element.offsetWidth;
+    element.classList.add("chat-jump-highlight");
+    window.setTimeout(() => element.classList.remove("chat-jump-highlight"), 2000);
+    setJumpStatus("Original message reached"); setJumpTarget(null);
+  }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
   const cite = (quote: string) => citeTo.current?.(quote);
   const voiceObservation = useMemo(() => {
@@ -224,6 +284,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
+      <span className="sr-only" role="status">{jumpStatus}</span>
       {offline && frame.frame && <OfflineBanner threadId={threadId} onRetry={() => { for (const client of allT3Clients()) client.checkAlive(); }} />}{/* fork */}
       {frame.frame && (onBack ? <PhoneHeader bot={bot} identity={identity} threadId={threadId} status={status} statusText={offline || data?.stale ? statusText : ""} onBack={onBack} /> : <ConversationHeader bot={bot} threadId={threadId} working={working} statusText={offline || data?.stale ? statusText : ""} />)}{/* fork */}
       {!embedded && !frame.frame && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
@@ -232,12 +293,13 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
             <ChevronLeft size={24} />
           </IconButton>
         )}
-        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })} className="chat-title pointer-events-auto flex h-8 max-w-[55%] items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover" title={switcher ? "Switch chat" : "View conversation details"}>
+        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })} className={clsx("chat-title pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover", hasDevServers ? "max-w-[35%] max-sm:max-w-[55%]" : "max-w-[55%]")} title={switcher ? "Switch chat" : "View conversation details"}>
           <ActivityAvatar threadId={threadId} status={status} shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={onBack ? 26 : 24} badge badgeSilent />
           <span className="chat-title-text min-w-0"><span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]"><span className="truncate">{identity.name}</span>{threadId && threadTarget(threadId).environmentId && <MachineBadge environmentId={threadTarget(threadId).environmentId!} />}</span>{statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}</span>
           {switcher && <span className="sr-only">, switch chat</span>}{/* fork: the name says what the button does, after all the visible text */}
         </button>
-        <div className="pointer-events-auto absolute right-3 flex gap-1">
+        <div className="pointer-events-auto absolute right-3 flex items-center gap-1">
+          <DevServerPill bot={bot} />
           <IconButton className="chat-computer" title="Open computer" onClick={() => openDialog({ kind: "computer", slug: bot.slug })}>
             <Monitor size={16} />
           </IconButton>
@@ -261,6 +323,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
       >
         <WorkspaceFileContext value={workspace}>
         <div className={clsx("chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages */}
+          <ChatBanners bot={bot} threadId={threadId} data={data} isChild={isChild} offline={offline} skipLoading />{/* fork: the loading state below is the frames' */}
           {!data?.loaded && threadId && (data?.copyChecked && offline ? (
             // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
             // Online, an empty spinner is honest: the snapshot is on its way.
@@ -275,17 +338,18 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
           ))}
           {frame.loadFailed && frame.frame && threadId && <LoadFailedChat bot={bot} threadId={threadId} title={shell?.title || bot.name} message={data?.loadError ?? ""} />}{/* fork */}
           {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}{/* fork: the welcome of a chat with nothing in it (it replaced the greeting bubble) */}
-          {(hiddenCount > 0 || (data?.hasMoreHistory && !offline && !data.stale)) && <button className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
+          {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
           <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)}>{/* fork: the steps and run times the bot's message heads read */}
           {visibleEntries.map((e, i) => (
-            <div key={e.id} className="contents" data-chat-entry={e.id}>
-              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
+            <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
+              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
               <RunSteps entryId={e.id} />{/* fork: the run's steps recorded after this entry */}
             </div>
           ))}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} queueDrawn={frame.frame} loadDrawn={frame.loadFailed && frame.frame} />}{/* fork */}
+          {threadId && <StuckNotice bot={bot} threadId={threadId} currentThreadId={threadId} active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
           {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
@@ -317,7 +381,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
 
       {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
-      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <Composer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
+      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <ChatComposer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
         if (!threadId || !voiceChatSupported()) return;
         const problem = await requestMicrophone();
         if (problem) toast(problem); else setVoiceChat(true);
@@ -330,8 +394,59 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
   );
 }
 
-function ReplyChip({ quote }: { quote: string }) {
-  return <p className="chat-reply-chip" title={quote}>{replyLabel(quote)}</p>;
+/**
+ * A report from a thread that isn't a Bot (a launched thread, a delegated task, a thread on another machine):
+ * one line like a Bot-to-Bot message, which opens to the full message and a link to the thread.
+ */
+function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-report" }>; bot: Bot }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  // Subscribed so the badge drops once the machines load and name this machine's own environment id.
+  useApp((s) => s.machines);
+  const remote = entry.sender?.environmentId ? threadTarget(threadKey({ threadId: entry.sender.threadId, environmentId: entry.sender.environmentId })).environmentId ?? null : null;
+  return (
+    <div className="thread-report fade-up flex flex-col items-center px-2 py-3 text-[12.5px] text-muted">
+      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2">
+        <span className="shrink-0">Message from</span>
+        {/* The sender's name gives way last: the summary shrinks first, then the machine. */}
+        <span className="min-w-[4ch] shrink-[0.1] truncate text-fg" title={entry.title}>{entry.title}</span>
+        {remote && <MachineBadge environmentId={remote} className="min-w-0 shrink-[0.5]" />}
+        {entry.summary && <span className="min-w-0 flex-1 basis-0 truncate text-left" title={entry.summary}>· {entry.summary}</span>}
+        <ChevronDown size={13} aria-hidden="true" className={clsx("shrink-0 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div id={bodyId} className="mt-2 w-full max-w-[640px] min-w-0 rounded-2xl bg-card px-3.5 py-2.5 text-left">
+          <div className="md text-[14px] leading-[22px] text-fg [overflow-wrap:anywhere]"><MessageImages><MessageContent text={entry.text} /></MessageImages></div>
+          <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px]">
+            <MessageTime at={entry.at} />
+            {entry.sender && <ReportThreadLink bot={bot} sender={entry.sender} title={entry.title} />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Opens the sending thread beside this Bot; a machine the gateway can't reach hands off to T3 Code. */
+function ReportThreadLink({ bot, sender, title }: { bot: Bot; sender: { threadId: string; environmentId: string | null }; title: string }) {
+  const machine = useApp((s) => sender.environmentId ? s.machines?.find((candidate) => candidate.environmentId === sender.environmentId) : undefined);
+  // threadKey reads this machine's own environment id as a local thread.
+  const key = threadKey({ threadId: sender.threadId, environmentId: sender.environmentId ?? undefined });
+  const local = !threadTarget(key).environmentId;
+  const inApp = local || (!!machine && machine.route !== "none");
+  const href = local ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&thread=${encodeURIComponent(sender.threadId)}`
+    : inApp ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&environment=${encodeURIComponent(sender.environmentId!)}&thread=${encodeURIComponent(sender.threadId)}`
+    : threadLink({ kind: "remote", threadId: sender.threadId, environmentId: sender.environmentId!, label: machine?.label ?? "Another machine" });
+  return <a className="md-link shrink-0" href={href} target={inApp ? undefined : "_blank"} rel={inApp ? undefined : "noreferrer"} title={`Open ${title}`} data-thread-id={sender.threadId} onClick={(e) => {
+    if (inApp && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); selectThread(bot, key); }
+  }}>Open thread</a>;
+}
+
+function ReplyChip({ quote, onJump }: { quote: ReplyQuote; onJump?: (quote: ReplyQuote) => void }) {
+  const text = replyText(quote), label = replyLabel(text);
+  // The visible quote is the button's name (WCAG 2.5.3); the description carries what a click does.
+  if (typeof quote === "string" || !onJump) return <div><p className="chat-reply-chip" title={text}>{label}</p></div>;
+  return <button type="button" className="chat-reply-chip" title={text} aria-description="Jump to quoted message" onClick={() => onJump(quote)}>{label}</button>;
 }
 
 function duration(seconds: number) {
@@ -339,7 +454,7 @@ function duration(seconds: number) {
 }
 
 // fork: `identity`, the face and name a bot message wears (BotTurn)
-function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string) => void; onCite?: (text: string) => void; accent: string; onAsk?: (fileName: string, text: string) => void }) {
+function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -355,14 +470,14 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "voice-call":
       return <p className="chat-voice-call"><AudioLines size={16} aria-hidden="true" />Voice chat <span>· {duration(entry.seconds)}</span></p>;
     case "bot-event":
-      return <BotEvent direction={entry.direction} bots={entry.bots} />;
+      return <BotEvent bots={entry.bots} count={entry.count} />;
     case "user":
       return (
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
         <ChatMessageActions text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} side="user" className="flex w-full flex-col items-end">
           {!!entry.chatRefs?.length && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}{/* fork */}
-          {entry.replyTo && <ReplyChip quote={entry.replyTo} />}
+          {entry.replyTo && <ReplyChip quote={entry.replyTo} onJump={onJump} />}
           {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
           {entry.text && (
             <div
@@ -377,18 +492,8 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
         </div>
         </MessageImages>
       );
-    case "peer":
-      return (
-        <div className="fade-up mt-1">
-          <div className="chat-peer flex items-end gap-2">
-            {entry.fromBot ? <Avatar shape={entry.fromBot.shape} color={entry.fromBot.color} picture={entry.fromBot.avatarImage} size={22} /> : <span className="size-[22px]" />}
-            <div className="md bubble rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px]">
-              <MessageImages><MessageContent text={entry.text} /></MessageImages>
-            </div>
-          </div>
-          <div className="mt-0.5 pl-[34px]"><MessageTime at={entry.at} /></div>
-        </div>
-      );
+    case "thread-report":
+      return <ThreadReport entry={entry} bot={bot} />;
     case "bot":
       return (
         <MessageImages>
@@ -401,7 +506,8 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "approval":
       return <ApprovalCard entry={entry} threadId={threadId} />;
     case "question":
-      return <QuestionCard entry={entry} threadId={threadId} />;
+      // Archived conversations pass no reply handler: they are read-only.
+      return <QuestionCard entry={entry} threadId={threadId} readOnly={!onReply} />;
     case "secret":
       return <SecretCard entry={entry} threadId={threadId} />;
     case "mcp-sign-in":
@@ -415,13 +521,13 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "image":
       return <ToolImage entry={entry} threadId={threadId} botName={bot.name} />;
     case "page":
-      return <PageCard entry={entry} />;
+      return <PageCard entry={entry} threadId={threadId} onAsk={onAsk ? (text) => onAsk(entry.title, text, entry.artifactPath ?? `attachment:${entry.attachmentId}`) : undefined} />;
     case "error":
       return <ErrorLine message={entry.message} />;
   }
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string) => void; onCite?: (text: string) => void }) {
+export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
@@ -486,7 +592,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     const owner = thread && Object.values(bots).find((b) => b.projectId === thread.projectId);
     if (thread && owner) {
       const identity = threadIdentity(owner, thread.id, threads);
-      return <button className="bot-mention inline-flex items-center gap-1 align-baseline font-medium hover:underline" style={{ color: botTextColor(owner.color) }} onClick={() => selectThread(owner, thread.id)}><Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={14} />{identity.name}</button>;
+      return <button className={`bot-mention inline-flex items-center gap-1 rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`} style={{ color: botTextColor(owner.color) }} onClick={() => selectThread(owner, thread.id)}><Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={14} />{identity.name}</button>;
     }
     // A thread on another machine opens in the app, beside the Bot that posted the link.
     const host = selectedBot && reference.environmentId ? selectedBot : null;
@@ -515,7 +621,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
 }
 
 
-function AttachmentList({ attachments, align, onAsk }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string) => void }) {
+function AttachmentList({ attachments, align, onAsk }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const threadId = useContext(WorkspaceFileContext)?.threadId;
   return <ChatAttachmentList attachments={attachments} align={align} onAsk={onAsk} owner={threadId ? `view:${threadId}` : undefined} />;
 }
@@ -525,497 +631,8 @@ function statusLine(status: string) {
   return status === "working" ? "Working…" : status === "waiting" ? "Waiting for you" : status === "failed" ? "Something went wrong" : "";
 }
 
-// ---------- composer ----------
-function useMobileChat() {
-  const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_CHAT_QUERY).matches);
-  useEffect(() => {
-    const media = window.matchMedia(MOBILE_CHAT_QUERY);
-    const update = () => setMobile(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return mobile;
-}
-
-// fork: `placeholder`, the hint of a bot's chat (useConversationFrame)
-function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceChat, onVoiceChat, availableBots, placeholder }: { placeholder?: string; bot: Bot; threadId: string | null; citeTo?: { current: ((quote: string) => void) | null }; working: boolean; embedded: boolean; offline: boolean; inVoiceChat: boolean; onVoiceChat: () => void; availableBots?: MentionBot[] }) {
-  const draft = chatDraft(bot, threadId);
-  const { text, attachments: atts, sending, failed, replyTo, fresh, refs } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
-  const { setText, addFiles, setReply, setFresh, addRef, removeRef } = draft;
-  const specialSend = useWorkCommand(`${threadId}:${text}:${atts.map(item => item.attachment.id).join(",")}`);
-  const submitGoal = async () => {
-    if (!threadId || sending || atts.some(item => item.state === "uploading")) return;
-    const saved = draft.getSnapshot();
-    const goal = /^\/goal(?:\s|$)/.test(saved.text.trim()) && !saved.attachments.length;
-    const command = messageCommand(threadId, goal ? saved.text.trim() : withReply(saved.text.trim(), saved.replyTo), working, { attachments: saved.attachments.flatMap(item => item.state === "ready" ? [{ type: item.attachment.type, id: item.attachment.id, name: item.attachment.name, mimeType: item.attachment.mimeType, sizeBytes: item.attachment.sizeBytes }] : []) });
-    await specialSend.send(command, () => {
-      if (draft.getSnapshot().text === saved.text) setText("");
-      if (draft.getSnapshot().replyTo === saved.replyTo) setReply(null);
-      for (const item of saved.attachments) draft.removeAttachment(item.attachment.id);
-    });
-  };
-  const sideChatsOn = useApp((s) => !embedded && s.runtimeFeatures.sideChats && canStartSideChat(threadId ? s.threads[threadId] : null));
-  const submitSide = async (prompt: string) => {
-    if (!threadId) return;
-    if (atts.length) return toast("Side chats can't take attachments yet");
-    const saved = text;
-    setText("");
-    if (!await startSideChat(bot, threadId, prompt) && !draft.getSnapshot().text) setText(saved);
-  };
-  const side = embedded ? null : parseSideCommand(text);
-  const freshOn = useApp((s) => !embedded && canStartFresh(threadId, s));
-  const startFresh = () => { setFresh(true); ta.current?.focus({ preventScroll: true }); };
-  // The screen's own lines in the composer's menu; the files belong to the shared component.
-  const composerActions: ComposerAction[] = [
-    ...(sideChatsOn ? [{ key: "side-chat", label: "Side chat", icon: MessageCircle, onSelect: () => void startSideChat(bot, threadId!) }] : []),
-    ...(freshOn && !fresh ? [{ key: "start-fresh", label: "Start fresh", icon: Eraser, onSelect: startFresh }] : []),
-  ];
-  const clearCommand = () => {
-    if (!freshOn) return toast(embedded ? "Side chats can't start fresh" : "Starting fresh needs a newer T3 Code");
-    setText("");
-    startFresh();
-  };
-  const submit = () => {
-    // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
-    if (offline) return;
-    return !atts.length && isClearCommand(text) ? clearCommand() : side ? void submitSide(side.prompt) : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length && !refs.length ? void submitGoal() : draft.submit();
-  };
-  const [listening, setListening] = useState(false);
-  useReportLocalActivity(threadId, listening ? "listening" : atts.some((item) => item.state === "uploading") ? "uploading" : sending ? "sending" : null);
-  const settings = useVoiceSettings();
-  const activeRec = useRef<any>(null);
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const shellRef = useRef<HTMLDivElement>(null);
-  const mobile = useMobileChat();
-  const focus = useMemo(() => composerFocusBehavior(mobile), [mobile]);
-  // Mentions: `@` opens the list of visible Bots and picking one inserts plain text.
-  const allBots = useApp((s) => s.bots);
-  const mentionCandidates: MentionBot[] = useMemo(() => {
-    if (availableBots) return availableBots;
-    return Object.values(allBots).filter((candidate) => candidate.slug !== bot.slug);
-  }, [availableBots, allBots, bot.slug]);
-  const archived = useApp((s) => s.bots[bot.slug]?.mainThreadId !== bot.mainThreadId || (threadId ? !!s.threads[threadId]?.archivedAt : false));
-  const isComposing = useRef(false);
-  const composingData = useRef("");
-  const mentionListId = useId();
-  const [mention, setMention] = useState<{ start: number; query: string; index: number } | null>(null);
-  /** The exact text the menu was dismissed for with Escape; cleared on the next edit. */
-  const mentionDismissed = useRef<string | null>(null);
-  const suggestions = useMemo(() => (mention ? mentionSuggestions(mention.query, mentionCandidates) : []), [mention, mentionCandidates]);
-  // fork: the bot's other conversations, offered under the bots in its own chat composer (not in a side chat or a room)
-  const refsKey = refs.map((ref) => ref.threadId).join(",");
-  const chatsFor = useCallback((query: string) => embedded || availableBots ? [] : chatRefOptions(bot, useApp.getState().threads, query, [threadId ?? bot.mainThreadId ?? "", ...refsKey.split(",")]), [bot, threadId, embedded, availableBots, refsKey]);
-  const chatSuggestions = useMemo(() => (mention ? chatsFor(mention.query) : []), [mention, chatsFor]);
-  const optionCount = suggestions.length + chatSuggestions.length;
-
-  const recomputeMention = useCallback((value: string, cursor: number | null) => {
-    if (archived || cursor === null || value === mentionDismissed.current) {
-      setMention(null);
-      return;
-    }
-    const active = activeMentionQuery(value, cursor, mentionCandidates);
-    if (!active) {
-      setMention(null);
-      return;
-    }
-    setMention((previous) => {
-      const total = mentionSuggestions(active.query, mentionCandidates).length + chatsFor(active.query).length; // fork: conversations count too
-      const index = previous ? Math.min(previous.index, Math.max(0, total - 1)) : 0;
-      return { start: active.start, query: active.query, index };
-    });
-  }, [archived, mentionCandidates, chatsFor]);
-
-  const mentionCursor = (el: HTMLTextAreaElement, composing: boolean) =>
-    mentionCaret(el.value, el.selectionStart, el.selectionEnd, composing ? composingData.current : null);
-
-  const applyMention = useCallback((editFor: (value: string, cursor: number) => { from: number; to: number; insert: string }) => {
-    const el = ta.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    const cursor = mentionCursor(el, isComposing.current) ?? el.selectionStart;
-    const edit = editFor(el.value, cursor);
-    if (isComposing.current) {
-      // Mobile soft keyboards keep an active IME composition for the word after `@`:
-      // execCommand("insertText") can collide with the underlined composition and duplicate it.
-      isComposing.current = false;
-      composingData.current = "";
-      el.setRangeText(edit.insert, edit.from, edit.to, "end");
-      setText(el.value);
-    } else {
-      replaceText(el, edit, setText);
-    }
-    setMention(null);
-  }, [setText]);
-  const pickMention = useCallback((picked: MentionBot) => applyMention((value, cursor) => mentionEdit(value, cursor, picked)), [applyMention]);
-  // fork: a conversation becomes a chip; the typed `@query` leaves the text
-  const pickChat = useCallback((picked: ChatRef) => { applyMention(chatMentionEdit); addRef(picked); }, [applyMention, addRef]);
-  useEffect(() => {
-    focus.onEntry(ta.current);
-  }, [draft, focus]);
-  const replying = !!replyTo;
-  useEffect(() => {
-    if (!citeTo) return;
-    citeTo.current = (quote) => {
-      const el = ta.current, insert = el && citation(el.value, quote);
-      if (!el || !insert) return;
-      // Like Reply, Cite is the explicit request for the keyboard; the quote lands at the end with the caret after it.
-      focus.onPointerDown(el);
-      el.focus({ preventScroll: true });
-      replaceText(el, { from: el.value.length, to: el.value.length, insert }, setText);
-    };
-    return () => { citeTo.current = null; };
-  }, [citeTo, focus, setText]);
-  useEffect(() => {
-    if (!replying || !ta.current) return;
-    // Choosing Reply is the explicit request for the keyboard.
-    focus.onPointerDown(ta.current);
-    ta.current.focus({ preventScroll: true });
-  }, [replying, focus]);
-  useEffect(() => {
-    const el = ta.current;
-    if (el) {
-      el.style.height = "0px";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
-    }
-  }, [text, draft]);
-
-  const t3Voice = useApp((s) => s.runtimeFeatures.voiceTranscription);
-  const [transcribing, setTranscribing] = useState(false);
-  const starting = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; activeRec.current?.abort?.(); activeRec.current = null; }; }, []);
-
-  // fork: the "@" and "/" buttons of the wide composer (frame 01); the text commands they stand for are parsed above
-  const wideComposer = !mobile && !embedded && !archived;
-  const insertAt = () => {
-    const el = ta.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    const at = el.selectionStart;
-    replaceText(el, { from: at, to: at, insert: "@" }, setText);
-    recomputeMention(el.value, el.selectionStart);
-  };
-
-  const dictate = async () => {
-    if (transcribing || starting.current) return;
-    if (listening && activeRec.current) {
-      activeRec.current.stop?.();
-      activeRec.current = null;
-      setListening(false);
-      return;
-    }
-    // Checking T3 and the microphone takes a moment; a second tap then must not start another recording.
-    starting.current = true;
-    try { await startDictation(); } finally { starting.current = false; }
-  };
-
-  const startDictation = async () => {
-    const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    const currentLang = voiceLang(readVoiceSettings());
-    // A hosted model (OpenAI or Gemini), when chosen in Settings, wins over the browser and T3.
-    const cloud = globalThis.MediaRecorder ? await cloudTranscription().catch(() => null) : null;
-    if (cloud?.provider === "openai") return dictateLive(currentLang);
-    if (cloud?.provider) return dictateRecorded(currentLang, (pcm) => transcribeInCloud(pcm, currentLang), `${PROVIDER_LABELS[cloud.provider]} couldn't transcribe that.`);
-    const engine = dictationEngine({ browser: !!SR, t3: t3Voice && !!globalThis.MediaRecorder, preferT3: readVoiceSettings().t3 });
-    if (!engine) return toast("Voice input isn't available in this browser");
-    if (engine === "t3") {
-      const language = speechLanguage(currentLang);
-      const problem = await speechStatus().then((status) => speechProblem(status, language), () => "Couldn't reach T3 Code's transcription.");
-      if (!problem) return dictateRecorded(currentLang, (pcm) => transcribe(pcm, language), "T3 Code couldn't transcribe that.");
-      if (!SR) return toast(problem);
-      toast(`${problem} Using the browser's voice input.`);
-    }
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    if (!mounted.current) return;
-
-    const rec = new SR();
-    activeRec.current = rec;
-    rec.continuous = false;
-    rec.interimResults = true;
-    rec.lang = currentLang;
-    let accumulated = "";
-    const baseText = draft.getSnapshot().text;
-    let written = baseText;
-    rec.onresult = (ev: any) => {
-      // Typing or sending while listening wins: stop rather than overwrite the draft or refill it.
-      if (draft.getSnapshot().text !== written) {
-        if (activeRec.current === rec) activeRec.current = null;
-        rec.abort?.();
-        setListening(false);
-        return;
-      }
-      const results = Array.from(ev.results ?? []);
-      accumulated = results.map((result: any) => result[0]?.transcript || "").join(" ").trim();
-      if (accumulated) {
-        written = appendDictation(baseText, accumulated, currentLang);
-        setText(written);
-      }
-    };
-    rec.onerror = (ev: any) => {
-      if (ev.error !== "no-speech" && ev.error !== "aborted") {
-        toast(`Voice input error: ${ev.error}`);
-      } else if (ev.error === "no-speech" && !accumulated) {
-        toast(`Didn't hear anything (${currentLang})`);
-      }
-    };
-    rec.onend = () => {
-      if (activeRec.current === rec) activeRec.current = null;
-      setListening(false);
-    };
-    setListening(true);
-    try {
-      rec.start();
-    } catch (e: any) {
-      setListening(false);
-      activeRec.current = null;
-      toast(`Could not start voice input: ${e?.message || e}`);
-    }
-  };
-
-  /** Streams to OpenAI through the gateway; the text lands in the draft while you speak. */
-  const dictateLive = async (currentLang: string) => {
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    if (!mounted.current) return;
-    const target = draft;
-    const baseText = target.getSnapshot().text;
-    let written = baseText;
-    let session: LiveDictation | null = null;
-    const handle = {
-      // The second tap stops the microphone; the last phrase still arrives, so wait for it.
-      stop: () => { setTranscribing(true); session?.stop(); },
-      abort: () => session?.cancel(),
-    };
-    try {
-      session = await startLiveDictation({
-        lang: currentLang,
-        onText: (spoken) => {
-          // Typing or sending while dictating wins: stop rather than overwrite the draft.
-          if (target.getSnapshot().text !== written) { session?.stop(); return; }
-          written = appendDictation(baseText, spoken, currentLang);
-          target.setText(written);
-        },
-        onError: (message) => toast(message),
-        onLimit: () => toast("Dictation stopped after 5 minutes."),
-        onEnd: () => {
-          if (activeRec.current === handle) activeRec.current = null;
-          if (mounted.current) { setListening(false); setTranscribing(false); }
-        },
-      });
-    } catch (e: any) { return toast(`Could not start voice input: ${e?.message || e}`); }
-    if (!mounted.current) return session.cancel();
-    activeRec.current = handle;
-    setListening(true);
-  };
-
-  /** Records until the second tap, then T3 Code or a hosted model transcribes it and the text joins the draft. */
-  const dictateRecorded = async (currentLang: string, transcribeRecording: (pcm: Float32Array) => Promise<string>, failure: string) => {
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    const target = draft;
-    let finished = false;
-    const finish = async () => {
-      if (finished) return;
-      finished = true;
-      if (activeRec.current === handle) activeRec.current = null;
-      setListening(false);
-      setTranscribing(true);
-      try {
-        const pcm = await recording!.stop();
-        if (pcm.length < SPEECH_SAMPLE_RATE / 4) return toast(`Didn't hear anything (${currentLang})`);
-        const spoken = await transcribeRecording(pcm);
-        if (!spoken) return toast(`Didn't hear anything (${currentLang})`);
-        target.setText(appendDictation(target.getSnapshot().text, spoken, currentLang));
-      } catch (e: any) {
-        toast(e?.message || failure);
-      } finally { setTranscribing(false); }
-    };
-    const handle = { stop: () => void finish(), abort: () => { finished = true; recording?.cancel(); } };
-    let recording: Recording | null = null;
-    try { recording = await startRecording(() => void finish()); }
-    catch (e: any) { return toast(`Could not start voice input: ${e?.message || e}`); }
-    if (!mounted.current) return recording.cancel();
-    activeRec.current = handle;
-    setListening(true);
-  };
-
-  return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
-      <div
-        className="composer-content mx-auto w-full max-w-[820px]"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
-        }}
-      >
-        <div ref={shellRef} className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
-          {mention && !archived && optionCount > 0 && (
-            <MentionMenu
-              id={mentionListId}
-              bots={suggestions}
-              query={mention.query}
-              activeIndex={mention.index}
-              onPick={pickMention}
-              onHover={(index) => setMention((current) => current ? { ...current, index } : null)}
-              extra={<ConversationOptions chats={chatSuggestions} offset={suggestions.length} activeIndex={mention.index} id={mentionListId} onPick={pickChat} onHover={(index) => setMention((current) => current ? { ...current, index } : null)} />}
-            />
-          )}
-          {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}{/* fork */}
-          {threadId && !embedded && !archived && <ComposerStatus bot={bot} threadId={threadId} working={working} />}{/* fork */}
-          <div className="px-3"><WorkFeedback action={specialSend} /></div>
-          {sending && <p role="status" className="px-3 text-[12px] text-muted">Sending…</p>}
-          {failed.map((message) => (
-            <div key={message.id} role="group" aria-label="Unsent message" className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]">
-              <p className="text-danger">Delivery not confirmed</p>
-              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{parseReply(parseChatRefs(message.text).text).text}</p>
-              {message.attachments.map((attachment) => <p key={attachment.id} className="truncate">{attachment.name}</p>)}
-              <div className="flex flex-wrap gap-3 pt-1">
-                <button disabled={sending} onClick={() => draft.retry(message.id)} aria-label="Retry failed message" className="hover:underline disabled:opacity-50">Retry</button>
-                <button disabled={sending || !!text || atts.length > 0 || refs.length > 0} onClick={() => draft.restore(message.id)} aria-label="Edit failed message" className="hover:underline disabled:opacity-50">Edit{(text || atts.length > 0 || refs.length > 0) ? " (clear draft first)" : ""}</button>
-                <button onClick={() => draft.discard(message.id)} aria-label="Discard failed message" className="text-muted hover:underline">Discard</button>
-              </div>
-            </div>
-          ))}
-          <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />{/* fork */}
-          <PendingAttachments items={atts} onRemove={draft.removeAttachment} />
-          {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>Your next message starts a fresh session. {bot.name} won't see earlier messages, only its memory and files.</span><button type="button" aria-label="Keep the current session" title="Keep the current session" onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
-          {replyTo && <div className="composer-reply"><span title={replyTo}>{replyLabel(replyTo)}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
-          {offline && (
-            <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">You're offline. Your draft is kept here until the connection is back.</p>
-          )}
-          <div className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide" /* fork */)} data-expanded={replying}>
-            <ComposerActions mobile={mobile} onFiles={addFiles} actions={composerActions} resetKey={`${bot.slug}:${threadId ?? ""}`} />
-            {wideComposer && <ComposerTools onAt={insertAt} sideChat={sideChatsOn} onFresh={freshOn && !fresh ? startFresh : null} onPrefix={(prefix) => { setText(prefix + text); ta.current?.focus({ preventScroll: true }); }} />}{/* fork */}
-            <textarea
-              ref={ta}
-              readOnly={mobile}
-              enterKeyHint={mobile ? "enter" : undefined}
-              aria-autocomplete="list"
-              aria-controls={mention && optionCount > 0 ? mentionListId : undefined}
-              aria-expanded={mention && optionCount > 0 ? true : undefined}
-              aria-activedescendant={mention && optionCount > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
-              onPointerDown={(e) => focus.onPointerDown(e.currentTarget)}
-              onPointerCancel={(e) => focus.onPointerCancel(e.currentTarget)}
-              onClick={(e) => focus.onClick(e.currentTarget)}
-              onFocus={(e) => focus.onFocus(e.currentTarget)}
-              onBlur={(e) => {
-                focus.onBlur(e.currentTarget);
-                setMention(null);
-              }}
-              value={text}
-              rows={1}
-              onCompositionStart={() => {
-                isComposing.current = true;
-                composingData.current = "";
-              }}
-              onCompositionUpdate={(e) => {
-                composingData.current = e.data ?? "";
-                const target = e.currentTarget;
-                recomputeMention(target.value, mentionCursor(target, true));
-              }}
-              onCompositionEnd={(e) => {
-                isComposing.current = false;
-                composingData.current = "";
-                recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, false));
-              }}
-              onSelect={(e) => recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, isComposing.current))}
-              onChange={(e) => {
-                const target = e.currentTarget;
-                // Typing ends the Escape dismissal.
-                mentionDismissed.current = null;
-                setText(target.value);
-                recomputeMention(target.value, mentionCursor(target, isComposing.current));
-              }}
-              onPaste={(e) => {
-                const files = Array.from(e.clipboardData.files);
-                if (files.length) {
-                  e.preventDefault();
-                  addFiles(files);
-                }
-              }}
-              onKeyDown={(e) => {
-                // Keys typed into an IME composition belong to the IME, not to sending or the menu.
-                if (isComposing.current || e.nativeEvent.isComposing) return;
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  submit();
-                  return;
-                }
-                if (mention && optionCount > 0) {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setMention((current) => current ? { ...current, index: (current.index + 1) % optionCount } : null);
-                    return;
-                  }
-                  if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setMention((current) => current ? { ...current, index: (current.index - 1 + optionCount) % optionCount } : null);
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === "Tab") {
-                    e.preventDefault();
-                    const picked = suggestions[mention.index], chat = chatSuggestions[mention.index - suggestions.length]; // fork
-                    if (picked) pickMention(picked);
-                    else if (chat) pickChat(chat);
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    mentionDismissed.current = e.currentTarget.value;
-                    setMention(null);
-                    return;
-                  }
-                }
-                // A new line in a list item continues the list: Shift+Enter on desktop, Enter on mobile.
-                if (e.key === "Enter" && (mobile || e.shiftKey)) {
-                  const el = e.currentTarget;
-                  const edit = listNewline(el.value, el.selectionStart, el.selectionEnd);
-                  if (edit) {
-                    e.preventDefault();
-                    replaceText(el, edit, setText);
-                    return;
-                  }
-                }
-                if (!mobile && e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              placeholder={embedded ? "Ask on the side" : placeholder ?? `Ask ${bot.name}`}
-              // fork: kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (fork.css)
-              className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
-            />
-            {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${voiceLang(settings)})`}>
-              {transcribing ? <Spinner /> : <Mic size={16} />}
-            </IconButton>}
-            {threadId && <ComposerRunAction threadId={threadId} working={working} hasDraft={!!text.trim() || atts.length > 0} inVoiceChat={inVoiceChat || embedded} onVoiceChat={onVoiceChat} stopInStatus={!embedded && !archived} />}
-            {(text.trim() || atts.length > 0 || !embedded) /* fork: the frames keep ↑ in place, disabled while there is nothing to send */ && <IconButton onClick={submit} aria-label="Send" disabled={!(text.trim() || atts.length > 0) || offline || sending || specialSend.disabled || atts.some((item) => item.state === "uploading")} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title={offline ? "You're offline. Reconnect to send." : "Send"}>
-              <ArrowUp size={17} />
-            </IconButton>}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** A receipt clears the draft, but only work state decides whether Stop disappears. */
-// fork: `stopInStatus`, Stop is in the composer's status line
-function ComposerRunAction({ threadId, working, hasDraft, inVoiceChat, onVoiceChat, stopInStatus }: { threadId: string; working: boolean; hasDraft: boolean; inVoiceChat: boolean; onVoiceChat: () => void; stopInStatus: boolean }) {
-  const state = useRuntimeWork(threadId);
-  const shell = useApp(s => s.threads[threadId]);
-  const status = shell?.activityRunStatus ?? shell?.status;
-  const running = working || !!shell?.activeRunId || !!activeWork(state) || state.background || !!shell?.pendingRuntimeRequest || ["preparing", "starting", "running", "waiting"].includes(status ?? "");
-  if (running) return stopInStatus ? null : <StopAllButton threadId={threadId} />; // fork: Stop lives in the composer's status line
-  if (hasDraft || inVoiceChat) return null;
-  return <IconButton onClick={onVoiceChat} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Start voice chat"><AudioLines size={17} /></IconButton>;
-}
-
 // ---------- file viewer ----------
-function FileViewer({ bot, threadId, path, onClose, onOpenFile, onAsk }: { bot: Bot; threadId: string | null; path: string; onClose: () => void; onOpenFile: (path: string) => void; onAsk?: (fileName: string, text: string, path: string | null) => void }) {
+function FileViewer({ bot, threadId, path, onClose, onOpenFile, onAsk }: { bot: Bot; threadId: string | null; path: string; onClose: () => void; onOpenFile: (path: string) => void; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
   const validated = workspaceFilePath(path);
   const ask = validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
   return <WorkspaceFileContext value={{ workspaceRoot: bot.workspaceRoot, threadId, fromPath: validated ?? undefined, openFile: onOpenFile }}>

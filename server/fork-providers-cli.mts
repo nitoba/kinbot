@@ -139,8 +139,14 @@ const leaderViaPs = ({ pid, command }: Flow) => {
   }
 };
 
-/** Whether `/proc` can answer (Linux); elsewhere `ps` does. */
-const hasProc = () => existsSync("/proc/self/stat");
+/** Whether `/proc` can answer (Linux); elsewhere `ps` does. Never throws: Node's permission model refuses even the look. */
+const hasProc = () => {
+  try {
+    return existsSync("/proc/self/stat");
+  } catch {
+    return false;
+  }
+};
 
 /**
  * The flows the gateway has running, in a file. A group the gateway started outlives it when it is SIGKILLed or crashes,

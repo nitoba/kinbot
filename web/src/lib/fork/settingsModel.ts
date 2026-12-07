@@ -10,6 +10,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "connectors"
   | "vault"
   | "machines"
   | "remote-access"
@@ -203,6 +204,24 @@ export const SECTIONS: readonly SettingsSection[] = [
     ],
   },
   {
+    id: "connectors",
+    group: "access",
+    label: "Connectors",
+    subtitle: "Apps and tools bots can use. Connect once, then choose which bots get each one.",
+    rows: [
+      row(
+        "connectors.apps",
+        "Apps",
+        "Your accounts, through Executor. It keeps the logins; bots never see your passwords.",
+      ),
+      row(
+        "connectors.mcp",
+        "MCP servers",
+        "Tools that run on this computer or at a web address. Each one says which bots get it.",
+      ),
+    ],
+  },
+  {
     id: "vault",
     group: "access",
     label: "Vault",
@@ -262,7 +281,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "How Bots drive it",
         "A note for every Bot's instructions, such as Chrome over CDP at a local address, or xdotool with a display.",
       ),
-      row("computer.mcp", "MCP servers", "Tools your Bots use, and their sign-ins. On every Bot, or only some."),
+      row(
+        "computer.connectors",
+        "MCP servers moved to Connectors",
+        "The tools your Bots use, and their sign-ins, are in Settings › Connectors now, with your connected apps.",
+      ),
       row("computer.connect-apps", "Connect apps", "Search plugins and connect the apps your Bots can use."),
     ],
   },
@@ -335,7 +358,7 @@ const LEGACY_PANES: Record<string, SectionId | null> = {
   appearance: "appearance",
   computer: "computer",
   machines: "machines",
-  mcp: "computer",
+  mcp: "connectors",
   permissions: "permissions",
   notifications: "notifications",
   vault: "vault",

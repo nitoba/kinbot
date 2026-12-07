@@ -1,3 +1,4 @@
+// fork: the hooks and pieces Settings › Connectors (fork/ConnectorsMcp.tsx) draws its own rows from are exported below.
 // MCP servers: Settings → MCP servers (every Bot, on this machine or any paired one), a Bot's own list in
 // Details, the add/edit sheet and T3's sign-ins. Secrets are write-only: a stored one shows as "Stored"
 // with Replace, never its value.
@@ -13,7 +14,7 @@ import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
 /** One machine's servers: this machine's, or a paired machine's by `environmentId`. */
-function useMcpList(environmentId?: string) {
+export function useMcpList(environmentId?: string) {
   const [state, setState] = useState<{ environmentId?: string; list: McpList | null; error: string }>({ list: null, error: "" });
   const latest = useRef(0);
   // Only the newest answer counts: reloads can overlap and finish out of order.
@@ -29,14 +30,14 @@ function useMcpList(environmentId?: string) {
 }
 
 /** The machines whose servers can be changed from here: this one, and every online machine paired directly. */
-function useMcpMachines(): Machine[] {
+export function useMcpMachines(): Machine[] {
   const machines = useApp((s) => s.machines);
   useEffect(() => { if (!machines) void loadMachines(); }, [machines]);
   return useMemo(() => (machines ?? []).filter((machine) => machine.local || (machine.route === "direct" && machine.status === "online")), [machines]);
 }
 
 /** Sign-in notices in the given threads' loaded items, newest per server, minus the ones signed in since. */
-function useSignInNotices(threadIds: (string | null)[]) {
+export function useSignInNotices(threadIds: (string | null)[]) {
   const threadData = useApp((s) => s.threadData);
   const [signedIn, setSignedIn] = useState(0);
   useEffect(() => onMcpChange(() => setSignedIn((n) => n + 1)), []);
@@ -133,7 +134,7 @@ export function McpServersPane() {
 }
 
 /** Whose servers the pane shows. Only there once a second machine can be managed. */
-function MachineSwitcher({ machines, selected, onSelect }: { machines: Machine[]; selected: string | undefined; onSelect: (environmentId: string | null) => void }) {
+export function MachineSwitcher({ machines, selected, onSelect }: { machines: Machine[]; selected: string | undefined; onSelect: (environmentId: string | null) => void }) {
   return <div role="radiogroup" aria-label="Machine" className="mb-4 flex gap-1 overflow-x-auto rounded-full bg-card p-1 text-[13px]">
     {machines.map((machine) => {
       const on = machine.local ? !selected : machine.environmentId === selected;
@@ -145,10 +146,10 @@ function MachineSwitcher({ machines, selected, onSelect }: { machines: Machine[]
   </div>;
 }
 
-type BotTarget = { bot: Bot; projectId: string };
+export type BotTarget = { bot: Bot; projectId: string };
 
 /** "Off for Beta" or "On for 2 Bots": the Bots on this machine that differ from the server's own switch. */
-function exceptions(list: McpList, name: string, targets: BotTarget[]) {
+export function exceptions(list: McpList, name: string, targets: BotTarget[]) {
   const on = list.servers[name].enabled;
   const differ = targets.filter(({ projectId }) => (list.projects[projectId]?.[name]?.enabled ?? on) !== on);
   if (!differ.length) return undefined;
@@ -157,7 +158,7 @@ function exceptions(list: McpList, name: string, targets: BotTarget[]) {
 
 // ---------- Copy a server from a linked machine ----------
 /** Another machine's servers through T3's link. Only the definition comes over; secrets are entered again here. */
-function CopyFromMachine({ taken, onCopy }: { taken: string[]; onCopy: (copy: { name: string; server: McpServer }) => void }) {
+export function CopyFromMachine({ taken, onCopy }: { taken: string[]; onCopy: (copy: { name: string; server: McpServer }) => void }) {
   const machines = useApp((s) => s.machines);
   const [open, setOpen] = useState<string | null>(null);
   const [servers, setServers] = useState<Record<string, McpServer> | null | "unsupported">(null);
@@ -194,7 +195,7 @@ function CopyFromMachine({ taken, onCopy }: { taken: string[]; onCopy: (copy: { 
   </Group></div>;
 }
 
-function Unsupported({ machine }: { machine?: string }) {
+export function Unsupported({ machine }: { machine?: string }) {
   return <p className="px-1 text-[13px] leading-5 text-muted">{machine ? `T3 Code on ${machine} can't manage MCP servers. Update it there to add servers.` : "This T3 Code can't manage MCP servers. Update T3 Code to add servers here."}</p>;
 }
 
@@ -282,7 +283,7 @@ function variablesOf(values: McpServer["env"] = {}): Variable[] {
 }
 
 /** `environmentId` and `machine` name a paired machine whose T3 takes the server; `targets` are the Bots it can be switched for. */
-function ServerEditor({ name: existing, initialName, server, taken, list, reload, projectId, botName, environmentId, machine, targets, onClose, onSaved }: {
+export function ServerEditor({ name: existing, initialName, server, taken, list, reload, projectId, botName, environmentId, machine, targets, onClose, onSaved }: {
   name: string | null; initialName?: string; server?: McpServer; taken: string[]; list?: McpList; reload?: () => Promise<void>; projectId?: string; botName?: string;
   environmentId?: string; machine?: string; targets?: BotTarget[]; onClose: () => void; onSaved: () => void;
 }) {
@@ -484,7 +485,7 @@ function SecretInput({ variable: v, label, onChange }: { variable: Variable; lab
 }
 
 // ---------- Sign-in ----------
-function SignInBanners({ notices }: { notices: McpSignInNotice[] }) {
+export function SignInBanners({ notices }: { notices: McpSignInNotice[] }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
   if (!notices.length && !open) return null;
   return <div className="mb-4 flex flex-col gap-2">
@@ -584,7 +585,7 @@ export function McpSignInDialog({ notice, onClose }: { notice: McpSignInNotice; 
 }
 
 /** T3's Labs MCP Gateway: one sign-in per server and machine, which every session there then uses. */
-function GatewaySignInDialog({ server, environmentId, onClose }: { server: string; environmentId?: string; onClose: () => void }) {
+export function GatewaySignInDialog({ server, environmentId, onClose }: { server: string; environmentId?: string; onClose: () => void }) {
   const flow: SignInFlow = {
     start: () => mcpApi.gatewaySignInStart(server, environmentId),
     check: () => mcpApi.gateway(environmentId).then((gateway) => gatewaySignIn({ gateway }, server) === "signed-in"),

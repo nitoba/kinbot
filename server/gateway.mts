@@ -60,6 +60,8 @@ import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
+import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
+import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
@@ -232,7 +234,8 @@ let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
-const executorConfig = executorConfiguration();
+// fork: `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
+let executorConfig = executorConfiguration();
 // Bots reach their own tool server (the Vault) here, from this machine only.
 cfg.botMcpUrl = (process.env.BOT_MCP_URL ?? `http://127.0.0.1:${cfg.port}/mcp/bot`).replace(/\/$/, "");
 // Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
@@ -282,6 +285,10 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
+// wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
+const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
+executorConfig = executorConfigurationWith(executorSaved.read());
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -1062,7 +1069,11 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       botToken,
       executor: execDef,
       previousFingerprint: botMcpFingerprints.get(key),
-    }).catch(() => ({ managedByT3: false as const }));
+    }).catch(() => {
+      // fork: never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
+      if (!execDef) console.warn(`Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`);
+      return { managedByT3: false as const };
+    });
     if (synced.managedByT3) {
       botMcpFingerprints.set(key, synced.fingerprint);
       if (process.env.THREEBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
@@ -1098,6 +1109,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const piPath = path.join(dir, ".pi", "mcp.json");
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
+  delete pi.mcpServers.executor; // fork: Executor going away (Disconnect) must take its token out of this file too
   for (const [name, definition] of Object.entries(servers)) {
     if (!definition.url) continue;
     pi.mcpServers[name] = {
@@ -1131,12 +1143,15 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   await fs.mkdir(path.dirname(bridgeConfig), { recursive: true });
   await fs.writeFile(`${bridgeConfig}.tmp`, JSON.stringify({ mcpServers: servers }, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(`${bridgeConfig}.tmp`, bridgeConfig);
-  await write(CONFIG_FILES.mcp, named("mcpServers", servers));
+  // fork: an Executor that is no longer configured is taken out of the files adoption wrote it in (an undefined value removes
+  // the key, and gives back the user's own `executor` server if the project had one), never left holding the old token.
+  const gone = servers.executor ? {} : { executor: undefined };
+  await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
   if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
-  await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
+  await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
-  }]))));
+  }])), ...gone }));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
     let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
@@ -1701,6 +1716,17 @@ const accessReconciler = createAccessReconciler({
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);
+const executorSetupRoutes = createExecutorSetupRoutes({ // fork
+  store: executorSaved,
+  configuration: () => executorConfig,
+  // Every bot's tool config carries the Executor address and token, so each is written again with the new setup.
+  changed: () => {
+    executorConfig = executorConfigurationWith(executorSaved.read());
+    void refreshAllAgentsMd().catch((error) => console.warn("Executor: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+  },
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
+});
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
   send,
@@ -2384,6 +2410,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await onboardingRoutes.handle(req, res, url)) return; // fork

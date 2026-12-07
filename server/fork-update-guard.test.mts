@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -501,4 +511,25 @@ test("a run file a bot forged is never acted on: no restart, no restore, `curren
   assert.deepEqual(w.service.calls, [], "nothing was stopped, started, restarted or probed");
   assert.equal(await w.running(), before);
   assert.deepEqual(w.notes(), ["before the update"], "the database is the one the update found");
+});
+
+test("a database a bot swapped for a link is not backed up, and the update ends before it switches", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  const victim = path.join(w.home, "hidden-owner.sqlite");
+  const db = new DatabaseSync(victim);
+  db.exec("CREATE TABLE t (n); INSERT INTO t VALUES (4242)");
+  db.close();
+  rmSync(w.dbFile, { force: true });
+  symlinkSync(victim, w.dbFile);
+  const run = await updateTo(w.deps, w.offered["1.1.0"]);
+  assert.ok(
+    run.phase === "deferred" && run.code === "backup-failed" && /is a link/.test(run.reason),
+    JSON.stringify(run),
+  );
+  assert.equal(await w.running(), "1.0.0");
+  assert.equal(
+    existsSync(backupsDir(w.home)) ? readdirSync(backupsDir(w.home)).length : 0,
+    0,
+    "the victim was not copied anywhere",
+  );
 });

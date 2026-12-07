@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,6 +20,7 @@ import {
   KEEP_ROLLED_BACK,
   latestBackup,
   restoreDatabase,
+  vacuumInto,
 } from "./fork-update-backup.mts";
 import { backupsDir } from "./fork-update-paths.mts";
 
@@ -190,4 +201,72 @@ test("only the last few rolled-back copies are kept, with their -wal and -shm, a
     assert.equal(existsSync(`${gone}-wal`), false, "its -wal goes with it");
   }
   for (const kept of asides.slice(2)) assert.ok(existsSync(kept) && existsSync(`${kept}-wal`));
+});
+
+/** A SQLite file the bot can't read (T3's owner database, a browser's Cookies): what a swapped-in link would point the updater at. */
+function victimDatabase(home: string) {
+  const victim = path.join(home, "hidden", "owner.sqlite");
+  mkdirSync(path.dirname(victim), { recursive: true });
+  const db = new DatabaseSync(victim);
+  db.exec("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (4242)");
+  db.close();
+  return victim;
+}
+
+test("a database that has been swapped for a link is never copied: the copy would hold what the bot can't read", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  rmSync(dbFile);
+  symlinkSync(victimDatabase(home), dbFile);
+  assert.throws(() => backupDatabase({ home, dbFile, from: "1.0.0" }), /is a link/);
+  assert.deepEqual(
+    existsSync(backupsDir(home)) ? readdirSync(backupsDir(home)) : [],
+    [],
+    "nothing of the victim was copied",
+  );
+});
+
+test("a link swapped in after the check is caught by the connection that copies: the file it opened must be the database", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  const real = path.join(path.dirname(dbFile), "other.db");
+  symlinkSync(victimDatabase(home), real); // what `threebot.db` becomes between the check and the open
+  const target = path.join(home, "copy.db");
+  assert.throws(() => vacuumInto(real, target), /isn't the database/);
+  assert.equal(existsSync(target), false, "and nothing was written");
+  vacuumInto(dbFile, target); // the database itself, and the same path through a link to its folder, still copy
+  assert.deepEqual(rows(target), [1, 2]);
+  const viaLink = path.join(home, "folder-link");
+  symlinkSync(path.dirname(dbFile), viaLink);
+  vacuumInto(path.join(viaLink, "threebot.db"), path.join(home, "copy2.db"));
+  assert.deepEqual(rows(path.join(home, "copy2.db")), [1, 2]);
+});
+
+test("a restore never writes through a link a bot left at its temporary name", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  const backup = backupDatabase({ home, dbFile, from: "1.0.0" })!;
+  const victim = path.join(home, "authorized_keys");
+  writeFileSync(victim, "ssh-ed25519 the-users-key\n");
+  symlinkSync(victim, `${dbFile}.restoring`);
+  restoreDatabase({ backup, dbFile });
+  assert.equal(readFileSync(victim, "utf8"), "ssh-ed25519 the-users-key\n", "what the link pointed at is untouched");
+  assert.ok(lstatSync(dbFile).isFile(), "and the database is a file of its own, not a link to the victim");
+  assert.deepEqual(rows(dbFile), [1, 2]);
+});
+
+test("a restore refuses a database that is a link, and a backup that is one", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  const backup = backupDatabase({ home, dbFile, from: "1.0.0" })!;
+  const victim = path.join(home, "authorized_keys");
+  writeFileSync(victim, "ssh-ed25519 the-users-key\n");
+  rmSync(dbFile);
+  symlinkSync(victim, dbFile);
+  assert.throws(() => restoreDatabase({ backup, dbFile }), /is a link/);
+  assert.equal(readFileSync(victim, "utf8"), "ssh-ed25519 the-users-key\n");
+  rmSync(dbFile);
+  const linked = path.join(path.dirname(backup), "threebot-1.0.0-2030-01-01T00-00-00-000Z.db");
+  symlinkSync(backup, linked);
+  assert.throws(() => restoreDatabase({ backup: linked, dbFile }), /is a link/);
 });

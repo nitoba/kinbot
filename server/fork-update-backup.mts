@@ -5,7 +5,17 @@
 //
 // A copy is written to `<name>.partial` and renamed only once it checks out, so a name that looks like a backup is
 // always a whole one: a disk that fills halfway leaves nothing a restore could pick up.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { backupsDir, isDirectChild, isVersion } from "./fork-update-paths.mts";
@@ -25,10 +35,29 @@ export function parseBackupName(name: string): { from: string; stamp: string } |
   return m && isVersion(m[1]) ? { from: m[1], stamp: m[2] } : null;
 }
 
-/** Writes a consistent copy of `dbFile` to `target`, which doesn't exist yet. */
-function vacuumInto(dbFile: string, target: string) {
+/** True when something is at `file` and it is a link: a bot can swap the database (it is in a folder it writes) for one to a file it can't read. */
+const isLink = (file: string) => {
+  try {
+    return lstatSync(file).isSymbolicLink();
+  } catch {
+    return false; // not there
+  }
+};
+
+/**
+ * Writes a consistent copy of `dbFile` to `target`, which doesn't exist yet. The updater runs outside the sandbox and follows
+ * links there, so the file this connection opened must be the database: a link swapped in after the caller looked is caught
+ * here, by the connection that would copy it, not by a check that could be a moment too early.
+ */
+export function vacuumInto(dbFile: string, target: string) {
+  const expected = path.join(realpathSync(path.dirname(dbFile)), path.basename(dbFile));
   const db = new DatabaseSync(dbFile);
   try {
+    const opened = (db.prepare("PRAGMA database_list").all() as { name: string; file: string }[]).find(
+      (row) => row.name === "main",
+    )?.file;
+    if (!opened || realpathSync(opened) !== expected)
+      throw new Error(`The file opened isn't the database (${opened ?? "nothing"} for ${dbFile}), so it wasn't copied`);
     db.exec("PRAGMA busy_timeout = 5000");
     db.prepare("VACUUM INTO ?").run(target);
   } finally {
@@ -72,6 +101,7 @@ export function backupDatabase({
   snapshot?: (dbFile: string, target: string) => void;
 }): string | null {
   if (!existsSync(dbFile)) return null;
+  if (isLink(dbFile)) throw new Error(`The database ${dbFile} is a link, so it wasn't copied`);
   if (!isVersion(from)) throw new Error(`Not a version: ${from}`);
   const dir = backupsDir(home);
   mkdirSync(dir, { recursive: true });
@@ -122,9 +152,14 @@ export function restoreDatabase({
   now?: () => Date;
 }): string | null {
   if (!existsSync(backup)) throw new Error(`The database backup is gone: ${backup}`);
+  if (isLink(backup)) throw new Error(`The database backup ${backup} is a link, so it wasn't restored`);
+  if (isLink(dbFile)) throw new Error(`The database ${dbFile} is a link, so it wasn't replaced`);
   mkdirSync(path.dirname(dbFile), { recursive: true });
+  // The temporary name is in a folder a bot writes: whatever is there is removed (a link goes, not what it points at), and the
+  // copy must create the file, never write through one that appeared since.
   const temp = `${dbFile}.restoring`;
-  copyFileSync(backup, temp);
+  rmSync(temp, { force: true });
+  copyFileSync(backup, temp, constants.COPYFILE_EXCL);
   let aside: string | null = null;
   if (existsSync(dbFile)) {
     const base = `${dbFile}.rolled-back-${stamp(now())}`;

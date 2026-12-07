@@ -173,6 +173,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ...browserProfiles(p.home, configDir),
     ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     path.join(appDir, "machines"),
+    // The database copies an update takes: they hold everything the database does, and a bot has no use for them. `runtime/` is
+    // read-only for it, so it can't write them; reading them is a thing it needn't do either.
+    path.join(p.threebotHome, "runtime", "backups"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
     keysRoot,
     path.join(userdata, "clerk"),

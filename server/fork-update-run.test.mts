@@ -55,6 +55,10 @@ test("the update's files live in the folder the sandbox makes read-only for bots
     vaultKeyFile: path.join(home, ".vault-key"),
   });
   assert.ok(plan.readOnlyDirs.includes(runtimeDir(home)), "runtime/ is read-only inside the wrapper");
+  assert.ok(
+    plan.hideDirs.includes(path.dirname(backupsDir(home))),
+    "and the database copies in it read as empty: a bot has no use for them",
+  );
   for (const file of [runFile(home), lockFile(home), backupsDir(home), versionsDir(home)])
     assert.ok(file.startsWith(runtimeDir(home) + path.sep), `${file} is inside it`);
   assert.equal(versionsDir(home), runtimePaths(home).versions, "the same versions folder release.mts installs into");

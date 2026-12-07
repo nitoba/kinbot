@@ -43,7 +43,7 @@ test("fork's theme colours become Tailwind utilities", () => {
     ["text-text-subtle", "--text-subtle"],
   ])
     // assert.ok, not assert.match: a failure would print the whole stylesheet.
-    assert.ok(new RegExp(`\\.${utility}\\{[^}]*var\\(${token}\\)`).test(css), `.${utility} is built`);
+    assert.ok(new RegExp(`\\.${utility}(?:,[^{]*)?\\{[^}]*var\\(${token}\\)`).test(css), `.${utility} is built`); // fork: the minifier may join it with an opacity variant (`.bg-warn-bg,.bg-warn-bg\\/40{…}`)
   assert.ok(!css.includes("@theme"), "no @theme block reaches the browser unprocessed");
 });
 

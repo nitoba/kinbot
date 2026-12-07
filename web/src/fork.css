@@ -354,9 +354,9 @@
 }
 
 /* A discussion's card under the reply it hangs from (the channel). */
-/* Every discussion card starts where the bot bubbles do: past the 26px avatar and the 8px gap of a reply row. */
+/* Every discussion card starts where a message's text does: past the 32px avatar and the 10px gap of a room row. */
 .kin-disc-cards {
-  margin-left: 34px;
+  margin-left: 42px;
 }
 .kin-disc-card {
   display: inline-flex;

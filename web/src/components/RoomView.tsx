@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronLeft, ChevronRight, RefreshCw, Square, Users, X } from "lucide-react";
+import { ArrowUp, ChevronLeft, ChevronRight, Mic, RefreshCw, Square, Users, X } from "lucide-react";
 import { Avatar, GroupAvatar } from "./Avatar";
-import { BotLink } from "./BotMention";
+import { RoomBotLink } from "./fork/RoomBotLink"; // fork: "@Name" as text in a room
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
 import { RichMarkdown } from "./RichMarkdown";
@@ -25,6 +25,8 @@ import { DiscussionCards } from "./fork/DiscussionCard"; // fork: discussions
 import { JoinLine } from "./fork/JoinLine"; // fork
 import { RoomActivity } from "./fork/RoomActivity"; // fork
 import { RoomMentionMenu } from "./fork/RoomMentionMenu"; // fork
+import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
+import { useDictation } from "../lib/fork/useDictation"; // fork: the mic
 import { RoomChannelHeader } from "./fork/RoomChannelHeader"; // fork: the channel header
 import { NewSinceDivider, RoomUserMessage } from "./fork/RoomUserMessage"; // fork: a channel, not a 1:1 chat
 import { useRoomVisit } from "./fork/useRoomVisit"; // fork
@@ -266,7 +268,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         }}
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pt-16 pb-4">
+        <div className="chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pt-16 pb-4">{/* fork: the boards' 720 px column */}
           {notReady.length > 0 && (
             <p role="status" className="mx-auto my-2 rounded-full bg-card px-3 py-1.5 text-center text-[12.5px] text-muted">
               {pendingMembers.length > 0 && <>{pendingMembers.join(", ")} {pendingMembers.length === 1 ? "is" : "are"} not ready yet.</>}
@@ -292,13 +294,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           ) : row.kind === "discussion" ? (
             <DiscussionCards roomId={roomId} discussions={[row.discussion]} />
           ) : row.kind === "pass" ? (
-            <p className="fade-up mt-1.5 pl-9 text-[11.5px] text-faint">{row.reply.member.name} passed</p>
+            <p className="fade-up mt-1.5 pl-[42px] text-[11.5px] text-faint">{row.reply.member.name} passed</p>
           ) : row.kind === "card" ? (
-            <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2">
-              <Avatar shape={row.member.shape} color={row.member.color} picture={row.member.avatarImage} size={26} />
+            <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
+              <Avatar shape={row.member.shape} color={row.member.color} picture={row.member.avatarImage} size={32} />
               <div className="min-w-0 w-full max-w-[85%]">
                 <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-[12.5px] font-medium" style={{ color: botTextColor(row.member.color) }}>{row.member.name}</span>
+                  <span className="text-[13px] font-medium" style={{ color: botTextColor(row.member.color) }}>{row.member.name}</span>
                   <span className="text-[11px] text-faint"><MessageTime at={row.at} /> · needs you</span>
                 </div>
                 {row.entry.kind === "approval"
@@ -309,11 +311,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               </div>
             </div>
           ) : row.kind === "delegated" ? (
-            <div className="fade-up mt-2 flex items-start gap-2">
-              <Avatar shape={row.row.member.shape} color={row.row.member.color} picture={row.row.member.avatarImage} size={26} />
+            <div className="fade-up mt-2 flex items-start gap-2.5">
+              <Avatar shape={row.row.member.shape} color={row.row.member.color} picture={row.row.member.avatarImage} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-[12.5px] font-medium" style={{ color: botTextColor(row.row.member.color) }}>{row.row.member.name}</span>
+                  <span className="text-[13px] font-medium" style={{ color: botTextColor(row.row.member.color) }}>{row.row.member.name}</span>
                   <span className="text-[11px] text-faint"><MessageTime at={row.at} />{row.row.late ? " · late" : ""}</span>
                 </div>
                 <details className="group max-w-[85%] rounded-[12px] border border-line bg-card px-3 py-2">
@@ -345,16 +347,16 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               </div>
             </div>
           ) : (<>{/* fork: the reply, then its discussion cards at the row's level like every card */}
-            <div className="fade-up mt-3 flex items-start gap-2">
-              <Avatar shape={row.reply.member.shape} color={row.reply.member.color} picture={row.reply.member.avatarImage} size={26} />
+            <div className="fade-up mt-3 flex items-start gap-2.5">
+              <Avatar shape={row.reply.member.shape} color={row.reply.member.color} picture={row.reply.member.avatarImage} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-[12.5px] font-medium" style={{ color: botTextColor(row.reply.member.color) }}>{row.reply.member.name}</span>
+                  <span className="text-[13px] font-medium" style={{ color: botTextColor(row.reply.member.color) }}>{row.reply.member.name}</span>
                   {row.reply.member.removed && <span className="text-[11px] text-faint">left the room</span>}
                   <span className="text-[11px] text-faint"><MessageTime at={row.reply.at} />{row.reply.late ? " · late" : ""}</span>
                 </div>
-                <div data-message-body="markdown" className="md bubble fade-up w-fit rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words">
-                  <RichMarkdown bots={botNames} components={{ a: BotLink }}>{row.reply.text}</RichMarkdown>
+                <div data-message-body="markdown" className="md bubble kin-room-msg fade-up w-fit text-[14px] leading-[22px] break-words">{/* fork: plain text, as on the boards */}
+                  <RichMarkdown bots={botNames} components={{ a: RoomBotLink }}>{row.reply.text}</RichMarkdown>
                 </div>
               </div>
             </div>
@@ -443,10 +445,8 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
   // fork: a bot that is not in the room can be @-mentioned too; sending adds it (and says so, with Undo)
   const allBots = useApp((s) => s.bots);
   const outside = useMemo(() => outsideBots(Object.values(allBots), members.map((member) => member.slug)), [allBots, members]);
-  const inside = useMemo<MentionBot[]>(() => [
-    ...members.map((member) => ({ slug: member.slug, name: member.name, label: member.label, shape: member.shape, color: member.color, avatarImage: member.avatarImage })),
-    { slug: "all", name: "all", label: "Everyone in the room" },
-  ], [members]);
+  // fork: the picker lists the room's bots, not an "all" row (the board has none; typing @all still reaches everyone)
+  const inside = useMemo<MentionBot[]>(() => members.map((member) => ({ slug: member.slug, name: member.name, label: member.label, shape: member.shape, color: member.color, avatarImage: member.avatarImage })), [members]);
   const candidates = useMemo<MentionBot[]>(() => [...inside, ...outside], [inside, outside]);
   // fork: only a pick from "Not in #room" adds a bot; typed text never does. A pick counts while its @Name is in the draft.
   const [outsidePicks, setOutsidePicks] = useState<MentionBot[]>([]);
@@ -487,6 +487,22 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     if (interrupted === 0) return;
     toast(interrupted === 1 ? "1 file didn't finish uploading. Attach it again." : `${interrupted} files didn't finish uploading. Attach them again.`);
   }, [initialDraft]);
+
+  // fork: the wide composer's @, / and mic (frame 03), as the chat's
+  const wide = !mobile;
+  const textNow = useRef(text);
+  useEffect(() => {
+    textNow.current = text;
+  });
+  const dictation = useDictation({ getText: () => textNow.current, setText });
+  const insertAt = () => {
+    const element = ta.current;
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    const at = element.selectionStart;
+    replaceText(element, { from: at, to: at, insert: "@" }, setText);
+    recompute(element.value, element.selectionStart);
+  };
 
   const removeMention = (name: string) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -604,7 +620,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
 
   return (
     <div className="chat-composer shrink-0 px-5 pb-5">
-      <div className="composer-content mx-auto w-full max-w-[820px]">
+      <div className="composer-content mx-auto w-full max-w-[720px]">{/* fork: the boards' 720 px column */}
         {error && <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">{error}</p>}
         <div className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
           {mention && sections && suggestions.length > 0 && (
@@ -658,7 +674,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
           {offline && (
             <p className="px-3 pt-1.5 text-[11.5px] text-muted">You're offline. Your draft is kept here until the connection is back.</p>
           )}
-          <div className="composer-controls flex items-end gap-1.5 p-1.5">
+          <div className={`composer-controls flex items-end gap-1.5 p-1.5${wide ? " kin-composer-wide" : ""}`}>
             <ComposerActions
               mobile={mobile}
               onFiles={attachments.addFiles}
@@ -666,6 +682,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
               resetKey={roomId}
               actions={[{ key: "start-over", label: "Start over", icon: RefreshCw, onSelect: () => setConfirmReset(true) }]}
             />
+            {wide && <ComposerTools onAt={insertAt} sideChat={false} onFresh={null} onPrefix={() => {}} commands={[{ label: "Start over", detail: "Fresh sessions", onSelect: () => setConfirmReset(true) }]} />}{/* fork */}
             <textarea
               ref={ta}
               value={text}
@@ -728,12 +745,17 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
                 }
               }}
             />
+            {wide && (
+              <IconButton onClick={() => void dictation.toggle()} aria-pressed={dictation.listening} aria-busy={dictation.transcribing} disabled={dictation.transcribing} className={`composer-dictate size-9 ${dictation.listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted"}`} title={dictation.transcribing ? "Transcribing…" : "Start voice input"} aria-label={dictation.transcribing ? "Transcribing" : "Start voice input"}>
+                {dictation.transcribing ? <Spinner /> : <Mic size={16} />}
+              </IconButton>
+            )}{/* fork */}
             {running && (
               <IconButton onClick={onStop} disabled={stopping} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Stop" aria-label="Stop">
                 {stopping ? <Spinner /> : <Square size={13} fill="currentColor" />}
               </IconButton>
             )}
-            {(text.trim().length > 0 || attachments.items.length > 0 || sending) && (
+            {(wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
               <IconButton onClick={() => void submit()} disabled={offline || savedCopy || sending || resetting || attachments.busy || (!text.trim() && attachments.ready.length === 0)} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title={offline ? "You're offline. Reconnect to send." : "Send"} aria-label={offline ? "You're offline. Reconnect to send." : "Send"}>
                 {sending ? <Spinner /> : <ArrowUp size={17} />}
               </IconButton>

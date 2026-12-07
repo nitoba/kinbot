@@ -53,7 +53,7 @@ function Chip({
           ? "bg-success-bg text-success-text"
           : tone === "warn"
             ? "bg-fill-1 text-muted"
-            : "bg-fill-1 font-mono text-muted",
+            : "bg-fill-1 text-muted",
       )}
     >
       {children}
@@ -90,7 +90,7 @@ export function ConversationHeader({
   const live = working && !statusText;
   const environmentId = threadId ? threadTarget(threadId).environmentId : undefined;
   return (
-    <header className="kin-conv-head flex h-16 shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
+    <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
       <nav aria-label="Conversation" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
         <span className="shrink-0 text-muted">{bot.name}</span>
         <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />

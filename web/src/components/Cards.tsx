@@ -186,6 +186,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
       onAct={act}
       always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />}
       feedback={<ResponseFeedback pending={pending} state={response.state} />}
+      expiresAt={typeof item.expiresAt === "string" ? item.expiresAt : undefined} /* fork: "expires in 28 min" when T3 sends a time */
     />
   );
 }

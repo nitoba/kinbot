@@ -4,7 +4,8 @@ import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
 
-export function BotMention({ bot, exchange = false, muted = false }: { bot: Bot; exchange?: boolean; muted?: boolean }) {
+export function BotMention({ bot, exchange = false, muted = false, plain = false }: { bot: Bot; exchange?: boolean; muted?: boolean; plain?: boolean /* fork: "@Name" as text, a room's */ }) {
+  if (plain) return <button type="button" className="bot-mention kin-mention rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => select(botReferenceKey(bot))} aria-label={`Open ${bot.name}'s chat`}>@{bot.name}</button>; // fork
   return <button type="button" className="bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" style={muted ? undefined : { color: botTextColor(bot.color) }} onClick={() => exchange ? openExchange(botReferenceKey(bot)) : select(botReferenceKey(bot))} aria-label={exchange ? `Open exchange with ${bot.name}` : `Open ${bot.name}'s chat`}>
     <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} className="self-center" /><span className="truncate">{bot.name}</span>
   </button>;
@@ -15,11 +16,11 @@ export function BotMention({ bot, exchange = false, muted = false }: { bot: Bot;
  * its `a` component so the link draws as the mention chip (avatar + name) instead of a bare anchor;
  * a room reply used to render `@Max` as plain text for exactly that reason.
  */
-export function BotLink({ href, children, node, ...rest }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) {
+export function BotLink({ href, children, node, plain = false, ...rest }: ComponentPropsWithoutRef<"a"> & { node?: unknown; plain?: boolean /* fork */ }) {
   const bots = useApp((state) => state.bots);
   const slug = href?.startsWith("bot:") ? href.slice(4) : null;
   const bot = slug ? Object.values(bots).find((candidate) => candidate.slug === slug) : null;
-  if (bot) return <BotMention bot={bot} />;
+  if (bot) return <BotMention bot={bot} plain={plain} />;
   return <a {...rest} href={href}>{children}</a>;
 }
 

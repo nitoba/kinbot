@@ -296,7 +296,7 @@ for (const kind of ["approval", "question"]) test(`${kind} guards same-tick clic
 });
 
 test("canonical runtime request id is submitted when transcript matched a legacy suffix", async () => {
-  const value = fixtures.approval(); value.request.id = "canonical:request-1"; await render("approval", value); await click(button("Deny"));
+  const value = fixtures.approval(); value.request.id = "canonical:request-1"; await render("approval", value); await click(button("Decline"));
   assertCommand({ type: "runtime-request.respond", requestId: "canonical:request-1", decision: "decline" });
 });
 
@@ -313,8 +313,8 @@ test("question transport failure retains custom draft and supports retry", async
 
 test("approval failure is handled and retries the chosen decision", async () => {
   const value = fixtures.approval(); value.request.status = "cancelled"; await render("approval", value); assert.match(document.body.textContent, /Cancelled/);
-  value.request.status = "pending"; const pending = deferred(); await render("approval", value); await click(button("Deny")); await act(async () => pending.reject(new Error("Transport unavailable")));
-  assert.match(document.querySelector('[role="alert"]').textContent, /Try again/); deferred(); await click(button("Deny")); assert.equal(calls.length, 2); assertCommand({ type: "runtime-request.respond", decision: "decline" }, 1);
+  value.request.status = "pending"; const pending = deferred(); await render("approval", value); await click(button("Decline")); await act(async () => pending.reject(new Error("Transport unavailable")));
+  assert.match(document.querySelector('[role="alert"]').textContent, /Try again/); deferred(); await click(button("Decline")); assert.equal(calls.length, 2); assertCommand({ type: "runtime-request.respond", decision: "decline" }, 1);
 });
 
 test("multi-step multi-select and custom answers submit one complete payload", async () => {

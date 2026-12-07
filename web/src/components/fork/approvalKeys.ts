@@ -17,3 +17,6 @@ export type ApprovalHandle = {
 
 /** Called with the handle while the card waits on the person, and with null when it stops waiting or leaves. */
 export const ApprovalKeys = createContext<((handle: ApprovalHandle | null) => void) | null>(null);
+
+/** True inside a conversation's transcript (WorkLogProvider): ↵ approves the one approval waiting there (useEnterApproves). */
+export const EnterApproves = createContext(false);

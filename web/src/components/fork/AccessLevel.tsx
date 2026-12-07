@@ -342,7 +342,7 @@ function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unkno
         aria-expanded={!!menu}
         disabled={disabled || access.busy}
         onClick={open}
-        className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[13px] text-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
+        className="inline-flex h-9 items-center gap-1 rounded-lg bg-fill-1 px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:min-h-11"
       >
         Always for {bot.name} <ChevronDown size={13} aria-hidden="true" />
       </button>

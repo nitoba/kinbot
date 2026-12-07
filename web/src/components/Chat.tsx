@@ -260,7 +260,7 @@ export function Chat({ bot, threadId = bot.mainThreadId, onBack, embedded = fals
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
         <WorkspaceFileContext value={workspace}>
-        <div className={clsx("chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages */}
+        <div className={clsx("chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
           {!data?.loaded && threadId && (data?.copyChecked && offline ? (
             // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
             // Online, an empty spinner is honest: the snapshot is on its way.
@@ -844,7 +844,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
   return (
     <div className="chat-composer shrink-0 px-5 pb-5">
       <div
-        className="composer-content mx-auto w-full max-w-[820px]"
+        className="composer-content mx-auto w-full max-w-[720px]" /* fork: the boards' 720 px column */
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

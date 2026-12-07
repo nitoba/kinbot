@@ -639,7 +639,7 @@ test("the footer claims ↵ approve and Esc in the card's own word only while an
   assert.deepEqual(
     hintLine("Deny"),
     ["J/K move", "↵ approve", "Esc deny"],
-    "the chat card says Deny, so does the footer",
+    "the footer says the word the card has, whatever it is",
   );
   assert.deepEqual(hintLine("Decline"), ["J/K move", "↵ approve", "Esc decline"]);
   assert.deepEqual(hintLine(null), ["J/K move", "↵ open", "Esc back"]);

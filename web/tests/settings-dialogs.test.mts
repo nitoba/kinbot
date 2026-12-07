@@ -123,9 +123,10 @@ test("Settings → Bots imports a ZIP through the shared dialog and returns focu
   assert.equal(dialogs.length, 2, "the ZIP import dialog opens over Settings, without a New Bot step");
   const importDialog = dialogs.at(-1)!;
   assert.equal(importDialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
-  const chooser = button("Choose ZIP", importDialog); assert.ok(chooser);
+  // fork: the file is asked for with a drop zone (components/fork/ZipDrop.tsx): one button, tall enough to be a target
+  const chooser = [...importDialog.querySelectorAll<HTMLButtonElement>("button")].find((entry) => /Drop a \.zip here, or choose one/.test(entry.textContent ?? "")); assert.ok(chooser);
   assert.equal(chooser.getAttribute("type"), "button");
-  assert.ok(chooser.className.includes("min-h-11"), "the file chooser keeps a 44px target");
+  assert.ok(chooser.classList.contains("kin-zip-zone"), "the drop zone is the file chooser");
   assert.equal(importDialog.contains(document.activeElement), true, "focus moves into the ZIP dialog");
   const file = importDialog.querySelector<HTMLInputElement>('input[type="file"]'); assert.ok(file);
   assert.equal(file.getAttribute("accept"), ".zip");

@@ -65,6 +65,11 @@ export function ownName(env: NodeJS.ProcessEnv = process.env): string | null {
   return suffixes.some((tld) => host.endsWith(`.${tld}`) && host.length > tld.length + 1) ? host : null;
 }
 
+/** The exact origin of `PORTLESS_URL` (scheme, own name and port), or null when there is no valid own name. */
+export function ownOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
+  return ownName(env) === null ? null : new URL(env.PORTLESS_URL!).origin;
+}
+
 /** Whether `host` (a Host or X-Forwarded-Host value, port ignored) is this process's own name from `PORTLESS_URL`. */
 export function localName(host: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
   const own = ownName(env);

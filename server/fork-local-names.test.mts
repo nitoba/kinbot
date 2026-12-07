@@ -213,6 +213,15 @@ test("Origin: another *.localhost page that writes X-Forwarded-Host itself is re
   }
 });
 
+test("Origin: the own name on another port or scheme is another page, whatever X-Forwarded-Host says", () => {
+  // A page on another local server at the same name and port 9000 can't match by also writing that port in the header.
+  const otherPort = behindVite({ origin: `http://${NAME}:9000`, "x-forwarded-host": `${NAME}:9000` });
+  assert.equal(sameOriginRequest(request(otherPort), policy), false);
+  assert.equal(sameOriginRequest(request(behindVite({ origin: `http://${NAME}` })), policy), false);
+  assert.equal(sameOriginRequest(request(behindVite({ origin: `https://${NAME}:8443` })), policy), false);
+  assert.equal(sameOriginRequest(request(behindVite()), policy), true);
+});
+
 test("Origin: other sites, lookalikes, odd Origin values and a proxy of someone else are refused", () => {
   for (const origin of [
     "https://evil.example",

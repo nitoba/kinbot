@@ -6,12 +6,13 @@ import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./UsagePanel";
 import { UpdatePopover, useUpdateNotice } from "./RemoteAccess";
-import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store"; // fork: section saves go through lib/fork/botMapActions
+import { archivedInT3, unarchiveBotProject, ensureBotSection, forgetDeviceCopy, isSettled, setThreadDone, botStatus, mainThread, markThreadRead, markThreadUnread, openDialog, openProjects, botMainThreadKey, quietRoutinePass, select, setSidebarCompact, toast, updateBot, useApp, useProjectsOn, type BotStatus, openBotMap, openWork } from "../store"; // fork: section saves go through lib/fork/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
 import { api, signOutTarget } from "../lib/api";
 import { RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
+import { chatOnScreen, isThreadWorking, threadDot, threadNeedsRead, notificationStateSuffix, type ChatSurface } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
 import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/botMapActions"; // fork: section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
@@ -23,7 +24,7 @@ import { SidebarBrand } from "./fork/SidebarBrand"; // fork
 import { SidebarFooter } from "./fork/SidebarFooter"; // fork
 import { InstallApp } from "./fork/InstallApp"; // fork: "Install app"
 import { RoomsRail, RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
-import { useNeedsItems } from "./fork/useNeedsYou"; // fork
+import { useNeedsCount } from "./fork/useNeedsYou"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
@@ -47,11 +48,14 @@ const lastActivity = (bot: Bot, s = useApp.getState()) => {
   return (bot.mainThreadId ? s.previews[bot.mainThreadId]?.at : null) ?? thread?.updatedAt ?? bot.createdAt ?? "";
 };
 
+
 export function Sidebar({ wide = false }: { wide?: boolean }) {
   const bots = useApp((s) => s.bots);
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const previews = useApp((s) => s.previews);
+  // fork: a routine's quiet pass clears the unread marker once the notifier records it (the rosters read quietRuns too).
+  useApp((s) => s.quietRuns);
   const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" || s.page === "routines" || s.page === "settings" ? null : s.selected); // fork: needs, chats, home, routines, settings
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
@@ -72,6 +76,28 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   const [sectionBusy, setSectionBusy] = useState(false);
   const page = useApp((s) => s.page);
+  const selectedThreadId = useApp((s) => s.selectedThreadId);
+  const dialog = useApp((s) => s.dialog);
+  const detailsOpen = useApp((s) => s.detailsOpen);
+  const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
+  const [documentVisible, setDocumentVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+  useEffect(() => {
+    const update = () => setDocumentVisible(document.visibilityState === "visible");
+    update();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+    };
+  }, []);
+  const surface: ChatSurface = { selected, selectedThreadId, exchangeBotSlug, dialog, detailsOpen, page };
+  const dotFor = (bot: Bot) => {
+    const key = botMainThreadKey(bot), thread = mainThread(bot);
+    return key ? threadDot(thread, { viewed: chatOnScreen(surface, bot, key, { visible: documentVisible, narrow: wide }), quiet: !!thread && quietRoutinePass(thread) }) : null;
+  };
   const projectsOn = useProjectsOn();
   const [, tick] = useState(0);
   useEffect(() => { const timer = setInterval(() => tick((v) => v + 1), 30_000); return () => clearInterval(timer); }, []);
@@ -173,8 +199,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const mainBotItem: MenuItem = bot.primary
       ? { label: wide ? "Replace Primary Bot…" : "Replace with different Bot", icon: <ArrowLeftRight size={14} />, onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" } }) }
       : { label: "Replace with different Bot", icon: <Star size={14} />, onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" }, initialSlug: bot.slug }) };
-    const unread = botStatus(bot) === "unread";
-    const unreadItem: MenuItem = { label: unread ? wide ? "Mark Read" : "Mark as Read" : "Mark as Unread", icon: unread && wide ? <CircleCheck size={14} /> : <MailOpen size={14} />, onSelect: () => bot.mainThreadId && report(unread ? markThreadRead(bot.mainThreadId) : markThreadUnread(bot.mainThreadId)) };
+    // The same read state as the dot, so a working Bot with an unread reply offers Mark as Read.
+    const shell = mainThread(bot);
+    const unread = !!shell && !quietRoutinePass(shell) && threadNeedsRead(shell);
+    const mainKey = botMainThreadKey(bot);
+    const unreadItem: MenuItem = { label: unread ? wide ? "Mark Read" : "Mark as Read" : "Mark as Unread", icon: unread && wide ? <CircleCheck size={14} /> : <MailOpen size={14} />, onSelect: () => mainKey && report(unread ? markThreadRead(mainKey) : markThreadUnread(mainKey)) };
     const renameItem: MenuItem = { label: "Rename Bot", icon: <Pencil size={14} />, onSelect: () => openDialog({ kind: "rename-bot", slug: bot.slug }) };
     const copyIdItem: MenuItem = {
       label: "Copy conversation ID",
@@ -239,7 +268,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   </aside>;
 
   return (
-    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
+    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "py-1.5", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
       {wide ? <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
         <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
@@ -247,8 +276,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         </RoundButton>
         <button className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold" aria-label="Settings" onClick={() => { useApp.setState({ settingsPane: "overview" }); openDialog("settings"); }}>{(settings?.userName || "You")[0].toUpperCase()}</button>
       </div> : <SidebarBrand profile={<ProfileSwitcher />}>{/* fork: the brand row; the + of each section replaces Create */}
-        <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search"><Search size={15} /></RoundButton>
-        <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
+        <RoundButton className="rounded-[8px]! border-0 bg-transparent" onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search"><Search size={16} /></RoundButton>
+        <RoundButton ref={sidebarToggleRef} className="rounded-[8px]! border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
       </SidebarBrand>}
 
       {wide && attention && <button className="mobile-attention pop-in" aria-label={`Jump to the chat needing attention ${attention}`} onClick={jumpToAttention}>Needs attention{attention === "above" ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</button>}
@@ -269,19 +298,22 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             {pinned.map((b) => {
               const st = botStatus(b);
               const role = botRole(b);
+              const dot = dotFor(b);
+              const working = isThreadWorking(mainThread(b));
               return (
                 <div key={b.slug} className="relative" data-status={st}>
                 <RosterButton
                   onClick={() => select(b.slug)}
                   onMenu={(e) => openMenu(e, b)}
-                  aria-label={`${b.name}${role ? ", " + role.toLowerCase() : ""}`}
+                  aria-label={`${b.name}${role ? ", " + role.toLowerCase() : ""}${notificationStateSuffix(dot, working)}`}
+                  data-dot={dot?.state}
+                  data-working={working || undefined}
                   className={clsx("pinned-bot flex w-[76px] flex-col items-center gap-1.5 rounded-2xl pt-2.5 pb-2 transition-colors", selected === b.slug ? "bg-active" : "hover:bg-hover")}
                 >
                   <span className="relative">
                     <ActivityAvatar threadId={b.mainThreadId} status={st} quietWaiting={wide} shape={b.shape} color={b.color} material={b.material} picture={b.avatarImage} size={wide ? 52 : 60} role={role} badge badgeSurface="sidebar" />
-                    {!wide && st === "unread" && <Dot status={st} className="absolute -top-0.5 -left-0.5" />}{/* fork: waiting is the face's badge now */}
                   </span>
-                  <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">{b.name}{wide && st === "unread" && <Dot status={st} className="ml-1.5 inline-block align-middle" />}{role && <span className="pinned-role-label block text-[10px] text-muted">{role}</span>}</span>
+                  <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">{b.name}{role && <span className="pinned-role-label block text-[10px] text-muted">{role}</span>}</span>
                 </RosterButton>
                 <button aria-label={`Options for ${b.name}`} title={`Options for ${b.name}`} onClick={(event) => openMenu(event, b)} className="absolute -top-1 right-0 grid size-7 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"><Ellipsis size={16} /></button>
                 </div>
@@ -307,7 +339,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
               </RosterButton>
             )}
             {!collapsed[g.name] && !g.bots.length && <p className="section-empty px-2.5 py-2 text-[13px] text-muted">No chats</p>}
-            {!collapsed[g.name] && g.bots.map((b) => <BotRow key={b.slug} large={wide} bot={b} selected={selected === b.slug} onMenu={openMenu} />)}
+            {!collapsed[g.name] && g.bots.map((b) => <div key={b.slug}><BotRow large={wide} visible={documentVisible} bot={b} selected={selected === b.slug} onMenu={openMenu} /></div>)}
           </div>
         ))}
 
@@ -328,7 +360,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
               Hidden Bots {hidden.length}
               <ChevronRight size={12} className={clsx("transition", showHidden && "rotate-90")} />
             </button>
-            {showHidden && hidden.map((b) => <BotRow key={b.slug} large={wide} bot={b} selected={selected === b.slug} onMenu={openMenu} />)}
+            {showHidden && hidden.map((b) => <BotRow key={b.slug} large={wide} visible={documentVisible} bot={b} selected={selected === b.slug} onMenu={openMenu} />)}
           </div>
         )}
       </div>
@@ -361,7 +393,7 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
 }
 
 function WorkRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useNeedsItems().length; // fork: the Needs you page's own count, failures included
+  const count = useNeedsCount(); // fork: the Needs you page's own count, failures and budget pauses included
   return <button type="button" onClick={openWork} aria-label="Work" aria-description={count ? `${count} waiting for you` : undefined} title={compact ? "Work" : undefined} aria-current={current ? "page" : undefined}
     className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
     <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>
@@ -380,20 +412,22 @@ function MapRow({ large, current }: { large: boolean; current: boolean }) {
   );
 }
 
-function Dot({ status, className }: { status: BotStatus; className?: string }) {
-  return <span className={clsx("size-2 rounded-full ring-2 ring-[var(--bg-sidebar)]", status === "waiting" ? "bg-attention" : "bg-accent", className)} />;
-}
-
-function BotRow({ bot, selected, onMenu, large }: { large: boolean; bot: Bot; selected: boolean; onMenu: (e: MenuPoint, b: Bot) => void }) {
+function BotRow({ bot, selected, onMenu, large, visible }: { large: boolean; visible: boolean; bot: Bot; selected: boolean; onMenu: (e: MenuPoint, b: Bot) => void }) {
   useApp((s) => s.threads[bot.mainThreadId ?? ""]);
   const st = botStatus(bot);
   const marked = st === "unread"; // fork: working and waiting are the face's badge; only unread keeps its marker beside the text
   useApp((s) => s.previews[bot.mainThreadId ?? ""]);
   const p = preview(bot, st);
+  const thread = useApp((s) => mainThread(bot, s));
+  const key = botMainThreadKey(bot);
+  const viewed = useApp((s) => key ? chatOnScreen(s, bot, key, { visible, narrow: large }) : false);
+  const quiet = useApp((s) => !!thread && quietRoutinePass(thread, s));
+  const dot = threadDot(thread, { viewed, quiet });
+  const working = isThreadWorking(thread);
   return (
     <div ref={enterOnce} className="roster-row relative" data-status={st}>{/* fork: arrives once */}
     <RosterButton
-      aria-label={`Chat with ${bot.name}${st === "unread" ? ", unread" : st === "waiting" ? ", waiting for you" : ""}`}
+      aria-label={`Chat with ${bot.name}${notificationStateSuffix(dot, working)}`}
       onClick={() => select(bot.slug)}
       onMenu={(e) => onMenu(e, bot)}
       className={clsx("bot-row flex w-full items-center gap-3 rounded-[10px] px-2 py-[9px] text-left transition-colors", selected ? "bg-active" : "hover:bg-hover")}

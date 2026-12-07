@@ -2,7 +2,7 @@
 // memory, its favicon, its harness configs), and none of those writes may land outside the folder.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +15,7 @@ import {
   replaceFile,
   replaceFileSync,
   swappableLink,
+  unreadableFolder,
   writeInside,
   writeUserFile,
 } from "./fork-safe-write.mts";
@@ -249,4 +250,35 @@ test("the adopted-projects list replaces a link a bot put at adopted.json", asyn
   await registerAdopted(botsRoot, entry as unknown as Parameters<typeof registerAdopted>[1]);
   assert.equal(await readFile(decoy, "utf8"), empty);
   assert.equal((await readAdopted(botsRoot)).length, 1);
+});
+
+// fork: a project folder the gateway can't read is refused on its own; any other error is a bug and must not be taken for that.
+test("unreadableFolder names a folder's access error, and throws every other error", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kb-unreadable-"));
+  try {
+    await mkdir(path.join(root, "open", "project"), { recursive: true });
+    await writeFile(path.join(root, "file"), "");
+    assert.equal(await unreadableFolder(path.join(root, "open", "project")), null);
+    assert.equal(
+      await unreadableFolder(path.join(root, "missing", "project")),
+      null,
+      "a missing folder is judged by the path it would have",
+    );
+    assert.equal(await unreadableFolder(path.join(root, "file", "project")), "ENOTDIR");
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      await mkdir(path.join(root, "locked", "project"), { recursive: true });
+      chmodSync(path.join(root, "locked"), 0);
+      try {
+        assert.match((await unreadableFolder(path.join(root, "locked", "project"))) ?? "", /^E(ACCES|PERM)$/);
+      } finally {
+        chmodSync(path.join(root, "locked"), 0o755);
+      }
+    }
+    await assert.rejects(
+      unreadableFolder("bad\0path"),
+      (error: NodeJS.ErrnoException) => error.code === "ERR_INVALID_ARG_VALUE" || error instanceof TypeError,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

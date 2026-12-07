@@ -33,6 +33,9 @@ import { roomThreadsOf } from "../../lib/fork/chatSearch";
 import { ApprovalKeys, type ApprovalHandle } from "./approvalKeys";
 import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHeader, ReplyBox } from "./NeedsParts";
 import { Segmented } from "./Segmented";
+import { StuckChip } from "./StuckNotice";
+import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
+import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useNeedsItems, useNow } from "./useNeedsYou";
 
 function threadLink(id: string, handoff = false) {
@@ -48,6 +51,7 @@ function openThread(item: NeedsItem) {
 
 export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const items = useNeedsItems();
+  const budget = useBudgetNeeds().length; // fork: paused bots and routines count here too
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -145,17 +149,20 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         narrow ? "min-w-0 flex-1" : "w-[340px] shrink-0 border-r border-line",
       )}
     >
-      <PageHeader narrow={narrow} onBack={onBack} total={counts.all} />
+      <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
       <div className="shrink-0 px-3 pb-2">
         <Segmented
           label="Filter"
           value={filter}
           onChange={setFilter}
-          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] }))}
+          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] + (id === "all" ? budget : 0) }))}
         />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {!order.length && <FilterEmpty filter={filter} counts={counts} onShowAll={() => setFilter("all")} />}
+        {filter === "all" && <BudgetNeeds />}
+        {!order.length && !(budget && filter === "all") && (
+          <FilterEmpty filter={filter} counts={counts} onShowAll={() => setFilter("all")} />
+        )}
         <div
           ref={list}
           role="listbox"
@@ -203,7 +210,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
           />
         </ApprovalKeys.Provider>
-      ) : counts.all === 0 ? (
+      ) : counts.all + budget === 0 ? (
         <AllClear />
       ) : (
         <div className="grid flex-1 place-items-center p-6 text-[13.5px] text-muted">Pick something from the list.</div>
@@ -216,7 +223,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="flex min-w-0 flex-1 flex-col">
         {showItem && selected ? (
           detailPane
-        ) : counts.all === 0 ? (
+        ) : counts.all + budget === 0 ? (
           <>
             <PageHeader narrow onBack={onBack} total={0} />
             <AllClear />
@@ -386,6 +393,7 @@ function AllClear() {
                   <StatusFace bot={row.bot} status="working" size={24} />
                   <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
                       {durationText(now - Date.parse(factsOf(row).startedAt!))}

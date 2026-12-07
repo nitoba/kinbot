@@ -5,6 +5,8 @@ import { Ellipsis, MessageSquareText, Monitor, PanelRight, Search, SquarePen } f
 import { useRef, useState } from "react";
 import { openAllChats, openDialog, setDetailsOpen, useApp } from "../../store";
 import { botFace, botLine } from "../../lib/fork/chatStatus";
+import { pausedLine } from "../../lib/fork/spend";
+import { useBudgetPausedBot } from "../../lib/fork/spendHooks";
 import type { BotChats } from "../../lib/fork/useBotChats";
 import type { Bot } from "../../lib/types";
 import { Menu, type MenuItem } from "../ui";
@@ -26,7 +28,8 @@ const TEXT = {
 
 export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const detailsOpen = useApp((state) => state.detailsOpen);
-  const line = botLine(chats.lives, chats.selected);
+  // A bot its cap holds says so, in place of "Ready when you are".
+  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? botLine(chats.lives, chats.selected);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuItem[] = [

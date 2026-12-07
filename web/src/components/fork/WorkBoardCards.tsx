@@ -23,6 +23,7 @@ import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
 import { enterOnce } from "../../lib/fork/enter";
 import { ShimmerText, Skeleton } from "./Shimmer";
+import { StuckChip } from "./StuckNotice";
 
 function href(item: BoardItem, handoff = false) {
   const target = threadTarget(item.id);
@@ -211,6 +212,9 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
           {!machine && <OpenMark />}
         </span>
         {progress?.fraction != null && <Bar fraction={progress.fraction} label={progress.text} />}
+      </span>
+      <span className="empty:hidden mt-2.5 flex">
+        <StuckChip threadId={item.id} />
       </span>
       {machine && (
         <span className="mt-2.5 flex items-center gap-1.5">

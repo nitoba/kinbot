@@ -11,7 +11,8 @@ import { mentionQueryAt } from "../../../../server/mention-rules.mts";
 export type ChatRef = { threadId: string; title: string };
 export type ChatRefStatus = "ok" | "archived" | "deleted";
 
-const BLOCK = /^<chat-reference thread="([\w:.-]{1,256})" title="([^"\n]*)">\n[\s\S]*?\n<\/chat-reference>\s*/;
+// T3 writes a delegated task's id with %3A in it, as it is: the alphabet is thread-meta's (`[\w:%.-]`), `%` included.
+const BLOCK = /^<chat-reference thread="([\w:%.-]{1,300})" title="([^"\n]*)">\n[\s\S]*?\n<\/chat-reference>\s*/;
 const MAX_TITLE = 80;
 export const MAX_CHAT_REFS = 5;
 
@@ -27,7 +28,7 @@ export function cleanRefs(refs: readonly ChatRef[]): ChatRef[] {
   const seen = new Set<string>();
   const kept: ChatRef[] = [];
   for (const ref of refs) {
-    if (!/^[\w:.-]{1,256}$/.test(ref.threadId) || seen.has(ref.threadId)) continue;
+    if (!/^[\w:%.-]{1,300}$/.test(ref.threadId) || seen.has(ref.threadId)) continue;
     seen.add(ref.threadId);
     kept.push({ threadId: ref.threadId, title: cleanTitle(ref.title) });
   }
@@ -55,7 +56,7 @@ export function parseChatRefs(text: string): { refs: ChatRef[]; text: string } {
 }
 
 // A block's lines as steps of one character each; a RegExp step is a slot that repeats (an id, a title).
-const ID = /[\w:.-]/;
+const ID = /[\w:%.-]/;
 const TITLE = /[^<>"\n]/;
 const BLOCK_LINES: (string | RegExp)[][] = [
   ['<chat-reference thread="', ID, '" title="', TITLE, '">'],

@@ -10,6 +10,7 @@ const message = (ordinal: number, type: string, fields?: Partial<TurnItem>): Tur
 test("preview text reads as prose and hides reply context and attachment references", () => {
   assert.equal(previewText("<reply-context>\nOld\n</reply-context>\n\n**Ship** the [report](https://x.test) `now`"), "Ship the report now");
   assert.equal(previewText('<chat-reference thread="t1" title="Choose a monitor">\nOpen it.\n</chat-reference>\n\nCompare these'), "Compare these"); // fork
+  assert.equal(previewText('<reply-context data-origin="%7B%22threadId%22%3A%22t%22%2C%22itemId%22%3A%22i%22%7D">\nOld\n</reply-context>\n\nShip it'), "Ship it");
   assert.equal(previewText("![a.csv](t3-context://1)\n# Title\n- item"), "Title item");
   assert.equal(previewText("Ultrathink: go"), "go");
   assert.equal(previewText("Sent it to <t3-thread://v2/env/thread>."), "Sent it to.");
@@ -138,4 +139,12 @@ test("failed voice calls below ten seconds disappear without rewriting stored hi
     assert.deepEqual((await createThreadMeta({ file }).get("t")).voiceCalls, [{ at: "valid", seconds: 10 }]);
     assert.equal(await readFile(file, "utf8"), saved);
   } finally { await rm(directory, { recursive: true }); }
+});
+
+test("a preview marks a quiet pass from the full reply, not its flattened text", () => {
+  const item = (text: string) => ({ projection: { turnItems: [{ id: "a", type: "assistant_message", text, completedAt: "2026-12-01T00:00:00.000Z" }] } });
+  const pass = (text: string) => latestPreview(item(text).projection as Parameters<typeof latestPreview>[0])?.pass === true;
+  assert.equal(pass("Nothing new\n(pass)"), true, "(pass) alone on the last line, after a reason without a full stop");
+  assert.equal(pass("Nightly checks:\n- lint (pass)"), false);
+  assert.equal(pass(`${"Checked everything. ".repeat(20)}(pass)`), true, "a reply longer than the preview");
 });

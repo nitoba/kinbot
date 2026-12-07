@@ -29,7 +29,7 @@ const packageVersion: string = JSON.parse(readFileSync(path.join(repo, 'package.
 
 // Node's permission model forbids fsync even for an allowed FileHandle. On macOS,
 // enforce paths in the OS instead so the real Vault's atomic writes stay intact.
-function macSandboxProfile(root: string, git: string | null = null) {
+export function macSandboxProfile(root: string, git: string | null = null) {
   const executable = realpathSync(process.execPath);
   const runtimeReads = [path.resolve(path.dirname(executable), '../lib')];
   for (const binary of git ? [executable, git] : [executable]) {
@@ -38,7 +38,8 @@ function macSandboxProfile(root: string, git: string | null = null) {
   }
   // The adopt scenario's gateway runs git (and only git) on the fixture's own repo.
   if (git) runtimeReads.push(path.resolve(path.dirname(git), '..'));
-  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', ...runtimeReads];
+  // fork: Bun on macOS reads the system's ICU data there; without it, toLocaleString throws "Failed to format a number".
+  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', '/usr/share/icu', ...runtimeReads];
   return `(version 1)
 (allow default)
 (deny file-read-data)
@@ -49,10 +50,15 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
   ${subpaths.map((dir) => `(subpath ${JSON.stringify(dir)})`).join(' ')}
   (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null"))
-(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)})` : ''})
+(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)}) (subpath ${JSON.stringify(gitCore(git))})` : ''})
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))`;
+}
+
+/** fork: the folder of the helpers git runs (git-core), so the sandbox lets git run them and not everything beside git (all of /usr). */
+function gitCore(git: string) {
+  return realpathSync(execFileSync(git, ['--exec-path'], { encoding: 'utf8' }).trim());
 }
 
 // fork: how the gateway is kept inside the fixture. macOS: sandbox-exec, under Node and Bun. Linux: Node's permission
@@ -95,6 +101,8 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'),
       TMPDIR: path.join(root, 'tmp'), TMP: path.join(root, 'tmp'), TEMP: path.join(root, 'tmp'),
       OPENSSL_CONF: path.join(root, 'tmp', 'openssl.cnf'),
+      // fork: the name portless gave this run (issue #88), so the gateway knows the page's own name. It checks the value itself.
+      ...(/^https?:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(process.env.PORTLESS_URL ?? '') ? { PORTLESS_URL: process.env.PORTLESS_URL } : {}),
       HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: path.join(root, 'bots'), STATIC_DIR: staticDir,
       T3_URL: `http://127.0.0.1:${t3Port}`, T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '',
       ...(existsSync(path.join(root, 'environments.json')) ? { T3_ENVIRONMENTS_FILE: path.join(root, 'environments.json') } : {}),
@@ -120,7 +128,14 @@ function findGit() {
     // Windows ships git as git.exe; every other platform calls it git.
     for (const name of process.platform === 'win32' ? ['git.exe', 'git'] : ['git']) {
       const candidate = path.join(dir, name);
-      if (existsSync(candidate)) return realpathSync(candidate);
+      if (!existsSync(candidate)) continue;
+      // fork: macOS's /usr/bin/git is Xcode's xcrun shim, which the sandbox can't let read and run the Command Line
+      // Tools behind it: the real git sits two folders above its own exec path (Homebrew's too).
+      if (process.platform === 'darwin') {
+        const real = path.resolve(execFileSync(candidate, ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', 'bin', 'git');
+        if (existsSync(real)) return realpathSync(real);
+      }
+      return realpathSync(candidate);
     }
   }
   throw new Error('The adopt scenario needs git on PATH.');
@@ -160,13 +175,22 @@ async function seed(root: string, scenario = 'basic') {
   }
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
   const settings = landing
-    ? { userName: LANDING_USER, theme: 'dark', palette: 'amoled', timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
+    ? { userName: LANDING_USER, theme: 'dark', palette: 'kinbot', paletteVersion: 1, timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt') await seedRepo(root);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
-    from: fixtureReleases(packageVersion).previous, url: `https://github.com/RokaSwK/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
+    from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
+  // fork: the notice and last run of an automatic update the guard undid (docs/self-hosting.md, "Updates that undo themselves"): the app shows
+  // "Update undone: <why>. You're on v…" once, and Settings → Updates keeps the card.
+  if (scenario === 'update-undone') {
+    const next = fixtureReleases(packageVersion).next, at = new Date().toISOString();
+    const reason = `v${next} started, but it can't reach T3 Code (T3 timed out)`;
+    await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, skip: [next], notice: { kind: 'rolledBack', version: next, from: packageVersion, reason, url: `https://github.com/nitoba/kinbot/releases/tag/v${next}`, at } }) + '\n');
+    await mkdir(path.join(root, 'home', '.threebot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
+    await writeFile(path.join(root, 'home', '.threebot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
+  }
 }
 
 async function stopChild(child: ChildProcess | undefined) {
@@ -347,21 +371,76 @@ export async function smokeFixture(fixture: Fixture) {
   assert.equal((await fixture.request('/api/settings')).body.userName, 'Sample User');
 }
 
+// fork: portless (issue #88) runs `portless <name> <command>`, sets PORT, HOST and PORTLESS_URL in the command and serves
+// https://<name>.localhost (with the branch in front, in a worktree) to the app's port. The fixture is that command.
+const NAMED_LABEL = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/** fork: where the fixture listens. An explicit --port wins; without one, PORT (portless sets it, with HOST); then any free
+ * port. The gateway of a fixture only ever listens on the loopback, so a PORT that comes with another HOST is refused. */
+export function listenFrom(explicitPort: number | undefined, env: NodeJS.ProcessEnv = process.env): { port: number } {
+  if (explicitPort !== undefined) return { port: explicitPort };
+  const fromEnv = env.PORT?.trim();
+  if (fromEnv === undefined || fromEnv === '') return { port: 0 };
+  const host = env.HOST?.trim();
+  if (host && !LOOPBACK_HOSTS.has(host.toLowerCase())) throw new Error(`PORT=${fromEnv} came with HOST=${host}: the fixture only listens on the loopback (127.0.0.1).`);
+  const port = Number(fromEnv);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT=${fromEnv}: the port must be an integer between 0 and 65535.`);
+  return { port };
+}
+
+/** fork: `--named [label]` re-runs this script under portless: https://[<branch>.][<label>.]kinbot.localhost. */
+export function namedInvocation(label: string | undefined, argv: string[], { portlessCli = path.join(repo, 'node_modules', 'portless', 'dist', 'cli.js') } = {}) {
+  if (label !== undefined && !NAMED_LABEL.test(label)) throw new Error(`--named: "${label}" is not a name. Use lower-case letters, digits and "-", for example r6.`);
+  if (!existsSync(portlessCli)) throw new Error('portless is not installed. Run bun install at the repository root.');
+  // `portless run` is the form that puts the branch in front of the name in a worktree (`portless <name> <cmd>` does not).
+  // Without a label the name comes from portless.json ("kinbot"); with one it is <label>.kinbot.
+  const name = label ? `${label}.kinbot` : 'kinbot';
+  // portless needs Node 24+; under Bun the shebang's `node` is the one on PATH.
+  const runtime = 'bun' in process.versions ? 'node' : process.execPath;
+  return { command: runtime, name, args: [portlessCli, 'run', ...(label ? ['--name', name] : []), runtime, path.join(repo, 'scripts', 'fixture.mts'), ...argv] };
+}
+
+/** fork: `--named` and its optional label, taken out of the arguments. */
+export function namedFlag(args: string[]): { on: boolean; label?: string; rest: string[] } {
+  const rest: string[] = [];
+  let on = false;
+  let label: string | undefined;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] !== '--named') { rest.push(args[index]); continue; }
+    on = true;
+    if (args[index + 1] !== undefined && !args[index + 1].startsWith('--')) label = args[++index];
+  }
+  return { on, label, rest };
+}
+
+async function runNamed(label: string | undefined, argv: string[]) {
+  const invocation = namedInvocation(label, argv);
+  const child = spawn(invocation.command, invocation.args, { stdio: 'inherit', cwd: repo }); // cwd: portless reads portless.json and the git worktree from it
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => child.kill(signal));
+  const [code, signal] = await once(child, 'exit') as [number | null, NodeJS.Signals | null];
+  process.exitCode = code ?? (signal ? 1 : 0);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|providers|fresh-install] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
-  let port = 0;
+  let explicitPort: number | undefined;
   let check = false;
   let scenario = 'basic';
-  for (let index = 0; index < args.length; index++) {
-    if (args[index] === '--check') check = true;
-    else if (args[index] === '--port') port = Number(args[++index]);
-    else if (args[index] === '--scenario') scenario = args[++index];
-    else throw new Error(`Unknown argument: ${args[index]}`);
+  const named = namedFlag(args); // fork
+  for (let index = 0; index < named.rest.length; index++) {
+    if (named.rest[index] === '--check') check = true;
+    else if (named.rest[index] === '--port') explicitPort = Number(named.rest[++index]);
+    else if (named.rest[index] === '--scenario') scenario = named.rest[++index];
+    else throw new Error(`Unknown argument: ${named.rest[index]}`);
   }
+  // fork: already behind portless (PORTLESS_URL is set): serve there. Otherwise start portless around this script.
+  if (named.on && !process.env.PORTLESS_URL) return runNamed(named.label, named.rest);
+  const { port } = listenFrom(explicitPort);
   const fixture = await createFixture({ port, scenario });
   let queue = Promise.resolve();
   let quitting = false;
@@ -377,11 +456,13 @@ async function main() {
   let input: Interface | undefined;
   process.once('SIGINT', () => void quit().catch(fatal));
   process.once('SIGTERM', () => void quit().catch(fatal));
+  if (process.env.PORTLESS_URL) console.log(`Named URL: ${process.env.PORTLESS_URL}`); // fork
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
   if (scenario === 'fresh-install') console.log('Scenario: fresh-install. A first start ever: no bots, no saved settings, and the first-run guide active at T3 Code. The providers are the providers scenario\'s (one signed in, one to sign in, one to install); nothing does any work.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
+  if (scenario === 'spend') console.log('Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.');
   if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');
   if (scenario === 'executor') console.log(`Scenario: executor. Fake Executor: ${fixture.executorUrl}. Synthetic account links only; not Cloud OAuth or MCP authentication.`);
   if (check) {

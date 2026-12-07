@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
+import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./fork/AccessLevel"; // fork
+import { levelBlocksRemote, remoteMoveNote } from "../lib/fork/access"; // fork: a level of its own stays on this machine
 import { CodingWorkRows } from "./MachinesPane";
+import { BotExportDialog } from "./BotArchive";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 import { BotMcpSection } from "./McpServers";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
@@ -13,11 +17,12 @@ import { MemoryTab } from "./Memory";
 import { InstructionsTab } from "./Instructions";
 import { ThreadFamily } from "./ThreadFamily";
 import { SideChatList } from "./SideChat";
+import { DevServersRow, runningServers, useDevServers } from "./DevServers";
 import { AuditTimeline } from "./AuditTimeline";
 import { subagentStatus, threadIdentity } from "../lib/threadFamily";
 import { AvatarEditorDialog } from "./AvatarEditor";
 import { IconButton, Pill, Switch } from "./ui";
-import { botStatus, botThreadStatus, openDialog, refreshRoutineAlerts, refreshRoutineRuns, selectThread, setDetailsOpen, toast, updateBot, updateRoutineAlerts, useApp, setBotModel } from "../store";
+import { botMainThreadKey, botStatus, botThreadStatus, openDialog, refreshBots, refreshRoutineAlerts, refreshRoutineRuns, selectThread, setDetailsOpen, toast, updateBot, updateRoutineAlerts, useApp, setBotModel } from "../store";
 import { sharedObjects } from "../lib/objectAvatars";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { ComputerScreen, DesktopCard, useBotTabs, useDesktop } from "./Computer";
@@ -25,6 +30,7 @@ import type { Bot, ModelSelection, ScheduledTask } from "../lib/types";
 
 import { chatDraft } from "../lib/chatDrafts";
 import { formatTokens, readBotUsage, totalIn } from "../lib/usageApi";
+import { BotSpendCard } from "./fork/SpendParts"; // fork: spend and its monthly limit
 import { pushDeviceStatus, type PushDeviceStatus } from "../lib/push";
 import "./routines.css";
 import { anyAlert, effectiveAlerts, routineOwner, routinePlace, taskForBot } from "../lib/routineAlerts";
@@ -190,8 +196,10 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             {!showRoutines && !archived && <AccessSection bot={bot} />}{/* fork */}
             {!showRoutines && !archived && <ConnectedAppsSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <BotMcpSection bot={bot} />}
+            {!showRoutines && !archived && (threadId === bot.mainThreadId || threadId === botMainThreadKey(bot)) && <BotMachineSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <CodingWorkSection bot={bot} />}
             {!showRoutines && !archived && <BotUsageLine bot={bot} />}
+            {!showRoutines && !archived && <div className="details-spend"><Section title="Spending"><BotSpendCard slug={bot.slug} name={bot.name} /></Section></div>}{/* fork: spend today, 7 days, month, and the limit */}
             {!showRoutines && threadId && <ThreadFamily bot={bot} threadId={threadId} />}
             {!showRoutines && threadId && <SideChatList parentThreadId={threadId} />}
             {threadId && threadId !== bot.mainThreadId && bot.mainThreadId && <Pill variant="soft" className="mb-4" onClick={() => bot.mainThreadId && selectThread(bot, bot.mainThreadId)}>Back to {bot.name}</Pill>}
@@ -251,6 +259,79 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
   return <div className="details-model"><Section title="Model"><div className="flex min-h-11 items-center rounded-2xl bg-card px-2.5 py-1.5"><ModelPicker value={model} onChange={change} title={`Choose a model for ${bot.name}`} note="Used for new messages in this chat. Routines keep their own." /></div></Section></div>; // fork: the Model picker's title and sentence (delivery 8)
 }
 
+/** Which machine hosts this Bot right now, plus native T3 ThreadHandoff ("Move to machine…"). */
+export function BotMachineSection({ bot }: { bot: Bot }) { // fork: exported so a test mounts it alone
+  const machines = useApp((s) => s.machines);
+  const settings = useApp((s) => s.settings); // fork
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!machines || machines.length < 2) return null;
+  const activeId = bot.activeEnvironmentId ?? bot.environmentId ?? "local";
+  const current = machines.find((m) => m.environmentId === activeId || (activeId === "local" && m.local));
+  const reachable = machines.filter((m) => m.status === "online" && m.environmentId !== current?.environmentId && (m.route === "local" || m.route === "direct" || m.route === "linked"));
+  // fork: a bot with a level of its own can go back to this machine, not to another one (the gateway says 409 too)
+  const others = levelBlocksRemote(bot, settings) ? reachable.filter((m) => m.local) : reachable;
+  const heldBack = others.length < reachable.length ? remoteMoveNote(bot, settings) : null;
+  const offline = Boolean(current && current.status !== "online");
+
+  const moveBot = async () => {
+    const dest = target || others[0]?.environmentId;
+    if (!dest || !bot.mainThreadId) return;
+    setBusy(true);
+    try {
+      const sourceEnv = current?.local ? undefined : current?.environmentId;
+      await api.handoffStart({ sourceEnvironmentId: sourceEnv, threadId: bot.mainThreadId, targetEnvironmentId: dest, botSlug: bot.slug });
+      toast(`Moved ${bot.name} to ${others.find((m) => m.environmentId === dest)?.label ?? dest}`);
+      await refreshBots();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Couldn't move Bot");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const failover = async () => {
+    const dest = target || others.find((m) => m.route === "local" || m.route === "direct")?.environmentId;
+    setBusy(true);
+    try {
+      const res = await api.failoverBot(bot.slug, dest ? { targetEnvironmentId: dest } : {});
+      toast(`${bot.name} is now active on ${res.target.label}`);
+      await refreshBots();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Couldn't fail over Bot");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <div className="details-machine"><Section title="Active machine">
+    <div className="rounded-2xl bg-card px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2 text-[13.5px]">
+        <span className="font-medium">{current?.label ?? "This machine"}</span>
+        <span className="text-[12px] text-muted">{offline ? "Offline" : "Online"}</span>
+      </div>
+      {!bot.adopted && heldBack && <p className="mt-2 text-[12px] text-muted">{heldBack}</p>}
+      {!bot.adopted && others.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {/* fork: the app's list, not the browser's <select> */}
+          <ListSelect aria-label="Destination machine" value={target || others[0].environmentId} onChange={setTarget}
+            className="h-8 flex-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px]"
+            options={others.map((m) => ({ value: m.environmentId, label: m.label }))} />
+          {offline ? (
+            <Pill variant="soft" disabled={busy} onClick={() => void failover()}>
+              {busy ? "Continuing…" : "Continue here"}
+            </Pill>
+          ) : (
+            <Pill variant="soft" disabled={busy || !bot.mainThreadId} onClick={() => void moveBot()} title="Move this Bot's conversation and workspace via T3 Thread Handoff">
+              <ArrowRightLeft size={13} /> {busy ? "Moving…" : "Move"}
+            </Pill>
+          )}
+        </div>
+      )}
+    </div>
+  </Section></div>;
+}
+
 /** This Bot's own "Where coding work runs", over the default in Settings → Machines. Shown once other machines exist. */
 function CodingWorkSection({ bot }: { bot: Bot }) {
   const machines = useApp((s) => s.machines);
@@ -305,6 +386,9 @@ function ProfileAction({ icon, label, detail, onClick }: { icon: React.ReactNode
 }
 
 function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot: Bot; tasks: ScheduledTask[]; onOpenRoutine: (id: string) => void; onCreate: () => void; routinesOnly: boolean }) {
+  // Nothing running (or no discovery here) means no section at all: Details stays for what exists.
+  const hasDevServers = runningServers(useDevServers(bot)).length > 0;
+  const [exporting, setExporting] = useState(false);
   return (
     <>
       <div className={routinesOnly ? "" : "routine-section"}><Section title={routinesOnly ? "" : "Routines"} action={<button onClick={onCreate} disabled={!bot.projectId} aria-label="New routine" className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"><Plus size={14} /> New</button>}>
@@ -317,7 +401,7 @@ function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot
         )}
       </Section>
       </div>
-      {!routinesOnly && <><div className="notifications-setting"><Section title="Notifications">
+      {!routinesOnly && <>{hasDevServers && <Section title="Dev servers"><DevServersRow bot={bot} /></Section>}<div className="notifications-setting"><Section title="Notifications">
         <div className="overflow-hidden rounded-2xl bg-card">
           <div className="flex items-center gap-3 px-3.5 py-3">
             <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">Notifications</div>
@@ -334,6 +418,10 @@ function DetailsTab({ bot, tasks, onOpenRoutine, onCreate, routinesOnly }: { bot
           <span className="truncate" title={bot.workspaceRoot}>{bot.workspaceRoot}</span>
         </div>
       </Section>
+      <Section title="Share">
+        <button type="button" onClick={() => setExporting(true)} className="min-h-11 w-full rounded-2xl bg-card px-3.5 text-left text-[13px] hover:bg-hover">Export Bot…</button>
+      </Section>
+      {exporting && <BotExportDialog bot={bot} onClose={() => setExporting(false)} />}
       <AuditTimeline bot={bot} /></>}
     </>
   );

@@ -1050,7 +1050,7 @@ test("on a phone the composer stays one row, without the @ and / buttons", async
 // ---- the second pass: what the browser and the review found ----
 
 /** T3 as Chat meets it: the conversation's stream stays open (or fails), the runtime work stream sends `work`. */
-function stubWork(work: Record<string, object>, failing?: string) {
+function stubWork(work: Record<string, object>, failing?: string, failure = "orchestration.getThread timeout") {
   stubChat();
   mod.t3.stream = (
     tag: string,
@@ -1059,10 +1059,7 @@ function stubWork(work: Record<string, object>, failing?: string) {
   ) => {
     streams.push(tag);
     const conversation = payload.acceptCompactTurnItems === true;
-    const done =
-      payload.threadId === failing
-        ? Promise.reject(new Error("orchestration.getThread timeout"))
-        : new Promise(() => {});
+    const done = payload.threadId === failing ? Promise.reject(new Error(failure)) : new Promise(() => {});
     if (!conversation && work[payload.threadId])
       queueMicrotask(() => onValue({ kind: "snapshot", projection: work[payload.threadId] }));
     return { cancel() {}, done, live: () => true };
@@ -1391,6 +1388,17 @@ test("a chat that loaded its messages but then failed keeps the Reply hint; Coul
     "no toast over the composer",
   );
   assert.ok(!document.querySelector(".chat-messages")!.textContent!.includes("Task details unavailable"));
+});
+
+test("a stream that fails with no message is still a failed load, said with the fallback words", async () => {
+  stubWork({}, "broken", "");
+  seed({ ...base(), broken: thread("broken", "Broken chat") }, "broken");
+  await env.mount(chat("broken"));
+  await settle();
+  const data = (mod.useApp.getState() as unknown as { threadData: { broken?: { loadError?: unknown } } }).threadData
+    .broken;
+  assert.equal(data?.loadError, "Couldn't read this conversation", "not an empty string, which would read as no error");
+  assert.ok(document.querySelector('[role="alert"]')!.textContent!.includes("Couldn't load this chat"));
 });
 
 test("while the bot works, ↑ stays in place but disabled with nothing to send, and Stop is only in the line", async () => {

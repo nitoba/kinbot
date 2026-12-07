@@ -7,6 +7,8 @@ import { ChevronDown, Ellipsis, Plus } from "lucide-react";
 import { openDialog, select } from "../../store";
 import { botRole } from "../../lib/botRoles";
 import { botTokens } from "../../lib/fork/botTokens";
+import { pausedLine } from "../../lib/fork/spend";
+import { useBudgetPausedBot } from "../../lib/fork/spendHooks";
 import { enterOnce } from "../../lib/fork/enter";
 import {
   ROSTER_SPOKEN,
@@ -84,13 +86,13 @@ export function SectionHeader({
   onAdd: () => void;
 }) {
   return (
-    <div className="kin-section-title group flex h-7 items-center px-2.5">
+    <div className="kin-section-title group flex h-[30px] items-center px-2.5">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-label={`${title}, ${count} ${count === 1 ? "item" : "items"}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.06em] text-text-subtle uppercase hover:text-fg"
+        className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.8px] text-text-subtle uppercase hover:text-fg"
       >
         {title}
         <ChevronDown
@@ -112,7 +114,7 @@ export function SectionHeader({
         onClick={onAdd}
         aria-label={addLabel}
         title={addLabel}
-        className="grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover hover:text-fg"
+        className="-mr-1 grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover hover:text-fg"
       >
         <Plus size={14} aria-hidden="true" />
       </button>
@@ -135,7 +137,8 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   const watched = roster.only && !roster.only.open ? roster.only.id : "";
   const phrase = useWorkingPhrase(watched, !!watched);
   const state = rosterState(roster);
-  const line = rosterLine(roster, phrase);
+  // A bot its cap holds says so, whatever its chats are doing: "Asleep" would be a quiet lie.
+  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
   const role = botRole(bot);
   return (
@@ -147,15 +150,17 @@ export const SidebarBotRow = memo(function SidebarBotRow({
         onClick={() => select(bot.slug)}
         onMenu={(point) => onMenu(point, bot)}
         className={clsx(
-          "bot-row kin-bot-button flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left",
+          "bot-row kin-bot-button flex h-[50px] w-full items-center gap-3 rounded-[14px] px-2.5 text-left",
           selected ? "bg-active" : "hover:bg-hover",
         )}
         data-selected={selected || undefined}
       >
         <RosterFace bot={bot} roster={roster} size={36} />
-        <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="bot-row-name truncate text-[13.5px] leading-5 font-medium text-fg">{bot.name}</span>
+            <span className="bot-row-name font-display truncate text-sm leading-[18px] font-semibold tracking-[-0.2px]! text-fg">
+              {bot.name}
+            </span>
             {role && (
               <span
                 key={role}
@@ -168,7 +173,10 @@ export const SidebarBotRow = memo(function SidebarBotRow({
           </span>
           <span
             key={`${line.tone}:${line.text}`}
-            className={clsx("kin-swap kin-bot-line block truncate text-[12px] leading-[17px]", TONE_CLASS[line.tone])}
+            className={clsx(
+              "kin-swap kin-bot-line block truncate text-[12px] leading-4 font-normal",
+              TONE_CLASS[line.tone],
+            )}
             style={line.tone === "working" ? botTokens(bot.color) : undefined}
           >
             {line.tone === "working" ? <ShimmerText className="kin-bot-live">{line.text}</ShimmerText> : line.text}
@@ -177,7 +185,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
         {bubble && (
           <span
             key={`${bubble.tone}:${bubble.count}`}
-            className="kin-count kin-bubble tabular"
+            className="kin-count kin-bubble kin-bot-badge tabular"
             data-tone={bubble.tone}
             aria-hidden="true"
           >
@@ -204,12 +212,12 @@ export function NewBotRow() {
     <button
       type="button"
       onClick={() => openDialog("new-bot")}
-      className="kin-add-bot flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left hover:bg-hover"
+      className="kin-add-bot flex h-11 w-full items-center gap-3 rounded-xl pr-2.5 pl-3 text-left hover:bg-hover"
     >
-      <span className="kin-add-bot-mark grid size-9 shrink-0 place-items-center rounded-full border border-dashed border-line text-text-subtle">
+      <span className="kin-add-bot-mark grid size-8 shrink-0 place-items-center rounded-[11px] border border-dashed border-line text-text-subtle">
         <Plus size={16} aria-hidden="true" />
       </span>
-      <span className="text-[13.5px] text-muted">New bot</span>
+      <span className="text-[13.5px] font-medium text-muted">New bot</span>
     </button>
   );
 }
@@ -317,7 +325,7 @@ export function BotsSection({
     />
   );
   return (
-    <section aria-label="Bots" className="kin-bots mb-1">
+    <section aria-label="Bots" className="kin-bots">
       <SectionHeader
         title="Bots"
         count={all.length}

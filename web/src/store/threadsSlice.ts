@@ -4,6 +4,8 @@ import { revokeAssetHandles } from "../lib/assetCopies";
 import { isDrawingJob } from "../lib/avatarDrawing";
 import { isWorkflowStep, listedThreads } from "../lib/workflowSteps";
 import { botBadge, notificationContent, notificationTarget, waitingThread } from "../lib/notification";
+import { chatOnScreen, threadNeedsRead } from "../lib/notificationDots";
+import { MOBILE_LAYOUT_QUERY } from "../lib/layout";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag } from "../lib/routineAlerts";
 import { canStartSideChat, isSideChat, sideChatTitle } from "../lib/sideChats";
 import {
@@ -16,16 +18,98 @@ import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/fork/
 import { pageShowsLoadError } from "../lib/fork/loadError"; // fork
 import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // fork: a bot's own chats notify too
 import { waitingBody } from "../../../shared/waiting-words.mts"; // fork
-import type { Bot, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
+import type { Bot, Machine, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
-import { botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
+import { botMainThreadKey, botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
 import { linkedOnly } from "./authSlice";
 import { select, toast } from "./uiSlice";
 
 export { t3http, environmentT3, environmentHttp, threadClient, threadKey, threadTarget };
 
 let shellSub: StreamHandle | null = null;
-const mainThreadIds = (s: { bots: Record<string, Bot> }) => new Set(Object.values(s.bots).map((bot) => bot.mainThreadId));
+const remoteShellSubs = new Map<string, { handle: StreamHandle; cleanup: () => void }>();
+const mainThreadIds = (s: { bots: Record<string, Bot> }) => new Set(Object.values(s.bots).flatMap((bot) => {
+  if (!bot.mainThreadId) return [];
+  const env = bot.activeEnvironmentId ?? bot.environmentId;
+  return env && env !== "local" ? [bot.mainThreadId, threadKey({ environmentId: env, threadId: bot.mainThreadId })] : [bot.mainThreadId];
+}));
+
+/** Maintain live shell subscriptions for every online directly paired remote T3 environment. */
+export function syncRemoteShells(machines: Machine[] | null | undefined) {
+  const activeDirect = new Set(
+    (machines ?? [])
+      .filter((m) => !m.local && m.route === "direct" && m.status === "online")
+      .map((m) => m.environmentId),
+  );
+  // Stop streams for environments that went offline, unpaired, or disappeared.
+  for (const [envId, sub] of remoteShellSubs) {
+    if (!activeDirect.has(envId)) {
+      sub.handle.cancel();
+      sub.cleanup();
+      remoteShellSubs.delete(envId);
+    }
+  }
+  const scopeKey = (envId: string, id: string) => threadKey({ environmentId: envId, threadId: id });
+  for (const envId of activeDirect) {
+    if (remoteShellSubs.has(envId)) continue;
+    const client = environmentT3(envId);
+    const open = () => {
+      const existing = remoteShellSubs.get(envId);
+      existing?.handle.cancel();
+      const handle = client.stream("orchestration.subscribeShell", { omitIdleSubagents: true }, (it) => {
+        if (it.kind === "snapshot") {
+          const snap = it.snapshot;
+          const projEntries = (snap.projects as ProjectShell[]).map((p) => [scopeKey(envId, p.id), { ...p, environmentId: envId }] as const);
+          if (isProjectEnrichment(it)) {
+            set((s) => ({ projects: { ...s.projects, ...Object.fromEntries(projEntries) } }));
+            return;
+          }
+          const threadEntries = listedThreads(snap.threads as ThreadShell[]).map((t) => [scopeKey(envId, t.id), { ...t, environmentId: envId }] as const);
+          set((s) => ({
+            projects: { ...s.projects, ...Object.fromEntries(projEntries) },
+            threads: { ...s.threads, ...Object.fromEntries(threadEntries) },
+          }));
+        } else if (it.kind === "project.updated") {
+          set((s) => ({ projects: { ...s.projects, [scopeKey(envId, it.project.id)]: { ...it.project, environmentId: envId } } }));
+        } else if (it.kind === "project.removed") {
+          set((s) => {
+            const projects = { ...s.projects };
+            delete projects[scopeKey(envId, it.projectId)];
+            return { projects };
+          });
+        } else if (it.kind === "thread.updated") {
+          if (isWorkflowStep(it.thread)) return;
+          const key = scopeKey(envId, it.thread.id);
+          const scoped: ThreadShell = { ...it.thread, environmentId: envId };
+          if (it.location === "archive") {
+            set((s) => ({ archivedThreads: { ...s.archivedThreads, [key]: scoped }, threads: { ...s.threads, [key]: scoped } }));
+            return;
+          }
+          set((s) => {
+            const archivedThreads = { ...s.archivedThreads };
+            delete archivedThreads[key];
+            return { archivedThreads, threads: { ...s.threads, [key]: scoped } };
+          });
+        } else if (it.kind === "thread.removed") {
+          const key = scopeKey(envId, it.threadId);
+          set((s) => {
+            const threads = { ...s.threads };
+            delete threads[key];
+            const archivedThreads = { ...s.archivedThreads };
+            delete archivedThreads[key];
+            return { threads, archivedThreads };
+          });
+        }
+      });
+      const current = remoteShellSubs.get(envId);
+      if (current) current.handle = handle;
+      else remoteShellSubs.set(envId, { handle, cleanup: () => {} });
+    };
+    const off = client.onReconnect(() => { if (remoteShellSubs.has(envId)) open(); });
+    remoteShellSubs.set(envId, { handle: { cancel: () => {}, done: Promise.resolve(), live: () => false }, cleanup: off });
+    open();
+  }
+}
 
 export function subscribeShell() {
   shellSub?.cancel();
@@ -225,9 +309,13 @@ export async function completionNotification(completed: ThreadShell) {
   const current = get().threads[completed.id];
   if (current && current.latestRunId !== completed.latestRunId) return;
   if (routine) {
+    // Record the quiet run before any alert switch: a muted routine still must not mark the Bot unread.
+    const quiet = !failed && fresh && preview?.pass === true;
+    if (quiet && completed.latestRunId) set((s) => ({ quietRuns: { ...s.quietRuns, [completed.id]: completed.latestRunId! } }));
     if (routine.bot.notifications === false) return;
     const alerts = effectiveAlerts(get().routineAlerts[routine.task.id], routinePlace(routine.task, routine.bot));
     if ((failed && !alerts.failed) || (!failed && !alerts.finished)) return;
+    if (quiet) return;
     if (watchingThread(routine.bot, completed.id)) return;
     const body = failed ? "The run failed" : fresh ? preview.text.slice(0, 140) : "Finished";
     return notifyRoutine(routine.bot, routine.task, failed ? "failed" : "finished", completed.id, body);
@@ -338,6 +426,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
         requests: Object.fromEntries((p.runtimeRequests ?? []).map((r: RuntimeRequest) => [r.id, r])),
         subagents: Object.fromEntries((p.subagents ?? []).map((agent: Subagent) => [agent.id, agent])),
         loaded: true,
+        loadError: undefined, // fork: the page's own message, cleared once the snapshot lands
         stale: false,
         historyCursor: it.hasMoreHistory ? it.historyCursor ?? null : null,
         hasMoreHistory: it.hasMoreHistory === true && typeof it.historyCursor === "string",
@@ -347,7 +436,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
       if (it.hasMoreHistory === true) completeThreads.delete(threadId); else completeThreads.add(threadId);
       if (p.subagents?.length) void loadThreadFamily(threadId);
     } else if (it.kind === "synchronized") {
-      patchThread(threadId, (d) => ({ ...d, loaded: true }));
+      patchThread(threadId, (d) => ({ ...d, loaded: true, loadError: undefined }));
     } else if (it.kind === "event") {
       if (typeof it.sequence === "number" && it.sequence > (threadSequences.get(threadId) ?? -1)) threadSequences.set(threadId, it.sequence);
       const ev = it.event;
@@ -434,7 +523,8 @@ export async function loadOlderMessages(threadId: string): Promise<boolean> {
   try {
     const target = threadTarget(threadId);
     const page = await environmentHttp<{ items?: { item: TurnItem }[]; nextCursor?: string | null; hasMoreHistory?: boolean }>(target.environmentId, `/api/orchestration/threads/${encodeURIComponent(target.threadId)}/history?cursor=${encodeURIComponent(data.historyCursor)}`);
-    if (snapshotGenerations.get(threadId) !== generation) return false;
+    // The chat was reloaded meanwhile, so this page no longer fits. The next call gets the right one.
+    if (snapshotGenerations.get(threadId) !== generation) return true;
     const older = Object.fromEntries((page.items ?? []).flatMap((row) => {
       const item = row?.item;
       return item && typeof item.id === "string" ? [[item.id, item]] : [];
@@ -484,8 +574,11 @@ export function watchThread(threadId: string, bounded = true) {
 function subscribedThread(threadId: string, bounded: boolean) {
   const handle = openThreadStream(threadId, bounded);
   void handle.done.catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : "Couldn't read this conversation";
+    if (threadSubs.get(threadId)?.handle !== handle) return;
+    // An error with no words (`new Error("")`) is still a failure: an empty message would read as "no error" (falsy).
+    const message = (error instanceof Error && error.message) || "Couldn't read this conversation";
     const shown = pageShowsLoadError(threadId, useApp.getState().threadData[threadId]); // fork: the page says it, with Try again
+    // Still `loaded`: the chat shows what it has instead of a spinner that never ends.
     patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: message })); // fork
     if (!shown) toast(message);
   });
@@ -527,13 +620,43 @@ export function botThreadStatus(bot: Pick<Bot, "mainThreadId">, threadId: string
 export function selectThread(bot: Bot, threadId: string, fromSearch = false) {
   set({ selected: botReferenceKey(bot), selectedThreadId: threadId === bot.mainThreadId ? null : threadId, exchangeBotSlug: null, page: null, projectItemId: null, ...(fromSearch ? { dialog: null, searchResultRevision: get().searchResultRevision + 1 } : {}) });
   if (linkedOnly(threadId)) return;
-  threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() }).catch(() => {});
+  // Opening a chat in a hidden tab or behind a modal is not reading it.
+  if (chatIsOnScreen(bot, threadId)) visitThread(threadId).catch(() => {});
   loadThreadFamily(threadId);
 }
 
+function chatIsOnScreen(bot: Bot, threadId: string): boolean {
+  // A modal the store does not track (a file viewer, a consent prompt) covers the chat too.
+  if (typeof document !== "undefined" && document.querySelector('[aria-modal="true"]')) return false;
+  const visible = typeof document === "undefined" || document.visibilityState === "visible";
+  const narrow = typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches;
+  return chatOnScreen(get(), bot, threadId, { visible, narrow });
+}
+
+function visitThread(threadId: string) {
+  return threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() });
+}
+
 export async function markThreadRead(threadId: string) {
-  await threadClient(threadId).dispatch({ type: "thread.visit", threadId: threadTarget(threadId).threadId, visitedAt: new Date().toISOString() });
+  await visitThread(threadId);
   await reconcileThread(threadId);
+}
+
+/** Acknowledge the open chat only while it is visibly on screen; a hidden tab or a covering panel waits. */
+export async function markVisibleThreadRead(): Promise<boolean> {
+  const state = get();
+  const selected = state.selected;
+  const bot = selected
+    ? state.bots[selected] ?? state.historicalBots[selected] ?? Object.values({ ...state.bots, ...state.historicalBots }).find((candidate) => `archived:${candidate.mainThreadId}` === selected)
+    : undefined;
+  const threadId = state.selectedThreadId ?? (bot ? botMainThreadKey(bot) : null);
+  if (!bot || !threadId || !threadNeedsRead(state.threads[threadId]) || !chatIsOnScreen(bot, threadId)) return false;
+  try {
+    await markThreadRead(threadId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function markThreadUnread(threadId: string) {

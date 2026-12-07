@@ -1,4 +1,5 @@
 import type { Bot } from "./types";
+import { isShareId } from "./shareTarget";
 import type { Dialog } from "../store";
 import { isSectionId, sectionForPane, type SectionId } from "./fork/settingsModel"; // fork
 
@@ -63,6 +64,7 @@ function isDialog(value: unknown): value is Dialog {
     const intent = value.intent;
     return intent.kind === "replace" || ((intent.kind === "hide" || intent.kind === "delete") && "slug" in intent && typeof intent.slug === "string");
   }
+  if (value.kind === "share") return "id" in value && isShareId(value.id);
   return (value.kind === "delete-bot" || value.kind === "rename-bot" || value.kind === "computer") && "slug" in value && typeof value.slug === "string";
 }
 
@@ -99,11 +101,12 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   if (route.view === "projects") return { page: "projects" as const, projectItemId: route.itemId, exchangeBotSlug: null, dialog: null };
   const selected = route.view !== "list" && route.slug && bots[route.slug] ? route.slug : null;
   // A "new room" dialog has no id and is not a destination: restoring it after a history pop left the
-  // create form open on top of the room that had just been created.
+  // create form open on top of the room that had just been created. A share is one-shot too: its
+  // history entry must not reopen a payload that was sent, discarded or replaced.
   const dialog = route.view === "overlay" ? route.dialog : null;
   // fork: an entry saved when Settings was a modal opens the page.
   if (dialog === "settings") return { page: "settings" as const, settingsSection: null, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
-  const transient = typeof dialog === "object" && dialog !== null && dialog.kind === "room" && !dialog.id;
+  const transient = typeof dialog === "object" && dialog !== null && ((dialog.kind === "room" && !dialog.id) || dialog.kind === "share");
   return {
     page: null,
     projectItemId: null,

@@ -227,6 +227,20 @@ async function realPath(file: string): Promise<string> {
   return parent === resolved ? resolved : path.join(await realPath(parent), path.basename(resolved));
 }
 
+/** The file-system errors that mean a folder can't be read here: no permission (macOS answers EPERM without Full Disk Access), a link loop, a file on the way. */
+const ACCESS_ERRORS = new Set(["EACCES", "EPERM", "ELOOP", "ENOTDIR"]);
+/** fork: the error code when `dir`'s real path can't be read, else null. Any other error is thrown: it is a bug, not the folder. */
+export async function unreadableFolder(dir: string): Promise<string | null> {
+  try {
+    await realPath(dir);
+    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code && ACCESS_ERRORS.has(code)) return code;
+    throw error;
+  }
+}
+
 /** Whether `outer` is `inner` or a folder above it, by real path, so a link on either path can't hide it. */
 export async function holdsFolder(outer: string, inner: string) {
   let [a, b] = await Promise.all([realPath(outer), realPath(inner)]);

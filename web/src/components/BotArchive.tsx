@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react";
+import { strFromU8, unzipSync } from "fflate";
+import { Avatar } from "./Avatar";
+import { Modal, Pill, Spinner } from "./ui";
+import { MAX_ZIP_BYTES, ZipDrop } from "./fork/ZipDrop"; // fork: a drop zone and a file chip, not the browser's file field
+import { refreshBots, select } from "../store";
+import type { Bot, ScheduledTask } from "../lib/types";
+import { scheduleText } from "../lib/routines";
+
+type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
+type Preview = { name: string; label: string; shape: string; color: string; avatarImage?: string; avatarDefinition?: Bot["avatarDefinition"]; material?: Bot["material"]; instructions: string; memory: string; skills: string[]; routines?: { title: string; prompt: string; schedule: ScheduledTask["schedule"] }[]; report: Report };
+
+async function responseJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  return body as T;
+}
+function ReportView({ report }: { report: Report }) {
+  return <div className="space-y-3 text-[13px]">
+    <div><strong>Included</strong><ul className="list-disc pl-5">{report.included.map((item, i) => <li key={i} className="break-all">{item}</li>)}</ul></div>
+    <div><strong>Excluded</strong><ul className="list-disc pl-5">{report.excluded.map((item, i) => <li key={i} className="break-all">{item}</li>)}</ul></div>
+    {report.redacted.length > 0 && <div><strong>Redacted</strong><ul className="list-disc pl-5">{report.redacted.map((item, i) => <li key={i} className="break-all">{item}</li>)}</ul></div>}
+    {report.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+  </div>;
+}
+
+export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+  const [report, setReport] = useState<Report | null>(null);
+  const [archive, setArchive] = useState<Blob | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = `/api/bots/${encodeURIComponent(bot.slug)}/export`;
+  // Explicit action loads a report from the same server-side selection used by the download.
+  const inspect = async () => {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(base, { cache: "no-store" });
+      if (!response.ok) { await responseJson(response); return; }
+      const blob = await response.blob();
+      const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+      const manifest = JSON.parse(strFromU8(entries["threebot-export.json"]));
+      setReport(manifest.report as Report); setArchive(blob);
+    }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not inspect this Bot."); }
+    finally { setBusy(false); }
+  };
+  const download = async () => {
+    setBusy(true); setError("");
+    try {
+      if (!archive) throw new Error("Review the export first.");
+      const objectUrl = URL.createObjectURL(archive);
+      const link = document.createElement("a"); link.href = objectUrl; link.download = `${bot.slug}.zip`; link.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not export this Bot."); }
+    finally { setBusy(false); }
+  };
+  return <Modal title={`Export ${bot.name}`} onClose={onClose} className="archive-dialog w-[480px] max-w-full">
+    <div className="min-h-0 space-y-3 overflow-y-auto p-4">
+      <p className="text-[13px]">Review what will be included and excluded. Recognizable secrets are redacted, but the scan can miss secrets. Review the ZIP before sharing it.</p>
+      {!report && <button type="button" className="min-h-11 rounded-xl border border-line px-3" disabled={busy} onClick={() => void inspect()}>{busy && <Spinner />} Review export</button>}
+      {report && <ReportView report={report} />}
+      {error && <p role="alert" className="font-semibold text-fg">{error}</p>}
+    </div>
+    <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0"><Pill variant="soft" onClick={onClose}>Cancel</Pill><Pill disabled={!report || busy} onClick={() => void download()}>{busy && <Spinner />} Download ZIP</Pill></div>
+  </Modal>;
+}
+
+// fork: `initialFile`, a ZIP already chosen (New bot's one import button takes the JSON template or the ZIP)
+export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose: () => void; onComplete: () => void; initialFile?: File }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [name, setName] = useState("");
+  const [report, setReport] = useState<Report | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const choose = async (chosen: File | undefined) => {
+    if (!chosen) return;
+    setFile(chosen); setPreview(null); setReport(null); setError(""); setBusy(true);
+    try {
+      if (chosen.size > MAX_ZIP_BYTES) throw new Error("Choose a ZIP smaller than 20 MB.");
+      const data = await responseJson<Preview>(await fetch("/api/bots/import/preview", { method: "POST", headers: { "content-type": "application/zip" }, body: chosen }));
+      setPreview(data); setName(data.name);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not validate ZIP."); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { if (initialFile) void choose(initialFile); }, []); // fork
+  const removeFile = () => { setFile(null); setPreview(null); setError(""); }; // fork: the chip's remove button
+  const run = async () => {
+    if (!file || !preview || !name.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const data = await responseJson<{ bot: Bot; report: Report }>(await fetch(`/api/bots/import?name=${encodeURIComponent(name.trim())}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file }));
+      await refreshBots(); select(data.bot.slug); setReport(data.report);
+    } catch (e) { setError(e instanceof Error ? e.message : "Import incomplete. Try again."); }
+    finally { setBusy(false); }
+  };
+  const close = () => { if (!busy) { if (report) onComplete(); else onClose(); } };
+  return <Modal title="Import Bot from ZIP" onClose={close} className="archive-dialog w-[520px] max-w-full">
+    <div className="min-h-0 space-y-4 overflow-y-auto p-4">
+      {!report && <ZipDrop file={file} disabled={busy} onFile={(chosen) => void choose(chosen)} onRemove={removeFile} />}
+      {busy && <p role="status" className="text-[13px]"><Spinner /> {preview ? "Importing…" : "Validating ZIP…"}</p>}
+      {error && <p role="alert" className="font-semibold text-fg">{error}</p>}
+      {preview && !report && <>
+        <div className="flex items-center gap-4"><Avatar shape={preview.shape} color={preview.color} material={preview.material} picture={preview.avatarImage} definition={preview.avatarDefinition} size={64} /><label className="flex-1 text-[13px]">Bot name<input autoFocus value={name} maxLength={100} onChange={e => setName(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-transparent px-3" /></label></div>
+        <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Instructions</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.instructions || "No instructions"}</pre></details>
+        <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Memory</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.memory || "No memory"}</pre></details>
+        <div className="text-[13px]"><strong>Skills ({preview.skills.length})</strong>{preview.skills.map(skill => <div className="break-all" key={skill}>{skill}</div>)}</div>
+        {/* fork: its routines travel too; each comes in paused, so the person reads what it will say first */}
+        {!!preview.routines?.length && <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Routines ({preview.routines.length}) · come in paused</summary>
+          <ul className="mt-2 space-y-3 text-[13px]">{preview.routines.map((routine, index) => <li key={index}><strong className="break-words">{routine.title}</strong> <span className="text-muted">{scheduleText({ schedule: routine.schedule })}</span><pre className="mt-1 whitespace-pre-wrap break-words text-[12px]">{routine.prompt}</pre></li>)}</ul>
+        </details>}
+        <ReportView report={preview.report} />
+      </>}
+      {report && <><p role="status">Bot imported. Review these details before using it.</p><ReportView report={report} /></>}
+    </div>
+    <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0"><Pill variant="soft" disabled={busy} onClick={close}>{report ? "Done" : "Cancel"}</Pill>{!report && <Pill disabled={!preview || !name.trim() || busy} onClick={() => void run()}>Import Bot</Pill>}</div>
+  </Modal>;
+}

@@ -13,6 +13,7 @@
 @import "./fork-lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
+@import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -32,6 +33,7 @@
   --surface-raised: var(--bg-elevated);
   --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
   --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
   --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
   --focus: #0063d1;
@@ -464,6 +466,10 @@
   gap: 8px;
   padding: 14px 20px;
   background: var(--bg-chat);
+}
+/* A footer of actions only (Cancel, then the one that does it) sits at the end, like the dialog frames' footers. */
+.kin-modal-foot-end {
+  justify-content: flex-end;
 }
 .kin-modal .dialog-footer {
   padding: 14px 20px;
@@ -1925,6 +1931,10 @@ button.kin-draw-card:hover {
   --face-badge-ring: var(--bg-elevated);
 }
 .kin-face-badge[data-kind="waiting"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="paused"] {
   background: var(--face-badge-waiting);
   color: var(--face-badge-waiting-fg);
 }

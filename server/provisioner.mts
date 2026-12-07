@@ -203,11 +203,13 @@ export async function seedInstructions(bot: Bot, { writeInstructions, saveBot, l
   return "written";
 }
 
-export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS, withAccess }: {
+export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings, writeInstructions, beforeRequest, localEnvironmentId, intervalMs = 5000, callTimeoutMs = T3_CALL_TIMEOUT_MS, withAccess }: {
   t3Url: string; token: string; beforeRequest?: () => Promise<unknown>; listBots: () => Promise<Bot[]>; saveBot: (slug: string, patch: BotPatch) => Promise<unknown>;
   getSettings: () => Promise<ProvisionerSettings>; intervalMs?: number; callTimeoutMs?: number;
   /** Writes a Bot's standing instructions into its AGENTS.md; absent in tests that don't need files. */
   writeInstructions?: (bot: Bot, text: string) => Promise<unknown>;
+  /** Local T3's environmentId so Bots active on another machine are never clobbered by this host's provisioner. */
+  localEnvironmentId?: () => Promise<string | null | undefined>;
   /** fork: sets the bot's saved access mode on a thread, waits for T3's acknowledgement and sends the brief in the same turn of the bot's queue. */
   withAccess?: WithThreadAccess;
 }) {
@@ -232,7 +234,12 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
       const { projects } = await c.http("/api/projects");
       const byId = new Map<string, T3Project>(projects.map((p: T3Project) => [p.id, p]));
       const settings = await getSettings();
+      const localId = localEnvironmentId ? await localEnvironmentId().catch(() => null) : null;
       for (const bot of bots) {
+        // A Bot whose active machine is another host (synced from a peer or moved via ThreadHandoff)
+        // is owned by that host's T3: never recreate or overwrite its project/thread here.
+        const activeEnv = bot.activeEnvironmentId ?? bot.environmentId;
+        if (activeEnv && activeEnv !== "local" && activeEnv !== localId) continue;
         // One bad Bot (a malformed seed, an unavailable project) must not starve the rest of the roster.
         try {
           // Seed the standing role before either path can launch a session.

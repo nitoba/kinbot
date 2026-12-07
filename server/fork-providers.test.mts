@@ -415,3 +415,21 @@ test("a running fixture finishes a provider flow over HTTP: the CLI's credential
   assert.equal((await post("antigravity/step-install")).status, 200);
   assert.notEqual((await post("claudeAgent/nonsense")).status, 200, "an action it doesn't know does nothing");
 });
+
+const rawClaude = (patch: object) => ({
+  instanceId: "claudeAgent",
+  driver: "claudeAgent",
+  installed: true,
+  enabled: true,
+  status: "ready",
+  setup: {},
+  ...patch,
+});
+
+test("the provider carries what T3 says about auth, so a ready provider with unknown auth isn't taken for signed out", () => {
+  assert.equal(toProvider(rawClaude({ auth: { status: "authenticated" } })).auth, "authenticated");
+  assert.equal(toProvider(rawClaude({ auth: { status: "unauthenticated" } })).auth, "unauthenticated");
+  assert.equal(toProvider(rawClaude({ auth: { status: "unknown" } })).auth, "unknown");
+  assert.equal(toProvider(rawClaude({})).auth, "unknown", "T3 said nothing");
+  assert.equal(toProvider(rawClaude({ auth: { status: "surprise" } })).auth, "unknown");
+});

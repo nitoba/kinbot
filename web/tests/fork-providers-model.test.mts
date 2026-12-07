@@ -33,6 +33,7 @@ const base: ProviderInfo = {
   account: { email: "sample@example.invalid", label: "ChatGPT Plus", type: "chatgpt" },
   canInstall: false,
   signIn: "cli",
+  auth: "authenticated",
   task: null,
 };
 const signedOut: ProviderInfo = {
@@ -42,6 +43,8 @@ const signedOut: ProviderInfo = {
   name: "Claude",
   signedIn: false,
   account: null,
+  auth: "unauthenticated",
+  status: "error",
 };
 const notInstalled: ProviderInfo = {
   ...base,
@@ -64,6 +67,7 @@ const own: ProviderInfo = {
   signedIn: false,
   account: null,
   signIn: "none",
+  auth: "unknown",
 };
 const list = [base, signedOut, notInstalled, off, own];
 
@@ -328,4 +332,49 @@ test("a list read before a task started doesn't wipe the task the page already h
   const finished = keepRunning([notInstalled], [{ ...notInstalled, task: task({ phase: "succeeded" }) }]);
   assert.equal(finished[0].task, null, "a task that ended is not held on to");
   assert.equal(keepRunning(stale, null), stale);
+});
+
+test("T3 says ready and can't tell who is signed in: it runs, shown as Ready, never Needs sign-in", () => {
+  const unsure: ProviderInfo = { ...signedOut, status: "ready", auth: "unknown" };
+  assert.equal(statusOf(unsure), "ready");
+  assert.ok(canRun(unsure));
+  assert.equal(rowOf(unsure).label, "Ready");
+  assert.equal(rowOf(unsure).action, null, "nothing to fix: it runs");
+  assert.deepEqual(
+    pickable([{ instanceId: "claudeAgent" }], [unsure]).map((entry) => entry.instanceId),
+    ["claudeAgent"],
+  );
+  // What T3 says is wrong still needs the button.
+  assert.equal(statusOf({ ...unsure, status: "error", auth: "unauthenticated" }), "needs-sign-in");
+  assert.equal(statusOf({ ...unsure, status: "warning" }), "needs-sign-in", "T3 doesn't say it runs");
+  assert.equal(statusOf({ ...unsure, auth: "unauthenticated" }), "needs-sign-in", "T3 says it isn't signed in");
+});
+
+const shape = (id: string, patch: Partial<ProviderInfo>): ProviderInfo => ({
+  ...base,
+  id,
+  driver: id,
+  name: id,
+  signIn: "none",
+  account: null,
+  ...patch,
+});
+
+test("every provider the owner's T3 reports as ready today stays pickable", () => {
+  // `server.getConfig` as measured (read-only): the shapes, not the accounts.
+  const authed = ["codex", "claudeAgent", "opencode", "antigravity", "kiro", "pi"].map((id) =>
+    shape(id, { signIn: id === "codex" || id === "claudeAgent" ? "cli" : "t3" }),
+  );
+  const omp = shape("acpRegistry_omp", { signedIn: false, auth: "unknown" });
+  const disabled = ["cursor", "fx", "muse"].map((id) =>
+    shape(id, { enabled: false, installed: false, signedIn: false, auth: "unknown", status: "disabled", signIn: "t3" }),
+  );
+  const t3 = [...authed, omp, ...disabled];
+  assert.deepEqual(
+    pickable(
+      t3.map((entry) => ({ instanceId: entry.id })),
+      t3,
+    ).map((entry) => entry.instanceId),
+    [...authed, omp].map((entry) => entry.id),
+  );
 });

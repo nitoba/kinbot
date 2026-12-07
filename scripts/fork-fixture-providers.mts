@@ -32,8 +32,9 @@ const seed = (): Raw[] => [
     enabled: true,
     installed: true,
     version: "2.1.0",
-    status: "ready",
-    auth: { status: "unknown" },
+    status: "error",
+    message: "Claude is not signed in. Run `claude auth login`.",
+    auth: { status: "unauthenticated" },
     setup: { canAuthenticate: false, canInstall: false },
     models: [],
   },
@@ -243,6 +244,8 @@ export function createProviderFixture() {
 
   function signIn(id: string) {
     Object.assign(provider(id)!, {
+      status: "ready",
+      message: undefined,
       auth: { status: "authenticated", label: "Sample account", email: "sample@example.invalid" },
     });
     return setAuth(id, { phase: "succeeded", interaction: null, authorizationUrl: null, message: "Signed in." });

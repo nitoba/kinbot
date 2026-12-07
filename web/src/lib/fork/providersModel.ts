@@ -36,6 +36,8 @@ export type ProviderInfo = {
   status: string;
   message: string | null;
   signedIn: boolean;
+  /** T3's word on who is signed in. Absent from an older gateway. */
+  auth?: "authenticated" | "unauthenticated" | "unknown";
   account: ProviderAccount | null;
   canInstall: boolean;
   signIn: "t3" | "cli" | "none";
@@ -47,14 +49,16 @@ export type ProviderEvent =
 
 // ---------- status ----------
 
-/** `ready`: it runs and nothing says who is signed in, and nothing here can sign it in (its own app does). */
+/** `ready`: it runs and nothing says it is signed out: nothing here can sign it in (its own app does), or T3 says `ready` and can't tell who is. */
 export type ProviderStatus = "connected" | "ready" | "needs-sign-in" | "not-installed" | "off";
 
 export function statusOf(provider: ProviderInfo): ProviderStatus {
   if (!provider.enabled) return "off";
   if (!provider.installed) return "not-installed";
   if (provider.signedIn) return "connected";
-  return provider.signIn === "none" ? "ready" : "needs-sign-in";
+  // T3 says it runs and doesn't know who is signed in: that is not "signed out", and a bot can run on it.
+  if (provider.signIn === "none" || (provider.status === "ready" && provider.auth === "unknown")) return "ready";
+  return "needs-sign-in";
 }
 
 /** Whether a bot can run on it. */

@@ -48,6 +48,16 @@ export type CapRecord = {
   state: CapState;
   /** Routines this cap switched off in T3. Only these are switched on again; one the person turned off stays off. */
   disabledTasks?: string[];
+  /**
+   * The person removed this cap while routines it switched off were still off. The record stays, holding nothing, until
+   * they are on again; the app never sees it, and the reconcile deletes it once `disabledTasks` is empty.
+   */
+  removed?: true;
+  /**
+   * A routine cap counts runs after this one: the last run that had already finished when the cap was made. A limit
+   * can't judge a run it didn't exist for.
+   */
+  after?: string;
 };
 
 /** The words for a pause, used by the chat card, the Needs you item and the push. */

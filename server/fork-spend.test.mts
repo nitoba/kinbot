@@ -1,93 +1,10 @@
 // fork: cap enforcement (server/fork-spend.mts) against a fake T3: what a cap does to runs and routines, and that T3's
 // scheduler and the guard's own state never disagree about what may fire.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { PriceBook } from "../shared/spend.mts";
-import type { UsageEntry } from "./bot-usage.mts";
-import {
-  buildSpendView,
-  createPriceSource,
-  createSpendGuard,
-  spendEntry,
-  type GuardTask,
-  type GuardThread,
-  type SpendNotice,
-} from "./fork-spend.mts";
-
-const DAY = "2026-12-07";
-const NOW = Date.parse(`${DAY}T12:00:00Z`);
-// One million input tokens cost $1 and one million output tokens $5, so a test says its dollars in tokens.
-const PRICES: PriceBook = { priced: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 } };
-const usd = (dollars: number, over: Partial<UsageEntry> = {}): UsageEntry => ({
-  key: `k${Math.random()}`,
-  day: DAY,
-  bot: "scout",
-  source: "you",
-  model: "priced",
-  input: dollars * 1_000_000,
-  cached: 0,
-  cacheWrite: 0,
-  output: 0,
-  thread: "main",
-  ...over,
-});
-
-async function harness(
-  opts: { tasks?: GuardTask[]; prices?: PriceBook; ownerOf?: (t: GuardThread) => string | null } = {},
-) {
-  const dir = await mkdtemp(path.join(tmpdir(), "fork-spend-"));
-  const file = path.join(dir, "spend-caps.json");
-  const world = {
-    entries: [] as UsageEntry[],
-    tasks: opts.tasks ?? [
-      { id: "daily", title: "Daily", enabled: true, threadId: null },
-      { id: "weekly", title: "Weekly", enabled: true, threadId: null },
-      { id: "off-by-user", title: "Off", enabled: false, threadId: null },
-    ],
-    notices: [] as SpendNotice[],
-    interrupts: [] as string[],
-    switches: [] as string[],
-    clock: NOW,
-    failSwitch: false,
-  };
-  const make = () =>
-    createSpendGuard({
-      file,
-      ledger: { entries: async () => world.entries },
-      refresh: async () => {},
-      prices: async () => opts.prices ?? PRICES,
-      tasks: async () => world.tasks.map((task) => ({ ...task })),
-      tasksOfBot: async (slug, tasks) => (slug === "scout" ? tasks.map((task) => task.id) : []),
-      ownerOf: async (thread) => (opts.ownerOf ? opts.ownerOf(thread) : thread.id.startsWith("main") ? "scout" : null),
-      t3: {
-        setTaskEnabled: async (id, enabled) => {
-          if (world.failSwitch) throw new Error("T3 is away");
-          world.switches.push(`${id}:${enabled}`);
-          const task = world.tasks.find((entry) => entry.id === id);
-          if (task) task.enabled = enabled;
-        },
-        interrupt: async (threadId, runId) => void world.interrupts.push(`${threadId}:${runId}`),
-      },
-      notify: async (notice) => void world.notices.push(notice),
-      zone: async () => "UTC",
-      now: () => world.clock,
-      settleDelayMs: 0,
-      log: () => {},
-    });
-  return { world, file, guard: make(), reopen: make, cleanup: () => rm(dir, { recursive: true, force: true }) };
-}
-
-const running = (id: string, runId = "run-1"): GuardThread => ({
-  id,
-  status: "running",
-  activityRunStatus: "running",
-  activeRunId: runId,
-});
-const idle = (id: string): GuardThread => ({ id, status: "idle", activityRunStatus: null, activeRunId: null });
-const settleLoop = () => new Promise((resolve) => setTimeout(resolve, 20));
+import { buildSpendView, createPriceSource, spendEntry } from "./fork-spend.mts";
+import { DAY, harness, idle, PRICES, running, settleLoop, usd } from "./fork-spend-harness.mts";
 
 test("80% sends one warning for the period and 100% pauses once, with what it did to T3", async () => {
   const h = await harness();

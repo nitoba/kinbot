@@ -152,7 +152,7 @@ export function buildSpendView({
   const capViews: Record<string, CapView> = {};
   for (const [key, record] of Object.entries(caps)) {
     const scope = parseCapKey(key);
-    if (!scope) continue;
+    if (!scope || record.removed) continue;
     const { spend } = capSpend(scope, entries, prices, today);
     capViews[key] = {
       key,
@@ -208,6 +208,10 @@ export type ShellEvent = {
   thread?: GuardThread;
   threadId?: string;
 };
+
+/** A cap the person has. A removed one only waits to switch routines back on, and holds nothing. */
+const standing = (record: CapRecord | undefined): CapRecord | undefined =>
+  record && !record.removed ? record : undefined;
 
 type GuardState = { version: 1; stallMinutes: number; caps: Record<string, CapRecord> };
 const ACTIVE = new Set(["preparing", "queued", "starting", "running"]);
@@ -288,14 +292,19 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   const interrupted = new Set<string>();
   let lastTasks: GuardTask[] = [];
 
-  async function readTasks(): Promise<GuardTask[]> {
+  /** What T3 answered, and whether it answered at all: a failed read keeps the last list, which is empty after a restart. */
+  type TaskRead = { tasks: GuardTask[]; ok: boolean };
+  async function readTasks(): Promise<TaskRead> {
     try {
       lastTasks = await deps.tasks();
+      return { tasks: lastTasks, ok: true };
     } catch (error) {
       log(`spend: couldn't read T3's routines: ${(error as Error).message}`);
+      return { tasks: lastTasks, ok: false };
     }
-    return lastTasks;
   }
+  /** An answer the guard may act on. An empty list is also what T3 sends while it starts, so it proves nothing is gone. */
+  const trusted = (read: TaskRead) => read.ok && read.tasks.length > 0;
 
   // ---- Carrying a cap's effects out ----
 
@@ -305,26 +314,51 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     return tasks.filter((task) => ids.includes(task.id) && task.enabled).map((task) => task.id);
   }
 
-  async function holdWork(key: string, scope: CapScope, record: CapRecord) {
-    const tasks = await readTasks();
-    const off = await enabledTasksOf(scope, tasks);
-    for (const id of off) {
-      await deps.t3.setTaskEnabled(id, false);
-      record.disabledTasks = [...new Set([...(record.disabledTasks ?? []), id])];
+  /** Writes the ids down before asking T3, so a crash between the two never loses a routine this cap switched off. */
+  async function switchOff(record: CapRecord, ids: readonly string[]) {
+    if (!ids.length) return;
+    record.disabledTasks = [...new Set([...(record.disabledTasks ?? []), ...ids])];
+    await save();
+    for (const id of ids) {
+      try {
+        await deps.t3.setTaskEnabled(id, false);
+      } catch (error) {
+        // It stays listed and on in T3; `reconcile` switches it off on the next pass.
+        log(`spend: couldn't switch off a routine: ${(error as Error).message}`);
+      }
     }
-    // Stop what is running now; what starts later is stopped by `observe`.
-    for (const [threadId, run] of watching)
-      if (await heldBy(threadId, run.owner)) await interruptRun(threadId, run.runId);
+  }
+
+  async function holdWork(key: string, scope: CapScope, record: CapRecord) {
+    const read = await readTasks();
+    // The run that is going is stopped first: switching its routine off in T3 doesn't stop it, and a routine that
+    // T3 will not switch off must not leave its run spending. What starts later is stopped by `observe`.
+    for (const [threadId, run] of watching) {
+      try {
+        if (await heldBy(threadId, run.owner)) await interruptRun(threadId, run.runId);
+      } catch (error) {
+        log(`spend: couldn't stop a run: ${(error as Error).message}`);
+      }
+    }
+    const off = await enabledTasksOf(scope, read.tasks);
+    await switchOff(record, off);
     log(`spend: held ${key}${off.length ? ` (switched off ${off.length} routine${off.length === 1 ? "" : "s"})` : ""}`);
   }
 
   async function releaseWork(key: string, record: CapRecord) {
-    // Only the routines this cap switched off, and only while they are still off: one the person switched on
-    // or deleted since is theirs. A failed switch stays in the list and is retried by `reconcile`.
-    const tasks = await readTasks();
+    const ids = record.disabledTasks ?? [];
+    if (!ids.length) return;
+    const read = await readTasks();
+    // Without an answer from T3 nothing is known about these routines: keep every id, and `reconcile` tries again.
+    if (!trusted(read)) {
+      log(`spend: couldn't read T3's routines, so ${key} keeps ${ids.length} to switch on`);
+      return;
+    }
+    // Only the routines this cap switched off, and only while they are still off: one the person switched on, or
+    // deleted (T3 answered and it isn't there), is theirs. A failed switch stays in the list.
     const left: string[] = [];
-    for (const id of record.disabledTasks ?? []) {
-      const task = tasks.find((entry) => entry.id === id);
+    for (const id of ids) {
+      const task = read.tasks.find((entry) => entry.id === id);
       if (!task || task.enabled) continue;
       try {
         await deps.t3.setTaskEnabled(id, true);
@@ -360,17 +394,25 @@ export function createSpendGuard(deps: SpendGuardDeps) {
 
   async function carryOut(key: string, scope: CapScope, record: CapRecord, effects: CapEffect[]) {
     for (const effect of effects) {
+      // Each step on its own: whatever T3 refuses, the state is saved and the person is told. `reconcile` finishes the rest.
       try {
         if (effect.type === "pause") await holdWork(key, scope, record);
         else if (effect.type === "resume") await releaseWork(key, record);
+      } catch (error) {
+        log(`spend: ${effect.type} for ${key} didn't finish: ${(error as Error).message}`);
+      }
+      try {
         await save();
+      } catch (error) {
+        log(`spend: couldn't save ${key}: ${(error as Error).message}`);
+      }
+      try {
         if (effect.type === "warn") await deps.notify({ kind: "warned", key, reason: effect.reason });
         else if (effect.type === "pause")
           await deps.notify({ kind: "paused", key, cause: effect.cause, reason: effect.reason });
         else await deps.notify({ kind: "resumed", key });
       } catch (error) {
-        // The state is already saved; `reconcile` finishes what failed.
-        log(`spend: ${effect.type} for ${key} failed: ${(error as Error).message}`);
+        log(`spend: couldn't tell about ${effect.type} for ${key}: ${(error as Error).message}`);
       }
     }
   }
@@ -379,7 +421,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
 
   async function step(key: string, event: (period: string) => CapEvent) {
     const s = await load();
-    const record = s.caps[key];
+    const record = standing(s.caps[key]);
     const scope = parseCapKey(key);
     if (!record || !scope) return;
     const next = stepCap(record, event(record.period));
@@ -391,7 +433,8 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   const judge = (key: string) => serial(() => judgeLocked(key));
 
   async function judgeAll() {
-    for (const key of Object.keys((await load()).caps)) await judge(key);
+    const { caps } = await load();
+    for (const key of Object.keys(caps)) if (standing(caps[key])) await judge(key);
   }
 
   /** Reads what a thread's finished turns cost, then judges every cap that thread's turns count toward. */
@@ -401,7 +444,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     const keys = new Set<string>([`bot:${owner}`]);
     for (const entry of await deps.ledger.entries())
       if (entry.thread === threadId && entry.task) keys.add(`routine:${entry.task}`);
-    for (const key of keys) if (s.caps[key]) await judge(key);
+    for (const key of keys) if (standing(s.caps[key])) await judge(key);
   }
 
   // ---- Watching the shell ----
@@ -446,7 +489,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       return;
     }
     // A run that is still going spends while it runs: look again now and then, not on every item it writes.
-    if ((await load()).caps[`bot:${owner}`]) settleSoon(thread.id, owner);
+    if (standing((await load()).caps[`bot:${owner}`])) settleSoon(thread.id, owner);
   }
 
   function noticeShell(event: ShellEvent) {
@@ -473,7 +516,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       const ledger = await deps.ledger.entries();
       for (const [threadId, run] of watching) {
         const key = `bot:${run.owner}`;
-        const record = s.caps[key];
+        const record = standing(s.caps[key]);
         if (!record || record.state.phase === "paused" || record.state.phase === "continued") continue;
         const turns = run.runId ? ledger.filter((entry) => entry.run === run.runId) : [];
         const why = detectAnomaly(
@@ -496,30 +539,33 @@ export function createSpendGuard(deps: SpendGuardDeps) {
 
   /**
    * Makes T3's routines agree with the caps. A paused cap's routines must be off in T3, including one the person
-   * switched on or created since; a cap that is not paused has nothing left to hold. Safe to run any time.
+   * switched on or created since; a cap that is not paused has nothing left to hold, and switches on again what it
+   * still lists. A removed cap that has switched everything on goes. Safe to run any time.
    */
   const reconcile = () =>
     serial(async () => {
       const s = await load();
-      const tasks = await readTasks();
+      const read = await readTasks();
       let changed = false;
       for (const [key, record] of Object.entries(s.caps)) {
         const scope = parseCapKey(key);
         if (!scope) continue;
-        if (record.state.phase === "paused") {
-          for (const id of await enabledTasksOf(scope, tasks)) {
-            try {
-              await deps.t3.setTaskEnabled(id, false);
-              record.disabledTasks = [...new Set([...(record.disabledTasks ?? []), id])];
-              changed = true;
-            } catch (error) {
-              log(`spend: couldn't switch off a routine: ${(error as Error).message}`);
-            }
+        if (standing(record) && record.state.phase === "paused") {
+          // Nothing is known about T3's routines when it didn't answer.
+          if (!read.ok) continue;
+          const off = await enabledTasksOf(scope, read.tasks);
+          if (off.length) {
+            await switchOff(record, off);
+            changed = true;
           }
         } else if (record.disabledTasks?.length) {
           const before = record.disabledTasks.length;
           await releaseWork(key, record);
           changed ||= (record.disabledTasks?.length ?? 0) !== before;
+        }
+        if (record.removed && !record.disabledTasks?.length) {
+          delete s.caps[key];
+          changed = true;
         }
       }
       if (changed) await save();
@@ -528,7 +574,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   /** Whether a routine may run now: T3 has it on and no cap holds it. The webhook asks this before it runs one. */
   async function mayRun(taskId: string): Promise<{ ok: true } | { ok: false; why: "disabled" | "paused" }> {
     const s = await load();
-    const tasks = await readTasks();
+    const { tasks } = await readTasks();
     const task = tasks.find((entry) => entry.id === taskId);
     if (task && !task.enabled) return { ok: false, why: "disabled" };
     // A routine a paused cap covers is held even if it is new, or the person switched it on a moment ago.
@@ -570,19 +616,29 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         if (limitUsd !== null && !(Number.isFinite(limitUsd) && limitUsd > 0 && limitUsd <= MAX_LIMIT_USD)) {
           throw Object.assign(new Error("The limit must be a number of dollars above 0."), { status: 400 });
         }
-        const record = s.caps[key];
+        const stored = s.caps[key];
+        const record = standing(stored);
         if (limitUsd === null) {
-          if (record) {
-            await carryOut(key, scope, record, record.state.phase === "paused" ? [{ type: "resume" }] : []);
-            delete s.caps[key];
-            await save();
-          }
+          if (!record) return;
+          const lifting: CapEffect[] = record.state.phase === "paused" ? [{ type: "resume" }] : [];
+          await carryOut(key, scope, record, lifting);
+          // A cap that is not paused can still list routines it switched off (a failed switch, or "Continue anyway"
+          // while T3 was away): they come back too.
+          if (!lifting.length) await releaseWork(key, record);
+          // The routines that are still off keep their record, holding nothing, until the reconcile has switched them on.
+          if (record.disabledTasks?.length) s.caps[key] = { ...record, state: { phase: "ok" }, removed: true };
+          else delete s.caps[key];
+          await save();
           return;
         }
         if (!record) {
           const { day } = await today();
           const period = scope.kind === "bot" ? monthKey(day) : "none";
-          s.caps[key] = newCapRecord(limitUsd, period);
+          // A removed cap's list of routines still to switch on belongs to whatever cap comes next.
+          s.caps[key] = {
+            ...newCapRecord(limitUsd, period),
+            ...(stored?.disabledTasks?.length ? { disabledTasks: stored.disabledTasks } : {}),
+          };
           await save();
         } else if (record.limitUsd !== limitUsd) {
           const next = stepCap(record, { type: "limit-changed", limitUsd });
@@ -595,7 +651,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     /** "Continue anyway". */
     continueAnyway: (key: string) =>
       serial(async () => {
-        if (!(await load()).caps[key]) throw Object.assign(new Error("No cap there."), { status: 404 });
+        if (!standing((await load()).caps[key])) throw Object.assign(new Error("No cap there."), { status: 404 });
         await step(key, () => ({ type: "continue", at: new Date(now()).toISOString() }));
       }),
     setStallMinutes: (minutes: number) =>
@@ -612,7 +668,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   async function judgeLocked(key: string) {
     const s = await load();
     const scope = parseCapKey(key);
-    if (!s.caps[key] || !scope) return;
+    if (!standing(s.caps[key]) || !scope) return;
     const { day } = await today();
     const { period, spend } = capSpend(scope, await entriesNow(), await deps.prices().catch(() => EMPTY_PRICES), day);
     if (scope.kind === "routine" && period === "none") return;

@@ -218,6 +218,7 @@ export type SpendNotice =
 export type GuardTask = {
   id: string;
   title?: string;
+  projectId?: string | null;
   enabled: boolean;
   threadId?: string | null;
   threadMode?: string | null;
@@ -247,8 +248,8 @@ const SETTLE_DELAY_MS = 1_500;
 export type SpendGuardDeps = {
   file: string;
   ledger: { entries(): Promise<readonly UsageEntry[]> };
-  /** Reads the usage of one thread into the ledger (or of every Bot thread, with no id). */
-  refresh: (threadId?: string) => Promise<void>;
+  /** Reads the usage of one thread (of the bot that owns it) into the ledger, so a cap is judged on what a turn just cost. */
+  refresh: (threadId: string, bot: string) => Promise<void>;
   prices: () => Promise<PriceBook>;
   /** T3's routines now. Fails when T3 can't be reached; the guard then keeps what it knew. */
   tasks: () => Promise<GuardTask[]>;
@@ -424,7 +425,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
 
   /** Reads what a thread's finished turns cost, then judges every cap that thread's turns count toward. */
   async function settle(threadId: string, owner: string) {
-    await deps.refresh(threadId).catch((error) => log(`spend: usage read failed: ${(error as Error).message}`));
+    await deps.refresh(threadId, owner).catch((error) => log(`spend: usage read failed: ${(error as Error).message}`));
     const s = await load();
     const keys = new Set<string>([`bot:${owner}`]);
     for (const entry of await deps.ledger.entries())

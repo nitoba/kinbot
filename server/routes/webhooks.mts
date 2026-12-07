@@ -7,12 +7,15 @@ export function createWebhookRoutes({
   webhookToken,
   authed,
   runRoutine,
+  mayRun, // fork
   recordAudit,
   send,
 }: {
   webhookToken?: string;
   authed: (req: IncomingMessage) => Promise<boolean>;
   runRoutine: (routineId: string) => Promise<unknown>;
+  /** fork: whether the routine may fire now. A routine that is switched off, or held by a spend cap, never runs from a webhook. */
+  mayRun?: (routineId: string) => Promise<{ ok: true } | { ok: false; why: "disabled" | "paused" }>;
   recordAudit: (entry: { action: string; target?: string; status?: "ok" | "error" | "denied" }) => void;
   send: SendFn;
 }) {
@@ -28,6 +31,12 @@ export function createWebhookRoutes({
       return send(res, 401, { error: "unauthorized" });
     }
     try {
+      // fork: T3 stays the scheduler, but this route is a way in that T3's own schedule does not guard.
+      const may = await mayRun?.(routineId);
+      if (may && !may.ok) {
+        recordAudit({ action: "webhook.trigger", target: routineId, status: "denied" });
+        return send(res, 409, { error: may.why === "paused" ? "This routine is paused by a spending limit." : "This routine is switched off." });
+      }
       await runRoutine(routineId);
       recordAudit({ action: "webhook.trigger", target: routineId, status: "ok" });
       return send(res, 202, { ok: true, routineId }, { "cache-control": "no-store" });

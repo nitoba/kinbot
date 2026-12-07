@@ -53,7 +53,7 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
  * (O_NOFOLLOW), a regular file of the user's own, closed to group and others, and small. Anything else is a file a bot or
  * another user could have put there, so it is refused (null), never read.
  */
-function readPrivate(file: string): string | null {
+export function readPrivate(file: string): string | null {
   let descriptor: number | undefined;
   try {
     descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));

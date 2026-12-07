@@ -16,6 +16,7 @@ import { MODEL, SAMPLE_IMAGE, SAMPLE_TEXT, samplesFor, STAMP, startFakeT3, type 
 import { T3Client } from '../server/t3rpc.mts';
 import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, validateScenario, workLinks /* fork */ } from './fixture-scenarios.mts';
 import { startFakeExecutor } from './fixture-executor.mts';
+import { seedToolHomes } from './fork-fixture-tool-homes.mts'; // fork
 import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
@@ -181,6 +182,7 @@ async function seed(root: string, scenario = 'basic') {
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt') await seedRepo(root);
+  if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
     from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');

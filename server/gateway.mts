@@ -62,6 +62,8 @@ import { executorConfiguration, executorMcpDefinition, publicExecutorConfigurati
 import { createExecutorClient } from "./executor-client.mts";
 import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
 import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
+import { effectiveStdio, planStdio, renderCodexToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
+import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
@@ -122,6 +124,7 @@ import { createClusterPeerRoutes, createMachineRoutes } from "./routes/machines.
 import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
+import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts"; // fork
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase, type AuditInput } from "./db.mts";
@@ -288,6 +291,8 @@ const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(data
 // wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
 executorConfig = executorConfigurationWith(executorSaved.read());
+// fork: which bots get Executor (a list of the ones that don't), in the keys' folder too: a bot can't edit its own access
+const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.json"), { beforeWrite: checkKeys });
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -1044,6 +1049,28 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
 
+// fork: the command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst
+// of bot rewrites (a refresh writes every bot), and a T3 that doesn't answer in time gives none: the URL servers still go out.
+let stdioList: { at: number; list: Promise<ListView | null> } | null = null;
+async function codexStdioFor(projectId?: string | null, environmentId?: string | null): Promise<CodexStdio[]> {
+  if (!projectId) return [];
+  const remote = environmentId && environmentId !== "local" ? environmentId : undefined;
+  if (remote) return []; // another machine's T3 writes its own bots' files
+  if (!stdioList || Date.now() - stdioList.at > 3_000) {
+    stdioList = { at: Date.now(), list: Promise.race([mcpServers().list().then((value) => (value.supported ? (value as unknown as ListView) : null)), new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000))]).catch(() => null) };
+  }
+  const list = await stdioList.list;
+  return list ? planStdio(effectiveStdio(list, projectId)).stdio : [];
+}
+/** fork: a change to the MCP servers writes every bot's config again, once things have settled. */
+let codexRefresh: ReturnType<typeof setTimeout> | undefined;
+function scheduleCodexRefresh() {
+  stdioList = null;
+  clearTimeout(codexRefresh);
+  codexRefresh = setTimeout(() => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)), 1_500);
+  codexRefresh.unref?.();
+}
+
 const botMcpFingerprints = new Map<string, string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
   await syncAntigravityBridge();
@@ -1052,7 +1079,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   try {
     const elicitationMode = executorApproval === 'automatic' ? 'automatic' : executorApproval === 'ask' ? 'model' : undefined;
     const definition = executorMcpDefinition(executorConfig.profile, { elicitationMode });
-    if (definition) servers.executor = definition;
+    if (definition && connectorBots.executorFor(slug)) servers.executor = definition; // fork: only the bots that get Executor
   }
   catch { console.error('Executor credential unavailable; managed Executor MCP is disabled.'); }
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
@@ -1079,7 +1106,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       }
     }
   }
-  if (adoption) return writeAdoptedMcpConfig(adoption, servers);
+  if (adoption) return writeAdoptedMcpConfig(adoption, servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId));
   const mcpPath = path.join(dir, ".mcp.json");
   // fork: a new bot's settings start over: what a running session planted between the folder and these writes stays out.
   const fresh = freshBotDirs.delete(path.resolve(dir));
@@ -1090,12 +1117,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
-  for (const [name, s] of Object.entries(servers)) {
-    const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
-    toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
-  }
-  await writeInside(dir, codexConfig, toml, 0o600); // fork
+  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId)), 0o600); // fork: stdio servers too
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
@@ -1126,7 +1148,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
  * allows: never a file git tracks, and only the Bot's own keys in a file the user already had.
  * Claude's switch goes in `.claude/settings.local.json`, the untracked twin of settings.json.
  */
-async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<string, McpServer>) {
+async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<string, McpServer>, stdio: CodexStdio[] = []) {
   const dir = adoption.path;
   const plan = (file: string) => adoption.files.find((entry) => entry.path === file) ?? { path: file, mode: "skipped" as const };
   const before = JSON.stringify(adoption.files) + adoption.codexTrust;
@@ -1152,12 +1174,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   }])), ...gone }));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
-    let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
-    for (const [name, s] of Object.entries(servers)) {
-      const headers = Object.entries(s.headers).map(([key, value]) => `${JSON.stringify(key)} = ${JSON.stringify(value)}`).join(', ');
-      toml += `[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\nhttp_headers = { ${headers} }\n`;
-    }
-    await writeInside(dir, codexConfig, toml, 0o600); // fork
+    await writeInside(dir, codexConfig, renderCodexToml(servers, stdio), 0o600); // fork: stdio servers too
     if (await trustInCodex(dir)) adoption.codexTrust = true;
   }
   if (JSON.stringify(adoption.files) + adoption.codexTrust !== before) await updateAdopted(cfg.botsRoot, adoption);
@@ -1725,6 +1742,17 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
+const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
+  store: connectorBots,
+  codexUnresolved: async () => {
+    const list = await mcpServers().list();
+    if (!list.supported) return [];
+    const commands = Object.entries(list.servers).flatMap(([name, server]) => (server.command === undefined ? [] : [{ name, command: server.command, args: [], env: {}, envVars: [] }]));
+    return planStdio(commands).unresolved;
+  },
+  changed: () => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)),
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
   send,
@@ -1949,6 +1977,7 @@ function freshSessionCookies(req: IncomingMessage) {
 async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
   const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
+  void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({ pool: environmentPool, environmentId: existing.activeEnvironmentId ?? existing.environmentId, projectId: existing.projectId }).catch(() => {});
@@ -1957,6 +1986,7 @@ async function removeBotWithLevel(slug: string) {
 }
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
+  void connectorBots.forget(slug).catch(() => {}); // fork
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
@@ -2045,17 +2075,29 @@ const clusterPeerRoutes = () => (cachedClusterPeerRoutes ??= createClusterPeerRo
   requireJson,
 }));
 let cachedMcpRoutes: ReturnType<typeof createMcpRoutes> | null = null;
+// fork: one MCP servers object, shared by the routes below and by what reads T3's list for a bot's Codex config
+let cachedMcpServers: ReturnType<typeof createMcpServers> | null = null;
+const mcpServers = () => (cachedMcpServers ??= createMcpServers({
+  rpc: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call(tag, payload), 15_000, "T3 timed out"),
+  envRpc: (environmentId, tag, payload) => environmentPool.call(environmentId, tag, payload, 15_000),
+  mcpTool: (tool, args) => t3Mcp.call(tool, args),
+  directMachines: async () => (await machines.list()).machines,
+}));
 const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
-  mcp: createMcpServers({
-    rpc: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call(tag, payload), 15_000, "T3 timed out"),
-    envRpc: (environmentId, tag, payload) => environmentPool.call(environmentId, tag, payload, 15_000),
-    mcpTool: (tool, args) => t3Mcp.call(tool, args),
-    directMachines: async () => (await machines.list()).machines,
-  }),
+  mcp: mcpServers(),
   events,
   send,
   readBody,
   requireJson,
+}));
+// fork: Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
+let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
+const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
+  context: () => ({ home: homedir() }),
+  existing: async () => { const list = await mcpServers().list(); return list.supported ? list.servers : {}; },
+  save: (name, input) => mcpServers().save(name, input as never),
+  changed: () => { events.emit("mcp", { action: "changed", scope: "environment" }); scheduleCodexRefresh(); },
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 }));
 let cachedWebhookRoutes: ReturnType<typeof createWebhookRoutes> | null = null;
 const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
@@ -2121,7 +2163,11 @@ const server = http.createServer(async (req, res) => {
 
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
-    if (await mcpRoutes().handle(req, res, url)) return;
+    if (await mcpImportRoutes().handle(req, res, url)) return; // fork
+    if (await mcpRoutes().handle(req, res, url)) {
+      if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // fork: Codex bots follow a change of servers
+      return;
+    }
     const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart))?)?$/.exec(p);
     // Settings → Beta → User profiles: while it's off, the default profile has no profiles at all.
     if ((profileRoute || p === "/api/profile-connections") && !(await profilesOn())) {
@@ -2404,6 +2450,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
+    if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await onboardingRoutes.handle(req, res, url)) return; // fork

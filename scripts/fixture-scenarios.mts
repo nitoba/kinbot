@@ -1060,15 +1060,11 @@ export function seedMcp({ projects, items, stamp, sample = false }: { projects: 
     const stdio = (command: string, args: string[], env: McpVariable[] = []): McpEntry => ({ enabled: true, transport: { type: 'stdio', command, args, env } });
     const http = (url: string): McpEntry => ({ enabled: true, transport: { type: 'http', url, headers: [] } });
     settings.mcpServers = {
-      filesystem: stdio('npx', ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents']),
-      github: { ...http('https://api.githubcopilot.com/mcp/'), enabled: false },
+      github: { ...http('https://api.github.example.invalid/mcp/'), enabled: false },
       playwright: stdio('npx', ['@playwright/mcp@latest']),
-      context7: http('https://mcp.context7.com/mcp'),
-      'brave-search': stdio('uvx', ['brave-search-mcp'], [{ name: 'BRAVE_API_KEY', value: '', sensitive: true }]),
-      postgres: { ...stdio('uvx', ['postgres-mcp', '--access-mode=restricted']), enabled: false },
+      context7: http('https://mcp.context7.example.invalid/mcp'),
     };
     settings.projectSettingsOverrides = {
-      'project-alpha': { mcpServers: { postgres: { enabled: true } } },
       'project-beta': { mcpServers: { github: { enabled: true } } },
       'project-gamma': { mcpServers: { playwright: { enabled: false } } },
     };

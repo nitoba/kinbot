@@ -18,6 +18,7 @@ import {
 import { HomeAsk } from "./HomeAsk";
 import { FinishSetup, useGuidePaused } from "./FinishSetup";
 import { NotificationsNudge } from "./NotificationsNudge";
+import { QuotaRings } from "./QuotaRings";
 import { BotCards, CalmStrip, Crew, FirstTime, RecentChats, StatCards, TodaysRoutines } from "./HomeParts";
 
 const OPEN = {
@@ -80,6 +81,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
               ) : (
                 <StatCards stats={model.stats} narrow={narrow} onOpen={openStat} />
               )}
+              <QuotaRings />
               <div className="flex items-start gap-4 max-md:flex-col">
                 <RecentChats
                   chats={model.recent}

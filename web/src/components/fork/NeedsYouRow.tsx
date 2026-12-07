@@ -3,10 +3,10 @@
 import { Hand } from "lucide-react";
 import { openNeeds } from "../../store";
 import { NavRow } from "./NavRow";
-import { useNeedsItems } from "./useNeedsYou";
+import { useNeedsCount } from "./useNeedsYou";
 
 export function NeedsYouRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useNeedsItems().length;
+  const count = useNeedsCount();
   return (
     <NavRow
       icon={Hand}

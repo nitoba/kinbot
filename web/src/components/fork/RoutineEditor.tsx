@@ -23,6 +23,7 @@ import { openNeeds, selectThread, toast, useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
+import { RoutineSpend } from "./SpendParts";
 
 const TABS = ["setup", "history"] as const;
 type Tab = (typeof TABS)[number];
@@ -342,6 +343,13 @@ export function RoutineEditor({
               notifications={bot.notifications !== false}
               disabled={locked}
             />
+            {!deleted && (
+              <RoutineSpend
+                taskId={task?.id ?? null}
+                title={task?.title ?? "This routine"}
+                provider={(live ? model : chatModel)?.instanceId}
+              />
+            )}
           </div>
         )}
       </div>

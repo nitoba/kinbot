@@ -7,6 +7,8 @@ import { ChevronDown, Ellipsis, Plus } from "lucide-react";
 import { openDialog, select } from "../../store";
 import { botRole } from "../../lib/botRoles";
 import { botTokens } from "../../lib/fork/botTokens";
+import { pausedLine } from "../../lib/fork/spend";
+import { useBudgetPausedBot } from "../../lib/fork/spendHooks";
 import { enterOnce } from "../../lib/fork/enter";
 import {
   ROSTER_SPOKEN,
@@ -135,7 +137,8 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   const watched = roster.only && !roster.only.open ? roster.only.id : "";
   const phrase = useWorkingPhrase(watched, !!watched);
   const state = rosterState(roster);
-  const line = rosterLine(roster, phrase);
+  // A bot its cap holds says so, whatever its chats are doing: "Asleep" would be a quiet lie.
+  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
   const role = botRole(bot);
   return (

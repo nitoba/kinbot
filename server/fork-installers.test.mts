@@ -99,11 +99,15 @@ const real = (name: "node" | "bun") => {
 
 const VERSION = "0.2.0";
 // The CLI of the fake release says what ran it and with what, so a wrapper is proven by running it.
-// `up` and `service restart` also write what the real ones leave behind: a log line, and a gateway answering with the version.
-const FAKE_CLI = `import { appendFileSync, writeFileSync } from "node:fs";
+// `up` and `service restart` also write what the real ones leave behind: a log line, and a gateway answering with the version
+// and the runtime it runs on. `up` starts a gateway only when none answers; `service restart` replaces the one that does, and
+// RESTART_RUNTIME is a restart whose new gateway still comes up on that runtime (a service file that didn't change).
+const FAKE_CLI = `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + argv.join(" ") + "\\n");
-if (process.env.HEALTH_FILE && (argv[0] === "up" || argv.join(" ") === "service restart")) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}" }));
+const restart = argv.join(" ") === "service restart";
+const runtime = (restart && process.env.RESTART_RUNTIME) || (process.versions.bun ? "bun" : "node");
+if (process.env.HEALTH_FILE && (restart || (argv[0] === "up" && !existsSync(process.env.HEALTH_FILE)))) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}", runtime }));
 console.log(JSON.stringify({ runtime: process.versions.bun ? "bun" : "node", runtimeEnv: process.env.KINBOT_RUNTIME ?? null, home: process.env.THREEBOT_HOME, argv }));
 `;
 
@@ -779,6 +783,17 @@ test(
     }
   },
 );
+
+test("a move to Node whose restarted gateway still answers on Bun fails, instead of saying it's ready", posix, (t) => {
+  const m = machine({ gateway: VERSION });
+  writeFileSync(path.join(m.root, "health"), JSON.stringify({ ok: true, version: VERSION, runtime: "bun" }));
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run(["--runtime", "node"], { RESTART_RUNTIME: "bun" });
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr + result.stdout, /não voltou no node: quem responde ainda é o bun/);
+  assert.ok(!said(result.stdout).some((line) => line.startsWith("Pronto!")), result.stdout);
+  assert.equal(m.log().filter((line) => line === "sleep 1").length, 89, "waits for it first");
+});
 
 test(
   "the browser opens at the welcome page on a first install, and lingering is switched on where allowed",

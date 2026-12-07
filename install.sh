@@ -165,8 +165,8 @@ find_t3() {
 # on another machine has only that one: no `t3` on PATH. Installing T3's stable `t3` next to it would write a second
 # version into T3's home and ask a token from a CLI older than the server.
 server_t3() {
-  v="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
-  [ -z "$v" ] || printf '%s' "$T3_HOME/runtime/versions/$v/t3"
+  server_version="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
+  [ -z "$server_version" ] || printf '%s' "$T3_HOME/runtime/versions/$server_version/t3"
 }
 # fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then THREEBOT_HOME/.env, as the app
 # reads it), else THREEBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
@@ -341,8 +341,10 @@ else
     if [ -n "$SWITCH" ]; then say "Passando o Kinbot $VERSION para o $RUNTIME_NAME..."; else say "Trocando o Kinbot $RUNNING pelo $VERSION..."; fi
     PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" service restart </dev/null || die "não consegui reiniciar o Kinbot. Veja o registro em $HOME_DIR/logs/gateway.log"
     WAIT=0
-    until [ "$(running_version || true)" = "$VERSION" ]; do
+    # fork: on a runtime switch the version was already the same before the restart: the gateway that answers must also be on the new runtime.
+    until [ "$(running_version || true)" = "$VERSION" ] && { [ -z "$SWITCH" ] || [ "$(running_runtime || true)" = "$RUNTIME_NAME" ]; }; do
       WAIT=$((WAIT + 1))
+      if [ "$WAIT" -ge 90 ] && [ -n "$SWITCH" ]; then die "o Kinbot $VERSION não voltou no $RUNTIME_NAME: quem responde ainda é o $(running_runtime || true). Registro em $HOME_DIR/logs/gateway.log"; fi
       [ "$WAIT" -lt 90 ] || die "o Kinbot $VERSION não respondeu. Para voltar: kinbot rollback. Registro em $HOME_DIR/logs/gateway.log"
       sleep 1
     done

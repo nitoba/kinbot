@@ -1,6 +1,7 @@
 // Machine, remote thread, T3 ThreadHandoff, Bot failover, and Threebot cluster routes:
 // /api/machines*, /api/thread-link, /api/handoff/*, /api/bots/:slug/(failover|snapshot), /api/cluster/*.
 import { randomUUID } from "node:crypto";
+import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
@@ -305,7 +306,7 @@ export function createClusterPeerRoutes({
       url: String(body?.url ?? ""),
     });
     recordAudit?.({ action: "cluster.join", target: String(body?.id || body?.label || "peer"), details: { clusterId: redeemed.clusterId } });
-    const me = await selfLabel().catch(() => ({ id: "local", label: "Threebot" }));
+    const me = await selfLabel().catch(() => ({ id: "local", label: PRODUCT_NAME })); // fork
     return send(res, 200, { ...redeemed, peerId: me.id, peerLabel: me.label }, { "cache-control": "no-store" });
   });
 

@@ -6,6 +6,7 @@ import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./fork/AccessLevel"; // fork
 import { CodingWorkRows } from "./MachinesPane";
 import { BotExportDialog } from "./BotArchive";
+import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
 import { BotMcpSection } from "./McpServers";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
@@ -304,10 +305,10 @@ function BotMachineSection({ bot }: { bot: Bot }) {
       </div>
       {!bot.adopted && others.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <select aria-label="Destination machine" value={target || others[0].environmentId} onChange={(e) => setTarget(e.target.value)}
-            className="h-8 flex-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px] outline-none">
-            {others.map((m) => <option key={m.environmentId} value={m.environmentId}>{m.label}</option>)}
-          </select>
+          {/* fork: the app's list, not the browser's <select> */}
+          <ListSelect aria-label="Destination machine" value={target || others[0].environmentId} onChange={setTarget}
+            className="h-8 flex-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px]"
+            options={others.map((m) => ({ value: m.environmentId, label: m.label }))} />
           {offline ? (
             <Pill variant="soft" disabled={busy} onClick={() => void failover()}>
               {busy ? "Continuing…" : "Continue here"}

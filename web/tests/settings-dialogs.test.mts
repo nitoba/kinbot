@@ -887,10 +887,11 @@ test("New Bot offers a host machine only with another online direct machine, and
   await click(document.querySelector(".new-bot-more-toggle"));
   assert.equal(labeled("Host machine"), null, "no other machine can host a Bot");
   await act(async () => { useApp.setState({ machines: [...useApp.getState().machines, machine("env-nas", { label: "NAS" })] }); });
-  const host = labeled<HTMLSelectElement>("Host machine");
-  assert.deepEqual([...host.options].map((o) => o.textContent), ["This machine", "NAS"]);
-  assert.equal(host.value, "", "defaults to this machine");
-  await select("Host machine", "env-nas");
+  // fork: the host list is the app's Select, not a <select>: its options are in the open list.
+  await click(labeled("Host machine"));
+  assert.deepEqual([...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute("data-value")), ["", "env-nas"]);
+  assert.match(labeled("Host machine").textContent ?? "", /This machine/, "defaults to this machine");
+  await click(document.querySelector('[role="option"][data-value="env-nas"]'));
   await input(labeled("Name your Bot"), "Remote Bot");
   await click(button("Create"));
   assert.equal(posted.length, 1);

@@ -520,7 +520,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     if (ts.tagged === false) throw Object.assign(new Error("Tailscale only lets tagged machines host a Service. Give this machine a tag in the Tailscale admin console first."), { status: 409, code: "needs-tag" });
     // A tagged machine has no user of its own, so the listener needs a person's login to let anyone in.
     const users = envTailnet ? [...exposure.tailnetUsers] : saved.tailscale?.users ?? [];
-    if (!users.some((user) => String(user).includes("@"))) throw Object.assign(new Error("This machine is tagged, so Tailscale can't tell Threebot who owns it. Set TAILNET_PORT and TAILNET_USERS (your Tailscale login) in .env, then try again."), { status: 409, code: "no-users" });
+    if (!users.some((user) => String(user).includes("@"))) throw Object.assign(new Error(`This machine is tagged, so Tailscale can't tell ${PRODUCT_NAME} who owns it. Set TAILNET_PORT and TAILNET_USERS (your Tailscale login) in .env, then try again.`), { status: 409, code: "no-users" });
     const localUrl = `http://127.0.0.1:${port}`;
     const config = await tailscale.serveConfig();
     const owner = serviceOwner(config, name, SERVICE_HTTPS_PORT);

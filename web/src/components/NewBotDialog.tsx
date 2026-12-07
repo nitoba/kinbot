@@ -128,10 +128,9 @@ export function NewBotDialog() {
           </button>
           {more && <div id="new-bot-more-panel" className="new-bot-more-panel space-y-3 px-1 pt-2 pb-1">
             {hosts.length > 0 && <span className="relative block w-full">
-              <select aria-label="Host machine" value={host?.environmentId ?? ""} disabled={busy} onChange={(e) => setHostChoice(e.target.value)} className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px] outline-none focus:border-line-strong">
-                <option value="">This machine</option>
-                {hosts.map((machine) => <option key={machine.environmentId} value={machine.environmentId}>{machine.label}</option>)}
-              </select>
+              {/* fork: the app's list, not the browser's <select> */}
+              <ListSelect aria-label="Host machine" value={host?.environmentId ?? ""} disabled={busy} onChange={setHostChoice} className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px]"
+                options={[{ value: "", label: "This machine" }, ...hosts.map((machine) => ({ value: machine.environmentId, label: machine.label }))]} />
               {host?.laptop ? <Laptop size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" /> : <Server size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />}
               <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
             </span>}
@@ -156,7 +155,7 @@ export function NewBotDialog() {
                 </button>
               ))}
               {/* fork: a button that opens the picker, reachable with the keyboard */}
-              <FileButton inputLabel="Import a Bot file" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
+              <FileButton inputLabel="Import a JSON template" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
             </div>
             <label className="block text-[12.5px] text-muted">What should it do?
               <textarea value={does} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoes(e.target.value)} rows={2} placeholder="Review code changes and tell me what blocks a merge." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />

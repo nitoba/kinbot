@@ -1870,7 +1870,7 @@ const clusterPeerRoutes = () => (cachedClusterPeerRoutes ??= createClusterPeerRo
   recordAudit,
   selfLabel: async () => {
     const desc = await localDescriptor().catch(() => null);
-    return { id: desc?.environmentId ?? "local", label: desc?.label ?? "Threebot" };
+    return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME }; // fork
   },
   send,
   readBody,
@@ -2362,7 +2362,7 @@ async function selfNodeInfo(): Promise<{ id: string; label: string; url: string 
   const desc = await localDescriptor().catch(() => null);
   const access = await remoteAccess.status().catch(() => null);
   const url = access?.tailscale?.url ?? remoteAppOrigin(appUrl) ?? `http://127.0.0.1:${cfg.port}`;
-  return { id: desc?.environmentId ?? "local", label: desc?.label ?? "Threebot", url };
+  return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME, url }; // fork
 }
 async function captureBotSnapshot(slug: string) {
   const bot = await getBot(slug);

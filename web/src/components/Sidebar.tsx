@@ -12,7 +12,7 @@ import { copyText } from "../lib/t3";
 import { api, signOutTarget } from "../lib/api";
 import { RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
-import { chatOnScreen, isThreadWorking, threadDot, threadNeedsRead, notificationStateSuffix, type ChatSurface, type NotificationDot } from "../lib/notificationDots";
+import { chatOnScreen, isThreadWorking, threadDot, threadNeedsRead, notificationStateSuffix, type ChatSurface } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
 import { deleteSection as deleteSavedSection, moveSection } from "../lib/fork/botMapActions"; // fork: section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
@@ -312,7 +312,6 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                 >
                   <span className="relative">
                     <ActivityAvatar threadId={b.mainThreadId} status={st} quietWaiting={wide} shape={b.shape} color={b.color} material={b.material} picture={b.avatarImage} size={wide ? 52 : 60} role={role} badge badgeSurface="sidebar" />
-                    {dot?.state === "unread" && <SemanticDot dot={dot} className="absolute -top-0.5 -right-0.5" />}{/* fork: waiting and failed are the face's badge; only unread keeps a dot */}
                   </span>
                   <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">{b.name}{role && <span className="pinned-role-label block text-[10px] text-muted">{role}</span>}</span>
                 </RosterButton>
@@ -411,10 +410,6 @@ function MapRow({ large, current }: { large: boolean; current: boolean }) {
       <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] leading-5">Bot Map</span><span className="block truncate text-[12.5px] leading-[18px] text-muted">{count} Bot{count === 1 ? "" : "s"}</span></span>
     </button>
   );
-}
-
-function SemanticDot({ dot, className }: { dot: NotificationDot; className?: string }) {
-  return <span className={clsx("semantic-dot row-status", className)} data-dot={dot.state} data-seen={dot.seen ? "true" : undefined} aria-hidden="true" />;
 }
 
 function BotRow({ bot, selected, onMenu, large, visible }: { large: boolean; visible: boolean; bot: Bot; selected: boolean; onMenu: (e: MenuPoint, b: Bot) => void }) {

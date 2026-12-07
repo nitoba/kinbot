@@ -6,6 +6,7 @@ import { BotMapPage as BotMap } from "./components/fork/BotMapPage"; // fork: th
 import { Chat } from "./components/Chat";
 import { RemoteThread } from "./components/RemoteThread";
 import { Details } from "./components/Details";
+import { SearchDialog } from "./components/SearchDialog"; // fork: ⌘K opens at once (and is one chunk with the app)
 import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/fork/AdoptProject"; // fork: Kinbot's "Make a bot from a project" (delivery 8)
@@ -47,7 +48,6 @@ const ComputerOverlay = lazy(() => import("./components/ComputerOverlay").then((
 const ShareDialog = lazy(() => import("./components/ShareDialog").then((module) => ({ default: module.ShareDialog })));
 const ConnectApps = lazy(() => import("./components/ConnectApps").then((module) => ({ default: module.ConnectApps })));
 const RenameBotDialog = lazy(() => import("./components/NewBotDialog").then((module) => ({ default: module.RenameBotDialog })));
-const SearchDialog = lazy(() => import("./components/SearchDialog").then((module) => ({ default: module.SearchDialog })));
 const ProjectsPage = lazy(() => import("./components/Projects").then((module) => ({ default: module.ProjectsPage })));
 const RoomDialog = lazy(() => import("./components/RoomDialog").then((module) => ({ default: module.RoomDialog })));
 

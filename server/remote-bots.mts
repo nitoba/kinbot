@@ -3,6 +3,7 @@
 // Everything talks to the machine's own T3 Code through the environment pool; nothing here touches local files,
 // so the gateway decides where the Bot's record lives and wires these in.
 import { randomUUID } from "node:crypto";
+import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import type { Machine } from "./machines.mts";
 import type { BotPatch } from "./main-bot.mts";
 import type { BotPlacement, BotPolicy } from "./bot-placement.mts";
@@ -55,7 +56,7 @@ export function remoteHosts(machines: Machine[]): Machine[] {
 export function hostMachine(machines: Machine[], environmentId: string): Machine {
   if (!ID.test(environmentId)) throw failure("Invalid machine.", 400);
   const machine = machines.find((candidate) => candidate.environmentId === environmentId && !candidate.local);
-  if (!machine) throw failure("That machine isn't paired with this Threebot.", 404);
+  if (!machine) throw failure(`That machine isn't paired with this ${PRODUCT_NAME}.`, 404); // fork
   if (machine.route !== "direct") throw failure(`Pair ${machine.label} directly before hosting Bots there.`);
   if (machine.status !== "online") throw failure(`${machine.label} isn't online right now.`);
   return machine;

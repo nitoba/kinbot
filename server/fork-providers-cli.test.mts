@@ -2,7 +2,16 @@
 // and a process that is stopped as a group. Nothing here runs a real `claude`, `codex` or installer.
 import assert from "node:assert/strict";
 import { spawn as startProcess, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -46,7 +55,9 @@ const alive = (pid: number) => {
     process.kill(pid, 0);
     // A zombie still takes signal 0. Linux says so in /proc, macOS in `ps`.
     if (existsSync("/proc/self/stat")) return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
-    return !spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim().startsWith("Z");
+    return !spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+      .stdout.trim()
+      .startsWith("Z");
   } catch {
     return false;
   }

@@ -662,21 +662,32 @@ test(
     const result = m.run();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["kinbot up"]);
-    assert.equal(m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")), false);
+    assert.equal(
+      m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
+      false,
+    );
     assert.equal(said(result.stdout).includes("Instalando o T3 Code (pode levar alguns minutos)..."), false);
-    assert.deepEqual(readdirSync(path.join(m.home, ".t3", "runtime", "versions")), [server], "nothing new in T3's home");
+    assert.deepEqual(
+      readdirSync(path.join(m.home, ".t3", "runtime", "versions")),
+      [server],
+      "nothing new in T3's home",
+    );
     assert.equal(existsSync(path.join(m.bin, "t3")), false);
   },
 );
 
-test("T3 Code answers with a version whose folder is not on this machine: T3's installer gives the `t3` command, as before", posix, (t) => {
-  const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: "0.1.14-nightly.20261203.5651" });
-  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
-  rmSync(path.join(m.home, ".t3", "runtime"), { recursive: true });
-  const result = m.run();
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(m.log(), ["t3-installer channel=stable", "kinbot up"]);
-});
+test(
+  "T3 Code answers with a version whose folder is not on this machine: T3's installer gives the `t3` command, as before",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: "0.1.14-nightly.20261203.5651" });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    rmSync(path.join(m.home, ".t3", "runtime"), { recursive: true });
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["t3-installer channel=stable", "kinbot up"]);
+  },
+);
 
 test("a `t3 service install` that fails stops the installer before Kinbot is put on the machine", posix, (t) => {
   const m = machine({ t3Running: false, t3Cli: true });

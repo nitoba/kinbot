@@ -11,11 +11,20 @@ import { fileURLToPath } from "node:url";
 import { createAutoUpdateStore, createAutoUpdater } from "./auto-update.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** What the gateway's update check answers when `version` is out. */
+const check = (version: string) => ({
+  updateAvailable: true,
+  error: null,
+  checkedAt: `${version}-check`,
+  latest: { version, url: `https://example.test/v${version}` },
+});
 
 function installed(home: string, version: string) {
   const dir = path.join(home, "runtime", "versions", version);
   mkdirSync(path.join(dir, "server"), { recursive: true });
-  for (const name of readdirSync(here)) if (/\.m[jt]s$/.test(name) && !name.endsWith(".test.mts")) cpSync(path.join(here, name), path.join(dir, "server", name));
+  for (const name of readdirSync(here))
+    if (/\.m[jt]s$/.test(name) && !name.endsWith(".test.mts"))
+      cpSync(path.join(here, name), path.join(dir, "server", name));
   cpSync(path.join(here, "..", "shared"), path.join(dir, "shared"), { recursive: true });
   writeFileSync(path.join(dir, "package.json"), JSON.stringify({ version }));
   return dir;
@@ -42,8 +51,12 @@ test("after `kinbot rollback` the automatic update never installs the version th
 
   // The gateway that starts on 0.1.0 hears from its check that 0.2.0 is out.
   const installs: string[] = [];
-  const check = (version: string) => ({ updateAvailable: true, error: null, checkedAt: `${version}-check`, latest: { version, url: `https://example.test/v${version}` } });
-  const gateway = createAutoUpdater({ store: createAutoUpdateStore(file), version: "0.1.0", isBusy: async () => [], install: async (v) => void installs.push(v) });
+  const gateway = createAutoUpdater({
+    store: createAutoUpdateStore(file),
+    version: "0.1.0",
+    isBusy: async () => [],
+    install: async (v) => void installs.push(v),
+  });
   assert.equal((await gateway.status()).auto, true, "the rollback leaves the automatic update on");
   await gateway.consider(check("0.2.0"));
   assert.deepEqual(installs, []);

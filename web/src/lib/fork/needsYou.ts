@@ -204,7 +204,7 @@ export const APPROVAL_ARM_MS = 400;
 
 /**
  * The keys the footer claims for the selected item: only ones that do something now. `decline` is the card's own word
- * for no ("Deny"), so the footer and the button agree; null when no approval takes the keys.
+ * for no ("Decline"), so the footer and the button agree; null when no approval takes the keys.
  */
 export function keyHints(decline: string | null): { keys: string[]; label: string }[] {
   return [

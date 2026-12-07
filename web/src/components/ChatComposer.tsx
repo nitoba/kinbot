@@ -336,7 +336,7 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
   return (
     <div className="chat-composer shrink-0 px-5 pb-5">
       <div
-        className="composer-content mx-auto w-full max-w-[820px]"
+        className="composer-content mx-auto w-full max-w-[720px]" /* fork: the boards' 720 px column */
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

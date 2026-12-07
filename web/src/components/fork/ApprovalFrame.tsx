@@ -5,12 +5,14 @@ import { clsx } from "clsx";
 import { Check, ShieldAlert } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { approvalTitle, optionLabel, optionRole } from "../../lib/fork/approvalCard";
+import { approvalTitle, expiresLabel, optionLabel, optionRole } from "../../lib/fork/approvalCard";
+import { useEnterApproves } from "../../lib/fork/useEnterApproves";
 import { botOfProject } from "../../lib/fork/access";
 import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
 import { useApp } from "../../store";
-import { ApprovalKeys, ApprovalSlot } from "./approvalKeys";
+import { ApprovalKeys, ApprovalSlot, EnterApproves } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
+import { useNow } from "./WorkLog";
 
 export function ApprovalFrame({
   threadId,
@@ -27,6 +29,7 @@ export function ApprovalFrame({
   onAct,
   always,
   feedback,
+  expiresAt,
 }: {
   threadId: string;
   requestKind: string | undefined;
@@ -46,6 +49,8 @@ export function ApprovalFrame({
   /** The "Always for <bot>" control. */
   always: ReactNode;
   feedback: ReactNode;
+  /** When the request stops waiting, if T3 says: "expires in 28 min" at the row's end. */
+  expiresAt?: string | null;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const headline = approvalTitle(bot?.name, requestKind);
@@ -73,6 +78,13 @@ export function ApprovalFrame({
     });
     return () => keys(null);
   }, [keys, pending, yesDecision, noDecision, noLabel]);
+  // The conversation has no page to own the keys: ↵ approves here while this is the only card waiting.
+  const inConversation = useContext(EnterApproves);
+  const enterHint = useEnterApproves(inConversation && !keys && pending && !!yesDecision && !!noDecision, () => {
+    if (!latest.current.disabled && yesDecision) void latest.current.onAct(yesDecision);
+  });
+  const now = useNow(pending && !!expiresAt, 30_000);
+  const expires = pending ? expiresLabel(expiresAt, now) : null;
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
@@ -93,7 +105,7 @@ export function ApprovalFrame({
         >
           {slot && role === "yes" && <Check size={17} aria-hidden="true" />}
           {optionLabel(option, options.indexOf(option), requestKind)}
-          {keys && pending && noDecision && role === "yes" && (
+          {((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
             <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
               ↵
             </kbd>
@@ -123,7 +135,7 @@ export function ApprovalFrame({
       aria-label={headline}
       data-state={pending ? "pending" : "resolved"}
       className={clsx(
-        "kin-approval fade-up my-2 w-full max-w-[560px] overflow-hidden rounded-[14px] border",
+        "kin-approval fade-up my-2 w-full max-w-[674px] overflow-hidden rounded-[14px] border",
         pending ? "border-warn bg-card" : "border-line bg-card",
       )}
     >
@@ -164,6 +176,7 @@ export function ApprovalFrame({
             {other.map(button)}
             {always}
           </div>
+          {expires && <span className="tabular ml-auto shrink-0 text-[12px] text-muted">{expires}</span>}
         </div>
       )}
       {feedback}

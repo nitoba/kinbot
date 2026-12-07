@@ -65,7 +65,7 @@ export function seedConversation({ threads, items, runs, model }: {
   run(probe.id, 'conv-probe-1', 1, 'running', 140, null);
   const request: FixtureRequest = { id: 'conv-request', kind: 'command', status: 'pending', responseCapability: { type: 'live' }, createdAt: ago(40), resolvedAt: null };
   add(prod.id, 6, 'approval_request', { runId: 'conv-prod-2', status: 'waiting', startedAt: ago(40), completedAt: null, requestId: request.id, requestKind: 'command',
-    title: 'Run a command on prod', reason: 'Reverts only the pool line. The app reloads without a restart.', prompt: 'git revert a3f9c21 --no-edit && deploy --hot prod',
+    title: 'Run a command on prod', expiresAt: ago(-28 * 60) /* fork: the board's "expires in 28 min" */, reason: 'Reverts only the pool line. The app reloads without a restart.', prompt: 'git revert a3f9c21 --no-edit && deploy --hot prod',
     options: [{ decision: 'accept', label: 'Allow once' }, { decision: 'decline', label: 'Deny' }] });
   Object.assign(prod, { status: 'waiting', activeRunId: 'conv-prod-2', latestRunId: 'conv-prod-2', latestRunStartedAt: ago(40), latestRunCompletedAt: null, updatedAt: ago(20),
     pendingRuntimeRequest: { id: request.id, kind: 'command', blocking: true }, latestVisibleMessage: { id: 'conv-prod-a1', role: 'assistant', text: 'Found it.', updatedAt: ago(137) } });

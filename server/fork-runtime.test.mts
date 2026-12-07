@@ -7,6 +7,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -16,6 +18,8 @@ import { test } from "node:test";
 import {
   currentRuntime,
   DEFAULT_RUNTIME,
+  isShimPath,
+  keptNode,
   preloadFlag,
   readRuntimeChoice,
   requestedRuntime,
@@ -132,6 +136,97 @@ test("a `node` that is only Bun's temporary link to itself is not a Node", symli
   assert.throws(() => stableRuntime("node", { execPath: bun, pathEnv: only, current: "bun" }), /Couldn't find node/);
   const both = s.join(path.dirname(temporary), path.dirname(node));
   assert.equal(stableRuntime("node", { execPath: bun, pathEnv: both, current: "bun" }), node);
+});
+
+test("fnm's per-shell node is never the answer: the real binary is, or a stable PATH entry for it", symlinks, () => {
+  const s = sandbox();
+  const versioned = s.binary("fnm", "node-versions", "v24.22.1", "installation", "bin", "node");
+  const shell = s.link(versioned, "run", "fnm_multishells", "123_456", "bin", "node");
+  const shellDir = path.dirname(shell);
+  // Nothing else on PATH: the running binary itself, which is already the real one.
+  assert.equal(
+    stableRuntime("node", { execPath: versioned, pathEnv: s.join(shellDir, "/nowhere"), current: "node" }),
+    versioned,
+  );
+  // A stable entry for the same binary after it wins over the per-shell one.
+  const entry = s.link(versioned, "usr", "bin", "node");
+  assert.equal(
+    stableRuntime("node", { execPath: versioned, pathEnv: s.join(shellDir, path.dirname(entry)), current: "node" }),
+    entry,
+  );
+  // Another runtime runs the CLI: the per-shell link is replaced by what it points at.
+  const bun = s.binary("bun-install", "bin", "bun");
+  assert.equal(stableRuntime("node", { execPath: bun, pathEnv: shellDir, current: "bun" }), versioned);
+});
+
+test("a shim that only resolves to another shim (asdf, Volta) is not a runtime either", symlinks, () => {
+  const s = sandbox();
+  const bun = s.binary("bun-install", "bin", "bun");
+  const asdf = s.binary(".asdf", "shims", "node");
+  assert.throws(
+    () => stableRuntime("node", { execPath: bun, pathEnv: path.dirname(asdf), current: "bun" }),
+    /Couldn't find node/,
+  );
+  const volta = s.link(s.binary(".volta", "bin", "volta-shim"), ".volta", "bin", "node");
+  assert.throws(
+    () => stableRuntime("node", { execPath: bun, pathEnv: path.dirname(volta), current: "bun" }),
+    /Couldn't find node/,
+  );
+});
+
+test("which paths are per-shell: fnm's folder, nvm's current link and the asdf, Volta, mise and nodenv shims", () => {
+  for (const file of [
+    "/run/user/1000/fnm_multishells/2149174_1795966052390/bin/node",
+    "/home/me/.local/state/fnm_multishells/1_2/bin/node",
+    "/home/me/.nvm/current/bin/node",
+    "/home/me/.volta/bin/node",
+    "/home/me/.asdf/shims/node",
+    "/home/me/.local/share/mise/shims/node",
+    "/home/me/.nodenv/shims/node",
+  ])
+    assert.equal(isShimPath(file), true, file);
+  for (const file of [
+    "/home/me/.local/share/fnm/node-versions/v24.22.1/installation/bin/node",
+    "/home/me/.nvm/versions/node/v24.1.0/bin/node",
+    "/opt/homebrew/bin/node",
+    "/usr/bin/node",
+    "/home/me/.bun/bin/bun",
+  ])
+    assert.equal(isShimPath(file), false, file);
+});
+
+test("a service's PATH leaves out fnm's per-shell folder, which is wiped at reboot, and keeps the rest", () => {
+  const shell = "/run/user/1000/fnm_multishells/2149174_1795966052390/bin";
+  const spec = serviceSpec({
+    runtime: "node",
+    bin: "/home/me/.local/share/fnm/node-versions/v24.22.1/installation/bin/node",
+    cli: "/x/cli.mjs",
+    home: "/h",
+    pathEnv: ["/home/me/.local/bin", shell, "/home/me/.bun/bin"].join(path.delimiter),
+  });
+  const dirs = spec.env.PATH.split(path.delimiter);
+  assert.equal(dirs.includes(shell), false);
+  assert.deepEqual(dirs.slice(0, 3), [
+    "/home/me/.local/share/fnm/node-versions/v24.22.1/installation/bin",
+    "/home/me/.local/bin",
+    "/home/me/.bun/bin",
+  ]);
+});
+
+const unitRunning = (node: string) => `[Service]\nExecStart=${node} /h/runtime/current/server/cli.mjs serve\n`;
+const there = () => true;
+test("the Node an installed unit already runs is kept when it is stable and still there", () => {
+  assert.equal(
+    keptNode(unitRunning("/home/me/.local/share/fnm/node-versions/v24.22.1/installation/bin/node"), there),
+    "/home/me/.local/share/fnm/node-versions/v24.22.1/installation/bin/node",
+  );
+  assert.equal(keptNode(unitRunning("/run/user/1000/fnm_multishells/1_2/bin/node"), there), undefined, "per-shell");
+  assert.equal(
+    keptNode(unitRunning("/home/me/.local/bin/node"), () => false),
+    undefined,
+    "gone",
+  );
+  assert.equal(keptNode(unitRunning("/home/me/.bun/bin/bun"), there), undefined, "Bun is never kept");
 });
 
 test("Bun falls back to its own install folder, and a missing Bun is an error, never Node", () => {
@@ -461,6 +556,52 @@ test(
     );
     assert.equal((await kinbot(["service", "install"], m.env)).code, 0);
     assert.match(readFileSync(m.unit, "utf8"), /^ExecStart=\S*node /m);
+  },
+);
+
+test(
+  "`service install` from an fnm shell writes the real node, and no per-shell folder anywhere in the unit",
+  {
+    skip: !symlinks.skip && process.platform !== "linux" ? "writes a systemd unit" : symlinks.skip,
+  },
+  async () => {
+    const m = machine();
+    const shell = path.join(m.dir, "run", "fnm_multishells", "123_456", "bin");
+    mkdirSync(shell, { recursive: true });
+    symlinkSync(process.execPath, path.join(shell, "node"));
+    const env = { ...m.env, PATH: [shell, m.env.PATH].join(path.delimiter), KINBOT_RUNTIME: "node" };
+    const result = await kinbot(["service", "install"], env);
+    assert.equal(result.code, 0, result.stderr);
+    const text = readFileSync(m.unit, "utf8");
+    assert.doesNotMatch(text, /fnm_multishells/);
+    assert.match(
+      text,
+      new RegExp(`^ExecStart=${realpathSync(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `, "m"),
+    );
+  },
+);
+
+test(
+  "`service install` keeps the stable Node the installed unit already runs, and replaces one that is gone",
+  linux,
+  async () => {
+    const m = machine();
+    const pinned = path.join(m.dir, "pinned", "bin", "node");
+    mkdirSync(path.dirname(pinned), { recursive: true });
+    writeFileSync(pinned, "#!/bin/sh\n");
+    chmodSync(pinned, 0o755);
+    mkdirSync(path.dirname(m.unit), { recursive: true });
+    const old = `[Service]\nExecStart=${pinned} ${m.home}/runtime/current/server/cli.mjs serve\n`;
+    writeFileSync(m.unit, old);
+    assert.equal((await kinbot(["service", "install"], m.env)).code, 0);
+    assert.match(
+      readFileSync(m.unit, "utf8"),
+      new RegExp(`^ExecStart=${pinned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `, "m"),
+    );
+    rmSync(pinned);
+    writeFileSync(m.unit, old);
+    assert.equal((await kinbot(["service", "install"], m.env)).code, 0);
+    assert.doesNotMatch(readFileSync(m.unit, "utf8"), new RegExp(`^ExecStart=${pinned}`, "m"));
   },
 );
 

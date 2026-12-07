@@ -14,7 +14,7 @@ import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profi
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
+import { currentRuntime, DEFAULT_RUNTIME, keptNode, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, isolationEnabled } from "./fork-isolation-control.mts"; // fork
@@ -141,12 +141,18 @@ const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntim
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
 /** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork
 const installedServiceFile = () => process.platform === "win32" ? windowsRunnerPath(spec()) : serviceFile(spec()); // fork: the unit, plist or .cmd
-function installedServiceRuntime() { // fork
+const installedServiceText = () => { // fork
   const file = installedServiceFile();
-  try { return file ? runtimeInServiceFile(readFileSync(file, "utf8")) : undefined; } catch { return undefined; }
-}
+  try { return file ? readFileSync(file, "utf8") : undefined; } catch { return undefined; }
+};
+const installedServiceRuntime = () => { const text = installedServiceText(); return text ? runtimeInServiceFile(text) : undefined; }; // fork
 /** The spec to write: the runtime asked for, else the installed service's, else the default (Bun). */ // fork
-const installSpec = () => serviceSpec({ cli: serviceCli(), home, runtime: askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME }); // fork
+function installSpec() { // fork: a Node the installed service already runs stays, when it is a stable path (an fnm shell would show another one)
+  const runtime = askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME;
+  const text = installedServiceText();
+  const kept = runtime === "node" && text ? keptNode(text) : undefined;
+  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}) });
+}
 /** A runtime asked for on purpose is written down, so the move to Bun never undoes it. Bun is only written over an earlier choice. */ // fork
 function rememberRuntime() { // fork
   const asked = askedRuntime();

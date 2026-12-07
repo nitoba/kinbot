@@ -8,7 +8,7 @@ import path from "node:path";
 import { run } from "./release.mts";
 import { binary } from "./fork-binaries.mts"; // fork: never a systemctl a bot planted on PATH
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { DEFAULT_RUNTIME, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
+import { DEFAULT_RUNTIME, isVanishingDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
@@ -20,7 +20,7 @@ const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g
 export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   const baseDirs = process.platform === "win32" ? [] : ["/usr/local/bin", "/usr/bin", "/bin"];
-  const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter(Boolean), ...baseDirs])];
+  const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir)), ...baseDirs])];
   return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
 }
 

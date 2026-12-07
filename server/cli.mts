@@ -438,8 +438,14 @@ async function update(flags: Flags, rest: string[]) {
 /** fork: the guarded update's pieces, wired to this install's files, service and gateway port. */
 const guard = (from: string, managed: boolean, log: (line: string) => void) => guardDeps({
   home, from, log, dbFile: path.join(appDirOf(), "threebot.db"),
-  outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()) },
+  outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()), ...verifyWindow() },
 });
+
+/** fork: how long the new version has to prove itself (90 s). THREEBOT_UPDATE_VERIFY_SECONDS shortens it for tests; 1 to 600. */
+function verifyWindow() {
+  const seconds = Number(process.env.THREEBOT_UPDATE_VERIFY_SECONDS);
+  return seconds >= 1 && seconds <= 600 ? { verifyMs: seconds * 1000, backMs: seconds * 1000 } : {};
+}
 
 /** fork: what a finished update says to whoever ran it; a rolled-back or deferred one is a failure, with its reason. */
 function report(run: UpdateRun, log: (line: string) => void, stop: (message: string) => never) {

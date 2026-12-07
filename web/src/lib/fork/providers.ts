@@ -36,20 +36,32 @@ export function onProvidersChanged(listener: (() => void) | null) {
   changed = listener;
 }
 
-/** Puts a whole list in the store. Returns whether it changed who can run. */
-export function setProviders(fresh: ProviderInfo[]) {
+/**
+ * Puts a whole list in the store; `whole` is the gateway's answer on a connection that just began, which is its whole
+ * word: a task the page holds and the list doesn't have is gone (the gateway restarted, or the stream was out longer than
+ * it keeps a task), so it isn't held on to.
+ */
+export function setProviders(fresh: ProviderInfo[], whole = false) {
   const before = useProviders.getState().list;
-  const list = keepRunning(fresh, before);
+  const list = whole ? fresh : keepRunning(fresh, before);
   useProviders.setState({ list, error: null });
   if (before && !sameStates(before, list)) changed?.();
 }
+
+/** Set when the stream (re)opens after the first time: the next `providers` list is the whole word. */
+let renewed = false;
+let opened = false;
 
 /** How many task events each provider has had: a request's own answer is older than any event that came while it was out. */
 const heard = new Map<string, number>();
 
 /** The gateway's answer to one task's change. */
 export function receive(event: ProviderEvent) {
-  if (event.type === "providers") return setProviders(event.providers);
+  if (event.type === "providers") {
+    const whole = renewed;
+    renewed = false;
+    return setProviders(event.providers, whole);
+  }
   heard.set(event.id, (heard.get(event.id) ?? 0) + 1);
   useProviders.setState((state) => ({ list: withTask(state.list, event.id, event.task) }));
   // The list says what is true now: ask for it as soon as a task succeeded, in case the event for it is late.
@@ -73,8 +85,13 @@ export function loadProviderStates(): Promise<void> {
 
 // ---------- the live stream ----------
 
+const RETRY_FIRST_MS = 1_000;
+const RETRY_MAX_MS = 30_000;
+
 let source: EventSource | null = null;
 let watchers = 0;
+let retry: ReturnType<typeof setTimeout> | undefined;
+let wait = RETRY_FIRST_MS;
 
 const parse = (event: Event) => {
   try {
@@ -86,8 +103,15 @@ const parse = (event: Event) => {
 
 function open() {
   if (source || typeof EventSource === "undefined") return;
+  clearTimeout(retry);
   const stream = new EventSource("/api/providers/events");
   source = stream;
+  stream.addEventListener("open", () => {
+    // The gateway sends the whole list again on every connection.
+    renewed = opened;
+    opened = true;
+    wait = RETRY_FIRST_MS;
+  });
   stream.addEventListener("providers", (event) => {
     const data = parse(event);
     if (Array.isArray(data?.providers)) receive({ type: "providers", providers: data.providers });
@@ -96,7 +120,15 @@ function open() {
     const data = parse(event);
     if (typeof data?.id === "string") receive({ type: "task", id: data.id, task: data.task ?? null });
   });
-  // The browser reconnects by itself and the gateway sends the whole list again on every connection.
+  stream.addEventListener("error", () => {
+    // Connecting: the browser retries by itself. Closed (a 401 or 5xx on the reconnect): it won't, so this does.
+    if (stream.readyState !== 2 || source !== stream) return;
+    stream.close();
+    source = null;
+    if (watchers === 0) return;
+    retry = setTimeout(open, wait);
+    wait = Math.min(wait * 2, RETRY_MAX_MS);
+  });
 }
 
 /** Opens the stream for as long as something on screen needs it, and reads the list once now. Returns the way back. */
@@ -109,6 +141,7 @@ export function watchProviders(): () => void {
     if (done) return;
     done = true;
     if (--watchers > 0) return;
+    clearTimeout(retry);
     source?.close();
     source = null;
   };
@@ -192,8 +225,12 @@ export async function cancelSignIn(id: string) {
 }
 
 export function resetProvidersForTest() {
+  clearTimeout(retry);
   source?.close();
   source = null;
+  renewed = false;
+  opened = false;
+  wait = RETRY_FIRST_MS;
   watchers = 0;
   loading = null;
   changed = null;

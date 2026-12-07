@@ -147,6 +147,28 @@ test("what another device did arrives on the stream; an older state and a state 
   assert.equal(stored().at, "providers", "not a state");
 });
 
+test("a read sent before an action and answered after it doesn't move the page back", async () => {
+  await env.act(async () => void (await loadOnboarding()));
+  const old = server;
+  const real = globals.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // The next read is held on the gateway's side with the state it had when it was sent.
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/onboarding" && (init.method ?? "GET") === "GET") return held.then(() => json(200, { state: old }));
+    return real(url, init);
+  }) as typeof fetch;
+  let read!: Promise<void>;
+  await env.act(async () => {
+    read = loadOnboarding();
+  });
+  await env.act(async () => void (await onboard({ op: "complete", step: "t3" })));
+  assert.equal(stored().at, "providers");
+  await env.act(async () => (release(), await read));
+  assert.equal(stored().at, "providers", "the late read is older than the answer to the action");
+  assert.equal(stored().updatedAt, server.updatedAt);
+});
+
 test("a guide finished on another device while this one shows it is remembered, and a restart forgets it", async () => {
   await env.act(async () => void (await loadOnboarding()));
   await env.act(async () => receiveOnboarding(applyOnboarding(server, { op: "finish" }, 9_000)));

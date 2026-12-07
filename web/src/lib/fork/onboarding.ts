@@ -48,7 +48,10 @@ export function loadOnboarding(): Promise<void> {
   loading ??= apiRequest<{ state: unknown }>("/api/onboarding", { cache: "no-store" })
     .then(({ state }) => {
       const parsed = parseState(state);
-      if (pending === 0) settle(parsed.ok ? parsed.value : null);
+      if (pending > 0) return;
+      // A read sent before an action that was answered after it is older than what the page holds: it moves nothing back.
+      if (parsed.ok && confirmed && parsed.value.updatedAt < confirmed.updatedAt) return;
+      settle(parsed.ok ? parsed.value : null);
     })
     .catch(() => {
       if (!useOnboardingStore.getState().loaded) settle(null);

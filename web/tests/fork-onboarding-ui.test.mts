@@ -233,6 +233,21 @@ test("skipping the AI step locks the first bot, and the locked card leads back o
   assert.match(text(railItem("bot")), /Skipped/);
 });
 
+test("Escape closes the provider sign-in dialog opened from the guide", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [signedOut()]);
+  await click(buttonNamed("Sign in", document.querySelector('[data-provider="claudeAgent"]')!));
+  await settle();
+  const dialog = () => document.querySelector("[data-bot-modal]");
+  assert.ok(dialog(), "the dialog is open, in the guide");
+  await env.act(async () => {
+    const target = (document.activeElement ?? document.body) as HTMLElement;
+    target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await flush();
+  });
+  assert.equal(dialog(), null, "Escape reached the dialog's own listener and closed it");
+  assert.equal(title(), "Connect an AI account", "and the guide stays where it was");
+});
+
 test("T3 not answering is said in plain words, with Try again and the restart command folded away", async () => {
   useApp.setState({ connection: "closed", offline: true });
   await open({}, []);

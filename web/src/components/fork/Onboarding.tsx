@@ -4,7 +4,7 @@
 // what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
 import { clsx } from "clsx";
 import { Check, Lock, Minus, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { STEPS, stepIndex, type StepId } from "../../../../shared/fork-onboarding.mts";
 import { restOf, TIMING } from "../../lib/fork/crewReactions";
 import { acknowledgeElsewhere, onboard, useOnboarding } from "../../lib/fork/onboarding";
@@ -145,7 +145,6 @@ function Guide({
         onPointerDown={down}
         onPointerOver={over}
         onInput={input}
-        onKeyDown={keepEscape}
       >
         {!narrow && (
           <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
@@ -191,11 +190,6 @@ function Guide({
     </Step.Provider>
   );
 }
-
-/** The guide has no dialog of its own to close: Escape inside it must not reach the app's shortcuts. */
-const keepEscape = (event: KeyboardEvent<HTMLElement>) => {
-  if (event.key === "Escape") event.stopPropagation();
-};
 
 /** The guide ended on another device while this page was open: it says so, then goes to Home. */
 function Elsewhere() {

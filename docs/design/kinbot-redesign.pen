@@ -429364,6 +429364,341 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "FtMEC",
+          "x": 0,
+          "y": 35028,
+          "name": "10 · README banner · Dark",
+          "theme": {
+            "mode": "dark",
+            "bot": "atlas"
+          },
+          "clip": true,
+          "width": 1600,
+          "height": 560,
+          "fill": [
+            "#0B0C0E",
+            {
+              "type": "gradient",
+              "gradientType": "radial",
+              "enabled": true,
+              "rotation": 0,
+              "size": {
+                "width": 0.7,
+                "height": 1.3
+              },
+              "colors": [
+                {
+                  "color": "#00C9722E",
+                  "position": 0
+                },
+                {
+                  "color": "#00C97200",
+                  "position": 1
+                }
+              ],
+              "center": {
+                "x": 0.74,
+                "y": 0.72
+              }
+            },
+            {
+              "type": "gradient",
+              "gradientType": "radial",
+              "enabled": true,
+              "rotation": 0,
+              "size": {
+                "width": 0.5,
+                "height": 0.9
+              },
+              "colors": [
+                {
+                  "color": "#9159FE26",
+                  "position": 0
+                },
+                {
+                  "color": "#9159FE00",
+                  "position": 1
+                }
+              ],
+              "center": {
+                "x": 0.98,
+                "y": 0.05
+              }
+            },
+            {
+              "type": "gradient",
+              "gradientType": "radial",
+              "enabled": true,
+              "rotation": 0,
+              "size": {
+                "width": 0.5,
+                "height": 0.7
+              },
+              "colors": [
+                {
+                  "color": "#1084FE1C",
+                  "position": 0
+                },
+                {
+                  "color": "#1084FE00",
+                  "position": 1
+                }
+              ],
+              "center": {
+                "x": 0.55,
+                "y": 1.05
+              }
+            }
+          ],
+          "cornerRadius": 32,
+          "stroke": "#FFFFFF14",
+          "strokeWidth": 1,
+          "layout": "none",
+          "children": [
+            {
+              "type": "frame",
+              "id": "b3LbG",
+              "x": 96,
+              "y": 112,
+              "name": "Text Block",
+              "width": 640,
+              "layout": "vertical",
+              "gap": 18,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "zPiGo",
+                  "name": "Eyebrow Pill",
+                  "fill": "#FFFFFF0F",
+                  "cornerRadius": 999,
+                  "stroke": "#FFFFFF1A",
+                  "strokeWidth": 1,
+                  "gap": 8,
+                  "padding": [
+                    6,
+                    14
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "ellipse",
+                      "id": "CytTf",
+                      "name": "Live Dot",
+                      "fill": "#00C972",
+                      "width": 8,
+                      "height": 8
+                    },
+                    {
+                      "type": "text",
+                      "id": "ZpK2Q",
+                      "name": "Eyebrow",
+                      "fill": "$text-muted",
+                      "content": "Open source · Self-hosted · Linux",
+                      "fontFamily": "$body",
+                      "fontSize": 15,
+                      "fontWeight": "500"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "b7zFM",
+                  "name": "Title",
+                  "fill": "$text",
+                  "content": "Kinbot",
+                  "lineHeight": 1,
+                  "fontFamily": "$display",
+                  "fontSize": 128,
+                  "fontWeight": "700",
+                  "letterSpacing": -3
+                },
+                {
+                  "type": "text",
+                  "id": "igmda",
+                  "name": "Tagline",
+                  "fill": "$text",
+                  "textGrowth": "fixed-width",
+                  "width": 700,
+                  "content": "Personal AI bots that live on your computer.",
+                  "lineHeight": 1.25,
+                  "fontFamily": "$body",
+                  "fontSize": 32,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "text",
+                  "id": "MPFNs",
+                  "name": "Sub",
+                  "fill": "$text-muted",
+                  "textGrowth": "fixed-width",
+                  "width": 540,
+                  "content": "They remember you, work on their own, and think with the AI subscription you already have.",
+                  "lineHeight": 1.45,
+                  "fontFamily": "$body",
+                  "fontSize": 19,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "Brjrr",
+              "x": 790,
+              "y": 494,
+              "name": "Floor",
+              "fill": {
+                "type": "gradient",
+                "gradientType": "linear",
+                "enabled": true,
+                "rotation": 90,
+                "size": {
+                  "height": 1
+                },
+                "colors": [
+                  {
+                    "color": "#FFFFFF00",
+                    "position": 0
+                  },
+                  {
+                    "color": "#FFFFFF24",
+                    "position": 0.5
+                  },
+                  {
+                    "color": "#FFFFFF00",
+                    "position": 1
+                  }
+                ]
+              },
+              "width": 780,
+              "height": 1
+            },
+            {
+              "type": "frame",
+              "id": "xHNQM",
+              "x": 780,
+              "y": 364,
+              "name": "Orange · proud",
+              "width": 157,
+              "height": 157,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/orange-proud.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "TmMnh",
+              "x": 882,
+              "y": 351,
+              "name": "Blue · curious",
+              "width": 173,
+              "height": 173,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/blue-curious.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "v83r1",
+              "x": 973,
+              "y": 304,
+              "name": "Green · happy",
+              "width": 230,
+              "height": 230,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/green-happy.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "R1VKm",
+              "x": 1122,
+              "y": 247,
+              "name": "Kinbot · celebrate",
+              "width": 280,
+              "height": 280,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/kinbot-celebrate.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "BRlzg",
+              "x": 1328,
+              "y": 335,
+              "name": "Pink · happy",
+              "width": 192,
+              "height": 192,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/pink-happy.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "ZWm6N",
+              "x": 1447,
+              "y": 366,
+              "name": "Violet · curious",
+              "width": 154,
+              "height": 154,
+              "fill": {
+                "type": "image",
+                "enabled": true,
+                "url": "onboarding/banner/violet-curious.png",
+                "mode": "contain"
+              }
+            },
+            {
+              "type": "frame",
+              "id": "Aon68",
+              "x": 1300,
+              "y": 206,
+              "name": "Speech Bubble",
+              "fill": "#1B1C1FEE",
+              "cornerRadius": [
+                18,
+                18,
+                18,
+                4
+              ],
+              "stroke": "#FFFFFF1F",
+              "strokeWidth": 1,
+              "layout": "vertical",
+              "padding": [
+                12,
+                18
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "IR3xR",
+                  "name": "Bubble Text",
+                  "fill": "$text",
+                  "content": "Hi! Meet your crew.",
+                  "fontFamily": "$body",
+                  "fontSize": 20,
+                  "fontWeight": "600"
+                }
+              ]
+            }
+          ]
         }
       ]
     }

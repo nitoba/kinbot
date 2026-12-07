@@ -47,50 +47,10 @@ export function RoleStep({
   onAccess: (level: AccessLevel) => void;
   disabled: boolean;
 }) {
-  const choices = [...ROLES.map(({ id, label }) => ({ id, label })), { id: CUSTOM_ROLE, label: "Custom…" }];
-  // The role chip the focus lands on when the step opens: the picked one, else the first.
-  const firstId = draft.role ?? choices[0].id;
   const tooLong = instructionsTooLong(draft);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
-      <div className={field}>
-        <div className="text-[12.5px] text-muted" id="kin-new-bot-role">
-          Role
-        </div>
-        <div role="group" aria-labelledby="kin-new-bot-role" className="grid grid-cols-2 gap-2">
-          {choices.map((choice) => (
-            <button
-              key={choice.id}
-              type="button"
-              disabled={disabled}
-              data-role={choice.id}
-              data-first={choice.id === firstId ? "" : undefined}
-              aria-pressed={draft.role === choice.id}
-              onClick={() => setDraft({ role: draft.role === choice.id ? null : choice.id })}
-              className={clsx(
-                "min-h-10 rounded-xl border px-3 text-left text-[13px]",
-                draft.role === choice.id
-                  ? "border-bot-ring bg-bot-bg text-fg"
-                  : "border-line bg-card text-muted hover:bg-hover",
-              )}
-            >
-              {choice.label}
-            </button>
-          ))}
-        </div>
-        {draft.role === CUSTOM_ROLE && (
-          <input
-            aria-label="Its job"
-            autoFocus
-            value={draft.customRole}
-            maxLength={ROLE_MAX}
-            disabled={disabled}
-            placeholder="A few words on its job, e.g. Garden and plants"
-            onChange={(event) => setDraft({ customRole: event.target.value })}
-            className="h-10 w-full rounded-xl border border-line bg-card px-3 text-[13px] outline-none placeholder:text-faint focus:border-bot"
-          />
-        )}
-      </div>
+      <RoleChips draft={draft} setDraft={setDraft} disabled={disabled} />
       <div className={field}>
         <div className="text-[12.5px] text-muted">Model</div>
         {/* A button that opens the picker keeps Enter for itself, so the wrapper marks it. */}
@@ -158,6 +118,63 @@ export function RoleStep({
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The role chips ("Personal assistant", "Research", …) and the field for a custom one: the dialog's step 2 and the onboarding's first bot. */
+export function RoleChips({
+  draft,
+  setDraft,
+  disabled,
+  label = "Role",
+}: {
+  draft: NewBotDraft;
+  setDraft: (patch: Partial<NewBotDraft>) => void;
+  disabled: boolean;
+  label?: string;
+}) {
+  const choices = [...ROLES.map((role) => ({ id: role.id, label: role.label })), { id: CUSTOM_ROLE, label: "Custom…" }];
+  // The role chip the focus lands on when the step opens: the picked one, else the first.
+  const firstId = draft.role ?? choices[0].id;
+  return (
+    <div className={field}>
+      <div className="text-[12.5px] text-muted" id="kin-new-bot-role">
+        {label}
+      </div>
+      <div role="group" aria-labelledby="kin-new-bot-role" className="grid grid-cols-2 gap-2" data-roles>
+        {choices.map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            disabled={disabled}
+            data-role={choice.id}
+            data-first={choice.id === firstId ? "" : undefined}
+            aria-pressed={draft.role === choice.id}
+            onClick={() => setDraft({ role: draft.role === choice.id ? null : choice.id })}
+            className={clsx(
+              "min-h-10 rounded-xl border px-3 text-left text-[13px]",
+              draft.role === choice.id
+                ? "border-bot-ring bg-bot-bg text-fg"
+                : "border-line bg-card text-muted hover:bg-hover",
+            )}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+      {draft.role === CUSTOM_ROLE && (
+        <input
+          aria-label="Its job"
+          autoFocus
+          value={draft.customRole}
+          maxLength={ROLE_MAX}
+          disabled={disabled}
+          placeholder="A few words on its job, e.g. Garden and plants"
+          onChange={(event) => setDraft({ customRole: event.target.value })}
+          className="h-10 w-full rounded-xl border border-line bg-card px-3 text-[13px] outline-none placeholder:text-faint focus:border-bot"
+        />
+      )}
     </div>
   );
 }

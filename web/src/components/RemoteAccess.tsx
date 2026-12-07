@@ -7,6 +7,8 @@ import { openDialog, toast, useApp } from "../store";
 import { QrCode } from "./QrCode";
 import { ReleaseNotesView } from "./ReleaseNotes";
 import { Group, Row } from "./SettingsParts";
+import { UpdateOutcome } from "./fork/UpdateOutcome"; // fork
+import { undoneToast } from "../lib/fork/updateOutcome"; // fork
 import { IconButton, Pill, Spinner, Switch } from "./ui";
 
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
@@ -138,8 +140,8 @@ export function useUpdateNotice() {
 export function updateNoticeText(notice: UpdateNotice): { text: string; link: string } {
   const v = `v${notice.version}`;
   if (notice.kind === "updated") return { text: `Updated to ${v}.`, link: "What's new" };
-  if (notice.kind === "rolledBack") return { text: `${v} didn't start, so Threebot went back to v${notice.from}.`, link: `About ${v}` };
-  if (notice.kind === "failed") return { text: `Couldn't update to ${v} automatically. Update from Settings → Updates when you like.`, link: `About ${v}` };
+  if (notice.kind === "rolledBack" || notice.kind === "deferred") return { text: undoneToast(notice), link: "Details" }; // fork: "Update undone: <why>. You're on v…"
+  if (notice.kind === "failed") return { text: notice.reason ? undoneToast(notice) : `Couldn't update to ${v} automatically. Update from Settings → Updates when you like.`, link: `About ${v}` }; // fork: with the reason when there is one
   return { text: `${v} is ready, but your Bots have been busy for a day. Update from Settings → Updates when they're free.`, link: "What's new" };
 }
 
@@ -157,7 +159,7 @@ export function useAutoUpdateNotice() {
       if (!live || !s.notice) return;
       const { text, link } = updateNoticeText(s.notice);
       // "What's new" opens the notes in the app; a rollback or failure links to the release on GitHub.
-      const inApp = s.notice.kind === "updated" || s.notice.kind === "waited";
+      const inApp = s.notice.kind === "updated" || s.notice.kind === "waited" || s.notice.kind === "rolledBack" || s.notice.kind === "deferred"; // fork: an undone or held-back update opens Settings → Updates, where its reason stays
       // fork: "What's new" after an update opens the release dialog; a held-back update still goes to Settings → Updates
       toast(text, { href: s.notice.url, label: link, ...(inApp ? { open: s.notice.kind === "updated" ? () => openDialog({ kind: "whats-new" }) : openUpdates } : {}) });
       void api.dismissUpdateNotice(s.notice.at).catch(() => {});
@@ -274,6 +276,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
 
   return <>
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3.5 py-3 text-[13px] text-danger">{error}</p>}
+    {info && <UpdateOutcome last={info.lastUpdate} running={info.version} /> /* fork: why the last update didn't stay */}
     <Group>
       <Row title="Threebot" desc={desc}>
         {updating ? <Spinner /> : <span className="flex shrink-0 items-center gap-3">

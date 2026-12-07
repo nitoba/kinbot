@@ -70,6 +70,9 @@ import {
   updateLogger,
 } from "./release.mts";
 import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
+import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
+import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
+import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
@@ -107,6 +110,7 @@ import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
+import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -186,6 +190,11 @@ const firstStart = !existsSync(appDir); // fork: a new install updates itself (a
 await fs.mkdir(appDir, { recursive: true });
 // fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
 if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
+// fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
+// A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
+// `events` (below) exists by the time anything changes the state; seeding never emits.
+const onboarding = createOnboardingStore({ file: path.join(appDir, "onboarding.json"), onChange: (state) => events.emit("onboarding", state) });
+await onboarding.seed(firstStart && !secondaryProfile).catch((error) => console.error("onboarding: couldn't save its first state", error));
 /**
  * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
@@ -515,16 +524,39 @@ async function usageBotRoster(bots: Bot[], tasks: UsageRoutine[] | null) {
 async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
+// fork: T3's server config names its version; the guarded update asks for it before and after a switch.
+const t3Config = async () => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call("server.getConfig", {}), 10_000, "T3 timed out");
+const t3Version = async (): Promise<string | null> => {
+  const served = (await t3Config())?.environment?.serverVersion;
+  return typeof served === "string" ? served : null;
+};
+const readiness = () => checkReadiness({ version, t3Config, threads: () => withTimeout(shellThreads(), 12_000, "T3 timed out"), bots: listBots });
 const updateLog = updateLogger(dataRoot, { print: null });
+/** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
+const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
+const lastRun = () => readRun(dataRoot, ignoredRun);
 const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
   version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
+  outcome: lastRun, t3Version, // fork: why an update didn't stay, and when a release held back for T3 Code is worth another look
   install: async (target) => {
     await startSelfUpdate({ target, onExit: (v, code) => void autoUpdate.failed(v, new Error(`the updater exited (${code}) without switching`)) });
   },
 });
+/**
+ * fork: an update whose updater died (killed, rebooted) is finished by a new one: the version that worked before the switch
+ * when it is still there, since it is the one that can be trusted to put things right. It looks once a minute and at start.
+ */
+let resumingUpdate = false;
+function resumeStuckUpdate() {
+  if (!selfUpdating || resumingUpdate) return;
+  const child = startResume({ home: dataRoot, version, start: startUpdater, log: ignoredRun });
+  if (!child) return;
+  resumingUpdate = true;
+  child.on("exit", () => { resumingUpdate = false; });
+}
 // Settings → Usage stats: off until the user says yes. One ping a day at most, from here, never the browser.
 const telemetry = createTelemetry({ file: path.join(appDir, "telemetry.json"), collect: collectUsageStats, log: (line) => console.log(line) });
 /** This install's numbers for a usage-stats ping. Anything T3 can't answer is left out rather than failing the ping. */
@@ -1539,6 +1571,7 @@ const accessRoutes = createAccessRoutes({
 const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
 void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
@@ -1822,6 +1855,11 @@ const server = http.createServer(async (req, res) => {
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
     // The updater and `threebot up` wait on this; it only says the gateway is up and its version.
     if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
+    // fork: the deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
+    if (p === "/api/health/ready" && req.method === "GET") {
+      if (!isLocalProfileRequest(req, profileId, cfg.port)) return send(res, 403, { error: "Only this device can ask" });
+      return send(res, 200, await readiness());
+    }
     if (publicPortClosed(req)) {
       if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
@@ -1967,7 +2005,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7)
+      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(lastRun()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);
@@ -2127,6 +2165,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
+    if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
@@ -2432,7 +2471,11 @@ if (!secondaryProfile) {
   // Copies that can update themselves check on their own, so the sidebar's update button shows without
   // anyone opening Settings, and an automatic update can start. The checker answers from its stored
   // result until a check is due; the automatic update acts once per new answer.
-  if (selfUpdating) startUpdateChecks(() => checkUpdates().then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error)));
+  if (selfUpdating) startUpdateChecks(() => {
+    resumeStuckUpdate(); // fork
+    // fork: an update that ended without restarting us (held back, rolled back before the switch) is noticed now, not at the next start
+    return autoUpdate.settle().then(() => checkUpdates()).then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error));
+  });
   telemetry.start();
 }
 const onListening = () => {

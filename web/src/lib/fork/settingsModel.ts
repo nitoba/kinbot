@@ -80,6 +80,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Which model the provider uses to write your words.",
         "cloud-model",
       ),
+      row(
+        "general.setup-guide",
+        "Setup guide",
+        "Walk through T3 Code, AI accounts, a new bot, the app and notifications again. What's done stays done.",
+      ),
       row("general.sign-out", "Sign out", "Leave this device. Your Bots keep running."),
     ],
   },

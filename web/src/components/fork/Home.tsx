@@ -16,6 +16,7 @@ import {
   selectThread,
 } from "../../store";
 import { HomeAsk } from "./HomeAsk";
+import { FinishSetup, useGuidePaused } from "./FinishSetup";
 import { NotificationsNudge } from "./NotificationsNudge";
 import { BotCards, CalmStrip, Crew, FirstTime, RecentChats, StatCards, TodaysRoutines } from "./HomeParts";
 
@@ -34,6 +35,7 @@ function openStat(stat: HomeStat) {
 export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const { model, bots } = useHomeModel();
   const firstTime = model.mode === "first-time";
+  const paused = useGuidePaused(); // fork: the setup guide waits, so its card stands in for the notifications nudge
   return (
     <section aria-label="Home" className="flex min-w-0 flex-1 flex-col bg-chat">
       {narrow && (
@@ -57,6 +59,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
             firstTime && "min-h-full justify-center",
           )}
         >
+          {firstTime && paused && <FinishSetup />}
           {firstTime ? (
             <FirstTime narrow={narrow} onCreate={() => openDialog("new-bot")} />
           ) : (
@@ -71,7 +74,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                 </div>
               </div>
               <HomeAsk bots={bots} narrow={narrow} />
-              <NotificationsNudge />
+              {paused ? <FinishSetup /> : <NotificationsNudge />}
               {model.calm ? (
                 <CalmStrip {...model.calm} />
               ) : (

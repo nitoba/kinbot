@@ -1197,6 +1197,30 @@ test('release-notes scenario: the real gateway passes on the offered and the run
   } finally { await fixture.close(); }
 });
 
+// fork: the guarded update's two faces on the real gateway: what it keeps saying about the last update, and the deep health check it answers.
+test('update-undone scenario: the real gateway says why the last update was undone, and answers /api/health/ready on this device only', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'update-undone' });
+  try {
+    const { status, body } = await fixture.request('/api/system');
+    assert.equal(status, 200);
+    assert.deepEqual([body.lastUpdate.phase, body.lastUpdate.from, body.lastUpdate.restored], ['rolledBack', body.version, true]);
+    assert.match(body.lastUpdate.reason, /^v\d+\.\d+\.\d+ started, but it can't reach T3 Code/);
+    assert.deepEqual([body.notice.kind, body.notice.from, body.notice.reason], ['rolledBack', body.version, body.lastUpdate.reason]);
+
+    const ready = await fetch(`${fixture.url}/api/health/ready`);
+    assert.equal(ready.status, 200);
+    const check = await ready.json();
+    assert.equal(check.ok, true, JSON.stringify(check));
+    assert.equal(check.version, body.version);
+    assert.equal(check.t3.connected, true);
+    assert.ok(check.bots.total >= 1 && check.bots.checked, 'a Bot listed its threads');
+    assert.deepEqual(check.problems, []);
+    // Through a proxy (a tunnel, Tailscale Serve) it is refused: the answer names T3's version and the Bots.
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'x-forwarded-for': '203.0.113.7' } })).status, 403);
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'cf-ray': 'abc' } })).status, 403);
+  } finally { await fixture.close(); }
+});
+
 test('a helper Bot written by another Bot gets its standing instructions before its first session', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
   try {
@@ -1768,6 +1792,20 @@ test('home-first-time scenario: the gateway starts with no bots', { timeout: 300
   try {
     assert.deepEqual((await fixture.request('/api/bots')).body.bots, []);
   } finally { await fixture.close(); }
+});
+
+// fork: the first-run guide (R6) is seeded by the gateway's first start: a fresh install begins it, an install that ran does not see it.
+test('fresh-install scenario: the first start begins the guide; the other scenarios, already installed, have it done', { timeout: 60000 }, async () => {
+  const fresh = await createFixture({ scenario: 'fresh-install' });
+  try {
+    assert.deepEqual((await fresh.request('/api/bots')).body.bots, []);
+    const { state } = (await fresh.request('/api/onboarding')).body;
+    assert.deepEqual([state.status, state.at, state.outcomes], ['active', 't3', {}]);
+  } finally { await fresh.close(); }
+  const existing = await createFixture({ scenario: 'basic' });
+  try {
+    assert.equal((await existing.request('/api/onboarding')).body.state.status, 'done');
+  } finally { await existing.close(); }
 });
 
 // fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a

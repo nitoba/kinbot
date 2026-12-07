@@ -12,13 +12,13 @@ const env = await forkEnv("onboarding-first-bot", (path) =>
     `export { Onboarding } from ${path("components/fork/Onboarding.tsx")};`,
     `export { useApp } from ${path("store.ts")};`,
     `export { setProviders, resetProvidersForTest } from ${path("lib/fork/providers.ts")};`,
-    `export { loadOnboarding, resetOnboardingForTest, useOnboardingStore } from ${path("lib/fork/onboarding.ts")};`,
+    `export { loadOnboarding, resetOnboardingForTest } from ${path("lib/fork/onboarding.ts")};`,
     `export { t3 } from ${path("lib/t3.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
 const { Onboarding, useApp, setProviders, resetProvidersForTest, loadOnboarding, resetOnboardingForTest } = mod as any;
-const { useOnboardingStore, t3 } = mod as any;
+const { t3 } = mod as any;
 after(() => env.close());
 
 const globals = globalThis as Record<string, any>;
@@ -87,7 +87,10 @@ const answer = async (path: string, init: RequestInit = {}) => {
   if (path === "/api/providers") return json({ providers: [signedIn] });
   if (path === "/api/bots" && method === "POST") {
     const slug = String(body.name).toLowerCase().replace(/\W+/g, "-");
-    bots[slug] = botOf(slug, body.name, { primary: body.primary, mainThreadId: noConversation ? null : `${slug}-main` });
+    bots[slug] = botOf(slug, body.name, {
+      primary: body.primary,
+      mainThreadId: noConversation ? null : `${slug}-main`,
+    });
     return json(bots[slug]);
   }
   if (path === "/api/bots") return json({ bots: Object.values(bots) });
@@ -165,9 +168,12 @@ test("the form stays up while its own bot is being made: the bot is published be
   // The bot is in the store now, and its access level is still on its way.
   assert.ok(useApp.getState().bots.atlas, "the bot is published");
   assert.ok(document.querySelector(".kin-ob-bot"), "the form is still on the page");
-  assert.ok(!document.querySelector(".kin-ob-existing"), "no \"already here\" card in the middle of making it");
+  assert.ok(!document.querySelector(".kin-ob-existing"), 'no "already here" card in the middle of making it');
   assert.doesNotMatch(text(document.body), /Your bots are already here/);
-  assert.ok(primary().disabled || primary().getAttribute("aria-busy") === "true", "and the button is busy, not Continue");
+  assert.ok(
+    primary().disabled || primary().getAttribute("aria-busy") === "true",
+    "and the button is busy, not Continue",
+  );
   assert.deepEqual(posted, [], "nothing is completed yet");
   await env.act(async () => (release(), await flush(), await flush()));
   await settle();
@@ -204,7 +210,7 @@ test("a person who already has bots is still offered to keep them, and Make anot
   assert.ok(!document.querySelector(".kin-ob-existing"));
 });
 
-test("Continue on the \"already here\" card completes the step with no slug", async () => {
+test('Continue on the "already here" card completes the step with no slug', async () => {
   bots = { robin: botOf("robin", "Robin", { primary: true }) };
   useApp.setState({ bots });
   await show();

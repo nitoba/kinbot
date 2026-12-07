@@ -46,10 +46,11 @@ const Waiting = () => (
 
 /** A small line for what the gateway couldn't save and the page kept for this session. It never blocks anything. */
 function Note({ text }: { text: string }) {
+  // Keyed by its text, so a new note starts its own clock.
   useEffect(() => {
     const timer = setTimeout(dismissNote, NOTE_MS);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, []);
   return (
     <div className="kin-ob-note-hold pop-in" role="status" data-testid="onboarding-note">
       <span>{text}</span>
@@ -76,7 +77,7 @@ export function FirstRun({ children }: { children: ReactNode }) {
   return (
     <>
       {body}
-      {note && <Note text={note} />}
+      {note && <Note key={note} text={note} />}
     </>
   );
 }

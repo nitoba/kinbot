@@ -23,7 +23,10 @@ const freePort = async () => {
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Starts the gateway on an empty (or prepared) bots folder, reads the onboarding file it saves, stops it. */
-async function firstState({ secondary = false, prepare }: { secondary?: boolean; prepare?: (botsRoot: string) => void } = {}) {
+async function firstState({
+  secondary = false,
+  prepare,
+}: { secondary?: boolean; prepare?: (botsRoot: string) => void } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "onboarding-gateway-"));
   const botsRoot = path.join(root, "bots");
   await mkdir(path.join(root, "dist"), { recursive: true });
@@ -34,20 +37,34 @@ async function firstState({ secondary = false, prepare }: { secondary?: boolean;
   }
   const port = await freePort();
   const env: Record<string, string | undefined> = {
-    PATH: process.env.PATH, HOME: root, CODEX_HOME: path.join(root, "codex"), HOST: "127.0.0.1", PORT: String(port),
-    BOTS_ROOT: botsRoot, STATIC_DIR: path.join(root, "dist"), T3_URL: "http://127.0.0.1:1", T3_TOKEN: "fixture-only",
-    BOT_MCP_TOKEN: "fixture-only", BOT_PASSWORD: "", VAULT_FILE: path.join(root, "vault.enc"), VAULT_KEY_FILE: path.join(root, "vault-key"),
+    PATH: process.env.PATH,
+    HOME: root,
+    CODEX_HOME: path.join(root, "codex"),
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    BOTS_ROOT: botsRoot,
+    STATIC_DIR: path.join(root, "dist"),
+    T3_URL: "http://127.0.0.1:1",
+    T3_TOKEN: "fixture-only",
+    BOT_MCP_TOKEN: "fixture-only",
+    BOT_PASSWORD: "",
+    VAULT_FILE: path.join(root, "vault.enc"),
+    VAULT_KEY_FILE: path.join(root, "vault-key"),
     THREEBOT_HOME: path.join(root, "home"),
   };
   if (secondary) {
     // How the default gateway launches a profile's (profiles.mts): the profile's id, its root and the lifeline pipe on fd 3.
     Object.assign(env, {
-      THREEBOT_PROFILE_ID: "work", THREEBOT_PROFILE_ROOT: root, THREEBOT_PROFILE_ROOT_PORT: String(await freePort()),
-      THREEBOT_PROFILE_ENVIRONMENT: "environment-work", KINBOT_CHANNEL_FD: "3",
+      THREEBOT_PROFILE_ID: "work",
+      THREEBOT_PROFILE_ROOT: root,
+      THREEBOT_PROFILE_ROOT_PORT: String(await freePort()),
+      THREEBOT_PROFILE_ENVIRONMENT: "environment-work",
+      KINBOT_CHANNEL_FD: "3",
     });
   }
   const child = spawn(process.execPath, [fileURLToPath(new URL("./gateway.mts", import.meta.url))], {
-    env, stdio: ["ignore", "ignore", "ignore", ...(secondary ? ["pipe" as const] : [])],
+    env,
+    stdio: ["ignore", "ignore", "ignore", ...(secondary ? ["pipe" as const] : [])],
   });
   try {
     const file = path.join(botsRoot, ".botapp", "onboarding.json");

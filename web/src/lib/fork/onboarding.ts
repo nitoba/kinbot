@@ -77,7 +77,10 @@ const settle = (gateway: OnboardingState | null) => {
  * does one that doesn't answer in time.
  */
 export function loadOnboarding(timeoutMs = ONBOARDING_TIMEOUT_MS): Promise<void> {
-  loading ??= apiRequest<{ state: unknown }>("/api/onboarding", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) })
+  loading ??= apiRequest<{ state: unknown }>("/api/onboarding", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
+  })
     .then(({ state }) => {
       const parsed = parseState(state);
       if (pending > 0) return;

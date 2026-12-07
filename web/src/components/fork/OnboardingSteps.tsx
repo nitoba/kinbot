@@ -400,7 +400,9 @@ export function ReadyStep() {
       {chatless && (
         <Card tone="warn" className="kin-ob-warn-chat">
           <p className="kin-ob-card-title">T3 didn't start {name}'s first chat</p>
-          <p className="kin-ob-card-text">The bot is in your sidebar. Open it to start the chat once T3 is answering.</p>
+          <p className="kin-ob-card-text">
+            The bot is in your sidebar. Open it to start the chat once T3 is answering.
+          </p>
         </Card>
       )}
       <Card className="kin-ob-summary" aria-label="What is set up">

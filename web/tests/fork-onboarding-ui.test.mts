@@ -156,7 +156,8 @@ test("a read sent before an action and answered after it doesn't move the page b
   const held = new Promise<void>((resolve) => (release = resolve));
   // The next read is held on the gateway's side with the state it had when it was sent.
   globals.fetch = (async (url: string, init: RequestInit = {}) => {
-    if (url === "/api/onboarding" && (init.method ?? "GET") === "GET") return held.then(() => json(200, { state: old }));
+    if (url === "/api/onboarding" && (init.method ?? "GET") === "GET")
+      return held.then(() => json(200, { state: old }));
     return real(url, init);
   }) as typeof fetch;
   let read!: Promise<void>;
@@ -234,11 +235,12 @@ test("skipping the AI step locks the first bot, and the locked card leads back o
   assert.match(text(railItem("bot")), /Skipped/);
 });
 
+const dialog = () => document.querySelector("[data-bot-modal]");
+
 test("Escape closes the provider sign-in dialog opened from the guide", async () => {
   await open({ at: "providers", outcomes: { t3: "done" } }, [signedOut()]);
   await click(buttonNamed("Sign in", document.querySelector('[data-provider="claudeAgent"]')!));
   await settle();
-  const dialog = () => document.querySelector("[data-bot-modal]");
   assert.ok(dialog(), "the dialog is open, in the guide");
   await env.act(async () => {
     const target = (document.activeElement ?? document.body) as HTMLElement;

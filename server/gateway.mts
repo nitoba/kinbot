@@ -103,6 +103,9 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
+import { startCli } from "./fork-providers-cli.mts"; // fork
+import { createProviders } from "./fork-providers.mts"; // fork
+import { createProviderRoutes } from "./fork-providers-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -1518,6 +1521,9 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+// fork: the app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
+const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir() }), log: (line) => console.log(line) });
+const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
@@ -2104,6 +2110,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
@@ -2386,6 +2393,8 @@ if (envTailnet) {
 if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
 const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
+  providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
+  void providers.close(); // fork
   managedProfiles?.stop();
   events.closeAll();
   remoteAccess.stop();

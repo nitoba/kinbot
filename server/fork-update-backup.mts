@@ -37,6 +37,16 @@ export function parseBackupName(name: string): { from: string; stamp: string } |
   return m && isVersion(m[1]) ? { from: m[1], stamp: m[2] } : null;
 }
 
+/** True when anything is at `file`, a broken link included (`existsSync` follows links, so it misses one). */
+const isThere = (file: string) => {
+  try {
+    lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** True when something is at `file` and it is a link: a bot can swap the database (it is in a folder it writes) for one to a file it can't read. */
 const isLink = (file: string) => {
   try {
@@ -165,23 +175,24 @@ export function restoreDatabase({
 }): string | null {
   if (!existsSync(backup)) throw new Error(`The database backup is gone: ${backup}`);
   if (isLink(backup)) throw new Error(`The database backup ${backup} is a link, so it wasn't restored`);
-  if (isLink(dbFile)) throw new Error(`The database ${dbFile} is a link, so it wasn't replaced`);
   mkdirSync(path.dirname(dbFile), { recursive: true });
   // The temporary name is in a folder a bot writes: whatever is there is removed (a link goes, not what it points at), and the
   // copy must create the file, never write through one that appeared since.
   const temp = `${dbFile}.restoring`;
   rmSync(temp, { force: true });
   copyFileSync(backup, temp, constants.COPYFILE_EXCL);
+  // What is at the database's name (a file, or a link a bot planted, even a broken one) is moved aside by name, never followed:
+  // renaming a link moves the link. So a link can't stop the restore, and nothing outside the folder is written.
   let aside: string | null = null;
-  if (existsSync(dbFile)) {
+  if (isThere(dbFile)) {
     const base = `${dbFile}.rolled-back-${stamp(now())}`;
     aside = base;
-    for (let n = 1; existsSync(aside); n++) aside = `${base}-${n}`; // never over a copy an earlier rollback kept
+    for (let n = 1; isThere(aside); n++) aside = `${base}-${n}`; // never over a copy an earlier rollback kept
     renameSync(dbFile, aside);
   }
   // A -wal or -shm belongs to the file it was made beside: it goes with that file, and the restored one has none.
   for (const suffix of ["-wal", "-shm"]) {
-    if (!existsSync(`${dbFile}${suffix}`)) continue;
+    if (!isThere(`${dbFile}${suffix}`)) continue;
     if (aside) renameSync(`${dbFile}${suffix}`, `${aside}${suffix}`);
     else rmSync(`${dbFile}${suffix}`, { force: true });
   }

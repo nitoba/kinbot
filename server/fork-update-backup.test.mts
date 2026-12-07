@@ -58,7 +58,7 @@ test("only the newest backups are kept", () => {
   const { home, dbFile, db } = setup();
   db.close();
   for (let i = 0; i < KEEP_BACKUPS + 2; i++)
-    backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, i) });
+    backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, i)) });
   const kept = readdirSync(backupsDir(home));
   assert.equal(kept.length, KEEP_BACKUPS);
   assert.ok(
@@ -86,7 +86,7 @@ test("a restore brings back the copy, sets the failed file aside, drops its -wal
 
 /** A database file with page_count 0, written without an error. */
 const emptyCopy = (_dbFile: string, target: string) => new DatabaseSync(target).close();
-const sameMoment = () => new Date(2026, 11, 2, 10, 0);
+const sameMoment = () => new Date(Date.UTC(2026, 11, 2, 10, 0));
 const failedWrite = (target: string) => {
   writeFileSync(target, Buffer.alloc(2 * 1024 * 1024)); // what VACUUM INTO leaves when the disk fills: a 2 MB file that is no database
   throw new Error("database or disk is full");
@@ -95,14 +95,14 @@ const failedWrite = (target: string) => {
 test("a write that fails leaves no backup behind: nothing to restore, nothing for latestBackup to find", () => {
   const { home, dbFile, db } = setup();
   db.close();
-  const good = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
+  const good = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
   assert.throws(
     () =>
       backupDatabase({
         home,
         dbFile,
         from: "1.0.0",
-        now: () => new Date(2026, 11, 1, 10, 1),
+        now: () => new Date(Date.UTC(2026, 11, 1, 10, 1)),
         snapshot: (_db, target) => failedWrite(target),
       }),
     /disk is full/,
@@ -131,7 +131,7 @@ test("a .partial file left by a crash is never a backup, is never pruned as one,
   const leftover = path.join(dir, "threebot-1.0.0-2030-01-01T00-00-00-000Z.db.partial");
   writeFileSync(leftover, "half");
   assert.equal(latestBackup(home), null, "newer than every real one, and still not a backup");
-  const first = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
+  const first = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
   assert.equal(existsSync(leftover), false);
   assert.equal(latestBackup(home), first);
 });
@@ -139,18 +139,18 @@ test("a .partial file left by a crash is never a backup, is never pruned as one,
 test("the newest backup is the newest in time, not the one whose version sorts last", () => {
   const { home, dbFile, db } = setup();
   db.close();
-  const older = backupDatabase({ home, dbFile, from: "1.9.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
-  const newer = backupDatabase({ home, dbFile, from: "1.10.0", now: () => new Date(2026, 11, 1, 11, 0) })!;
+  const older = backupDatabase({ home, dbFile, from: "1.9.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
+  const newer = backupDatabase({ home, dbFile, from: "1.10.0", now: () => new Date(Date.UTC(2026, 11, 1, 11, 0)) })!;
   assert.equal(latestBackup(home), newer);
   for (let i = 0; i < KEEP_BACKUPS; i++)
-    backupDatabase({ home, dbFile, from: "1.10.0", now: () => new Date(2026, 11, 1, 12, i) });
+    backupDatabase({ home, dbFile, from: "1.10.0", now: () => new Date(Date.UTC(2026, 11, 1, 12, i)) });
   assert.equal(existsSync(older), false, "the oldest went when the newer ones came, whatever its version");
 });
 
 test("only a file a backup would be named is a backup: a planted name or a link out of the folder is not", () => {
   const { home, dbFile, db } = setup();
   db.close();
-  const real = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
+  const real = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
   const dir = backupsDir(home);
   writeFileSync(path.join(dir, "threebot-zzz.db"), "not a database");
   const outside = path.join(home, "elsewhere.db");
@@ -191,7 +191,7 @@ test("only the last few rolled-back copies are kept, with their -wal and -shm, a
   const asides: string[] = [];
   for (let i = 0; i < KEEP_ROLLED_BACK + 2; i++) {
     writeFileSync(`${dbFile}-wal`, `wal ${i}`);
-    asides.push(restoreDatabase({ backup, dbFile, now: () => new Date(2026, 11, 3, 10, i) })!);
+    asides.push(restoreDatabase({ backup, dbFile, now: () => new Date(Date.UTC(2026, 11, 3, 10, i)) })!);
   }
   const names = readdirSync(path.dirname(dbFile));
   const copies = names.filter((name) => /\.rolled-back-[^-]+.*Z(?:-\d+)?$/.test(name));
@@ -255,7 +255,7 @@ test("a restore never writes through a link a bot left at its temporary name", (
   assert.deepEqual(rows(dbFile), [1, 2]);
 });
 
-test("a restore refuses a database that is a link, and a backup that is one", () => {
+test("a restore moves a link at the database aside without following it, and refuses a backup that is a link", () => {
   const { home, dbFile, db } = setup();
   db.close();
   const backup = backupDatabase({ home, dbFile, from: "1.0.0" })!;
@@ -263,9 +263,15 @@ test("a restore refuses a database that is a link, and a backup that is one", ()
   writeFileSync(victim, "ssh-ed25519 the-users-key\n");
   rmSync(dbFile);
   symlinkSync(victim, dbFile);
-  assert.throws(() => restoreDatabase({ backup, dbFile }), /is a link/);
+  rmSync(`${dbFile}-wal`, { force: true });
+  symlinkSync(path.join(home, "gone"), `${dbFile}-wal`); // a broken link: existsSync would miss it
+  const aside = restoreDatabase({ backup, dbFile })!;
   assert.equal(readFileSync(victim, "utf8"), "ssh-ed25519 the-users-key\n");
-  rmSync(dbFile);
+  assert.equal(lstatSync(dbFile).isSymbolicLink(), false);
+  assert.equal(lstatSync(aside).isSymbolicLink(), true, "the planted link went aside, by name");
+  assert.equal(existsSync(`${dbFile}-wal`), false);
+  assert.equal(lstatSync(`${aside}-wal`).isSymbolicLink(), true);
+  assert.deepEqual(rows(dbFile), [1, 2]);
   const linked = path.join(path.dirname(backup), "threebot-1.0.0-2030-01-01T00-00-00-000Z.db");
   symlinkSync(backup, linked);
   assert.throws(() => restoreDatabase({ backup: linked, dbFile }), /is a link/);
@@ -275,8 +281,8 @@ test("a clock that went backwards doesn't make the backup just taken the oldest:
   const { home, dbFile, db } = setup();
   db.close();
   for (let i = 0; i < KEEP_BACKUPS; i++)
-    backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 12, i) });
-  const fresh = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(2026, 11, 1, 11, 0) })!; // a Pi with no clock: back at 11:00
+    backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 12, i)) });
+  const fresh = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(Date.UTC(2026, 11, 1, 11, 0)) })!; // a Pi with no clock: back at 11:00
   assert.ok(existsSync(fresh), "the copy just written is never the one that is pruned");
   assert.equal(latestBackup(home), fresh, "and it is the one a restore finds, not an older one with a later name");
   assert.equal(readdirSync(backupsDir(home)).length, KEEP_BACKUPS);
@@ -289,9 +295,9 @@ test("a clock that went backwards doesn't make the backup just taken the oldest:
 test("the backup a restore wants is the newest one taken by the version it goes back to", () => {
   const { home, dbFile, db } = setup();
   db.close();
-  const one = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
-  const two = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(2026, 11, 1, 11, 0) })!;
-  const three = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 12, 0) })!;
+  const one = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
+  const two = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(Date.UTC(2026, 11, 1, 11, 0)) })!;
+  const three = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 12, 0)) })!;
   assert.equal(latestBackup(home), three);
   assert.equal(latestBackup(home, { from: "1.1.0" }), two);
   assert.equal(latestBackup(home, { from: "1.0.0" }), three);

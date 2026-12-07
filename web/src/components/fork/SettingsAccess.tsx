@@ -157,7 +157,11 @@ export function ComputerSection({ settings }: { settings: Settings }) {
         />
         <ActionRow id="computer.connect-apps" icon={<Plug size={17} />} onClick={() => setApps(true)} />
       </SettingsCard>
-      {apps && <ConnectApps onClose={() => setApps(false)} onBack={() => setApps(false)} />}
+      {
+        apps && (
+          <ConnectApps onClose={() => setApps(false)} />
+        ) /* fork: no onBack: it would only close, a second way out beside × */
+      }
     </>
   );
 }

@@ -8,6 +8,7 @@ import { copyText } from "../../lib/t3";
 import { toast } from "../../store";
 import { Modal, Pill, Spinner } from "../ui";
 import { Skeleton } from "./Shimmer";
+import { ModalFooter } from "./ModalFooter";
 
 /** What stops a skill from being copied, or null when its command can be. */
 export function skillBlock(skill: Pick<ProviderSkill, "enabled" | "invocable">): "Disabled" | "Agent only" | null {
@@ -114,12 +115,12 @@ export function SkillsView({
         )}
       </div>
       {onRefresh && (
-        <div className="kin-modal-foot">
+        <ModalFooter>
           <span className="kin-skill-foot-note">Workspace skills appear when T3 has a snapshot for this bot.</span>
           <Pill variant="soft" disabled={refreshing} onClick={onRefresh}>
             {refreshing ? <Spinner /> : null}Refresh workspace skills
           </Pill>
-        </div>
+        </ModalFooter>
       )}
     </Modal>
   );

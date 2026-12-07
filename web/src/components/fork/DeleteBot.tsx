@@ -7,6 +7,7 @@ import { Avatar } from "../Avatar";
 import { ReleaseBotDialog } from "../NewBotDialog";
 import { Modal, Pill, Spinner } from "../ui";
 import { deleteBot, openDialog, toast, updateBot, useApp } from "../../store";
+import { ModalFooter } from "./ModalFooter";
 
 /** The name has to be typed as it is written; a stray space at either end is not held against the person. */
 export function confirmsDelete(typed: string, name: string) {
@@ -67,11 +68,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
   };
 
   return (
-    <Modal
-      onClose={close}
-      label={`Delete ${bot.name}`}
-      className="kin-delete-bot w-[460px] max-w-full [&_.bot-mobile-only-header]:hidden"
-    >
+    <Modal onClose={close} label={`Delete ${bot.name}`} className="kin-delete-bot w-[460px] max-w-full" bare>
       <form onSubmit={submit} className="flex min-h-0 flex-col">
         <div className="flex flex-col gap-2.5 px-[22px] pt-[22px] pb-3.5">
           <span className="relative size-14">
@@ -119,17 +116,14 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
             />
           </label>
         </div>
-        <div className="kin-modal-foot kin-delete-foot">
-          <span className="kin-delete-note text-[12px] text-text-subtle">
-            Prefer Archive: it hides the bot and keeps everything
-          </span>
+        <ModalFooter className="kin-delete-foot" note="Prefer Archive: it hides the bot and keeps everything">
           <Pill variant="soft" disabled={busy} onClick={() => void archive()}>
             Archive instead
           </Pill>
           <Pill variant="danger" type="submit" disabled={!ready || busy}>
-            {busy && <Spinner />} Delete
+            {busy ? <Spinner /> : <Trash2 size={14} aria-hidden="true" />} Delete
           </Pill>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );

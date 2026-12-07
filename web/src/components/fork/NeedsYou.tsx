@@ -5,7 +5,7 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { CircleAlert } from "lucide-react";
-import { selectThread, useApp } from "../../store";
+import { selectThread, toast, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
   filterNeeds,
@@ -33,6 +33,8 @@ import { roomThreadsOf } from "../../lib/fork/chatSearch";
 import { ApprovalKeys, type ApprovalHandle } from "./approvalKeys";
 import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHeader, ReplyBox } from "./NeedsParts";
 import { Segmented } from "./Segmented";
+import { Pill } from "../ui";
+import { dismissFailure } from "../../lib/fork/needsDismissedSync";
 import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
@@ -330,6 +332,17 @@ function ItemBody({ item }: { item: NeedsItem }) {
         <div className="min-w-0 text-[13.5px] leading-5">
           <p className="font-medium">{item.bot.name}'s run failed</p>
           <p className="text-muted">Open the thread to see what happened, then ask {item.bot.name} to try again.</p>
+          {/* A failure waits until the person has seen it; this is how the list empties. It stays in the chat. */}
+          <div className="mt-3">
+            <Pill
+              variant="soft"
+              onClick={() =>
+                void dismissFailure(item.id, item.at).then((ok) => ok || toast("Couldn't dismiss that. Try again."))
+              }
+            >
+              Dismiss
+            </Pill>
+          </div>
         </div>
       </div>
     );

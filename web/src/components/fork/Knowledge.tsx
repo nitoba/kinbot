@@ -22,6 +22,7 @@ import type { InstructionsEditor } from "../InstructionsEditor";
 import { modelDisplayName } from "../ModelPicker";
 import { RichMarkdown } from "../RichMarkdown";
 import { Modal, Pill } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 
 type Props = ComponentProps<typeof InstructionsEditor>;
 type View = "read" | "edit";
@@ -190,7 +191,7 @@ function FilePane({
         </section>
       </div>
       {alerts}
-      <div className="kin-modal-foot kin-know-foot">{foot}</div>
+      <ModalFooter className="kin-know-foot">{foot}</ModalFooter>
     </div>
   );
 }

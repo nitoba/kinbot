@@ -82,6 +82,7 @@ const need = (b: Bot, kind: NeedsItem["kind"], id = `need-${b.slug}-${kind}`): N
   at: ago(5 * MIN),
   requestId: null,
   inApp: true,
+  taskId: null,
 });
 
 const task = (id: string, title: string, b: Bot, extra: Partial<ScheduledTask> = {}): ScheduledTask => ({

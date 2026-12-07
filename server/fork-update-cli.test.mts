@@ -333,3 +333,38 @@ test(
     assert.deepEqual(w.notes(), ["before the update"], "the database wasn't touched");
   },
 );
+
+test(
+  "rollback --restore-database restores the copy taken by the version it goes back to, not the newest one there is",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    // A newer copy, taken by some other version, holding a different database.
+    const other = path.join(backupsDir(w.home), "threebot-0.9.0-2099-01-01T00-00-00-000Z.db");
+    const db = new DatabaseSync(other);
+    db.exec("CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('from another version')");
+    db.close();
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 0, done.said);
+    assert.deepEqual(w.notes(), ["before the update"], "the copy 0.1.0 took, not the newer one");
+  },
+);
+
+test(
+  "rollback --restore-database with no copy from that version refuses, and stops nothing",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    rmSync(latestBackup(w.home)!); // the only copy there was, taken by 0.1.0
+    const other = path.join(backupsDir(w.home), "threebot-0.9.0-2099-01-01T00-00-00-000Z.db");
+    new DatabaseSync(other).close();
+    const before = calls(w);
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 1);
+    assert.match(done.said, /no database backup taken by 0\.1\.0/);
+    assert.deepEqual(calls(w), before);
+    assert.equal(w.current(), "0.2.0");
+  },
+);

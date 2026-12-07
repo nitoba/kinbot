@@ -26,6 +26,8 @@ export const KEEP_BACKUPS = 3;
 export const KEEP_ROLLED_BACK = 3;
 
 const stamp = (at: Date) => at.toISOString().replace(/[:.]/g, "-");
+/** The time in a backup's name, as a date again. */
+const stampDate = (text: string) => new Date(text.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"));
 const STAMP = String.raw`\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z`;
 const BACKUP_NAME = new RegExp(`^threebot-(.+)-(${STAMP})\\.db$`);
 
@@ -106,7 +108,15 @@ export function backupDatabase({
   const dir = backupsDir(home);
   mkdirSync(dir, { recursive: true });
   for (const name of readdirSync(dir)) if (name.endsWith(".partial")) rmSync(path.join(dir, name), { force: true }); // a crash left it; one updater runs at a time
-  const target = path.join(dir, `threebot-${from}-${stamp(now())}.db`);
+  // A name later than every backup there is: a clock that went backwards (no battery-backed clock) must not make this one the
+  // oldest, which a prune would remove and a restore would never pick.
+  const last = backupNames(dir).at(-1);
+  const taken = now();
+  const lastAt = last ? stampDate(parseBackupName(last)!.stamp).getTime() : -Infinity;
+  const target = path.join(
+    dir,
+    `threebot-${from}-${stamp(taken.getTime() > lastAt ? taken : new Date(lastAt + 1))}.db`,
+  );
   const partial = `${target}.partial`;
   try {
     rmSync(target, { force: true }); // VACUUM INTO refuses a file that exists
@@ -117,7 +127,7 @@ export function backupDatabase({
     rmSync(partial, { force: true });
     throw error;
   }
-  pruneBackups(dir);
+  pruneBackups(dir, KEEP_BACKUPS, path.basename(target));
   return target;
 }
 
@@ -132,9 +142,11 @@ function backupNames(dir: string): string[] {
     .map((entry) => entry.name);
 }
 
-function pruneBackups(dir: string, keep = KEEP_BACKUPS) {
-  const files = backupNames(dir);
-  for (const name of files.slice(0, Math.max(0, files.length - keep))) rmSync(path.join(dir, name), { force: true });
+/** Removes the oldest backups beyond `keep`; `fresh`, the one just written, is one of those kept, whatever its name says. */
+function pruneBackups(dir: string, keep: number, fresh: string) {
+  const others = backupNames(dir).filter((name) => name !== fresh);
+  for (const name of others.slice(0, Math.max(0, others.length - (keep - 1))))
+    rmSync(path.join(dir, name), { force: true });
 }
 
 /**
@@ -174,11 +186,11 @@ export function restoreDatabase({
     else rmSync(`${dbFile}${suffix}`, { force: true });
   }
   renameSync(temp, dbFile);
-  pruneRolledBack(dbFile);
+  pruneRolledBack(dbFile, KEEP_ROLLED_BACK, aside ? path.basename(aside) : null);
   return aside;
 }
 
-function pruneRolledBack(dbFile: string, keep = KEEP_ROLLED_BACK) {
+function pruneRolledBack(dbFile: string, keep: number, fresh: string | null) {
   const dir = path.dirname(dbFile);
   const own = new RegExp(
     `^${path.basename(dbFile).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.rolled-back-(${STAMP})(?:-(\\d+))?$`,
@@ -189,14 +201,16 @@ function pruneRolledBack(dbFile: string, keep = KEEP_ROLLED_BACK) {
       return m ? [{ name, key: `${m[1]}-${String(m[2] ?? 0).padStart(6, "0")}` }] : [];
     })
     .toSorted((a, b) => a.key.localeCompare(b.key));
-  for (const { name } of copies.slice(0, Math.max(0, copies.length - keep)))
+  // The one just set aside is kept, whatever the clock said.
+  const others = copies.filter(({ name }) => name !== fresh);
+  for (const { name } of others.slice(0, Math.max(0, others.length - (keep - (fresh ? 1 : 0)))))
     for (const suffix of ["", "-wal", "-shm"]) rmSync(path.join(dir, `${name}${suffix}`), { force: true });
 }
 
-/** The newest backup an update took, or null. */
-export function latestBackup(home: string): string | null {
+/** The newest backup an update took (the newest `from` took, when it is given: the one a restore to that version wants), or null. */
+export function latestBackup(home: string, { from }: { from?: string } = {}): string | null {
   const dir = backupsDir(home);
   if (!existsSync(dir)) return null;
-  const files = backupNames(dir);
+  const files = backupNames(dir).filter((name) => from === undefined || parseBackupName(name)?.from === from);
   return files.length ? path.join(dir, files[files.length - 1]) : null;
 }

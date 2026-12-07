@@ -473,10 +473,11 @@ async function rollbackCommand(flags: Flags) {
   // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it).
   // Everything that can say no is settled before anything is stopped, and the service is started again whatever happens after.
   const managed = serviceSupported() && serviceInstalled(spec());
-  await previousVersionDir(home).catch((error) => fail(error instanceof Error ? error.message : String(error)));
+  const target = await previousVersionDir(home).catch((error): never => fail(error instanceof Error ? error.message : String(error)));
   const restore = Boolean(flags["restore-database"]);
-  const backup = restore ? latestBackup(home) : null;
-  if (restore && !backup) fail("There is no database backup from an update to restore.");
+  // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
+  const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
+  if (restore && !backup) fail(`There is no database backup taken by ${path.basename(target)} to restore.`);
   if (restore && !managed && (await health())) fail(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
   let lock;
   try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }

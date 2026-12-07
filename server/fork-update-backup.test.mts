@@ -270,3 +270,35 @@ test("a restore refuses a database that is a link, and a backup that is one", ()
   symlinkSync(backup, linked);
   assert.throws(() => restoreDatabase({ backup: linked, dbFile }), /is a link/);
 });
+
+test("a clock that went backwards doesn't make the backup just taken the oldest: it is kept, and it is the newest", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  for (let i = 0; i < KEEP_BACKUPS; i++)
+    backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 12, i) });
+  const fresh = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(2026, 11, 1, 11, 0) })!; // a Pi with no clock: back at 11:00
+  assert.ok(existsSync(fresh), "the copy just written is never the one that is pruned");
+  assert.equal(latestBackup(home), fresh, "and it is the one a restore finds, not an older one with a later name");
+  assert.equal(readdirSync(backupsDir(home)).length, KEEP_BACKUPS);
+  assert.ok(
+    !readdirSync(backupsDir(home)).some((name) => name.includes("12-00-")),
+    "the oldest of the others went instead",
+  );
+});
+
+test("the backup a restore wants is the newest one taken by the version it goes back to", () => {
+  const { home, dbFile, db } = setup();
+  db.close();
+  const one = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 10, 0) })!;
+  const two = backupDatabase({ home, dbFile, from: "1.1.0", now: () => new Date(2026, 11, 1, 11, 0) })!;
+  const three = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(2026, 11, 1, 12, 0) })!;
+  assert.equal(latestBackup(home), three);
+  assert.equal(latestBackup(home, { from: "1.1.0" }), two);
+  assert.equal(latestBackup(home, { from: "1.0.0" }), three);
+  assert.equal(
+    latestBackup(home, { from: "0.9.0" }),
+    null,
+    "none taken by that version: no backup, not another version's",
+  );
+  assert.notEqual(one, three);
+});

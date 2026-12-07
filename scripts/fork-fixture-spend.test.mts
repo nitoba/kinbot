@@ -73,6 +73,22 @@ test(
       assert.equal(continued.caps["bot:alpha"].state.phase, "continued");
       assert.deepEqual(await enabled(), before);
 
+      // 80%: alpha has spent $14.72, so a $17 limit is at 87%. The warning is one standing item until the person has seen it,
+      // seeing it is remembered for the period, and a new limit starts the warning over.
+      await fixture.request("/api/spend/caps/bot%3Aalpha", "PUT", { limitUsd: null });
+      const warned = (await fixture.request("/api/spend/caps/bot%3Aalpha", "PUT", { limitUsd: 17 })).body;
+      assert.equal(warned.caps["bot:alpha"].state.phase, "warned");
+      assert.equal(warned.caps["bot:alpha"].warnSeenAt, undefined);
+      const seen = (await fixture.request("/api/spend/caps/bot%3Aalpha/seen", "POST")).body;
+      assert.equal(typeof seen.caps["bot:alpha"].warnSeenAt, "string");
+      const again = (await fixture.request("/api/spend/caps/bot%3Aalpha/seen", "POST")).body;
+      assert.equal(again.caps["bot:alpha"].warnSeenAt, seen.caps["bot:alpha"].warnSeenAt, "seen twice is seen once");
+      const raised = (await fixture.request("/api/spend/caps/bot%3Aalpha", "PUT", { limitUsd: 18 })).body;
+      assert.equal(raised.caps["bot:alpha"].state.phase, "warned", "still at 82%");
+      assert.equal(raised.caps["bot:alpha"].warnSeenAt, undefined, "a new limit starts the warning over");
+      assert.equal((await fixture.request("/api/spend/caps/bot%3Anobody/seen", "POST")).status, 404);
+      assert.deepEqual(await enabled(), before, "a warning touches no routine");
+
       // A limit that isn't a number of dollars is refused.
       assert.equal((await fixture.request("/api/spend/caps/bot%3Aalpha", "PUT", { limitUsd: -1 })).status, 400);
       assert.equal((await fixture.request("/api/spend/caps/bot%3Anobody", "PUT", { limitUsd: 5 })).status, 404);

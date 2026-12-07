@@ -176,10 +176,11 @@ test("a title-less modal still has its label and a way to close on a phone", asy
   assert.ok(panel()?.querySelector(".bot-mobile-only-header [aria-label='Close']"));
 });
 
-test("the dialog shell follows the frames: 20px corners, a hairline, no rule under the head", () => {
+test("the dialog shell follows the frames: 20px corners, a hairline, no rule under the head, a hairline above the footer", () => {
   assert.match(css, /\.kin-modal \{[^}]*border: 1px solid var\(--border\);[^}]*border-radius: 20px/);
   assert.match(css, /\.kin-modal > \.bot-modal-header \{[^}]*padding: 14px 14px 12px 20px;[^}]*border: 0/);
-  assert.match(css, /\.kin-modal \.dialog-footer \{[^}]*border-top: 0/);
+  // The boards draw the footer as a bar with a rule above it (front 1 of the design audit): every footer shares it.
+  assert.match(css, /\.kin-modal \.dialog-footer \{[^}]*border-top: 1px solid var\(--border\)/);
 });
 
 test("an ordinary modal is a bottom sheet on a phone", async () => {

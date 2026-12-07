@@ -30,6 +30,7 @@ import type { ModelConfirmStep } from "../ModelPicker";
 import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Modal, Pill, Switch } from "../ui";
 import { ProviderFlowDialog } from "./ProviderFlow";
+import { ModalFooter } from "./ModalFooter";
 
 /** The model and its provider, as the confirm step shows the pick. */
 function PickedModel({ selection, providers }: { selection: ModelSelection; providers: Provider[] }) {
@@ -207,14 +208,14 @@ export function ModelSheet({
               </p>
             )}
           </div>
-          <div className="kin-modal-foot">
+          <ModalFooter>
             <Pill disabled={stepBusy || !!confirmStep.unavailable} onClick={() => void runStep()}>
               {stepBusy ? (confirmStep.busyLabel ?? "Saving…") : confirmStep.actionLabel}
             </Pill>
             <Pill variant="soft" disabled={stepBusy} onClick={backToModels}>
               Back
             </Pill>
-          </div>
+          </ModalFooter>
         </>
       ) : (
         <>
@@ -352,7 +353,7 @@ export function ModelSheet({
             )}
           </div>
           {hasTraits && (
-            <div className="kin-model-options kin-modal-foot">
+            <ModalFooter className="kin-model-options">
               {selectDescriptors.map((descriptor) => (
                 <div key={descriptor.id} className="kin-model-option">
                   <span className="kin-model-option-label">{descriptor.label}</span>
@@ -386,7 +387,7 @@ export function ModelSheet({
                   />
                 </div>
               ))}
-            </div>
+            </ModalFooter>
           )}
         </>
       )}

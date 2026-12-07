@@ -12,6 +12,7 @@ import { get, keepBoot, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
+import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -267,12 +268,14 @@ function startRuntime() {
     onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
     onMcp: notifyMcpChange,
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
+    onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
       void loadMachines();
       notifyMcpChange();
       void loadOnboarding(); // fork: a change while the stream was out
+      void loadDismissed(); // fork
     },
   });
   runtimeStarted = true;

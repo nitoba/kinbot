@@ -21,6 +21,7 @@ import { botOfProject, needsFullAccessConfirm } from "../../lib/fork/access";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { Menu, Modal, Pill, type MenuItem } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 
 const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
 
@@ -162,6 +163,7 @@ function AccessRow({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
     <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 py-2">
+      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={32} state="idle" />
       <span className="min-w-0 flex-1 basis-32">
         <span className="flex items-center gap-2 text-[13.5px]">
           <span className="truncate">{bot.name}</span>
@@ -172,23 +174,39 @@ function AccessRow({ bot }: { bot: Bot }) {
         </span>
         <NotApplied bot={bot} />
       </span>
-      <div role="radiogroup" aria-label={`${bot.name}'s access`} className="flex shrink-0 gap-1">
-        {ACCESS_LEVELS.map((level) => (
-          <button
-            key={level}
-            type="button"
-            role="radio"
-            aria-checked={access.own === level}
-            disabled={access.busy}
-            onClick={() => access.choose(level)}
-            className={clsx(
-              "min-h-8 rounded-lg px-2.5 text-[12.5px] disabled:opacity-60 max-sm:min-h-11",
-              access.own === level ? "bg-pill text-pill-fg" : "bg-pill-soft hover:bg-active",
-            )}
-          >
-            {ACCESS_LABEL[level]}
-          </button>
-        ))}
+      {/* One track with the bot's level filled. A bot on the default has no level of its own, but it does have one in
+          effect, so that one is selected and says it is the default (board "07 · Settings · Permissions"). */}
+      <div
+        role="radiogroup"
+        aria-label={`${bot.name}'s access`}
+        className="flex shrink-0 gap-0.5 rounded-xl bg-fill-1 p-[3px]"
+      >
+        {ACCESS_LEVELS.map((level) => {
+          const selected = access.effective === level;
+          const byDefault = selected && !access.own;
+          return (
+            <button
+              key={level}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={access.busy}
+              onClick={() => access.choose(level)}
+              title={byDefault ? `${ACCESS_LABEL[level]} is the default` : undefined}
+              className={clsx(
+                "flex min-h-8 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-sm:min-h-11",
+                selected
+                  ? level === "full-access"
+                    ? "bg-warn-bg text-warn-text"
+                    : "bg-active text-fg"
+                  : "text-muted hover:bg-hover hover:text-fg",
+              )}
+            >
+              {ACCESS_LABEL[level]}
+              {byDefault && <span className="text-[10.5px] font-normal opacity-70">default</span>}
+            </button>
+          );
+        })}
       </div>
       {access.dialog}
     </div>
@@ -231,7 +249,7 @@ export function FullAccessConfirm({
 }) {
   const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
   return (
-    <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[440px] max-w-full">
+    <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[480px] max-w-full">
       <div className="flex flex-col gap-4 p-4 text-[13.5px]">
         {bot.shape && bot.color && (
           <div className="kin-state-in flex justify-center" aria-hidden="true">
@@ -253,16 +271,15 @@ export function FullAccessConfirm({
           These are instructions {bot.name} follows. T3 doesn't stop it if it doesn't, so only give full access to a bot
           you trust.
         </p>
-        <p className="text-[12.5px] text-muted">Change anytime in {bot.name}'s Access.</p>
-        <div className="flex justify-end gap-2">
-          <Pill variant="ghost" onClick={onClose}>
-            Cancel
-          </Pill>
-          <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
-            <ShieldOff size={14} aria-hidden="true" /> Give full access
-          </Pill>
-        </div>
       </div>
+      <ModalFooter note={`Change anytime in ${bot.name} › Permissions`}>
+        <Pill variant="soft" onClick={onClose}>
+          Cancel
+        </Pill>
+        <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
+          <ShieldOff size={14} aria-hidden="true" /> Give full access
+        </Pill>
+      </ModalFooter>
     </Modal>
   );
 }

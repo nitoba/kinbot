@@ -62,20 +62,23 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 
 ## R2 · API de provedores no gateway
 
-- [ ] Depende de: nada.
-- [ ] Arquivos: `server/fork-providers.mts` (novo), `server/fork-providers.test.mts`, `server/gateway.mts` (rotas, `// fork:`).
-- [ ] A mudança: um modelo único de provedor para o app, montado a partir do T3:
+- [x] Depende de: nada.
+- [x] Arquivos: `server/fork-providers.mts` (novo), `server/fork-providers.test.mts`, `server/gateway.mts` (rotas, `// fork:`).
+- [x] A mudança: um modelo único de provedor para o app, montado a partir do T3:
   `{ id, name, installed, enabled, signedIn, account, canInstall, signIn: "t3" | "cli" | "none" }`.
   - Estado: `server.getConfig` + `provider.install.subscribe` + `provider.auth.subscribe`.
   - Instalar: `provider.install.start` quando o T3 sabe (codex, antigravity); Claude Code pelo instalador oficial dele, rodado pelo gateway.
   - Entrar: `provider.auth.*` quando o T3 sabe (cursor, antigravity, ACP); `claude auth login` e `codex login` rodados pelo gateway quando não sabe, lendo o link da saída e aceitando o código colado no stdin. No fim chama `server.refreshProviders`.
   - Rotas: `GET /api/providers`, `POST /api/providers/:id/install`, `POST /api/providers/:id/sign-in`, `POST /api/providers/:id/sign-in/code`, `DELETE /api/providers/:id/sign-in`, e progresso por SSE em `/api/providers/events`.
   - Um processo de login por provedor por vez; um login pendente expira em 10 min e é encerrado.
-- [ ] O que se vê: nada na tela ainda; `curl /api/providers` lista os provedores com quem está logado.
-- [ ] Verificação:
-  - [ ] **Unit:** fixture de T3 com provedores logado, não logado e desligado; CLI falso que imprime um link e espera o código; expiração; dois cliques em "Entrar" não abrem dois processos.
-  - [ ] **Live:** nesta máquina, `GET /api/providers` mostra codex, claudeAgent, opencode, antigravity, kiro e pi como logados e cursor como desligado (o mesmo que `server.getConfig` mostrou). `POST …/claudeAgent/sign-in` com `HOME` isolado devolve um link `https://claude.ai/oauth/authorize?…`, e o cancelamento mata o processo (sem processo `claude auth login` sobrando).
-  - [ ] **Perf:** `GET /api/providers` em menos de 300 ms com o T3 local (linha de base: `server.getConfig` direto, medir antes).
+  - Os programas (`claude`, `codex`, `bash`, `curl`) são achados por `findBinary` (`server/fork-binaries.mts`): com os bots isolados, só uma cópia que nenhum bot muda (`~/.local/bin` e `~/.bun/bin` entram na busca, mas um `claude` plantado ali é ignorado); sem nenhuma, `409 not-installed`. O `PATH` do filho, isolado, só tem pastas assim.
+  - Pedido que não vem desta máquina (peer fora do loopback, cabeçalho de proxy, `Host` que não é do loopback, ou o listener do Tailscale): o login do Codex usa `--device-auth` (o callback do `codex login` é o `localhost:1455` do servidor, que o celular não alcança, e o processo seguraria a porta por 10 min). Um código colado e recusado (o CLI pede de novo) devolve a tarefa a `waiting`, com o mesmo link e a mensagem de que o código não foi aceito.
+  - Os grupos de processo dos logins/instalações ficam em `<THREEBOT_HOME>/provider-flows.json`; um gateway que morreu sem encerrá-los (SIGKILL, queda) tem o resto morto na subida seguinte (só onde o `/proc` confirma que o pid ainda é o líder daquele programa).
+- [x] O que se vê: nada na tela ainda; `curl /api/providers` lista os provedores com quem está logado.
+- [x] Verificação:
+  - [x] **Unit:** fixture de T3 com provedores logado, não logado e desligado; CLI falso que imprime um link e espera o código; expiração; dois cliques em "Entrar" não abrem dois processos.
+  - [x] **Live:** nesta máquina, `GET /api/providers` mostra codex, claudeAgent, opencode, antigravity, kiro e pi como logados e cursor como desligado (o mesmo que `server.getConfig` mostrou). `POST …/claudeAgent/sign-in` com `HOME` isolado devolve um link `https://claude.ai/oauth/authorize?…`, e o cancelamento mata o processo (sem processo `claude auth login` sobrando).
+  - [x] **Perf:** `GET /api/providers` em menos de 300 ms com o T3 local (linha de base: `server.getConfig` direto, medir antes).
 
 ## R3 · Provedores sem login visíveis
 
@@ -147,6 +150,6 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## O que fica sem prova até a execução
 
 - Web Push com o PWA fechado no Chromium do Linux (R5 prova ou derruba).
-- `claude auth login` quando o callback não volta e o CLI pede o código colado (R2 prova com `HOME` isolado).
+- ~~`claude auth login` quando o callback não volta e o CLI pede o código colado~~ (provado no R2, `HOME` isolado: um código falso colado sai com "That code wasn't accepted…" e a tarefa vira `failed` com essa linha).
 - Instalação num Linux limpo com systemd de usuário (R1 prova no container).
 - Firefox: não instala PWA no Linux; fica como limitação documentada, não como bug.

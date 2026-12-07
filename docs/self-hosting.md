@@ -4,15 +4,31 @@ Threebot is one Bun process next to a T3 Code server (Node 22.18+ also runs it).
 
 ## Install, run and update
 
-The installer and the `threebot` command work like T3 Code's `install.sh` and `t3`:
+One command installs everything that is missing, and opens Kinbot (on Linux and macOS):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
-threebot up            # token from T3 Code, background service, address
-threebot status        # version, service, remote access
-threebot update        # newest release; rolls back if it doesn't start
-threebot rollback      # the version before the last update
 ```
+
+Each step prints one short line, and a step that is already right is skipped, so running it again is safe (and updates Kinbot to the newest release):
+
+1. **Bun 1.4.4 or newer.** One that is missing or older is replaced by Bun's official installer, into `~/.bun` with no sudo (it needs `unzip`). The `kinbot` launcher runs Bun by its full path.
+2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
+3. **Kinbot**: the release is downloaded, checked against `SHA256SUMS` and unpacked in `~/.threebot/runtime/versions/<version>`; a version that is already there isn't downloaded again.
+4. **`kinbot up`**: the T3 token, the background service (systemd user unit on Linux) and the address. When an older Kinbot is already running, it is restarted onto the new version, the same as `kinbot update`. `loginctl enable-linger` runs where the system allows, so Kinbot and T3 Code keep running after you log out.
+5. **The browser** opens at `http://127.0.0.1:3780/?welcome=1` on a first install (nothing opens on a machine without a screen; the address is printed).
+
+Afterwards the `kinbot` command (`threebot` still works) is there:
+
+```sh
+kinbot status          # version, service, remote access
+kinbot update          # newest release; rolls back if it doesn't start
+kinbot rollback        # the version before the last update
+kinbot uninstall       # removes the service, the command and the installed versions; keeps ~/.threebot
+kinbot uninstall --purge   # also deletes ~/.threebot, after asking
+```
+
+On Windows, `install.ps1` still installs only Kinbot: have T3 Code installed, then run `kinbot up`.
 
 - **Rolling back past the keys' move.** Kinbot keeps its session and device-cookie keys, the password set in the app, Tailscale and tunnel routes and push subscriptions in `~/.config/kinbot/keys/<install>/` (always under the home folder, whatever `XDG_CONFIG_HOME` says, so the CLI and the service agree), outside every folder a bot can write (`<install>` is a hash of THREEBOT_HOME's real path). The first start of this version takes in the app-set password, the routes and push subscriptions (`access.json`, `push.json`) loose in `.botapp/`, only while "Isolate bots from Kinbot's secrets" is off, and deletes the old copies. The session and device-cookie keys are never taken in: everyone signs in again once. With isolation on, whatever is in `.botapp` is deleted unread (a bot could have put it there), so set the password again. A version from before reads them from `.botapp`, so after `rollback` to it the app-set password, those routes and push subscriptions are gone and everyone signs in again. Updating again keeps what is in `~/.config/kinbot/keys/`; anything the older version wrote in `.botapp` (a password changed meanwhile) is deleted, not moved in.
 - **Moving the data folder.** The keys' folder is named after THREEBOT_HOME's real path, so a data folder moved to a new path starts with empty keys (the app-set password is gone). Stop Kinbot and rename the old folder in `~/.config/kinbot/keys/` to the new name to keep them.
@@ -34,7 +50,7 @@ threebot rollback      # the version before the last update
   It asks GitHub (through `gh`) for the generated notes between the two tags and for each PR's author. `--target <ref>` names the commit when the new tag isn't pushed yet; `--repo owner/name` points it at another repository. Without `--highlights` the notes are the header and the full list.
 - **Layout:** `~/.threebot/runtime/versions/<version>` holds each installed version, `runtime/current` links to the one running, and `runtime/previous` to the one before. `~/.local/bin/threebot` runs `current`.
 - **Service:** launchd agent `tools.threebot.gateway` on macOS, systemd user unit `threebot.service` on Linux. Both run `threebot serve`, which reads `~/.threebot/.env`. Logs are in `~/.threebot/logs/`. On a headless Linux server, run `loginctl enable-linger $USER` so it keeps running after you log out. On Linux, `t3 service protect` (T3 Code 0.1.6 or newer) also keeps the T3 server alive when a Bot's commands fill the machine's memory.
-- **Installer settings:** `THREEBOT_VERSION`, `THREEBOT_HOME`, `THREEBOT_INSTALL_BIN_DIR` and `THREEBOT_RELEASE_BASE_URL` (a mirror holding `v<version>/` folders).
+- **Installer settings:** `THREEBOT_VERSION`, `THREEBOT_HOME`, `THREEBOT_INSTALL_BIN_DIR` and `THREEBOT_RELEASE_BASE_URL` (a mirror holding `v<version>/` folders). `KINBOT_T3_URL` is where the installer looks for a running T3 Code; `KINBOT_BUN_INSTALL_URL` and `KINBOT_T3_INSTALL_URL` replace the two helper installers (a mirror, or a test). `BUN_INSTALL`, `T3CODE_HOME` and `T3CODE_INSTALL_BIN_DIR` go to those installers.
 - **Runtime:** Kinbot runs on Bun 1.4.4 or newer, and Node is not needed. The installer, `kinbot up`, the update and the background service all use Bun unless you choose Node: `--runtime node` (`curl -fsSL <install.sh url> | sh -s -- --runtime node`), `KINBOT_RUNTIME=node` (on Windows `$env:KINBOT_RUNTIME = "node"` before `irm … | iex`) or `kinbot service install --runtime node`. A runtime chosen that way is written to `~/.threebot/runtime-choice`, and running the installer again without a choice keeps it.
 - **From Node to Bun, once.** An install that ran on Node moves to Bun by itself, with no command to run. The first time the new version starts under the service on Node, with Bun installed (1.4.4 or newer) and the service file still naming Node, it starts a helper that rewrites the unit, plist or `.cmd` for Bun and restarts the service once. If Bun doesn't answer within 90 seconds the helper writes Node back, and says so in Settings → Updates and in `~/.threebot/logs/update.log`. It tries once per version (`~/.threebot/runtime-migration.json`). Without Bun it stays on Node and says so; install Bun from https://bun.sh and restart Kinbot, or run `kinbot service migrate`, to move. If you chose Node (`KINBOT_RUNTIME=node`, the `runtime-choice` file, `--runtime node`) it is never moved. A copy of the service file Node had is kept next to it as `<file>.node-backup`. On Windows the bundle carries its runtime, so a bundle moves to Bun when you install the newest one (see `windows/README.md`).
 

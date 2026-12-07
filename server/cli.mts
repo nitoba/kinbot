@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The `threebot` command: set up, run, update and reach Threebot, the way `t3` does for T3 Code.
 import { execFileSync } from "node:child_process";
+import { parseEnv } from "./fork-env.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
@@ -14,7 +15,7 @@ import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profi
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
 import { antigravityBridgeStatus, installAntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { currentRuntime, DEFAULT_RUNTIME, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
+import { currentRuntime, DEFAULT_RUNTIME, keptNode, readRuntimeChoice, requestedRuntime, RUNTIME_ENV, runtimeInServiceFile, stableRuntime, writeRuntimeChoice } from "./fork-runtime.mts"; // fork
 import { repairWindowsRunner } from "./fork-windows-runner.mts"; // fork
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createIsolation, isolationEnabled } from "./fork-isolation-control.mts"; // fork
@@ -24,6 +25,7 @@ import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
+import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -62,6 +64,9 @@ Usage: ${CLI_NAME} <command> [options]
   password           Set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
+  uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
+                       --purge          Also delete the data in THREEBOT_HOME (asks first)
+                       --yes            Don't ask
   version            Print the version.
 
 Data, settings and installed versions live in THREEBOT_HOME (default ~/.threebot).
@@ -96,11 +101,7 @@ const tokenFile = path.join(home, "t3-token");
 function readEnvFile(file = envFile) {
   const out: Record<string, string> = {};
   if (!existsSync(file)) return out;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m) out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
-  }
-  return out;
+  return { ...out, ...parseEnv(readFileSync(file, "utf8")) }; // fork: a trailing ` # comment` is not part of the value
 }
 /** Set KEY=value lines in THREEBOT_HOME/.env, keeping everything else. */
 async function setEnv(values: Record<string, string | number>) {
@@ -137,12 +138,18 @@ const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntim
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
 /** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork
 const installedServiceFile = () => process.platform === "win32" ? windowsRunnerPath(spec()) : serviceFile(spec()); // fork: the unit, plist or .cmd
-function installedServiceRuntime() { // fork
+const installedServiceText = () => { // fork
   const file = installedServiceFile();
-  try { return file ? runtimeInServiceFile(readFileSync(file, "utf8")) : undefined; } catch { return undefined; }
-}
+  try { return file ? readFileSync(file, "utf8") : undefined; } catch { return undefined; }
+};
+const installedServiceRuntime = () => { const text = installedServiceText(); return text ? runtimeInServiceFile(text) : undefined; }; // fork
 /** The spec to write: the runtime asked for, else the installed service's, else the default (Bun). */ // fork
-const installSpec = () => serviceSpec({ cli: serviceCli(), home, runtime: askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME }); // fork
+function installSpec() { // fork: a Node the installed service already runs stays, when it is a stable path (an fnm shell would show another one)
+  const runtime = askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME;
+  const text = installedServiceText();
+  const kept = runtime === "node" && text ? keptNode(text) : undefined;
+  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}) });
+}
 /** A runtime asked for on purpose is written down, so the move to Bun never undoes it. Bun is only written over an earlier choice. */ // fork
 function rememberRuntime() { // fork
   const asked = askedRuntime();
@@ -197,10 +204,10 @@ async function ask(question: string, { secret = false }: { secret?: boolean } = 
   if (secret) say();
   return answer;
 }
-async function confirm(question: string, yes?: string | boolean) {
+async function confirm(question: string, yes?: string | boolean, hint = "y/N") {
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
-  return /^y(es)?$/i.test((await ask(`${question} [y/N] `)).trim());
+  return isYes(await ask(`${question} [${hint}] `));
 }
 
 // ---------- commands ----------
@@ -472,6 +479,19 @@ async function migrateCommand() { // fork
   if (result !== "done") process.exitCode = 1;
 }
 
+/** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork
+async function uninstallCommand(flags: Flags) { // fork
+  if (process.platform === "win32") fail("No Windows, desinstale pelo menu Aplicativos do sistema.");
+  const binDir = process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin");
+  const s = spec();
+  await uninstallKinbot({
+    home, binDir, purge: Boolean(flags.purge), say,
+    serviceInstalled: () => serviceSupported() && serviceInstalled(s),
+    removeService: () => uninstallService(s),
+    confirm: (question) => confirm(question, flags.yes, CONFIRM_HINT_PT), // fork: the question is in Portuguese
+  });
+}
+
 async function restartIfManaged() {
   if (serviceSupported() && serviceInstalled(spec())) { await restartService(spec()); await waitForHealth({ timeoutMs: 45000 }); return true; }
   say(`Restart ${PRODUCT_NAME} for this to take effect.`); // fork
@@ -641,6 +661,7 @@ try {
   else if (command === "bridge") await bridgeCommand(args);
   else if (command === "password") await passwordCommand();
   else if (command === "isolation") await isolationCommand(args); // fork
+  else if (command === "uninstall") await uninstallCommand(flags); // fork
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

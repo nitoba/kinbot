@@ -1,6 +1,6 @@
 // fork: spend caps against the real gateway and the fake T3 (issues #55 and #56): what the gateway shows for a bot's spend, and
 // that a cap's pause leaves the fake T3's scheduler in the state the caps say (routines off, the running run interrupted, nothing
-// else touched), that a webhook can't fire a routine that is off, and that raising the limit or Continue anyway turns back on
+// else touched), that a webhook can't fire a routine the cap holds, and that raising the limit or Continue anyway turns back on
 // only what the cap turned off.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,10 +20,13 @@ test(
       const before = await enabled();
       assert.equal(before["routine-papers"], false, "the person switched this one off before anything happened");
 
-      // The first read starts the usage pass; the figures are there once it has read the threads.
+      // The first read of a screen that shows money (`?fresh=1`) starts the usage pass; the figures are there once it has read the
+      // threads. The app's background watch asks for no pass: a person with no cap costs T3 nothing.
+      const quiet = (await fixture.request("/api/spend")).body;
+      assert.equal(quiet.bots?.alpha?.month.turns ?? 0, 0, "a plain read doesn't start a usage pass");
       let spend: Json = {};
       for (let attempt = 0; attempt < 30 && (spend.bots?.alpha?.month.turns ?? 0) < 7; attempt++) {
-        spend = (await fixture.request("/api/spend")).body;
+        spend = (await fixture.request("/api/spend?fresh=1")).body;
         if ((spend.bots?.alpha?.month.turns ?? 0) < 7) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       assert.equal(spend.pricedModels, 1, "the price comes from T3's own settings");
@@ -52,9 +55,11 @@ test(
       const state = (await fixture.request("/api/spend")).body.caps["bot:alpha"];
       assert.equal(state.state.phase, "paused");
 
-      // A webhook is a way in that T3's schedule doesn't guard: it is refused for a routine that is off.
+      // A webhook is a way in that T3's schedule doesn't guard: it is refused for a routine the cap holds, and only for one.
       const hook = await fixture.request("/api/webhooks/routine-brief", "POST");
       assert.equal(hook.status, 409);
+      const other = await fixture.request("/api/webhooks/routine-backups", "POST");
+      assert.notEqual(other.status, 409, "another bot's routine reaches T3 as it always did");
 
       // Raising the limit lifts the pause and turns back on exactly what was turned off.
       const lifted = (await fixture.request("/api/spend/caps/bot%3Aalpha", "PUT", { limitUsd: 50 })).body;

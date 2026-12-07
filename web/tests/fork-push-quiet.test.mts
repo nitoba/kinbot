@@ -183,6 +183,9 @@ test("after two minutes without input the heartbeat turns idle by itself", async
   assert.equal(calls.at(-1)!.body.client.active, false, "nobody has touched it: the phone may buzz again");
 });
 
+const tab = (name: string) =>
+  import(`../src/lib/fork/activity.ts?tab=${name}`) as Promise<typeof import("../src/lib/fork/activity.ts")>;
+
 test("a duplicated tab has its own id: it must not copy the one of the tab it came from", async () => {
   const storage = new Map<string, string>([["kinbot.client", "desktop-original-tab-0001"]]);
   define("sessionStorage", {
@@ -192,8 +195,6 @@ test("a duplicated tab has its own id: it must not copy the one of the tab it ca
   define("matchMedia", () => ({ matches: false }));
   define("navigator", { userAgent: "Mozilla/5.0 (X11; Linux)" });
   // Each import with its own query is a fresh module: one per tab.
-  const tab = (name: string) =>
-    import(`../src/lib/fork/activity.ts?tab=${name}`) as Promise<typeof import("../src/lib/fork/activity.ts")>;
   const first = await tab("1");
   const second = await tab("2");
   assert.notEqual(first.clientId(), "desktop-original-tab-0001");

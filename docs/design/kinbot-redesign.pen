@@ -19146,44 +19146,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "PqPXw",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -19191,7 +19160,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -24345,44 +24314,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "ECe8B",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -24390,7 +24328,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -28429,44 +28367,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "SuNs2",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -28474,7 +28381,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -33178,44 +33085,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "e6NTbC",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -33223,7 +33099,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -37451,44 +37327,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "rO9TW",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -37496,7 +37341,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -42805,51 +42650,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "AvHPL",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "sdyW6",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -47890,44 +47704,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "AvYsf",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -47935,7 +47718,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -77125,51 +76908,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "VKo0X",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "LtpDx",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -85086,44 +84838,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "mz8bW",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -85131,7 +84852,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -93639,44 +93360,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "Gg5IR",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -93684,7 +93374,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -101904,44 +101594,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "m5v8b",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -101949,7 +101608,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -106923,51 +106582,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "y6Zc0l",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "t0esp",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -112978,44 +112606,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "jbVAg",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -113023,7 +112620,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -118995,44 +118592,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "n7U1a",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -119040,7 +118606,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -125332,44 +124898,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "v0npal",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -125377,7 +124912,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -132145,44 +131680,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "s3igf",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -132190,7 +131694,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -139448,44 +138952,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "DjYhK",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -139493,7 +138966,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -144543,44 +144016,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "FeDsB",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -144588,7 +144030,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -149819,44 +149261,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "vXint",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -149864,7 +149275,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -157886,51 +157297,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "kIwK5",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "gKN2L",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -166213,44 +165593,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "umAWa",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -166258,7 +165607,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -171821,44 +171170,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "ekE2D",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -171866,7 +171184,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -177614,44 +176932,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "z2NGp3",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -177659,7 +176946,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -182801,44 +182088,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "A9D7QJ",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -182846,7 +182102,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -190376,44 +189632,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "red9q",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -190421,7 +189646,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -196260,44 +195485,13 @@
                                       "width": 40,
                                       "height": 40,
                                       "fill": {
-                                        "type": "gradient",
-                                        "gradientType": "radial",
+                                        "type": "image",
                                         "enabled": true,
-                                        "rotation": 0,
-                                        "size": {
-                                          "width": 1.4,
-                                          "height": 1.4
-                                        },
-                                        "colors": [
-                                          {
-                                            "color": "#B99BFF",
-                                            "position": 0
-                                          },
-                                          {
-                                            "color": "#9159FE",
-                                            "position": 0.65
-                                          }
-                                        ],
-                                        "center": {
-                                          "x": 0.34,
-                                          "y": 0.28
-                                        }
+                                        "url": "logo/mark-dark-ok.png",
+                                        "mode": "contain"
                                       },
-                                      "cornerRadius": 20,
                                       "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "bB4eT",
-                                          "name": "L",
-                                          "fill": "#FFFFFF",
-                                          "content": "3",
-                                          "fontFamily": "$display",
-                                          "fontSize": 17,
-                                          "fontWeight": "700"
-                                        }
-                                      ]
+                                      "alignItems": "center"
                                     },
                                     {
                                       "type": "text",
@@ -196305,7 +195499,7 @@
                                       "name": "Brand Name",
                                       "opacity": 0,
                                       "fill": "$text",
-                                      "content": "Threebot",
+                                      "content": "Kinbot",
                                       "fontFamily": "$display",
                                       "fontSize": 16,
                                       "fontWeight": "600",
@@ -198491,44 +197685,13 @@
                                       "width": 40,
                                       "height": 40,
                                       "fill": {
-                                        "type": "gradient",
-                                        "gradientType": "radial",
+                                        "type": "image",
                                         "enabled": true,
-                                        "rotation": 0,
-                                        "size": {
-                                          "width": 1.4,
-                                          "height": 1.4
-                                        },
-                                        "colors": [
-                                          {
-                                            "color": "#B99BFF",
-                                            "position": 0
-                                          },
-                                          {
-                                            "color": "#9159FE",
-                                            "position": 0.65
-                                          }
-                                        ],
-                                        "center": {
-                                          "x": 0.34,
-                                          "y": 0.28
-                                        }
+                                        "url": "logo/mark-dark-ok.png",
+                                        "mode": "contain"
                                       },
-                                      "cornerRadius": 20,
                                       "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "ZEcFX",
-                                          "name": "L",
-                                          "fill": "#FFFFFF",
-                                          "content": "3",
-                                          "fontFamily": "$display",
-                                          "fontSize": 17,
-                                          "fontWeight": "700"
-                                        }
-                                      ]
+                                      "alignItems": "center"
                                     },
                                     {
                                       "type": "text",
@@ -198536,7 +197699,7 @@
                                       "name": "Brand Name",
                                       "opacity": 0.3,
                                       "fill": "$text",
-                                      "content": "Threebot",
+                                      "content": "Kinbot",
                                       "fontFamily": "$display",
                                       "fontSize": 16,
                                       "fontWeight": "600",
@@ -200698,44 +199861,13 @@
                                       "width": 40,
                                       "height": 40,
                                       "fill": {
-                                        "type": "gradient",
-                                        "gradientType": "radial",
+                                        "type": "image",
                                         "enabled": true,
-                                        "rotation": 0,
-                                        "size": {
-                                          "width": 1.4,
-                                          "height": 1.4
-                                        },
-                                        "colors": [
-                                          {
-                                            "color": "#B99BFF",
-                                            "position": 0
-                                          },
-                                          {
-                                            "color": "#9159FE",
-                                            "position": 0.65
-                                          }
-                                        ],
-                                        "center": {
-                                          "x": 0.34,
-                                          "y": 0.28
-                                        }
+                                        "url": "logo/mark-dark-ok.png",
+                                        "mode": "contain"
                                       },
-                                      "cornerRadius": 20,
                                       "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "eAmU2",
-                                          "name": "L",
-                                          "fill": "#FFFFFF",
-                                          "content": "3",
-                                          "fontFamily": "$display",
-                                          "fontSize": 17,
-                                          "fontWeight": "700"
-                                        }
-                                      ]
+                                      "alignItems": "center"
                                     },
                                     {
                                       "type": "text",
@@ -200743,7 +199875,7 @@
                                       "name": "Brand Name",
                                       "opacity": 0.7,
                                       "fill": "$text",
-                                      "content": "Threebot",
+                                      "content": "Kinbot",
                                       "fontFamily": "$display",
                                       "fontSize": 16,
                                       "fontWeight": "600",
@@ -202905,51 +202037,20 @@
                                       "width": 40,
                                       "height": 40,
                                       "fill": {
-                                        "type": "gradient",
-                                        "gradientType": "radial",
+                                        "type": "image",
                                         "enabled": true,
-                                        "rotation": 0,
-                                        "size": {
-                                          "width": 1.4,
-                                          "height": 1.4
-                                        },
-                                        "colors": [
-                                          {
-                                            "color": "#B99BFF",
-                                            "position": 0
-                                          },
-                                          {
-                                            "color": "#9159FE",
-                                            "position": 0.65
-                                          }
-                                        ],
-                                        "center": {
-                                          "x": 0.34,
-                                          "y": 0.28
-                                        }
+                                        "url": "logo/mark-dark-ok.png",
+                                        "mode": "contain"
                                       },
-                                      "cornerRadius": 20,
                                       "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "uCByN",
-                                          "name": "L",
-                                          "fill": "#FFFFFF",
-                                          "content": "3",
-                                          "fontFamily": "$display",
-                                          "fontSize": 17,
-                                          "fontWeight": "700"
-                                        }
-                                      ]
+                                      "alignItems": "center"
                                     },
                                     {
                                       "type": "text",
                                       "id": "BI6qS",
                                       "name": "Brand Name",
                                       "fill": "$text",
-                                      "content": "Threebot",
+                                      "content": "Kinbot",
                                       "fontFamily": "$display",
                                       "fontSize": 16,
                                       "fontWeight": "600",
@@ -205885,44 +204986,13 @@
                                           "width": 40,
                                           "height": 40,
                                           "fill": {
-                                            "type": "gradient",
-                                            "gradientType": "radial",
+                                            "type": "image",
                                             "enabled": true,
-                                            "rotation": 0,
-                                            "size": {
-                                              "width": 1.4,
-                                              "height": 1.4
-                                            },
-                                            "colors": [
-                                              {
-                                                "color": "#B99BFF",
-                                                "position": 0
-                                              },
-                                              {
-                                                "color": "#9159FE",
-                                                "position": 0.65
-                                              }
-                                            ],
-                                            "center": {
-                                              "x": 0.34,
-                                              "y": 0.28
-                                            }
+                                            "url": "logo/mark-dark-ok.png",
+                                            "mode": "contain"
                                           },
-                                          "cornerRadius": 20,
                                           "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "ElRfb",
-                                              "name": "L",
-                                              "fill": "#FFFFFF",
-                                              "content": "3",
-                                              "fontFamily": "$display",
-                                              "fontSize": 17,
-                                              "fontWeight": "700"
-                                            }
-                                          ]
+                                          "alignItems": "center"
                                         },
                                         {
                                           "type": "text",
@@ -205930,7 +205000,7 @@
                                           "name": "Brand Name",
                                           "opacity": 0,
                                           "fill": "$text",
-                                          "content": "Threebot",
+                                          "content": "Kinbot",
                                           "fontFamily": "$display",
                                           "fontSize": 16,
                                           "fontWeight": "600",
@@ -208935,7 +208005,7 @@
                                           "name": "Brand Name",
                                           "opacity": 0,
                                           "fill": "$text",
-                                          "content": "Threebot",
+                                          "content": "Kinbot",
                                           "fontFamily": "$display",
                                           "fontSize": 16,
                                           "fontWeight": "600",
@@ -213288,51 +212358,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "JH1bc",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "w7JxtX",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -222019,51 +221058,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "l68bz",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "M94apw",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -229986,51 +228994,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "ZFAwY",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "kSdBX",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -237983,51 +236960,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "Bs5iA",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "I7aGD",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -245867,51 +244813,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "eFWpj",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "H80RFE",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -253834,51 +252749,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "zjBDB",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "u1KkX",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -261370,51 +260254,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "jgP88",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "uSyKY",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -269070,51 +267923,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "ghckA",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "DiAqu",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -276676,51 +275498,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "FsQkC",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "lr4mw",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -284434,51 +283225,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "y0J8x",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "BoNL9",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -291819,51 +290579,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "uUkWC",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "oOCVV",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -302085,51 +300814,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "R8jqV",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "cYwE0",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -309401,51 +308099,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "AF1wh",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "IokPT",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -318634,44 +317301,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "VloLO",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -318679,7 +317315,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -324811,44 +323447,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "o2RSzl",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -324856,7 +323461,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -329826,44 +328431,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "lhyhY",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -329871,7 +328445,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -334944,44 +333518,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "a2sbYi",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -334989,7 +333532,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -339194,44 +337737,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "bVI5T",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -339239,7 +337751,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -343687,44 +342199,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "G3SHc",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -343732,7 +342213,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -348063,44 +346544,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "N4Efh",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -348108,7 +346558,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -352099,44 +350549,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "Mes05",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -352144,7 +350563,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -356309,44 +354728,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "ejJ0h",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -356354,7 +354742,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -361218,44 +359606,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "sKJFW",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -361263,7 +359620,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -365596,44 +363953,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "jC80W",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -365641,7 +363967,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -369410,44 +367736,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "tI1hs",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -369455,7 +367750,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -373080,44 +371375,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "mAbkQ",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -373125,7 +371389,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -382581,51 +380845,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "c2Q3z",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "c9M9FE",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -389477,51 +387710,20 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-light-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "AkiRQ",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
                           "id": "d9yq3",
                           "name": "Brand Name",
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -396373,44 +394575,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "J5Lai",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -396418,7 +394589,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -401605,44 +399776,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-light-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "R1qV6l",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -401650,7 +399790,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",
@@ -422525,44 +420665,13 @@
                           "width": 40,
                           "height": 40,
                           "fill": {
-                            "type": "gradient",
-                            "gradientType": "radial",
+                            "type": "image",
                             "enabled": true,
-                            "rotation": 0,
-                            "size": {
-                              "width": 1.4,
-                              "height": 1.4
-                            },
-                            "colors": [
-                              {
-                                "color": "#B99BFF",
-                                "position": 0
-                              },
-                              {
-                                "color": "#9159FE",
-                                "position": 0.65
-                              }
-                            ],
-                            "center": {
-                              "x": 0.34,
-                              "y": 0.28
-                            }
+                            "url": "logo/mark-dark-ok.png",
+                            "mode": "contain"
                           },
-                          "cornerRadius": 20,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "HQ8Up",
-                              "name": "L",
-                              "fill": "#FFFFFF",
-                              "content": "3",
-                              "fontFamily": "$display",
-                              "fontSize": 17,
-                              "fontWeight": "700"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -422570,7 +420679,7 @@
                           "name": "Brand Name",
                           "opacity": 0,
                           "fill": "$text",
-                          "content": "Threebot",
+                          "content": "Kinbot",
                           "fontFamily": "$display",
                           "fontSize": 16,
                           "fontWeight": "600",

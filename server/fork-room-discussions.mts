@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
 import { writeInside } from "./fork-safe-write.mts";
+import { lastAttentionAt } from "../shared/fork-room-attention.mts";
 import { channelHint, DISCUSSION_HINT } from "./fork-room-preamble.mts";
 
 /** Every active discussion costs a thread, and a model session, per participant. */
@@ -226,6 +227,8 @@ export type DiscussionSummary = {
   /** Replies the bots gave in the discussion. */
   replies: number;
   lastActivityAt: string | null;
+  /** What was for the person: bots answering each other leaves it where it was. */
+  lastAttentionAt: string | null;
   running: boolean;
 };
 export type JoinSummary = Join & { canUndo: boolean };
@@ -247,6 +250,7 @@ export function summarizeDiscussion(room: Room, discussion: Discussion, running:
     members: room.members.map(({ slug, threadId }) => ({ slug, threadId })),
     replies: room.turns.reduce((total, turn) => total + turn.runs.filter((run) => run.status === "replied").length, 0),
     lastActivityAt: activity,
+    lastAttentionAt: lastAttentionAt(room.turns),
     running: running || room.turns.some((turn) => turn.status === "running"),
   };
 }

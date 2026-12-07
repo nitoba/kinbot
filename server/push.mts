@@ -13,6 +13,7 @@ import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a li
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
 import { waitingBody } from "../shared/waiting-words.mts"; // fork
+import { classifyPushError, createActivity, parseClientReport, type DeviceKind, type PushFailure } from "./fork-push-quiet.mts"; // fork: quiet while a desktop is active, and why a send failed
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -22,6 +23,8 @@ const WATCHING_MS = 30_000;
 // fork: an https address on a real domain, not mailto:threebot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
 // and a Kinbot on http://127.0.0.1 has no other (the Safari push on a Mac).
 const FALLBACK_SUBJECT = "https://github.com/nitoba/kinbot";
+// fork: a push held back for an active desktop that still matters (a request waiting for the person) is kept this long, and goes out when nobody is active.
+const DEFER_MS = 30 * 60_000;
 
 export type PushSubscriptionRecord = {
   endpoint: string;
@@ -185,6 +188,10 @@ export function createPushStore({
   let state: PushState | null = null;
   let writes = Promise.resolve();
   const watching = new Map<string, { view: string; until: number }>();
+  // fork: who is active right now, and what was held back for them that still waits for the person.
+  const activity = createActivity({ now: () => now().getTime() });
+  const deferred = new Map<string, { payload: PushPayload; endpoints: Set<string>; until: number }>();
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function load(): Promise<PushState> {
     if (state) return state;
@@ -213,7 +220,7 @@ export function createPushStore({
     return writes;
   }
 
-  return {
+  const store = {
     async publicKey(): Promise<string> {
       return (await load()).vapid.publicKey;
     },
@@ -232,7 +239,7 @@ export function createPushStore({
      * `replaces`: the worker renewing a rotated subscription. The check and the swap happen in one
      * step: if that endpoint is gone (the device turned push off), the renewal is refused.
      */
-    async subscribe(value: unknown, origin?: unknown, replaces?: string): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
+    async subscribe(value: unknown, origin?: unknown, replaces?: string, device?: unknown): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
       const item = record(value);
       if (!item) return { ok: false, message: "The push subscription is invalid." };
       const current = await load();
@@ -245,7 +252,8 @@ export function createPushStore({
       if (others.length >= MAX_SUBSCRIPTIONS) {
         return { ok: false, message: "This install already has the maximum number of push devices." };
       }
-      if (replaces !== undefined && replaces !== item.endpoint) watching.delete(replaces);
+      if (replaces !== undefined && replaces !== item.endpoint) { watching.delete(replaces); activity.forget(replaces); } // fork
+      if (device === "phone" || device === "desktop") activity.learn(item.endpoint, device); // fork: what kind of device this subscription is
       current.subscriptions = [...others, { ...item, createdAt: now().toISOString() }];
       await save();
       return { ok: true, subscriptions: current.subscriptions.length };
@@ -256,6 +264,8 @@ export function createPushStore({
       if (typeof endpoint === "string") {
         current.subscriptions = current.subscriptions.filter((subscription) => subscription.endpoint !== endpoint);
         watching.delete(endpoint);
+        activity.forget(endpoint); // fork
+        for (const entry of deferred.values()) entry.endpoints.delete(endpoint); // fork
       }
       await save();
       return { ok: true, subscriptions: current.subscriptions.length };
@@ -267,11 +277,19 @@ export function createPushStore({
      * must show every push it receives (Safari drops a subscription after three it didn't show),
      * so what is already on screen isn't sent. A room wins over a thread, and a thread over the Bot.
      */
-    async presence(endpoint: unknown, bot: unknown, room: unknown = null, thread: unknown = null): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
+    async presence(endpoint: unknown, bot: unknown, room: unknown = null, thread: unknown = null, client?: unknown): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
       const view = viewKey(bot, room, thread);
       if (view === undefined) return { ok: false, message: "bot, room and thread must be a Bot reference, a room id, a conversation or null." };
+      // fork: the heartbeat of a page that may have no subscription at all: a desktop with push off is still the one the person is using.
+      const report = parseClientReport(client);
+      if (report === null) return { ok: false, message: "client must be { id, device: \"phone\" | \"desktop\", active: boolean }." };
       const current = await load();
-      if (typeof endpoint !== "string" || !current.subscriptions.some((subscription) => subscription.endpoint === endpoint)) return { ok: true, watching: false };
+      const known = typeof endpoint === "string" && current.subscriptions.some((subscription) => subscription.endpoint === endpoint);
+      if (report) {
+        activity.report(report, known ? endpoint : undefined);
+        if (!activity.desktopActive()) void store.flush(); // the desktop went idle or looked away: what waited for it goes out
+      }
+      if (!known) return { ok: true, watching: false };
       if (!view) {
         watching.delete(endpoint);
         return { ok: true, watching: false };
@@ -280,10 +298,18 @@ export function createPushStore({
       return { ok: true, watching: true };
     },
 
-    async send(message: PushPayload, options?: { endpoint?: string }): Promise<{ sent: number; removed: number; watching: number }> {
+    async send(message: PushPayload, options?: { endpoint?: string }): Promise<{ sent: number; removed: number; watching: number; quiet?: number; failures?: PushFailure[] }> {
       const payload = fitPayload(message);
       const current = await load();
       if (!current.subscriptions.length) return { sent: 0, removed: 0, watching: 0 };
+      // fork: a request that was answered no longer needs the push that was held for it.
+      if (payload.kind === "resolved") deferred.delete(payload.tag);
+      // fork: while a desktop is active the person is looking at the app; a push to another device would only buzz. A test, and a
+      // "resolved" (which only closes a notice), are never held back.
+      const mute = !options?.endpoint && payload.kind !== "resolved";
+      let quiet = 0;
+      const heldBack = new Set<string>();
+      const failures: PushFailure[] = [];
       // The app's own address when nothing is configured: Apple refuses a localhost contact.
       const vapidDetails = { subject: subject?.trim() || usableSubject(appUrl) || current.origin || FALLBACK_SUBJECT, publicKey: current.vapid.publicKey, privateKey: current.vapid.privateKey };
       let sent = 0;
@@ -313,12 +339,19 @@ export function createPushStore({
           skipped += 1;
           continue;
         }
+        // fork: held for an active desktop.
+        if (mute && activity.holds(subscription.endpoint)) {
+          quiet += 1;
+          heldBack.add(subscription.endpoint);
+          continue;
+        }
         try {
           // The same topic as the "waiting" push it answers: a device that was offline gets only this one.
           await sender(subscription as unknown as PushSubscription, JSON.stringify(payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload), { TTL: 3_600, urgency: payload.kind === "resolved" ? "normal" : "high", vapidDetails, topic: pushTopic(payload.tag) });
           sent += 1;
         } catch (error) {
           const status = error instanceof WebPushError ? error.statusCode : 0;
+          failures.push(classifyPushError(error)); // fork
           if (status === 404 || status === 410) {
             gone.add(subscription);
           } else {
@@ -333,9 +366,38 @@ export function createPushStore({
         for (const { endpoint } of gone) if (!current.subscriptions.some((record) => record.endpoint === endpoint)) watching.delete(endpoint);
         await save();
       }
-      return { sent, removed: gone.size, watching: skipped };
+      // fork: what was held back and still waits for the person (not a result: they saw it live) goes out when no desktop is active.
+      if (heldBack.size > 0 && payload.kind !== "finished") {
+        const kept = deferred.get(payload.tag);
+        deferred.set(payload.tag, { payload, endpoints: new Set([...(kept?.endpoints ?? []), ...heldBack]), until: time + DEFER_MS });
+        if (deferred.size > 50) deferred.delete(deferred.keys().next().value!);
+        store.schedule();
+      }
+      // fork: what the Settings test reads; absent when there is nothing to say, so the shape callers already know is unchanged.
+      return { sent, removed: gone.size, watching: skipped, ...(quiet ? { quiet } : {}), ...(failures.length ? { failures } : {}) };
+    },
+
+    /** fork: sends what was held for an active desktop, once none is active. Safe to call often. */
+    async flush(): Promise<void> {
+      if (activity.desktopActive()) return store.schedule();
+      const time = now().getTime();
+      const due = [...deferred.values()].filter((entry) => entry.until > time);
+      deferred.clear();
+      for (const { payload, endpoints } of due) {
+        for (const endpoint of endpoints) await store.send(payload, { endpoint }).catch(() => {});
+      }
+    },
+
+    /** fork: look again when the active desktop would lapse if it stopped reporting. */
+    schedule(): void {
+      if (flushTimer || deferred.size === 0) return;
+      const lapses = activity.lapsesAt();
+      const wait = Math.max(1_000, (lapses ?? now().getTime()) - now().getTime() + 250);
+      flushTimer = setTimeout(() => { flushTimer = null; void store.flush(); }, wait);
+      flushTimer.unref?.();
     },
   };
+  return store;
 }
 
 type ShellThread = {

@@ -472,6 +472,7 @@ const roomEngine = createRoomEngine({
   }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // fork: a bot that @mentions the person speaks to them even in a chat between bots
 });
 // fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
 const roomDiscussionFlow = createRoomDiscussionFlow({
@@ -2327,6 +2328,9 @@ const server = http.createServer(async (req, res) => {
       requireJson(req);
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
+      // fork: a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
+      const registered = await pushStore.has(endpoint);
+      if (!registered) return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
         body: "Notifications work. This is a test.", // fork
@@ -2335,21 +2339,21 @@ const server = http.createServer(async (req, res) => {
         icon: "/icon-192.png",
         timestamp: Date.now(),
       }, { endpoint });
-      return send(res, 200, result, { "cache-control": "no-store" });
+      return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
       requireJson(req);
       const body = await readBody(req);
       // The worker renewing a rotated subscription names the one it replaces: if that device turned
       // push off (the gateway forgot it), the renewal is refused instead of quietly turning it back on.
-      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined);
+      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined, body?.device); // fork: phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/presence" && req.method === "POST") {
       requireJson(req);
       const body = await readBody(req);
-      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread);
+      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // fork: the heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }

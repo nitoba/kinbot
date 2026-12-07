@@ -190,7 +190,11 @@ export function createRoomDiscussionFlow({
         },
         async (room) => {
           const launched = await launchMembers(room, roster);
-          if (text) await engine.send(launched.id, { text });
+          if (text)
+            await engine.send(launched.id, {
+              text,
+              ...(input.opener.kind === "bot" ? { origin: "bot" as const } : {}),
+            }); // a bot's opening message is nobody's to answer
           return launched;
         },
       );

@@ -9,8 +9,9 @@ import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import { discussionHint } from "./fork-room-discussions.mts"; // fork
 import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
+import { forUser, mentionsUser } from "../shared/fork-room-attention.mts"; // fork: bots talking to each other are not news
 
-export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
+export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[]; /** fork: "bot" when a bot wrote it (a discussion's first message): nobody waits for the answer. */ origin?: "bot" };
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
 export type RoomNotification = { title: string; body: string; url: string; room: string; kind: "waiting" | "finished"; speaker?: string };
@@ -30,6 +31,8 @@ export type EngineDeps = {
   nowMs?: () => number;
   /** fork: every message to a member thread goes through this: the member's bot's saved mode is acknowledged by T3 and the message sent in the same turn of the bot's queue. */
   withAccess?: WithThreadAccess;
+  /** fork: how the person is named in a room (their name in Settings), so a reply that @mentions them is theirs even when bots wrote it to each other. */
+  userName?: () => string | undefined | Promise<string | undefined>;
 };
 
 type Projection = {
@@ -146,7 +149,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess, userName }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -290,7 +293,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     /** Every time a member spoke in this turn, in order: a roundtable can bring a member back in. */
     const parts: RoomRun[] = [];
     /** What this turn has said so far, in order: the roundtable's shared floor. */
-    const spoken: { slug: string; text: string }[] = [];
+    const spoken: { slug: string; text: string; /** fork: the person was waiting for it, or it speaks to them */ forUser: boolean; part: RoomRun }[] = [];
     /**
      * The files each member's thread already claimed in this turn. A second dispatch to the same
      * member (a roundtable wave) resends those ids: T3 keeps them as they are, so the file is not
@@ -301,9 +304,10 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     let said = 0;
     let wave = 0;
 
-    const speakOne = async (candidate: RoomMember): Promise<void> => {
+    // fork: a bot opened this turn, or a reply brought this member in: the person is not waiting for it.
+    const speakOne = async (candidate: RoomMember, viaBot = turn.origin === "bot"): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
-      const part: RoomRun = { slug: candidate.slug, runId: null };
+      const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
@@ -390,7 +394,9 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const replied = result.reply && !isPass(result.reply.text) ? result.reply.text : null;
         if (replied) {
           said += 1;
-          spoken.push({ slug: member.slug, text: clip(replied, 1_200) });
+          // fork: a reply bots gave each other is for the person only when it speaks to them.
+          if (viaBot && mentionsUser(replied, await userName?.())) part.toUser = true;
+          spoken.push({ slug: member.slug, text: clip(replied, 1_200), forUser: forUser(part), part });
         }
         Object.assign(part, { at: at(), status: result.status === "completed"
           ? (replied ? "replied" : result.reply ? "passed" : "no-reply")
@@ -437,10 +443,10 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           for (const member of batch) {
             // The time limit counts before each Bot, not only between rounds: a dispatch past it is wasted.
             if (state.abort || said >= budget || nowMs() >= turnDeadline) break;
-            await speakOne(member);
+            await speakOne(member, wave > 1 || turn.origin === "bot"); // fork: after the first wave only a reply that @mentioned a teammate brings it in
           }
         } else {
-          await Promise.all(batch.map((member) => speakOne(member)));
+          await Promise.all(batch.map((member) => speakOne(member, wave > 1 || turn.origin === "bot"))); // fork
         }
         if (!roundtable || !room.settings.allowCrossMentions || state.abort) break;
         // A reply that @mentions a teammate brings it back in, even one that already spoke; the
@@ -448,11 +454,20 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         speakers = crossMentions(spoken.slice(heard), room, nameOf);
       }
 
+      // fork: the last word of a turn the person asked for is the room's answer, even when bots passed the floor to each other to
+      // reach it; only the exchanges in between are chatter. A turn a bot opened has no answer to give: nobody asked.
+      const closing = spoken.at(-1);
+      if (closing && !closing.forUser && turn.origin !== "bot") {
+        closing.part.toUser = true;
+        closing.forUser = true;
+      }
       const finalStatus = statusAfter();
       await rooms.patchTurn(roomId, turn.id, { runs: runList(), status: finalStatus });
 
-      if (room.settings.notifications && finalStatus !== "stopped" && spoken.length > 0) {
-        const last = spoken.at(-1)!;
+      // fork: only a reply the person was waiting for, or one that speaks to them, is worth a push; bots answering each other are not.
+      const toPerson = spoken.filter((line) => line.forUser);
+      if (room.settings.notifications && finalStatus !== "stopped" && toPerson.length > 0) {
+        const last = toPerson.at(-1)!;
         await Promise.resolve(notify?.({
           title: `#${room.name}`,
           body: clip(last.text.replace(/\s+/g, " "), 140),
@@ -539,6 +554,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         status: "queued",
         runs: [],
         ...(files.length > 0 ? { attachments: files } : {}),
+        ...(message.origin === "bot" ? { origin: "bot" as const } : {}), // fork
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);

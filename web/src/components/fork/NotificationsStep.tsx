@@ -171,9 +171,11 @@ export function NotificationsStep({
           <p
             key={test.text}
             role="status"
+            data-test-cause={test.cause}
             className={clsx("kin-swap text-[12.5px]", test.ok ? "text-success-text" : "text-danger-text")}
           >
             {test.text}
+            {test.hint && <span className="mt-0.5 block text-text-subtle">{test.hint}</span>}
           </p>
         )}
         {details && (

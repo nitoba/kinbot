@@ -1,0 +1,105 @@
+// fork: "push only what needs me". Three small pieces the push store leans on, kept out of push.mts so that file stays close to
+// Threebot's: who is active right now (a visible, focused tab with recent input, said by a heartbeat), what to do with a
+// push while someone is, and what a failed send means in words a person can act on.
+import { WebPushError } from "web-push";
+
+export type DeviceKind = "phone" | "desktop";
+
+/** What a page says about itself every few seconds. `active`: visible, focused and the person touched it recently. */
+export type ClientReport = { id: string; device: DeviceKind; active: boolean };
+
+/** A heartbeat older than this has lapsed: the tab closed, slept, or lost its network. Two missed beats of 12 s, and a little more. */
+export const ACTIVE_MS = 30_000;
+const MAX_CLIENTS = 50;
+const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** `undefined`: no report. `null`: a malformed one, which is refused and changes nothing. */
+export function parseClientReport(value: unknown): ClientReport | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object") return null;
+  const { id, device, active } = value as { id?: unknown; device?: unknown; active?: unknown };
+  if (typeof id !== "string" || !CLIENT_ID.test(id)) return null;
+  if (device !== "phone" && device !== "desktop") return null;
+  if (typeof active !== "boolean") return null;
+  return { id, device, active };
+}
+
+/**
+ * Who is active now. Only an active client is kept (looking away or going idle forgets it at once), and only for
+ * `ACTIVE_MS` after its last heartbeat. A desktop that is active holds a push back from every other device; a phone
+ * that is active holds nothing back (its own page shows what it needs, and the desktop in the background is harmless).
+ */
+export function createActivity({ now }: { now: () => number }) {
+  const clients = new Map<string, { device: DeviceKind; endpoint?: string; until: number }>();
+  /** The kind of device behind each subscription, learned from its page. Unknown counts as a phone. */
+  const kinds = new Map<string, DeviceKind>();
+
+  const prune = (time: number) => {
+    for (const [id, client] of clients) if (client.until <= time) clients.delete(id);
+  };
+
+  return {
+    /** A heartbeat. `endpoint`: this page's own subscription, when the gateway holds it. */
+    report(client: ClientReport, endpoint?: string) {
+      const time = now();
+      prune(time);
+      if (endpoint) kinds.set(endpoint, client.device);
+      if (!client.active) {
+        clients.delete(client.id);
+        return;
+      }
+      if (!clients.has(client.id) && clients.size >= MAX_CLIENTS) return;
+      clients.set(client.id, { device: client.device, ...(endpoint ? { endpoint } : {}), until: time + ACTIVE_MS });
+    },
+    learn(endpoint: string, device: DeviceKind) {
+      kinds.set(endpoint, device);
+    },
+    forget(endpoint: string) {
+      kinds.delete(endpoint);
+      for (const client of clients.values()) if (client.endpoint === endpoint) delete client.endpoint;
+    },
+    /** Whether a desktop is active now. */
+    desktopActive(): boolean {
+      const time = now();
+      prune(time);
+      return [...clients.values()].some((client) => client.device === "desktop");
+    },
+    /** Whether an active desktop makes this subscription's push redundant: it is another device, and not a desktop itself. */
+    holds(endpoint: string): boolean {
+      const time = now();
+      prune(time);
+      if (kinds.get(endpoint) === "desktop") return false;
+      return [...clients.values()].some((client) => client.device === "desktop" && client.endpoint !== endpoint);
+    },
+    /** When the soonest active desktop lapses if it stays silent, or null. */
+    lapsesAt(): number | null {
+      const time = now();
+      prune(time);
+      const times = [...clients.values()].filter((client) => client.device === "desktop").map((client) => client.until);
+      return times.length ? Math.min(...times) : null;
+    },
+  };
+}
+
+export type PushFailureReason = "expired" | "vapid" | "rejected" | "too-large" | "rate-limited" | "service" | "network";
+export type PushFailure = { reason: PushFailureReason; status: number };
+
+/** What a failed send means. The push service's answer is the evidence; a throw with no answer never reached it. */
+export function classifyPushError(error: unknown): PushFailure {
+  const status =
+    error instanceof WebPushError
+      ? error.statusCode
+      : typeof (error as { statusCode?: unknown })?.statusCode === "number"
+        ? (error as { statusCode: number }).statusCode
+        : 0;
+  const text = `${(error as Error)?.message ?? ""} ${error instanceof WebPushError ? error.body : ""}`;
+  if (status === 404 || status === 410) return { reason: "expired", status };
+  if (status === 401 || status === 403) return { reason: "vapid", status };
+  if (status === 400) return { reason: /vapid|jwt|authori[sz]|\bkey\b/iu.test(text) ? "vapid" : "rejected", status };
+  if (status === 413) return { reason: "too-large", status };
+  if (status === 429) return { reason: "rate-limited", status };
+  if (status >= 500) return { reason: "service", status };
+  if (status > 0) return { reason: "rejected", status };
+  // Thrown before the request left (web-push checks the keys and the contact itself), or never answered.
+  return { reason: /vapid/iu.test(text) ? "vapid" : "network", status: 0 };
+}

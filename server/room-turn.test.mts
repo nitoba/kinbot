@@ -7,6 +7,7 @@ import { createRooms, validateMembers, type Room } from "./rooms.mts";
 import { createRoomEngine, crossMentions, linesFor, promptFor, speakersFor } from "./room-turn.mts";
 import { createPushStore } from "./push.mts";
 import { generateVAPIDKeys } from "web-push";
+import { lastAttentionAt } from "../shared/fork-room-attention.mts"; // fork
 
 const roster = [
   { slug: "alpha", name: "Alpha" },
@@ -936,5 +937,123 @@ test("a run stopped from outside the room is recorded as stopped, not failed", a
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
   const stored = (await rooms.get(room.id))!.turns[0];
   assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
+  await done();
+});
+
+// fork: bots talking to each other are not news (shared/fork-room-attention.mts).
+const sayThe = async (rooms: ReturnType<typeof createRooms>, id: string) => lastAttentionAt((await rooms.get(id))!.turns);
+
+test("a reply the person waited for counts, and the turn's push quotes the room's last answer", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 3 });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const pushed: any[] = [];
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); } });
+  await engine.send(room.id, { text: "@Alpha empieza tú" });
+  await waitFor(() => runtime.dispatched.length === 1, "the first speaker");
+  runtime.complete("thread-alpha", "Le paso la palabra a @Beta");
+  await waitFor(() => runtime.dispatched.length === 2, "the wave the mention started");
+  runtime.complete("thread-beta", "Aquí está el resultado");
+  await waitFor(() => pushed.length === 1, "the push");
+  const [first, second] = (await rooms.get(room.id))!.turns[0].runs;
+  assert.equal(first.viaBot, undefined, "the first wave answers the person");
+  assert.equal(second.viaBot, true, "the second was brought in by a bot");
+  assert.equal(second.toUser, true, "but it closes the turn the person asked for, so it is the answer");
+  assert.equal(pushed[0].body, "Aquí está el resultado");
+  assert.equal(await sayThe(rooms, room.id), second.at);
+  await done();
+});
+
+test("bots answering each other in the middle of a turn are not news, only the last word is", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 3 });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const pushed: any[] = [];
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); } });
+  await engine.send(room.id, { text: "@Alpha empieza tú" });
+  await waitFor(() => runtime.dispatched.length === 1, "alpha");
+  runtime.complete("thread-alpha", "Le paso la palabra a @Beta");
+  await waitFor(() => runtime.dispatched.length === 2, "beta");
+  runtime.complete("thread-beta", "@Alpha ¿lo revisas?");
+  await waitFor(() => runtime.dispatched.length === 3, "alpha again");
+  runtime.complete("thread-alpha", "Revisado, todo en orden");
+  await waitFor(() => pushed.length === 1, "the push");
+  const runs = (await rooms.get(room.id))!.turns[0].runs;
+  assert.deepEqual(runs.map((run) => [run.slug, run.viaBot ?? false, run.toUser ?? false]), [["alpha", false, false], ["beta", true, false], ["alpha", true, true]]);
+  assert.equal(pushed[0].body, "Revisado, todo en orden", "one push for the turn, with its last word");
+  assert.equal(await sayThe(rooms, room.id), runs[2].at, "the chatter between alpha and beta did not move what the person has to read");
+  await done();
+});
+
+test("a conversation only between bots, opened by a bot, sends no push and leaves nothing unread", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 3 });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const pushed: any[] = [];
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); } });
+  await engine.send(room.id, { text: "Alpha opened this: compare the two plans", origin: "bot" });
+  await waitFor(() => runtime.dispatched.length === 1, "alpha");
+  runtime.complete("thread-alpha", "Plan A is cheaper; @Beta what do you think?");
+  await waitFor(() => runtime.dispatched.length === 2, "beta");
+  runtime.complete("thread-beta", "Plan B is safer. Going with A.");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
+  const turn = (await rooms.get(room.id))!.turns[0];
+  assert.equal(turn.origin, "bot");
+  assert.ok(turn.runs.length >= 2 && turn.runs.every((run) => run.viaBot === true && run.toUser === undefined));
+  assert.deepEqual(pushed, [], "nobody asked, and nobody was spoken to");
+  assert.equal(await sayThe(rooms, room.id), null, "the unread dot has nothing to show");
+  await done();
+});
+
+test("a bot that speaks to the person in a chat between bots is still heard: @you, @user or their name", async () => {
+  for (const [word, name] of [["@you", undefined], ["@user", undefined], ["@Bruno", "Bruno"]] as const) {
+    const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 3 });
+    const runtime = fakeRuntime();
+    const rooms = createRooms({ file });
+    const pushed: any[] = [];
+    const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); }, userName: async () => name });
+    await engine.send(room.id, { text: "compare the two plans", origin: "bot" });
+    await waitFor(() => runtime.dispatched.length === 1, "alpha");
+    runtime.complete("thread-alpha", "Plan A. @Beta thoughts?");
+    await waitFor(() => runtime.dispatched.length === 2, "beta");
+    runtime.complete("thread-beta", `Plan B is safer. ${word}, this one needs your decision.`);
+    await waitFor(() => pushed.length === 1, `the push for ${word}`);
+    assert.match(pushed[0].body, /needs your decision/);
+    const runs = (await rooms.get(room.id))!.turns[0].runs;
+    assert.deepEqual(runs.map((run) => run.toUser ?? false), [false, true]);
+    assert.equal(await sayThe(rooms, room.id), runs[1].at);
+    await done();
+  }
+});
+
+test("a mention of another bot, or @all, does not speak to the person", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 2 });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const pushed: any[] = [];
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); } });
+  await engine.send(room.id, { text: "compare", origin: "bot" });
+  await waitFor(() => runtime.dispatched.length === 1, "alpha");
+  runtime.complete("thread-alpha", "@all please weigh in");
+  await waitFor(() => runtime.dispatched.length === 2, "beta");
+  runtime.complete("thread-beta", "done, @Alpha");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
+  assert.deepEqual(pushed, []);
+  assert.equal(await sayThe(rooms, room.id), null);
+  await done();
+});
+
+test("a bot that is waiting for the person still asks, even in a chat between bots", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", defaultResponder: "everyone" });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const pushed: any[] = [];
+  const engine = createRoomEngine({ rooms, rpc: runtime, bots: async () => bots, defaults: async () => ({}), pollMs: 1, notify: (payload) => { pushed.push(payload); } });
+  await engine.send(room.id, { text: "compare", origin: "bot" });
+  await waitFor(() => runtime.dispatched.length === 1, "alpha");
+  runtime.wait("thread-alpha");
+  await waitFor(() => pushed.some((payload) => payload.kind === "waiting"), "the waiting push");
+  assert.equal(pushed.find((payload) => payload.kind === "waiting").body, "Alpha is waiting for you");
+  await engine.stop(room.id); // the run would wait for the person forever
   await done();
 });

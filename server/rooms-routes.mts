@@ -16,6 +16,7 @@ import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import type { RemoveOps, RoomDiscussions } from "./fork-room-discussions.mts"; // fork
 import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
+import { lastAttentionAt } from "../shared/fork-room-attention.mts"; // fork
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
@@ -114,6 +115,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       members: full.members.map(({ slug, name, label, color, shape, avatarImage, threadId }) => ({ slug, name, label, color, shape, avatarImage, threadId })), // fork: Needs you watches the members' threads
       lastTurnAt: room.turns.at(-1)?.at ?? null,
       lastActivityAt: activity,
+      lastAttentionAt: lastAttentionAt(room.turns), // fork: what bots said to each other is not news
       lastText: room.turns.at(-1)?.text.slice(0, 80) ?? room.description,
       queued: room.turns.filter((turn) => turn.status === "queued").length,
       running: room.turns.some((turn) => turn.status === "running") || engine.isBusy(room.id),

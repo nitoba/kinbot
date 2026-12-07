@@ -4,7 +4,6 @@ import { revokeAssetHandles } from "../lib/assetCopies";
 import { isDrawingJob } from "../lib/avatarDrawing";
 import { isWorkflowStep, listedThreads } from "../lib/workflowSteps";
 import { botBadge, notificationContent, notificationTarget, waitingThread } from "../lib/notification";
-import { enablePushNotifications, pushTurnedOff } from "../lib/push";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag } from "../lib/routineAlerts";
 import { canStartSideChat, isSideChat, sideChatTitle } from "../lib/sideChats";
 import {
@@ -15,6 +14,8 @@ import { forgetRecords, readView, ROOM_VIEW_BYTES, writeView } from "../lib/thre
 import { agentStatus, isProjectEnrichment } from "../lib/threadFamily";
 import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/fork/sendAccess"; // fork
 import { pageShowsLoadError } from "../lib/fork/loadError"; // fork
+import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // fork: a bot's own chats notify too
+import { waitingBody } from "../../../shared/waiting-words.mts"; // fork
 import type { Bot, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
@@ -114,7 +115,13 @@ const ACTIVE = ["preparing", "queued", "starting", "running", "waiting"];
 function botByThread(thread: ThreadShell): Bot | null {
   const side = isSideChat(thread);
   const mainThreadId = side ? thread.lineage.parentThreadId : thread.id;
-  return mainThreadId ? Object.values(get().bots).find((bot) => bot.mainThreadId === mainThreadId) ?? null : null;
+  if (!mainThreadId) return null;
+  const bots = Object.values(get().bots);
+  const main = bots.find((bot) => bot.mainThreadId === mainThreadId);
+  if (main) return main;
+  // fork: one of the bot's own chats, or a side chat opened from one
+  const chat = mainThreadId === thread.id ? thread : get().threads[mainThreadId];
+  return chat ? bots.find((bot) => isTaggedBotChat(bot, chat)) ?? null : null;
 }
 
 function taskMode(task: ScheduledTask): string {
@@ -191,7 +198,7 @@ async function waitingNotification(thread: ThreadShell) {
   }
   const owner = botByThread(thread);
   if (!owner || owner.notifications === false || owner.hidden || watchingThread(owner, thread.id)) return;
-  return notify(owner, isSideChat(thread) ? "A side chat is waiting for you" : "Waiting for you", "waiting", thread.id);
+  return notify(owner, isSideChat(thread) ? "A side chat is waiting for you" : waitingBody(thread.pendingRuntimeRequest), "waiting", thread.id);
 }
 
 function closeAnsweredNotifications() {
@@ -231,8 +238,10 @@ export async function completionNotification(completed: ThreadShell) {
 }
 
 async function notify(bot: Bot, body: string, kind: "finished" | "waiting", threadId: string) {
-  const target = notificationTarget(bot.slug, kind, threadId);
-  return showNotice(bot, threadId, kind, bot.name, body, target, false);
+  // fork: a chat other than the bot's main conversation has its own notice, and a click opens that chat
+  const chat = threadId !== bot.mainThreadId;
+  const target = notificationTarget(bot.slug, kind, threadId, chat);
+  return showNotice(bot, threadId, kind, bot.name, body, target, chat);
 }
 
 async function notifyRoutine(bot: Bot, task: ScheduledTask, kind: "finished" | "waiting" | "failed", threadId: string, body: string) {
@@ -282,11 +291,6 @@ async function closeNotifications(match: (tag: string, body: string) => boolean)
 }
 
 const closeThreadNotices = (threadId: string) => void closeNotifications((tag) => waitingThread(tag) === threadId);
-
-export function requestNotificationPermission() {
-  if (pushTurnedOff()) return;
-  void enablePushNotifications();
-}
 
 // ---------- thread subscriptions & local copy ----------
 const threadSubs = new Map<string, { handle: StreamHandle; refs: number; bounded: boolean }>();

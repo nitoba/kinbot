@@ -2060,9 +2060,9 @@ const server = http.createServer(async (req, res) => {
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
-        body: "Test notification",
+        body: "Notifications work. This is a test.", // fork
         tag: "test:notification",
-        url: "/",
+        url: "/?page=settings&section=notifications", // fork: a click lands where the step lives
         icon: "/icon-192.png",
         timestamp: Date.now(),
       }, { endpoint });

@@ -4,7 +4,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { generateVAPIDKeys, WebPushError } from "web-push";
-import { createPushNotifier, createPushStore, pushTopic, usableSubject, waitingBody, type PushPreview } from "./push.mts";
+import { createPushNotifier, createPushStore, pushTopic, usableSubject, type PushPreview } from "./push.mts";
+import { waitingBody } from "../shared/waiting-words.mts";
 
 const keys = generateVAPIDKeys();
 /** Pushes render their Bot's embedded icon first, so wait for them rather than for one tick. */
@@ -860,36 +861,37 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
   await new Promise((resolve) => setTimeout(resolve, 20));
   emit({ kind: "snapshot", snapshot: { threads: [] } });
   await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.deepEqual(sent, [], "a short gap says nothing");
+  assert.equal(sent.length, 0, "a short gap says nothing");
   notifier.stop();
 
   // A real outage: down past the grace period, then up.
   up = false;
+  const outage: any[] = [];
   const real = createPushNotifier({
     connect: async () => {
       if (!up) throw new Error("T3 refused");
       return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } } as any;
     },
     bots: async () => [],
-    send: async (item) => { sent.push(item); },
+    send: async (item) => { outage.push(item); },
     retryMs: 5,
     lostAfterMs: 60,
     log: () => {},
   });
   void real.start();
-  await until(() => sent.length > 0);
+  await until(() => outage.length > 0);
   await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(sent.length, 1, "one notice, not one per retry");
-  assert.deepEqual([sent[0].title, sent[0].tag, sent[0].kind, sent[0].unlessWatching], ["Kinbot", "kinbot:t3-link", "failed", true]);
-  assert.match(sent[0].body, /Lost the connection to T3/u);
+  assert.equal(outage.length, 1, "one notice, not one per retry");
+  assert.deepEqual([outage[0].title, outage[0].tag, outage[0].kind, outage[0].unlessWatching], ["Kinbot", "kinbot:t3-link", "failed", true]);
+  assert.match(outage[0].body, /Lost the connection to T3/u);
   up = true;
-  await until(() => sent.length > 1 && true);
+  await until(() => outage.length > 1 && true);
   await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.equal(sent.length, 1, "connected but T3 has not spoken yet");
+  assert.equal(outage.length, 1, "connected but T3 has not spoken yet");
   emit({ kind: "snapshot", snapshot: { threads: [] } });
-  await until(() => sent.length > 1);
-  assert.equal(sent.length, 2);
-  assert.deepEqual([sent[1].tag, sent[1].kind], ["kinbot:t3-link", "finished"]);
-  assert.match(sent[1].body, /Connected to T3 again/u);
+  await until(() => outage.length > 1);
+  assert.equal(outage.length, 2);
+  assert.deepEqual([outage[1].tag, outage[1].kind], ["kinbot:t3-link", "finished"]);
+  assert.match(outage[1].body, /Connected to T3 again/u);
   real.stop();
 });

@@ -9,11 +9,25 @@ test("a pid file of a process that is gone means the last run was killed", async
   const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-notices-")), "gateway.pid");
   assert.equal(stoppedUnexpectedly(file, 10), false, "a first start has no file");
   await writeFile(file, "4242");
-  assert.equal(stoppedUnexpectedly(file, 10, () => false), true);
-  assert.equal(stoppedUnexpectedly(file, 10, () => true), false, "that process is still running");
-  assert.equal(stoppedUnexpectedly(file, 4242, () => false), false, "our own pid is not a predecessor");
+  assert.equal(
+    stoppedUnexpectedly(file, 10, () => false),
+    true,
+  );
+  assert.equal(
+    stoppedUnexpectedly(file, 10, () => true),
+    false,
+    "that process is still running",
+  );
+  assert.equal(
+    stoppedUnexpectedly(file, 4242, () => false),
+    false,
+    "our own pid is not a predecessor",
+  );
   await writeFile(file, "not a pid");
-  assert.equal(stoppedUnexpectedly(file, 10, () => false), false);
+  assert.equal(
+    stoppedUnexpectedly(file, 10, () => false),
+    false,
+  );
 });
 
 test("the notices name Kinbot, share one tag per link and wait for nobody who is looking", () => {

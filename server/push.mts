@@ -12,6 +12,7 @@ import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRe
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
+import { waitingBody } from "../shared/waiting-words.mts"; // fork
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -370,20 +371,6 @@ type ShellEvent = {
 };
 
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-
-// fork: what a bot is waiting for, in the words of the approval card ("wants to run a command").
-const WAITING_WORDS: Record<string, string> = {
-  command: "Wants to run a command",
-  "file-change": "Wants to change files",
-  "file-read": "Wants to read files",
-  permission: "Wants to use a tool",
-  "mcp-elicitation": "Wants to use a connected app",
-  user_input: "Has a question for you",
-};
-export function waitingBody(request: unknown): string {
-  const kind = request && typeof request === "object" ? (request as { kind?: unknown }).kind : undefined;
-  return (typeof kind === "string" && WAITING_WORDS[kind]) || "Waiting for you";
-}
 
 /**
  * A notification that needs the user belongs to one conversation. A completion stays one per Bot:

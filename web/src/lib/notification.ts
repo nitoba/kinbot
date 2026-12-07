@@ -44,11 +44,12 @@ export function waitingThread(tag: string): string | null {
   return match ? match[1] : null;
 }
 
-export function notificationTarget(slug: string, kind: "finished" | "waiting", threadId: string): { tag: string; url: string } {
+/** `chat` (fork): the conversation is one of the bot's chats, so a completion has its own tag and opens that chat, the way the gateway's push does. */
+export function notificationTarget(slug: string, kind: "finished" | "waiting", threadId: string, chat = false): { tag: string; url: string } {
   const bot = encodeURIComponent(slug);
-  return kind === "waiting"
-    ? { tag: waitingTag(slug, threadId), url: `/?bot=${bot}&thread=${encodeURIComponent(threadId)}` }
-    : { tag: slug, url: `/?bot=${bot}` };
+  const thread = `/?bot=${bot}&thread=${encodeURIComponent(threadId)}`;
+  if (kind === "waiting") return { tag: waitingTag(slug, threadId), url: thread };
+  return chat ? { tag: `${slug}:${threadId}`, url: thread } : { tag: slug, url: `/?bot=${bot}` };
 }
 
 /** Android's status-bar badge: the Bot's white silhouette, or Threebot's own for a photo (never Chrome's letter). */

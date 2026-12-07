@@ -18,9 +18,10 @@ import { saveVoiceSettings } from "../../lib/voiceChat";
 import type { Settings } from "../../lib/types";
 import { forgetDeviceCopy, saveSettings, setSidebarCompact, toast, useApp } from "../../store";
 import { Select } from "../SettingsParts";
-import { MODEL_LABELS, NotificationsPane } from "../SettingsDialog";
+import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
 import { Pill, Switch } from "../ui";
+import { NotificationsStep } from "./NotificationsStep";
 import { Setting, SelectSetting, SettingBlock, SettingsCard, SwitchSetting, TextSetting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 
@@ -392,7 +393,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
 export function NotificationsSection() {
   return (
     <SettingBlock id="notifications.device">
-      <NotificationsPane />
+      <NotificationsStep details />
     </SettingBlock>
   );
 }

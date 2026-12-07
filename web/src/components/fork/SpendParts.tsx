@@ -157,7 +157,9 @@ export function CapEditor({
           <span className="text-[12.5px] text-muted">
             {cap.state.cause.kind === "budget"
               ? "Works again until the period ends. A stuck run is still stopped."
-              : "Works again. The limit still stops it when it is reached."}
+              : cap.state.pastBudgetAt
+                ? "Works again, and the budget stays quiet until the period ends. A stuck run is still stopped."
+                : "Works again. The limit still stops it when it is reached."}
           </span>
           {resume.error && (
             <p role="alert" className="basis-full text-[12.5px] text-danger-text">

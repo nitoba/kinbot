@@ -112,9 +112,14 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
     );
   }
 
-  // spend
+  // spend. A new period starts the cap over, except for an anomaly pause: a stuck run is no healthier at midnight, so
+  // only a person lifts it (what the old period decided, the budget continue and the warning, doesn't follow it).
+  const next: CapState =
+    state.phase === "paused" && state.cause.kind === "anomaly"
+      ? { phase: "paused", at: state.at, cause: state.cause }
+      : OK;
   const base: CapRecord =
-    event.period === record.period ? record : { ...withoutSeen(record), period: event.period, state: OK };
+    event.period === record.period ? record : { ...withoutSeen(record), period: event.period, state: next };
   return judgeSpend(base, state, event.spentUsd, event.at, false);
 }
 
@@ -144,8 +149,13 @@ function judgeCore(start: CapRecord, prior: CapState, spentUsd: number, at: stri
     base = { ...base, state: current };
   }
 
+  // A pause stands. Within a period a cap only goes up (ok, warned, paused): a smaller spend is not news that the money
+  // came back, it is T3 with no prices (restarting, not up yet) or a ledger pruned empty, and acting on it would
+  // switch the routines on and tell the person "running again" for a bot that is not. What lifts a pause is a person
+  // (a new limit, Continue anyway) or the end of the period.
+  if (current.phase === "paused") return same(base);
+
   if (evaluation.state === "exceeded") {
-    if (current.phase === "paused") return same(base);
     if (held && prior.phase === "paused" && prior.cause.kind === "budget") return same({ ...base, state: prior });
     const cause: PauseCause = { kind: "budget" };
     return same(
@@ -158,13 +168,6 @@ function judgeCore(start: CapRecord, prior: CapState, spentUsd: number, at: stri
     );
   }
 
-  if (current.phase === "paused" && current.cause.kind === "budget") {
-    // The spend fell under the limit (a price changed): the money no longer holds the work.
-    const next: CapState = evaluation.state === "warning" ? { phase: "warned", at } : OK;
-    return same({ ...base, state: next }, { type: "resume" });
-  }
-  if (current.phase === "paused") return same(base);
-
   if (evaluation.state === "warning") {
     if (current.phase === "warned") return same(base);
     return same(
@@ -175,8 +178,8 @@ function judgeCore(start: CapRecord, prior: CapState, spentUsd: number, at: stri
       },
     );
   }
-  // Under 80%: a warned cap whose spend fell (limit raised) is ok again.
-  return same(current.phase === "warned" ? { ...base, state: OK } : base);
+  // Under 80%: a warned cap stays warned (a new limit is what starts it over, through `limit-changed`).
+  return same(base);
 }
 
 // ---- Anomalies ----

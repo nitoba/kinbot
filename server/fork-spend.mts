@@ -53,8 +53,14 @@ export const spendEntry = (entry: UsageEntry): SpendEntry => ({
 type Call = (tag: string, payload: Record<string, unknown>) => Promise<unknown>;
 
 const EMPTY_BOOK_MS = 5 * 60_000;
+/** A read T3 didn't answer is asked again this soon: it may be restarting, and not for minutes. */
+const FAILED_READ_MS = 15_000;
 
-/** The price book from T3, read at most every `ttlMs`. Whatever T3 cannot answer leaves that part empty. */
+/**
+ * The price book from T3, read at most every `ttlMs`. A read T3 answered with nothing priced is an empty book (kept five
+ * minutes). A read it did not answer keeps the prices it last gave (an empty book only if it never gave any) and is asked
+ * again within seconds, so a restarting T3 is never taken for one that stopped pricing.
+ */
 export function createPriceSource({
   call,
   today,
@@ -67,14 +73,20 @@ export function createPriceSource({
   now?: () => number;
 }) {
   let cached: { until: number; book: PriceBook } | null = null;
+  let lastGiven: PriceBook | null = null;
   return async (): Promise<PriceBook> => {
     if (cached && now() < cached.until) return cached.book;
     const { day, zone } = await today();
     const since = new Date(Date.parse(`${day}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+    let failed = false;
+    const unanswered = () => {
+      failed = true;
+      return null;
+    };
     const [config, summary] = await Promise.all([
-      call("server.getConfig", {}).catch(() => null),
+      call("server.getConfig", {}).catch(unanswered),
       call("server.getUsageSummary", { sinceDay: since, untilDay: day, timeZone: zone, provisional: true }).catch(
-        () => null,
+        unanswered,
       ),
     ]);
     const settings = (config as { settings?: Record<string, unknown> } | null)?.settings;
@@ -83,6 +95,12 @@ export function createPriceSource({
       aliases: settings?.usageModelAliases,
       buckets: (summary as { buckets?: unknown } | null)?.buckets,
     });
+    if (failed) {
+      const kept = lastGiven ?? book;
+      cached = { until: now() + FAILED_READ_MS, book: kept };
+      return kept;
+    }
+    lastGiven = book;
     // An empty answer is not remembered for the whole ttl, T3 may simply not be ready yet; but for a few minutes, not
     // seconds: a person with no priced model must not make T3 answer two reads every time the app looks.
     cached = { until: now() + (Object.keys(book).length ? ttlMs : Math.min(ttlMs, EMPTY_BOOK_MS)), book };
@@ -236,6 +254,19 @@ export type ShellEvent = {
 /** A cap the person has. A removed one only waits to switch routines back on, and holds nothing. */
 const standing = (record: CapRecord | undefined): CapRecord | undefined =>
   record && !record.removed ? record : undefined;
+
+/**
+ * T3 sent no prices (it may be restarting) and the period has tokens, so its spend counted as $0: a person's new limit or
+ * "Continue anyway" can't be checked against it. Asking them to try again is better than lifting a pause that the next
+ * judge, with prices, would put back.
+ */
+function needPrices(prices: PriceBook, spend: Spend) {
+  if (Object.keys(prices).length || spend.unpricedTokens === 0) return;
+  throw Object.assign(
+    new Error("T3 hasn't sent its prices yet, so this can't be checked against what was spent. Try again in a moment."),
+    { status: 503 },
+  );
+}
 
 type GuardState = { version: 1; stallMinutes: number; caps: Record<string, CapRecord> };
 const ACTIVE = new Set(["preparing", "queued", "starting", "running"]);
@@ -848,6 +879,8 @@ export function createSpendGuard(deps: SpendGuardDeps) {
           const { day } = await today();
           const prices = await deps.prices().catch(() => EMPTY_PRICES);
           const { spend } = capSpend(scope, await entriesNow(), prices, day, record);
+          // A budget pause can't be checked against a spend T3 couldn't price: it would count as $0 and look cleared.
+          if (record.state.phase === "paused" && record.state.cause.kind === "budget") needPrices(prices, spend);
           const next = stepCap(record, {
             type: "limit-changed",
             limitUsd,
@@ -877,6 +910,9 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         const { day } = await today();
         const prices = await deps.prices().catch(() => EMPTY_PRICES);
         const { spend } = capSpend(scope, await entriesNow(), prices, day, record);
+        // Past an anomaly the budget is judged by the spend, which needs T3's prices.
+        if (record.state.phase === "paused" && record.state.cause.kind === "anomaly" && !record.state.pastBudgetAt)
+          needPrices(prices, spend);
         await step(key, () => ({ type: "continue", at: new Date(now()).toISOString(), spentUsd: spend.usd }));
         await judgeLocked(key);
       }),

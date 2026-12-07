@@ -32,6 +32,10 @@ export type PauseCause = { kind: "budget" } | { kind: "anomaly"; why: "stalled" 
  *    └──────────────100%──────────▲                                │
  *   (a new period, or a new limit, starts again at ok) ◀───────────┘
  *
+ * Within a period a cap only goes up. A smaller spend lifts no pause and lowers no warning: it is T3 with no prices (not up
+ * yet, restarting) or a pruned ledger, not money coming back. A person (a new limit, "Continue anyway") or the end of the
+ * period lifts a budget pause; an anomaly pause survives a new period too and waits for a person.
+ *
  * `continued` is the person's decision to keep going, and it remembers what they continued past (`after`). Past a budget
  * pause the money cap stays quiet until its period ends or the limit changes, but the stuck-run guard stays on: with no
  * ceiling left it matters most, so an anomaly still pauses the bot (`pastBudgetAt` keeps the choice through that pause,

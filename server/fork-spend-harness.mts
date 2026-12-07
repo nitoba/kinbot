@@ -80,6 +80,8 @@ export async function harness(opts: HarnessOptions = {}) {
     /** How many times the guard asked T3 about a running thread, and who owns a thread. */
     probes: 0,
     ownerCalls: 0,
+    /** What T3 says the prices are now, over the harness's own: `{}` is T3 restarting, with nothing priced yet. */
+    prices: null as PriceBook | null,
     /** Price reads, for a test that counts how often the guard asks T3 for them. */
     priceReads: 0,
     /** How many times the guard asked the gateway to refresh the usage ledger for a view. */
@@ -92,7 +94,7 @@ export async function harness(opts: HarnessOptions = {}) {
       refresh: async () => {},
       prices: async () => {
         world.priceReads += 1;
-        return opts.prices ?? PRICES;
+        return world.prices ?? opts.prices ?? PRICES;
       },
       tasks: async () => {
         world.reads += 1;

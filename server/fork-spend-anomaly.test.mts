@@ -186,3 +186,34 @@ test("a stall an hour after the last one is a first stall again", async () => {
     await h.cleanup();
   }
 });
+
+test("a bot stopped for heavy-context at 23:00 on the last day of the month is still stopped at 00:01", async () => {
+  const h = await harness();
+  try {
+    h.world.clock = Date.parse("2026-11-30T23:00:00Z");
+    await h.guard.setCap(BOT, 10);
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "heavy") });
+    h.world.entries.push(usd(3, { run: "heavy", output: 50, day: "2026-11-30" }));
+    await settleLoop();
+    await h.guard.watchAnomalies();
+    assert.deepEqual(enabled(h), [false, false, false]);
+    h.world.clock = Date.parse("2026-12-01T00:01:00Z");
+    await h.guard.reconcile();
+    await h.guard.reconcile();
+    const cap = (await h.guard.view()).caps["bot:scout"]!;
+    assert.deepEqual(cap.state.phase === "paused" && cap.state.cause, { kind: "anomaly", why: "heavy-context" });
+    assert.equal(cap.period, "2026-12", "it counts the new month");
+    assert.deepEqual(enabled(h), [false, false, false]);
+    assert.deepEqual(
+      h.world.notices.map((n) => n.kind),
+      ["paused"],
+      "nobody is told it is running again",
+    );
+    // A person's Continue anyway is what lets it go, judged by the new month's spend.
+    await h.guard.continueAnyway("bot:scout");
+    assert.equal((await h.guard.view()).caps["bot:scout"]!.state.phase, "ok");
+    assert.deepEqual(enabled(h), [true, true, false]);
+  } finally {
+    await h.cleanup();
+  }
+});

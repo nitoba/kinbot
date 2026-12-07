@@ -102,14 +102,41 @@ test("a limit still under the spend keeps a budget pause as it is: nothing is li
   assert.equal(near.record.state.phase, "warned");
 });
 
-test("a spend that falls under the limit by itself (a corrected price) resumes a budget pause", () => {
-  const paused = stepCap(newCapRecord(10, "2026-12"), spend(11)).record;
-  const back = stepCap(paused, spend(8.5));
+test("within a period a cap only goes up: a smaller spend (T3 with no prices) lifts no pause and lowers no warning", () => {
+  const paused = run([spend(12), spend(0), spend(8.5), spend(1)]);
+  assert.deepEqual(paused.effects, [["pause"], [], [], []]);
+  assert.deepEqual(paused.record.state.phase === "paused" && paused.record.state.cause, { kind: "budget" });
+  const warned = run([spend(8.5), spend(0), spend(2)]);
+  assert.deepEqual(warned.effects, [["warn"], [], []]);
+  assert.equal(warned.record.state.phase, "warned");
+  // What does lift a budget pause: the person's limit, Continue anyway, or the period (a new month) ending.
   assert.deepEqual(
-    back.effects.map((e) => e.type),
+    stepCap(paused.record, limit(50, 12)).effects.map((e) => e.type),
     ["resume"],
   );
-  assert.equal(back.record.state.phase, "warned");
+  assert.deepEqual(
+    stepCap(paused.record, cont()).effects.map((e) => e.type),
+    ["resume"],
+  );
+  assert.deepEqual(
+    stepCap(paused.record, spend(0, "2027-01")).effects.map((e) => e.type),
+    ["resume"],
+  );
+});
+
+test("an anomaly pause survives a new period: a stuck run is no healthier at midnight", () => {
+  const held = run([anomaly("heavy-context"), spend(1, "2027-01"), spend(1, "2027-01")]);
+  assert.deepEqual(held.effects, [["pause"], [], []], "nothing is lifted, and nobody is told it is running again");
+  assert.deepEqual(held.record.state.phase === "paused" && held.record.state.cause, {
+    kind: "anomaly",
+    why: "heavy-context",
+  });
+  assert.equal(held.record.period, "2027-01", "but the cap counts the new month from now on");
+  // What the old month decided doesn't follow it: the choice to go past that budget, and the warning, are over.
+  const old = run([spend(11), cont(), anomaly(), spend(1, "2027-01")]).record;
+  assert.equal(old.state.phase === "paused" && old.state.pastBudgetAt, undefined);
+  const after = stepCap(old, cont(14));
+  assert.deepEqual(after.record.state.phase === "paused" && after.record.state.cause, { kind: "budget" });
 });
 
 test("an anomaly pauses; raising the money limit does not lift an anomaly pause; Continue anyway does", () => {

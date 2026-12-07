@@ -667,6 +667,18 @@ test("the limit editor says what Continue anyway does, by why the bot is paused"
   const words = text(q(".kin-cap-editor"));
   assert.match(words, /Works again\. The limit still stops it when it is reached\./);
   assert.doesNotMatch(words, /until the period ends/);
+  // A stuck run on a bot the person had already let go past its budget: continuing goes back to that quiet budget.
+  view.caps["bot:scout"] = capOf("bot:scout", {
+    phase: "paused",
+    at: NOW,
+    cause: { kind: "anomaly", why: "heavy-context" },
+    pastBudgetAt: NOW,
+  });
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  const quiet = text(q(".kin-cap-editor"));
+  assert.match(quiet, /Works again, and the budget stays quiet until the period ends\. A stuck run is still stopped\./);
+  assert.doesNotMatch(quiet, /still stops it when it is reached/);
 });
 
 test("a money screen that opens while the background read is on its way still gets the prices", async () => {

@@ -1361,6 +1361,9 @@ export function seedHome({ threads, items, runs, model }: {
   const gamma = byId('thread-gamma');
   Object.assign(gamma, { title: 'Gamma', status: 'idle', latestRunId: null, activeRunId: null, latestRunStartedAt: undefined, latestRunCompletedAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3) });
   runs.set(gamma.id, []);
+  // fork: Needs you's failed routine run ("Try again") belongs to that page; Home has its own failed chat instead.
+  const routineRun = threads.findIndex((thread) => thread.id === 'thread-needs-routine');
+  if (routineRun >= 0) threads.splice(routineRun, 1);
   const failedAt = ago(3 * 60);
   chat('thread-home-health', 'gamma', 'Weekly health summary', "Couldn't run: usage limit.", 3 * 60, { status: 'failed', latestRunId: 'run-home-health', latestRunStartedAt: failedAt, latestRunCompletedAt: failedAt });
   runs.set('thread-home-health', [{ id: 'run-home-health', ordinal: 1, status: 'failed', requestedAt: failedAt, startedAt: failedAt, completedAt: failedAt, modelSelection: model }]);

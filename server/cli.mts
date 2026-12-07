@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, readLink, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
@@ -32,6 +32,7 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -488,8 +489,10 @@ async function rollbackCommand(flags: Flags) {
   let lock;
   try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
   try {
+    const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
     if (!backup) {
       const back = await rollback(home);
+      await skipLeft(left);
       if (managed) await restartService(spec());
       say(`Switched back to ${path.basename(back)}.`);
       if (readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
@@ -503,12 +506,26 @@ async function rollbackCommand(flags: Flags) {
       const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
       say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
       const back = await rollback(home);
+      await skipLeft(left); // before the start below, so the new gateway reads the skip
       say(`Switched back to ${path.basename(back)}.`);
     } finally {
       if (stopped) await control.start();
     }
   } finally {
     lock.release();
+  }
+}
+
+/**
+ * fork: a rollback skips the version it left, or the automatic update installs it again at its next check. It runs under the update
+ * lock: skipping clears the pending update the guarded update settles. A failure only warns, so the service still starts.
+ */
+async function skipLeft(left: string | null) {
+  if (!left) return;
+  try {
+    await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left));
+  } catch (error) {
+    console.error(`Could not mark ${path.basename(left)} as skipped, so the automatic update may install it again:`, error instanceof Error ? error.message : error);
   }
 }
 

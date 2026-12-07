@@ -1,8 +1,17 @@
 // fork: the CLI side of the providers API with fake programs: what is read from a login's output, the minimal environment,
 // and a process that is stopped as a group. Nothing here runs a real `claude`, `codex` or installer.
 import assert from "node:assert/strict";
-import { spawn as startProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn as startProcess, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -27,7 +36,7 @@ const CODEX_DEVICE =
   "\nWelcome to Codex [v\u001b[90m0.173.0\u001b[0m]\n\n1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code \u001b[90m(expires in 15 minutes)\u001b[0m\n   \u001b[94mNHQ5-UIKOX\u001b[0m\n\nContinue only if you started this login in Codex.\n";
 
 function temp(t: TestContext) {
-  const root = mkdtempSync(path.join(tmpdir(), "fork-providers-cli-"));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "fork-providers-cli-"))); // macOS: /var is a link to /private/var
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, "bin");
   mkdirSync(bin);
@@ -44,7 +53,11 @@ function temp(t: TestContext) {
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    // A zombie still takes signal 0. Linux says so in /proc, macOS in `ps`.
+    if (existsSync("/proc/self/stat")) return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return !spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+      .stdout.trim()
+      .startsWith("Z");
   } catch {
     return false;
   }

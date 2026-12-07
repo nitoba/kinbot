@@ -1,7 +1,7 @@
 // fork: the bodies of the onboarding's steps ("09 · Onboarding"), one per step; step 3 is OnboardingFirstBot.tsx. Each draws
 // what the step needs from what is true now (`useStep().live`) and puts its footer under it. Nothing here keeps a fact of its
 // own: connected, installed and notifying are read live, and a click goes through the page's `next`, `skip` and `send`.
-import { Check, ChevronDown, Download, Info, MessageCircle, Minus, Server, ServerOff, Smartphone } from "lucide-react";
+import { Check, Download, Info, MessageCircle, Minus, Server, ServerOff, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useInstall } from "../../lib/fork/install";
 import { summaryOf } from "../../lib/fork/onboardingModel";
@@ -111,10 +111,8 @@ export function T3Step() {
             <Pill className="kin-ob-light" loading={asking} onClick={ask}>
               {asking ? "Checking…" : "Try again"}
             </Pill>
-            <details className="kin-ob-details">
-              <summary>
-                Details for technical help <ChevronDown size={14} aria-hidden="true" />
-              </summary>
+            <details className="kin-disclosure kin-ob-details">
+              <summary>Details for technical help</summary>
               <p>T3 Code runs as a background service. To restart it, run this in a terminal:</p>
               <code>{RESTART}</code>
               <p>

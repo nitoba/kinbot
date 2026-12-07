@@ -339,18 +339,7 @@ li[data-status="locked"] .kin-ob-step-title {
   color: var(--fg-muted);
 }
 .kin-ob-details summary {
-  display: inline-flex;
   min-height: 36px;
-  cursor: pointer;
-  align-items: center;
-  gap: 4px;
-  list-style: none;
-}
-.kin-ob-details summary::-webkit-details-marker {
-  display: none;
-}
-.kin-ob-details[open] summary svg {
-  transform: rotate(180deg);
 }
 .kin-ob-details p {
   margin: 6px 0;
@@ -870,9 +859,6 @@ li[data-status="locked"] .kin-ob-step-title {
     transition:
       background-color var(--motion-fast) ease-out,
       color var(--motion-fast) ease-out;
-  }
-  .kin-ob-details summary svg {
-    transition: transform var(--motion-fast) ease-out;
   }
   .kin-ob-primary:enabled:active,
   .kin-ob-back:enabled:active {

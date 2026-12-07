@@ -10,14 +10,20 @@ import type { SpendGuard } from "./fork-spend.mts";
 
 async function serve(origin = true) {
   const calls: string[] = [];
+  /** For each view the routes asked for: whether it asked for a current ledger. */
+  const views: boolean[] = [];
   const guard = {
-    view: async () => ({ caps: {} }),
+    view: async (opts?: { fresh?: boolean }) => {
+      views.push(opts?.fresh === true);
+      return { caps: {} };
+    },
     setCap: async (scope: CapScope, limit: number | null) => {
       if (limit !== null && limit <= 0)
         throw Object.assign(new Error("The limit must be a number of dollars above 0."), { status: 400 });
       calls.push(`set ${scope.kind}:${scope.kind === "bot" ? scope.bot : scope.task} ${limit}`);
     },
     continueAnyway: async (key: string) => void calls.push(`continue ${key}`),
+    markSeen: async (key: string) => void calls.push(`seen ${key}`),
     setStallMinutes: async (minutes: number) => void calls.push(`stall ${minutes}`),
   } as unknown as SpendGuard;
   const routes = createSpendRoutes({
@@ -49,7 +55,7 @@ async function serve(origin = true) {
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { calls, call, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { calls, views, call, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 test("a cap is set, changed, removed and continued through the routes", async () => {
@@ -70,6 +76,37 @@ test("a cap is set, changed, removed and continued through the routes", async ()
     ]);
   } finally {
     await s.close();
+  }
+});
+
+test("the background watch reads without a fresh ledger; a screen that shows money asks for one", async () => {
+  const s = await serve();
+  try {
+    await s.call("GET", "/api/spend");
+    await s.call("GET", "/api/spend?fresh=1");
+    await s.call("PUT", "/api/spend/caps/bot%3Ascout", { limitUsd: 20 });
+    assert.deepEqual(s.views, [false, true, true]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the person can mark an 80% warning seen; a bad key or another origin can't", async () => {
+  const s = await serve();
+  try {
+    assert.equal((await s.call("POST", "/api/spend/caps/bot%3Ascout/seen")).status, 200);
+    assert.equal((await s.call("POST", "/api/spend/caps/chat%3Ax/seen")).status, 400);
+    assert.equal((await s.call("PUT", "/api/spend/caps/bot%3Ascout/seen", {})).status, 405);
+    assert.deepEqual(s.calls, ["seen bot:scout"]);
+  } finally {
+    await s.close();
+  }
+  const other = await serve(false);
+  try {
+    assert.equal((await other.call("POST", "/api/spend/caps/bot%3Ascout/seen")).status, 403);
+    assert.deepEqual(other.calls, []);
+  } finally {
+    await other.close();
   }
 });
 
@@ -134,4 +171,12 @@ test("a routine's push names the bot and the routine, and an unknown cap says no
   assert.equal(push!.title, "Scout · Daily digest is paused");
   assert.match(push!.body, /no progress/);
   assert.equal(await spendPush({ kind: "resumed", key: "chat:nope" }, ctx), null);
+});
+
+test("a run that was stopped is told as a failure, and says the bot keeps working", async () => {
+  const push = await spendPush({ kind: "stopped", key: "bot:scout", reason: "No progress for 20 minutes" }, ctx);
+  assert.equal(push?.title, "Scout: a run was stopped");
+  assert.match(push?.body ?? "", /No progress for 20 minutes\. The bot keeps working\./);
+  assert.equal(push?.kind, "failed");
+  assert.equal(push?.tag, "spend:bot:scout");
 });

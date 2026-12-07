@@ -14,8 +14,8 @@ export function createWebhookRoutes({
   webhookToken?: string;
   authed: (req: IncomingMessage) => Promise<boolean>;
   runRoutine: (routineId: string) => Promise<unknown>;
-  /** fork: whether the routine may fire now. A routine that is switched off, or held by a spend cap, never runs from a webhook. */
-  mayRun?: (routineId: string) => Promise<{ ok: true } | { ok: false; why: "disabled" | "paused" }>;
+  /** fork: whether the routine may fire now. A routine a spend cap holds never runs from a webhook; any other reaches T3, which decides. */
+  mayRun?: (routineId: string) => Promise<{ ok: true } | { ok: false; why: "paused" }>;
   recordAudit: (entry: { action: string; target?: string; status?: "ok" | "error" | "denied" }) => void;
   send: SendFn;
 }) {
@@ -35,7 +35,7 @@ export function createWebhookRoutes({
       const may = await mayRun?.(routineId);
       if (may && !may.ok) {
         recordAudit({ action: "webhook.trigger", target: routineId, status: "denied" });
-        return send(res, 409, { error: may.why === "paused" ? "This routine is paused by a spending limit." : "This routine is switched off." });
+        return send(res, 409, { error: "This routine is paused by a spending limit." });
       }
       await runRoutine(routineId);
       recordAudit({ action: "webhook.trigger", target: routineId, status: "ok" });

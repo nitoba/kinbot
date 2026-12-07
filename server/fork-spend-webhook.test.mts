@@ -1,4 +1,4 @@
-// fork: a webhook can't fire a routine that is switched off or held by a spend cap (issue #56, criterion 4).
+// fork: a webhook can't fire a routine a spend cap holds (issue #56, criterion 4); any other routine reaches T3 as before.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWebhookRoutes } from "./routes/webhooks.mts";
@@ -28,15 +28,14 @@ function fire(mayRun: Parameters<typeof createWebhookRoutes>[0]["mayRun"]) {
   };
 }
 
-test("a switched-off routine answers 409 and never reaches T3's runNow", async () => {
-  const hook = fire(async (id) => (id === "off" ? { ok: false, why: "disabled" } : { ok: true }));
-  const refused = await hook.post("off");
+test("a routine the guard doesn't hold goes through to T3, as it did before spend caps", async () => {
+  const hook = fire(async (id) => (id === "held" ? { ok: false, why: "paused" } : { ok: true }));
+  assert.equal((await hook.post("off-in-t3")).statusCode, 202);
+  assert.deepEqual(hook.ran, ["off-in-t3"], "T3 decides about a routine that is just switched off");
+  const refused = await hook.post("held");
   assert.equal(refused.statusCode, 409);
-  assert.match(refused.body.error, /switched off/);
-  assert.deepEqual(hook.ran, []);
-  assert.equal((await hook.post("on")).statusCode, 202);
-  assert.deepEqual(hook.ran, ["on"]);
-  assert.deepEqual(hook.audit, ["off:denied", "on:ok"]);
+  assert.deepEqual(hook.ran, ["off-in-t3"]);
+  assert.deepEqual(hook.audit, ["off-in-t3:ok", "held:denied"]);
 });
 
 test("a routine held by a cap says so", async () => {

@@ -82,6 +82,8 @@ export async function harness(opts: HarnessOptions = {}) {
     ownerCalls: 0,
     /** Price reads, for a test that counts how often the guard asks T3 for them. */
     priceReads: 0,
+    /** How many times the guard asked the gateway to refresh the usage ledger for a view. */
+    beforeViews: 0,
   };
   const make = () =>
     createSpendGuard({
@@ -126,6 +128,7 @@ export async function harness(opts: HarnessOptions = {}) {
           world.interrupts.push(`${threadId}:${runId}`);
         },
       },
+      beforeView: async () => void (world.beforeViews += 1),
       notify: async (notice) => void world.notices.push(notice),
       zone: async () => "UTC",
       now: () => world.clock,

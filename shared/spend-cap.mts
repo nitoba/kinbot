@@ -54,6 +54,8 @@ export type CapRecord = {
    * they are on again; the app never sees it, and the reconcile deletes it once `disabledTasks` is empty.
    */
   removed?: true;
+  /** When the person saw this period's 80% warning (dismissed it in Needs you). A new period or a new limit clears it. */
+  warnSeenAt?: string;
   /**
    * A routine cap counts runs after this one: the last run that had already finished when the cap was made. A limit
    * can't judge a run it didn't exist for.

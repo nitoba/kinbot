@@ -147,3 +147,10 @@ test("garbage from T3 gives an empty price book, not an error", () => {
   assert.deepEqual(priceBookFromT3({ buckets: "x", overrides: [], aliases: 3 }), {});
   assert.deepEqual(priceBookFromT3({ buckets: [null, 4, { model: 1 }] }), {});
 });
+
+test("a bucket where T3 could not price some records gives no rate: its split cost under-counts the tokens", () => {
+  const book = priceBookFromT3({
+    buckets: [bucket("whole"), bucket("partial", { unpricedRecords: 3 }), bucket("clean", { unpricedRecords: 0 })],
+  });
+  assert.deepEqual(Object.keys(book).toSorted(), ["clean", "whole"]);
+});

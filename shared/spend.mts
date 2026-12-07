@@ -84,6 +84,8 @@ export type CapView = {
    * passes it) or only when a turn ends (`none`: it applies from the next run). Absent until a run has been looked at.
    */
   live?: "reported" | "none";
+  /** When the person saw this period's 80% warning, so Needs you stops listing it. */
+  warnSeenAt?: string;
 };
 
 export type SpendView = {
@@ -133,6 +135,9 @@ export function priceBookFromT3(input: { overrides?: unknown; aliases?: unknown;
     if (!b || !cost || !totals || typeof b.model !== "string" || !b.model) continue;
     const per = (usd: unknown, tokens: unknown): number | null =>
       finite(usd) && finite(tokens) && tokens > 0 ? (usd / tokens) * 1e6 : null;
+    // T3 could not price some of this bucket's records, so its split cost covers fewer tokens than it counts: a rate from
+    // it would be lower than the real one and a cap would under-count. Better no price than a low one.
+    if (typeof b.unpricedRecords === "number" && b.unpricedRecords > 0) continue;
     const rate = per(cost.input, totals.uncachedInputTokens);
     const output = per(cost.output, totals.outputTokens);
     // Input and output are the two rates every priced turn needs; without both the bucket says nothing.

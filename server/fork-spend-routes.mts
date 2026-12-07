@@ -1,14 +1,15 @@
 // fork: the routes behind spend and caps (issues #55 and #56). The caller has already checked the user is signed in.
-//   GET  /api/spend                       -> SpendView (fork-spend.mts): spend per bot, chat and routine run, and the caps
+//   GET  /api/spend[?fresh=1]             -> SpendView (fork-spend.mts): spend per bot, chat and routine run, and the caps
 //   PUT  /api/spend/caps/:key             { limitUsd: number | null } -> 200 SpendView   sets, changes or removes a cap
 //   POST /api/spend/caps/:key/continue    -> 200 SpendView   "Continue anyway"
+//   POST /api/spend/caps/:key/seen        -> 200 SpendView   the person saw this period's 80% warning (Needs you's "Dismiss")
 //   PUT  /api/spend/config                { stallMinutes } -> 200 SpendView   the anomaly kill switch's minutes
 // `:key` is `bot:<slug>` or `routine:<task id>`, URL-encoded.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseCapKey } from "../shared/spend-cap.mts";
 import type { SpendGuard } from "./fork-spend.mts";
 
-const ROUTE = /^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue))?)?$/;
+const ROUTE = /^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/;
 const noStore = { "cache-control": "no-store" };
 
 export function createSpendRoutes({
@@ -38,7 +39,8 @@ export function createSpendRoutes({
           return true;
         }
         if (allow === "GET") {
-          send(res, 200, await guard.view(), noStore);
+          // `?fresh=1`: a screen that shows money is open, so the ledger is brought up to date first.
+          send(res, 200, await guard.view({ fresh: url.searchParams.get("fresh") === "1" }), noStore);
           return true;
         }
         if (!checkOrigin(req)) {
@@ -57,6 +59,7 @@ export function createSpendRoutes({
             return true;
           }
           if (action === "continue") await guard.continueAnyway(key);
+          else if (action === "seen") await guard.markSeen(key);
           else {
             requireJson(req);
             const { limitUsd } = (await readBody(req, 1024)) ?? {};
@@ -71,7 +74,7 @@ export function createSpendRoutes({
             await guard.setCap(scope, limitUsd);
           }
         }
-        send(res, 200, await guard.view(), noStore);
+        send(res, 200, await guard.view({ fresh: true }), noStore);
       } catch (error) {
         const status = (error as { status?: number }).status ?? 500;
         send(res, status, { error: status === 500 ? "Couldn't change the cap." : (error as Error).message });

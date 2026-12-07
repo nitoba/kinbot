@@ -135,21 +135,6 @@ test("a disabled routine never fires: T3's scheduler and the caps agree after ev
   }
 });
 
-test("a routine the person switched off is not fired by anything: the webhook guard refuses it", async () => {
-  const h = await harness();
-  try {
-    assert.deepEqual(await h.guard.mayRun("off-by-user"), { ok: false, why: "disabled" });
-    assert.deepEqual(await h.guard.mayRun("daily"), { ok: true });
-    assert.deepEqual(
-      await h.guard.mayRun("never-heard-of"),
-      { ok: true },
-      "T3 decides about a routine this install has no record of",
-    );
-  } finally {
-    await h.cleanup();
-  }
-});
-
 test("a switch T3 refuses is kept and retried by the reconcile, not forgotten", async () => {
   const h = await harness();
   try {

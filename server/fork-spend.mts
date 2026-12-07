@@ -52,6 +52,8 @@ export const spendEntry = (entry: UsageEntry): SpendEntry => ({
 
 type Call = (tag: string, payload: Record<string, unknown>) => Promise<unknown>;
 
+const EMPTY_BOOK_MS = 5 * 60_000;
+
 /** The price book from T3, read at most every `ttlMs`. Whatever T3 cannot answer leaves that part empty. */
 export function createPriceSource({
   call,
@@ -64,9 +66,9 @@ export function createPriceSource({
   ttlMs?: number;
   now?: () => number;
 }) {
-  let cached: { at: number; book: PriceBook } | null = null;
+  let cached: { until: number; book: PriceBook } | null = null;
   return async (): Promise<PriceBook> => {
-    if (cached && now() - cached.at < ttlMs) return cached.book;
+    if (cached && now() < cached.until) return cached.book;
     const { day, zone } = await today();
     const since = new Date(Date.parse(`${day}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
     const [config, summary] = await Promise.all([
@@ -81,8 +83,9 @@ export function createPriceSource({
       aliases: settings?.usageModelAliases,
       buckets: (summary as { buckets?: unknown } | null)?.buckets,
     });
-    // An empty answer is not remembered for the whole ttl: T3 may simply not be ready yet.
-    cached = { at: Object.keys(book).length ? now() : now() - ttlMs + 30_000, book };
+    // An empty answer is not remembered for the whole ttl, T3 may simply not be ready yet; but for a few minutes, not
+    // seconds: a person with no priced model must not make T3 answer two reads every time the app looks.
+    cached = { until: now() + (Object.keys(book).length ? ttlMs : Math.min(ttlMs, EMPTY_BOOK_MS)), book };
     return book;
   };
 }
@@ -171,6 +174,7 @@ export function buildSpendView({
       state: record.state,
       spentUsd: spend.usd,
       unpricedTokens: spend.unpricedTokens,
+      ...(record.warnSeenAt ? { warnSeenAt: record.warnSeenAt } : {}),
       ...(scope.kind === "routine" && live[scope.task] ? { live: live[scope.task] } : {}),
     };
   }
@@ -740,18 +744,22 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       if (changed) await save();
     });
 
-  /** Whether a routine may run now: T3 has it on and no cap holds it. The webhook asks this before it runs one. */
-  async function mayRun(taskId: string): Promise<{ ok: true } | { ok: false; why: "disabled" | "paused" }> {
+  /**
+   * Whether a spend cap holds this routine now. Only that: a routine that is simply switched off is T3's to judge, as it
+   * was before caps. The webhook route asks this before it runs one. Most calls answer from what the guard holds; T3's
+   * list of routines is read only for a routine it has never heard of while a bot's cap is paused.
+   */
+  async function mayRun(taskId: string): Promise<{ ok: true } | { ok: false; why: "paused" }> {
     const s = await load();
-    const { tasks } = await readTasks();
-    const task = tasks.find((entry) => entry.id === taskId);
-    if (task && !task.enabled) return { ok: false, why: "disabled" };
-    // A routine a paused cap covers is held even if it is new, or the person switched it on a moment ago.
     for (const [key, record] of Object.entries(s.caps)) {
       const scope = parseCapKey(key);
       if (!scope || !(await holds(scope, record))) continue;
-      const covered = scope.kind === "routine" ? [scope.task] : await deps.tasksOfBot(scope.bot, tasks);
-      if (covered.includes(taskId) || record.disabledTasks?.includes(taskId)) return { ok: false, why: "paused" };
+      // A routine a paused cap covers is held even if it is new, or the person switched it on a moment ago.
+      if ((scope.kind === "routine" && scope.task === taskId) || record.disabledTasks?.includes(taskId))
+        return { ok: false, why: "paused" };
+      if (scope.kind === "routine") continue;
+      const tasks = lastTasks.some((task) => task.id === taskId) ? lastTasks : (await readTasks()).tasks;
+      if ((await deps.tasksOfBot(scope.bot, tasks)).includes(taskId)) return { ok: false, why: "paused" };
     }
     return { ok: true };
   }
@@ -763,10 +771,14 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     mayRun,
     judgeAll,
     settle,
-    /** The caps and spend the app shows. */
-    async view(): Promise<SpendView> {
-      await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
+    /**
+     * The caps and spend the app shows. The usage ledger is brought up to date for a person who has a cap, or when a screen
+     * that shows money is open (`fresh`); the app's background watch of what is paused asks for neither.
+     */
+    async view({ fresh = false }: { fresh?: boolean } = {}): Promise<SpendView> {
       const s = await load();
+      if (fresh || Object.values(s.caps).some(standing))
+        await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
       const { day, zone } = await today();
       return buildSpendView({
         entries: await entriesNow(),
@@ -830,6 +842,12 @@ export function createSpendGuard(deps: SpendGuardDeps) {
           await carryOut(key, scope, next.record, next.effects);
         }
         await judgeLocked(key);
+      }),
+    /** The person has seen this period's 80% warning (Needs you's "Dismiss"): the item goes, the cap is unchanged. */
+    markSeen: (key: string) =>
+      serial(async () => {
+        if (!standing((await load()).caps[key])) throw Object.assign(new Error("No cap there."), { status: 404 });
+        await step(key, () => ({ type: "seen", at: new Date(now()).toISOString() }));
       }),
     /** "Continue anyway". */
     continueAnyway: (key: string) =>

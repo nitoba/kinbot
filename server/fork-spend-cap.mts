@@ -15,7 +15,9 @@ export type CapEvent =
   | { type: "anomaly"; why: Extract<PauseCause, { kind: "anomaly" }>["why"]; at: string }
   | { type: "continue"; at: string }
   /** The person changed the limit. `spentUsd` is what the period has cost: the new limit is judged against it at once. */
-  | { type: "limit-changed"; limitUsd: number; spentUsd: number; at: string };
+  | { type: "limit-changed"; limitUsd: number; spentUsd: number; at: string }
+  /** The person saw the 80% warning of this period. */
+  | { type: "seen"; at: string };
 
 export type CapStep = { record: CapRecord; effects: CapEffect[] };
 
@@ -26,6 +28,12 @@ export function newCapRecord(limitUsd: number, period: string): CapRecord {
 }
 
 const same = (record: CapRecord, ...effects: CapEffect[]): CapStep => ({ record, effects });
+
+const withoutSeen = (record: CapRecord): CapRecord => {
+  const next = { ...record };
+  delete next.warnSeenAt;
+  return next;
+};
 
 /** When the person was warned in this period, if they were: kept through an anomaly pause, so the warning isn't sent twice. */
 const warnedAtOf = (state: CapState): string | undefined =>
@@ -41,10 +49,22 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
   if (event.type === "limit-changed") {
     // A paused-by-anomaly cap keeps its pause: raising the money limit does not make a stuck run healthy.
     if (state.phase === "paused" && state.cause.kind === "anomaly")
-      return same({ ...record, limitUsd: event.limitUsd });
+      return same({ ...withoutSeen(record), limitUsd: event.limitUsd });
     // The cap starts over, but is judged against what was spent before anything is lifted: a limit that is still under
     // the spend keeps the pause, so T3's routines and the person's phone are not switched on and off again.
-    return judgeSpend({ ...record, limitUsd: event.limitUsd, state: OK }, state, event.spentUsd, event.at, true);
+    return judgeSpend(
+      { ...withoutSeen(record), limitUsd: event.limitUsd, state: OK },
+      state,
+      event.spentUsd,
+      event.at,
+      true,
+    );
+  }
+
+  if (event.type === "seen") {
+    // Only a standing warning can be seen, and once is enough for the period.
+    if (state.phase !== "warned" || record.warnSeenAt) return same(record);
+    return same({ ...record, warnSeenAt: event.at });
   }
 
   if (event.type === "continue") {
@@ -70,7 +90,8 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
   }
 
   // spend
-  const base: CapRecord = event.period === record.period ? record : { ...record, period: event.period, state: OK };
+  const base: CapRecord =
+    event.period === record.period ? record : { ...withoutSeen(record), period: event.period, state: OK };
   return judgeSpend(base, state, event.spentUsd, event.at, false);
 }
 

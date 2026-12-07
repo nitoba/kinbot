@@ -197,3 +197,24 @@ test("a second anomaly after Continue anyway pauses again; a continued budget pa
   const budget = run([spend(11), { type: "continue", at: T }, anomaly("stalled")]);
   assert.deepEqual(budget.effects, [["pause"], ["resume"], []]);
 });
+
+const seen = (at = T): CapEvent => ({ type: "seen", at });
+
+test("an 80% warning seen by the person stays seen for the period, and only for the period", () => {
+  const warned = run([spend(8.5)]).record;
+  const marked = stepCap(warned, seen());
+  assert.equal(marked.record.warnSeenAt, T);
+  assert.deepEqual(marked.effects, []);
+  assert.deepEqual(stepCap(marked.record, seen("later")).record.warnSeenAt, T, "seen twice is seen once");
+  // More spend in the same period brings no new warning and doesn't unsee it.
+  assert.equal(stepCap(marked.record, spend(9)).record.warnSeenAt, T);
+  // A new period and a new limit each start the cap over.
+  assert.equal(stepCap(marked.record, spend(1, "2027-01")).record.warnSeenAt, undefined);
+  assert.equal(stepCap(marked.record, limit(50, 8.5)).record.warnSeenAt, undefined);
+});
+
+test("only a warning can be seen: an ok cap and a paused one ignore it", () => {
+  assert.equal(stepCap(newCapRecord(10, "2026-12"), seen()).record.warnSeenAt, undefined);
+  const paused = run([spend(12)]).record;
+  assert.equal(stepCap(paused, seen()).record.warnSeenAt, undefined);
+});

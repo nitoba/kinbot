@@ -8,7 +8,7 @@ Tarefa principal da tela mais usada: conversar com um bot e decidir o que ele pe
 Primeira entrega do fork: várias conversas normais por bot (threads no mesmo projeto T3), com criar, alternar, renomear, arquivar, reabrir e referenciar uma conversa em outra.
 
 ## Público e voz
-Uma pessoa técnica (dono da máquina e das assinaturas de IA) usando os bots no dia a dia, para trabalho e vida pessoal.
+Quem usa: o dono da máquina e das assinaturas de IA, usando os bots no dia a dia, para trabalho e vida pessoal. Pode ser uma pessoa leiga: a instalação e o primeiro uso não pedem terminal nem termos técnicos (o detalhe técnico fica escondido em "Details").
 Interface em **inglês**, como o original, para facilitar trazer atualizações do projeto principal. Tom amigável e curto, com o bot como sujeito ("Atlas wants to run a command").
 Formatos: datas e horas seguem o locale do navegador. Os exemplos usam en-US.
 
@@ -90,6 +90,9 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - 2026-12-06 — Conteúdo em container arredondado no desktop (`08 · Inset shell · …`): a sidebar fica no fundo do app e cada página (Home, conversa com a lista de chats dentro, All chats, Routines…) vira um painel com raio 16, borda e sombra leve, 10 px de respiro em cima, à direita e embaixo. No celular continua de ponta a ponta — pedido do dono do produto, com as referências Prody e acai; separa navegação de conteúdo e dá acabamento sem mexer na sidebar.
 - 2026-12-06 — App instalável e sempre atual (R4 de ROUND-APP): "Install app" na barra lateral só enquanto o navegador pode instalar (Firefox no Linux vê uma nota curta); atualização automática ligada só em instalações novas; quando uma versão nova assume, o app mostra "New version · Reload" em vez de recarregar sozinho — a pessoa escolhe o momento e nunca perde o que está fazendo.
 - 2026-12-07 — Sincronia com o Threebot 0.1.35–0.1.36: rotina silenciosa (`(pass)`) não é novidade (sem ponto de não lido, sem push), o aviso de tarefa travada vive na conversa e nos cartões do Work mas não entra em "Precisa de você", e as rotinas de um bot viajam no ZIP pausadas — uma tarefa vinda de um arquivo é um prompt que ninguém aqui escreveu e só roda depois que a pessoa lê.
+
+- 2026-12-07 — Onboarding (R6 de ROUND-APP) como página própria (`09 · Onboarding · …`): sem a barra lateral, os passos à esquerda e um passo por vez no painel, com "Skip setup for now" sempre à mão e retomada pelo cartão "Finish setting up" na Home e por Settings › General › Set up again — escolha do dono do produto entre três direções (página própria, checklist na Home, conversa guiada): é o que uma pessoa leiga segue melhor.
+- 2026-12-07 — No onboarding, o Porcelana vira anfitrião e fala com a pessoa, e a turma de bots assiste e reage a cada interação (`09 · Onboarding · Crew reactions`): pisca no clique, comemora o que conecta, murcha no Skip, se assusta no erro, cochila sem uso. O Porcelana ganha humores próprios no `KinbotMark` (curioso, feliz, comemorando, triste, surpreso, "oops" com a lâmpada âmbar, pensando, piscando, dormindo); os bots usam os humores que o avatar-config já tem. As imagens do desenho são renders reais (`docs/design/onboarding/faces/`) — pedido do dono do produto: a primeira experiência tem de fisgar com apelo visual, não só com UI.
 
 ## Perguntas em aberto
 - O fork vai ter uma biblioteca de componentes no código (por exemplo, Radix ou shadcn) ou manter os componentes próprios?

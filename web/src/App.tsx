@@ -44,6 +44,7 @@ import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
 import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, not the browser's
 import { KinbotMark } from "./components/fork/KinbotMark"; // fork
 import { useFavicon, useMarkState } from "./lib/fork/useMarkState"; // fork
+import { FirstRun } from "./components/fork/FirstRun"; // fork: the first-run guide takes the place of the whole shell while it is active
 
 // Upstream loads what a person opens on demand. The fork's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() => import("./components/ComputerOverlay").then((module) => ({ default: module.ComputerOverlay })));
@@ -110,7 +111,7 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <Shell />
+      <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>
   );
 }

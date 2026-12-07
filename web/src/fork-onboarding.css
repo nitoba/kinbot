@@ -1,0 +1,1058 @@
+/* fork: the first-run guide (components/fork/Onboarding*.tsx, FinishSetup.tsx; docs/design/DESIGN.md, 2026-12-07; boards
+ * "09 · Onboarding · …"). A rail of six steps and one step at a time in the app's rounded panel, Kinbot hosting and five bots
+ * watching. Tokens only. Everything that moves sits under `no-preference`: reduced motion draws the end state, and the faces
+ * still change mood. Timings are the board's: blink 90 ms, hop -10 px over 360 ms with overshoot, droop 1.2 s, two shakes of
+ * 4 px, pop-in 60 ms apart, the celebration's wave 80 ms apart, content sliding 16 px in 240 ms and out in 160 ms. */
+
+.kin-ob {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  background: var(--bg-sidebar);
+  color: var(--fg);
+}
+.kin-ob-panel {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* ---------- the rail ---------- */
+.kin-ob-rail {
+  display: flex;
+  flex: none;
+  width: 360px;
+  flex-direction: column;
+  padding: 28px 32px 32px;
+}
+.kin-ob-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+}
+.kin-ob-rail-title {
+  margin-top: 36px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.kin-ob-rail-sub {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.kin-ob-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-ob-step-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  text-align: left;
+  color: inherit;
+}
+button.kin-ob-step-row:hover {
+  background: var(--bg-hover);
+}
+li[aria-current="step"] > .kin-ob-step-row {
+  background: var(--bg-active);
+}
+.kin-ob-dot {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+li[aria-current="step"] .kin-ob-dot {
+  border-color: transparent;
+  background: var(--pill);
+  color: var(--pill-fg);
+}
+li[data-status="done"] .kin-ob-dot {
+  border-color: transparent;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+li[data-status="skipped"] .kin-ob-dot {
+  border-color: transparent;
+  background: var(--fill-2);
+}
+li[data-status="locked"] {
+  opacity: 0.6;
+}
+.kin-ob-step-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+.kin-ob-step-title {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+li[data-status="next"] .kin-ob-step-title,
+li[data-status="locked"] .kin-ob-step-title {
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+.kin-ob-step-sub {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+.kin-ob-step-sub[data-tone="good"] {
+  color: var(--success-text);
+}
+.kin-ob-step-sub[data-tone="bad"] {
+  color: var(--danger-text);
+}
+.kin-ob-rail-foot {
+  margin-top: auto;
+}
+.kin-ob-rail-foot p {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+.kin-ob-skip {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+  border-radius: 8px;
+}
+.kin-ob-skip:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- the column ---------- */
+.kin-ob-col {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: min(640px, 100%);
+  margin: 0 auto;
+  flex-direction: column;
+  padding: 40px 24px 0;
+}
+.kin-ob-swap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.kin-ob-step {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.kin-ob-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 22px 2px 20px;
+}
+.kin-ob-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--text-subtle);
+}
+.kin-ob-eyebrow[data-ready] {
+  color: var(--success-text);
+}
+.kin-ob-title {
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  outline: none;
+}
+.kin-ob-lede {
+  margin: 12px 0 24px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--fg-muted);
+}
+/* One row on a desktop. The note takes what the buttons leave and is dropped whole when its words don't fit (the box is one
+   line tall and a word that doesn't fit wraps out of sight); the primary button's label is cut with an ellipsis only after. */
+.kin-ob-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0 36px;
+}
+.kin-ob-note {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
+  min-width: 0;
+  height: 1.5em;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--text-subtle);
+}
+/* An empty first item: a lone flex item never wraps, so the words are the second one and wrap out of sight when they don't fit. */
+.kin-ob-note::before {
+  content: "";
+  flex: none;
+  height: 1.5em;
+}
+.kin-ob-note [data-tone="good"] {
+  color: var(--success-text);
+}
+.kin-ob-skip-step {
+  flex: none;
+  font-size: 13px;
+  color: var(--fg-muted);
+  border-radius: 8px;
+  padding: 6px 4px;
+}
+.kin-ob-skip-step:hover {
+  color: var(--fg);
+}
+.kin-ob-primary,
+.kin-ob-back {
+  height: 40px;
+  border-radius: 12px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-ob-back {
+  flex: none;
+  padding: 0 16px;
+  font-weight: 500;
+}
+/* A long name ("Say hi to Assistente da Maria Fernanda") stays on one line: the label is cut with an ellipsis, the button keeps
+   its height, and the full text is its aria-label and title. */
+.kin-ob-primary {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.kin-ob-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-ob-primary > svg {
+  flex: none;
+}
+.kin-ob-light {
+  height: 36px;
+  border-radius: 10px;
+  padding: 0 16px;
+}
+
+/* ---------- cards and what is in them ---------- */
+.kin-ob-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  padding: 16px 18px;
+}
+.kin-ob-card[data-tone="good"] {
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+.kin-ob-card[data-tone="bad"] {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--danger-bg);
+}
+.kin-ob-card[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  background: var(--warn-bg);
+}
+.kin-ob-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.kin-ob-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-ob-card[data-tone="bad"] .kin-ob-card-title {
+  color: var(--danger-text);
+}
+.kin-ob-card[data-tone="warn"] .kin-ob-card-title {
+  color: var(--warn-text);
+}
+.kin-ob-card-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.kin-ob-icon {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-ob-card[data-tone="good"] .kin-ob-icon {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-ob-card[data-tone="bad"] .kin-ob-icon {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger-text);
+}
+.kin-ob-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border-radius: 8px;
+  background: var(--fill-2);
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.kin-ob-chip[data-tone="good"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-ob-quiet {
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-ob-shimmer {
+  width: 100%;
+  margin-top: 6px;
+}
+.kin-ob-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+  margin-top: 14px;
+}
+.kin-ob-details {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.kin-ob-details summary {
+  min-height: 36px;
+}
+.kin-ob-details p {
+  margin: 6px 0;
+  max-width: 420px;
+  line-height: 1.5;
+}
+.kin-ob-details code {
+  display: block;
+  width: fit-content;
+  border-radius: 8px;
+  background: var(--fill-1);
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg);
+  user-select: all;
+}
+.kin-ob-details p code {
+  display: inline;
+  padding: 1px 6px;
+}
+.kin-ob-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-ob-list {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+}
+.kin-ob-list [data-provider]:hover {
+  background: var(--bg-hover);
+}
+.kin-ob-list [data-provider][data-failed] {
+  background: var(--danger-bg);
+}
+.kin-ob-bar {
+  width: min(220px, 100%);
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-2);
+}
+.kin-ob-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+  transform-origin: left center;
+  transition: transform 300ms var(--ease-kin, ease-out);
+}
+.kin-ob-app {
+  align-items: center;
+}
+.kin-ob-appicon {
+  display: grid;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+}
+.kin-ob-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.kin-ob-bullets li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kin-ob-bullets svg {
+  color: var(--success-text);
+}
+.kin-ob-preview {
+  margin-bottom: 12px;
+  background: var(--bg-app);
+}
+.kin-ob-preview-icon {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--bg-card);
+}
+.kin-ob-summary {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 6px 18px;
+}
+.kin-ob-sumrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.kin-ob-sumrow:last-child {
+  border-bottom: 0;
+}
+.kin-ob-sumrow svg {
+  flex: none;
+  align-self: center;
+  color: var(--success-text);
+}
+.kin-ob-sumrow[data-status="skipped"] svg {
+  color: var(--text-subtle);
+}
+.kin-ob-sumrow b {
+  font-weight: 600;
+}
+.kin-ob-sumrow span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-subtle);
+}
+.kin-ob-bot-card {
+  display: flex;
+  gap: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  padding: 20px;
+}
+.kin-ob-bot-form {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+}
+.kin-ob-bot-card [aria-label="Preview"] {
+  width: 188px;
+  padding-inline: 10px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card [aria-label="Preview"] {
+  display: none;
+}
+.kin-ob-bot-form [aria-label="Colour"] {
+  gap: 0;
+}
+.kin-ob-bot-form [aria-label="Shape"] {
+  gap: 6px;
+}
+.kin-ob-bot-form [aria-label="Shape"] button {
+  width: 44px;
+  height: 44px;
+}
+.kin-ob-bot-form [data-roles] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kin-ob-bot-form [data-roles] button {
+  min-height: 34px;
+  border-radius: 999px;
+}
+.kin-ob-chip + .kin-ob-quiet,
+.kin-ob-bot-card .kin-ob-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--bg-card);
+  color: var(--bot-text);
+}
+.kin-ob-thinks {
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-ob-link {
+  font-weight: 600;
+  color: var(--fg);
+  border-radius: 6px;
+}
+.kin-ob-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.kin-ob-error {
+  margin-top: 10px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--danger-text);
+}
+.kin-ob-offline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(640px, calc(100% - 48px));
+  margin: 16px auto 0;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--warn-text);
+}
+.kin-ob-offline > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kin-ob-offline b {
+  font-weight: 600;
+}
+
+/* ---------- the crew ---------- */
+.kin-crew {
+  position: relative;
+  display: flex;
+  min-height: 140px;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-bottom: 0;
+}
+.kin-crew::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: var(--border);
+}
+.kin-crew-host {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  transform-origin: bottom center;
+}
+.kin-crew-bubble {
+  position: absolute;
+  top: 0;
+  left: 116px;
+  z-index: 2;
+  max-width: 280px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  padding: 8px 12px;
+}
+.kin-crew-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--fg-muted);
+}
+.kin-crew-line b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.kin-crew-floor {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding-bottom: 2px;
+}
+.kin-crew-bot {
+  position: relative;
+  display: grid;
+  transform-origin: bottom center;
+}
+.kin-crew-tag {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  border-radius: 6px;
+  background: var(--success);
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  color: var(--on-bot);
+  /* A long name is cut with an ellipsis: the tag stays on one line above its bot and never reaches the bubble. */
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* With a newcomer the tag sits above its bot, so the stage grows until that band is below the bubble's tallest case
+   (a line and two lines of words, cut after that). */
+.kin-crew[data-newcomer] {
+  min-height: 184px;
+}
+.kin-crew[data-newcomer] .kin-crew-line > * {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.kin-crew[data-newcomer] .kin-crew-line > b {
+  -webkit-line-clamp: 1;
+}
+.kin-crew[data-narrow] {
+  min-height: 112px;
+}
+.kin-crew[data-narrow] .kin-crew-bubble {
+  top: 0;
+  left: 72px;
+  max-width: min(210px, calc(100% - 80px));
+  padding: 6px 10px;
+}
+.kin-crew[data-narrow] .kin-crew-floor {
+  gap: 8px;
+}
+.kin-crew[data-narrow][data-newcomer] {
+  min-height: 148px;
+}
+.kin-crew[data-narrow] .kin-crew-tag {
+  max-width: 6.5rem;
+}
+
+/* ---------- the phone ---------- */
+.kin-ob[data-narrow] {
+  flex-direction: column;
+  background: var(--bg-app);
+}
+.kin-ob[data-narrow] .kin-ob-panel {
+  background: var(--bg-chat);
+}
+.kin-ob[data-narrow] .kin-ob-col {
+  padding: 16px 16px 0;
+}
+.kin-ob-top {
+  flex: none;
+  padding: 12px 16px 0;
+}
+.kin-ob-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-ob-top-title {
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-ob-top .kin-ob-skip {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--fg-muted);
+}
+.kin-ob-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.kin-ob-segs {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+.kin-ob-segs span {
+  height: 4px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--fill-2);
+  transition: background-color var(--motion-in) var(--ease-kin, ease-out);
+}
+.kin-ob-segs span[data-state="done"] {
+  background: var(--success);
+}
+.kin-ob-segs span[data-state="current"] {
+  background: var(--fg);
+}
+.kin-ob-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+.kin-ob[data-narrow] .kin-ob-title {
+  font-size: 24px;
+}
+.kin-ob[data-narrow] .kin-ob-lede {
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+.kin-ob[data-narrow] .kin-ob-footer {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  border-top: 1px solid var(--border);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  margin: 0 -16px;
+  background: var(--bg-chat);
+}
+.kin-ob[data-narrow] .kin-ob-note {
+  order: -1;
+  flex: none;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  justify-content: flex-start;
+  white-space: normal;
+}
+.kin-ob[data-narrow] .kin-ob-note::before {
+  display: none;
+}
+.kin-ob[data-narrow] .kin-ob-skip-step {
+  order: -1;
+  min-height: 44px;
+}
+.kin-ob[data-narrow] .kin-ob-back {
+  height: 48px;
+  min-width: 48px;
+}
+.kin-ob[data-narrow] .kin-ob-primary {
+  height: 48px;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card {
+  flex-direction: column;
+  padding: 14px;
+}
+.kin-ob[data-narrow] .kin-ob-card {
+  padding: 14px;
+}
+.kin-ob[data-narrow] .kin-ob-light {
+  height: 44px;
+}
+
+/* ---------- Home's card ---------- */
+.kin-finish {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  padding: 16px 52px 16px 16px;
+}
+.kin-finish-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+.kin-finish-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.kin-finish-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-finish-head span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+.kin-finish-segs {
+  display: flex;
+  width: 160px;
+  gap: 4px;
+}
+.kin-finish-segs span {
+  height: 3px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--fill-2);
+}
+.kin-finish-segs span[data-done] {
+  background: var(--success);
+}
+.kin-finish-main p {
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-finish-go {
+  flex: none;
+  height: 34px;
+  border-radius: 10px;
+  padding: 0 14px;
+}
+.kin-finish-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--text-subtle);
+}
+.kin-finish-x:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+@media (max-width: 760px) {
+  .kin-finish {
+    flex-wrap: wrap;
+    padding-right: 44px;
+  }
+  .kin-finish-go {
+    width: 100%;
+    height: 44px;
+  }
+  .kin-finish-x {
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+  }
+}
+
+/* ---------- motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .kin-ob-swap {
+    animation: kin-ob-in 240ms var(--ease-kin, ease-out) both;
+  }
+  .kin-ob-swap[data-leaving] {
+    animation: kin-ob-out 160ms ease-in both;
+  }
+  .kin-ob-dot {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out;
+  }
+  .kin-ob-primary:enabled:active,
+  .kin-ob-back:enabled:active {
+    scale: 0.97;
+  }
+  .kin-crew[data-reacting="arrive"] .kin-crew-host {
+    animation: kin-crew-drop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .kin-crew[data-motion="pop-in"] .kin-crew-bot {
+    animation: kin-crew-pop var(--motion-in, 180ms) var(--ease-kin, ease-out) both;
+    animation-delay: calc(var(--i) * 60ms + 120ms);
+  }
+  .kin-crew[data-motion="hop"] .kin-crew-bot,
+  .kin-crew[data-motion="hop"] .kin-crew-host {
+    animation: kin-crew-hop 360ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+  .kin-crew[data-motion="wave"] .kin-crew-bot {
+    animation: kin-crew-hop 360ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+    animation-delay: calc(var(--i) * 80ms);
+  }
+  .kin-crew[data-motion="wave"] .kin-crew-host {
+    animation: kin-crew-hop 360ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+  .kin-crew[data-motion="droop"] .kin-crew-bot,
+  .kin-crew[data-motion="droop"] .kin-crew-host {
+    animation: kin-crew-droop 1.2s ease-in-out both;
+  }
+  .kin-crew[data-motion="shake"] .kin-crew-bot,
+  .kin-crew[data-motion="shake"] .kin-crew-host {
+    animation: kin-crew-shake 300ms ease-in-out both;
+  }
+  .kin-crew[data-motion="blink"] .kin-crew-bot {
+    animation: kin-crew-squash 90ms ease-in-out both;
+  }
+  .kin-crew[data-motion="blink"] .kin-logo-eye {
+    animation: kin-crew-blink 90ms ease-in-out both;
+  }
+  .kin-crew-bot,
+  .kin-crew-host {
+    transition: rotate var(--motion-in, 180ms) var(--ease-kin, ease-out);
+  }
+  .kin-crew-bot[data-leaning] {
+    rotate: 3deg;
+  }
+}
+@keyframes kin-ob-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes kin-ob-out {
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+@keyframes kin-crew-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-28px);
+  }
+}
+@keyframes kin-crew-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) translateY(8px);
+  }
+}
+@keyframes kin-crew-hop {
+  40% {
+    transform: translateY(-10px);
+  }
+  72% {
+    transform: translateY(2px);
+  }
+}
+@keyframes kin-crew-droop {
+  0%,
+  100% {
+    transform: none;
+  }
+  18%,
+  80% {
+    transform: translateY(4px) scale(1.03, 0.94);
+  }
+}
+@keyframes kin-crew-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-4px);
+  }
+}
+@keyframes kin-crew-squash {
+  50% {
+    transform: scaleY(0.93);
+  }
+}
+@keyframes kin-crew-blink {
+  50% {
+    transform: scaleY(0.08);
+  }
+}
+
+/* ---------- a pause, finish or dismiss the gateway couldn't save ---------- */
+.kin-ob-note-hold {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  display: flex;
+  max-width: min(420px, calc(100vw - 32px));
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--warn-text);
+}
+.kin-ob-note-hold button {
+  flex: none;
+  font-weight: 600;
+  text-decoration: underline;
+}

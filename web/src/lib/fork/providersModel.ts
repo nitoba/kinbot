@@ -124,6 +124,21 @@ export function rowOf(provider: ProviderInfo): ProviderRow {
   return { ...base, tone: failed ? "bad" : base.tone, action: null };
 }
 
+// ---------- what a provider is, in a few words ----------
+
+/** The onboarding's short line under a provider that isn't connected, by T3's instance id: which plan or app it uses. */
+export const PROVIDER_HINT: Record<string, string> = {
+  claudeAgent: "Claude Pro or Max",
+  codex: "Uses Codex · ChatGPT Plus or Pro",
+  antigravity: "Uses Antigravity",
+};
+
+/** The hint goes before the row's own detail ("Uses Antigravity · Installing, 64%"); a connected provider and a failure keep their own words. */
+export function withHint(provider: ProviderInfo, row: ProviderRow, detail: string): string {
+  const hint = row.status === "connected" || provider.task?.phase === "failed" ? undefined : PROVIDER_HINT[provider.id];
+  return [hint, detail].filter(Boolean).join(" · ");
+}
+
 // ---------- who can run a bot ----------
 
 /** The providers that can run a bot, by T3's instance id. Null until the gateway has answered: nothing is hidden then. */

@@ -11,6 +11,7 @@ import { vaultApi } from "../lib/vault";
 import { get, keepBoot, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
+import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -265,11 +266,13 @@ function startRuntime() {
     onRooms: resyncRooms,
     onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
     onMcp: notifyMcpChange,
+    onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
       void loadMachines();
       notifyMcpChange();
+      void loadOnboarding(); // fork: a change while the stream was out
     },
   });
   runtimeStarted = true;

@@ -59,9 +59,8 @@ export function capStanding(cap: CapView): { percent: number; tone: "ok" | "warn
   return { percent, tone: "ok", text: `${of} · ${percent}%` };
 }
 
-export const isCapPaused = (
-  cap: CapView | undefined,
-): cap is CapView & { state: Extract<CapState, { phase: "paused" }> } => cap?.state.phase === "paused";
+export type PausedCap = CapView & { state: Extract<CapState, { phase: "paused" }> };
+export const isCapPaused = (cap: CapView | null | undefined): cap is PausedCap => cap?.state.phase === "paused";
 
 /** The bots whose own cap has stopped them, with the cap that did. */
 export function pausedBots(view: SpendView | null): Map<string, CapView> {
@@ -73,12 +72,12 @@ export function pausedBots(view: SpendView | null): Map<string, CapView> {
 }
 
 /** One thing in the Needs you list that the budget put there: a paused bot or routine. */
-export type BudgetNeed = { key: string; kind: "bot" | "routine"; subject: string; cap: CapView; at: string };
+export type BudgetNeed = { key: string; kind: "bot" | "routine"; subject: string; cap: PausedCap; at: string };
 
 export function budgetNeeds(view: SpendView | null): BudgetNeed[] {
   const needs: BudgetNeed[] = [];
   for (const cap of Object.values(view?.caps ?? {})) {
-    if (cap.state.phase !== "paused") continue;
+    if (!isCapPaused(cap)) continue;
     const kind = cap.key.startsWith("bot:") ? "bot" : "routine";
     needs.push({ key: cap.key, kind, subject: cap.key.slice(kind === "bot" ? 4 : 8), cap, at: cap.state.at });
   }

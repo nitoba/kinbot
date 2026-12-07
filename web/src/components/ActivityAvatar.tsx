@@ -4,7 +4,8 @@ import { useApp, type ThreadData } from "../store";
 import { deriveActivity, holdStep, holdWake, type Hold, type LocalActivity } from "../lib/avatarActivity";
 import type { AvatarState } from "../lib/character";
 import { isLegacyDefinition } from "../lib/objectAvatars";
-import { badgeForState, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork: status badge
+import { badgeForState, PAUSED_STATE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork: status badge
+import { useBudgetPausedThread } from "../lib/fork/spendHooks"; // fork: a bot its cap has stopped
 
 // ---------- this browser's own activity per thread (composer, uploads, voice) ----------
 const local = new Map<string, LocalActivity>();
@@ -67,6 +68,7 @@ export function ActivityAvatar({ threadId, status, quietWaiting, badge, workPose
   const object = useObjectDefinition(props, quietWaiting === true);
   const showsWaiting = object && !isLegacyDefinition(object);
   const face = useThreadFace(threadId, status, { quietWaiting: quietWaiting && !showsWaiting, badge: badge === true }); // fork: one derivation for the pose and the badge
-  const state = workPose && badgeForState(face.state) === "working" ? "working" : face.state; // fork
-  return <Avatar {...props} state={state} badge={badge ? face.badge : undefined} />;
+  const paused = useBudgetPausedThread(threadId) !== null; // fork: it rests, with a badge that says why
+  const state = paused ? PAUSED_STATE : workPose && badgeForState(face.state) === "working" ? "working" : face.state; // fork
+  return <Avatar {...props} state={state} badge={badge ? (paused ? "paused" : face.badge) : undefined} />;
 }

@@ -21,7 +21,10 @@ let loading: Promise<void> | null = null;
 export function loadSpend(): Promise<void> {
   loading ??= apiRequest<SpendView>("/api/spend")
     .then(
-      (view) => useSpend.setState({ view, error: null }),
+      (view) =>
+        readable(view)
+          ? useSpend.setState({ view, error: null })
+          : useSpend.setState({ error: "Couldn't read spending." }),
       (cause) => useSpend.setState({ error: cause instanceof Error ? cause.message : "Couldn't read spending." }),
     )
     .finally(() => {
@@ -30,8 +33,17 @@ export function loadSpend(): Promise<void> {
   return loading;
 }
 
+/** A gateway that is older than this feature, or a proxy's page, answers with something that is not a view. */
+const readable = (view: unknown): view is SpendView =>
+  !!view &&
+  typeof view === "object" &&
+  "caps" in view &&
+  "bots" in view &&
+  typeof view.caps === "object" &&
+  !!view.caps;
+
 const json = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
-const take = (view: SpendView) => useSpend.setState({ view, error: null });
+const take = (view: SpendView) => (readable(view) ? useSpend.setState({ view, error: null }) : void 0);
 
 /** Sets (a number of dollars) or removes (`null`) a cap. `key` is `bot:<slug>` or `routine:<task id>`. */
 export async function setCapLimit(key: string, limitUsd: number | null): Promise<void> {

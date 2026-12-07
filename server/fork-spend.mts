@@ -10,13 +10,7 @@
 // back what it did.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import {
-  capKey,
-  parseCapKey,
-  type CapRecord,
-  type CapScope,
-  type PauseCause,
-} from "../shared/spend-cap.mts";
+import { capKey, parseCapKey, type CapRecord, type CapScope, type PauseCause } from "../shared/spend-cap.mts";
 import {
   EMPTY_PRICES,
   inScope,

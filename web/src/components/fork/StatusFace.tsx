@@ -3,7 +3,8 @@
 // thread's run completes, and wears the status badge. A surface that has a thread uses ActivityAvatar instead; both draw the same
 // badge from the same state.
 import type { ComponentProps } from "react";
-import { type FaceStatus, badgeForState, stateOfStatus } from "../../lib/fork/faceBadge";
+import { type FaceStatus, PAUSED_STATE, badgeForState, stateOfStatus } from "../../lib/fork/faceBadge";
+import { useBudgetPausedThread } from "../../lib/fork/spendHooks";
 import { CHEER_MS } from "../../lib/avatarActivity";
 import { useFinishCheer } from "../../lib/fork/faceMotion";
 import { Avatar } from "../Avatar";
@@ -35,7 +36,9 @@ export function StatusFace({
   threadId?: string | null;
 }) {
   const cheer = useFinishCheer(status, threadId, cheerMs);
-  const state = cheer ?? stateOfStatus(status);
+  // A bot the budget has stopped rests with a "Paused by budget" badge, whatever its status says.
+  const paused = useBudgetPausedThread(threadId) !== null;
+  const state = paused ? PAUSED_STATE : (cheer ?? stateOfStatus(status));
   return (
     <Avatar
       {...rest}
@@ -45,7 +48,7 @@ export function StatusFace({
       picture={bot.avatarImage}
       size={size}
       state={state}
-      badge={badge ? badgeForState(stateOfStatus(status)) : undefined}
+      badge={badge ? (paused ? "paused" : badgeForState(stateOfStatus(status))) : undefined}
     />
   );
 }

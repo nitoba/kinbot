@@ -1,3 +1,4 @@
+import { useWatchSpend } from "./lib/fork/spendStore"; // fork
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx"; // fork
 import { usePresence } from "./lib/fork/presence"; // fork: the details panel slides in and out
@@ -105,9 +106,16 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <SpendWatch />{/* fork: keeps what bots spend, and which are paused, fresh */}
       <Shell />
     </ErrorBoundary>
   );
+}
+
+/** fork: the one place that watches spend for the whole app; faces, chats and Needs you read what it keeps. */
+function SpendWatch() {
+  useWatchSpend();
+  return null;
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {

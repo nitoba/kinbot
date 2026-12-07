@@ -407,3 +407,16 @@ test("times read like the design: ages, a running clock and how long a run took"
     "2 h",
   ]);
 });
+
+test("a failed routine is first in Needs you; once dismissed it moves to Done, still a failed card, and nothing is lost", () => {
+  const failedRun = done("routine", "routine", "Failed", ago(2 * HOUR), { taskId: "task-1" });
+  const rows = [needs("ask", "chat"), failedRun];
+  const live = buildBoard({ rows, machines: [], now: NOW, range: "today", dismissed: {} });
+  assert.deepEqual(ids(live.needs), ["routine", "ask"], "the failure comes first, then the ask");
+  assert.equal(live.needs[0].taskId, "task-1", "the card knows the routine to run again");
+  assert.deepEqual(ids(live.done), []);
+  const dismissed = buildBoard({ rows, machines: [], now: NOW, range: "today", dismissed: { routine: failedRun.at } });
+  assert.deepEqual(ids(dismissed.needs), ["ask"], "a dismissed failure is no longer waiting on anyone");
+  assert.deepEqual(ids(dismissed.done), ["routine"], "it is in Done, so it is not dead-ended");
+  assert.equal(dismissed.done[0].outcome, "failed");
+});

@@ -497,7 +497,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           subs.set(id, { tag, omitIdleSubagents: payload.omitIdleSubagents === true });
           return chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(payload.omitIdleSubagents) });
         }
-        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? home?.tasks ?? routines?.tasks ?? [], timeZone: SERVER_ZONE }); }
+        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? needsYou?.tasks ?? home?.tasks ?? routines?.tasks ?? [], timeZone: SERVER_ZONE }); }
         if (tag === 'orchestration.getThreadProjection') {
           // fork: T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread', 'ProjectionStoreThreadNotFoundError');

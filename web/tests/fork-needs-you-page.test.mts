@@ -305,7 +305,11 @@ test("the detail has the context, the bot's last message, the amber approval car
 
 test("the footer claims only keys that work, on one line: ↵ approve and Esc in the card's word, else open and back", async () => {
   await mountPage();
-  assert.match(hints(), /J\s*K\s*move\s*↵\s*approve\s*Esc\s*deny/, "the card's no is Deny, so the footer says deny");
+  assert.match(
+    hints(),
+    /J\s*next\s*K\s*previous\s*↵\s*approve\s*Esc\s*deny/,
+    "the card's no is Deny, so the footer says deny",
+  );
   assert.ok(document.querySelector("footer")!.className.includes("whitespace-nowrap"), "one line");
   assert.ok(!document.querySelector("footer")!.className.includes("flex-wrap"), "it never wraps");
   await press("j");
@@ -553,6 +557,107 @@ test("on a phone the detail has back, the hand, '1 of 3' and the arrows, and the
   assert.ok(pane.querySelector("button[aria-label^='Open chat']"), "the context bar is the way to the chat");
   assert.ok(!pane.querySelector(".kin-approval-key"), "no key hints on a phone");
   assert.ok(!pane.querySelector("textarea"), "the phone frame has no reply box");
+});
+
+// ---- front 3 of the design audit: the red failed state, the 720 column, the Always menu, Resolved today, the phone bar ----
+const routineFailed = {
+  ...failed("backups", "Backups", atlas, 90),
+  facts: { kind: "routine", taskId: "task-backups" },
+};
+
+test("a failed run is red in the list and, for a routine, the detail has Try again and Open", async () => {
+  const calls: [string, unknown][] = [];
+  (mod.t3 as { call: unknown }).call = async (tag: string, payload: unknown) => {
+    calls.push([tag, payload]);
+    return {};
+  };
+  await mountPage(false, [rows[0], routineFailed]);
+  const option = document.getElementById("needs-backups")!;
+  assert.ok(option.className.includes("border-danger"), "the row has the red border, apart from the amber asks");
+  assert.ok(!document.getElementById("needs-prod")!.className.includes("border-danger"));
+  await env.click(option);
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.ok(env.buttonNamed(/^Open/, pane), "Open");
+  const again = env.buttonNamed(/^Try again/, pane);
+  assert.ok(again, "Try again, because a routine opened this run");
+  await env.click(again);
+  assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-backups" }]], "the same call as Run now");
+});
+
+test("a failed run that no routine opened has Open but no Try again", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  await env.click(document.getElementById("needs-backups"));
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.ok(env.buttonNamed(/^Open/, pane));
+  assert.ok(!env.buttonNamed(/^Try again/, pane));
+});
+
+test("the detail column is 720 wide and the approval card fills it", async () => {
+  await mountPage();
+  await env.click(document.getElementById("needs-prod"));
+  const column = document.querySelector('section[aria-label="Selected request"] .kin-swap > div')!;
+  assert.ok(column.className.includes("max-w-[720px]"), column.className);
+  assert.ok(
+    column.className.includes("[&_.kin-approval]:max-w-none"),
+    "the card is not held to the conversation's 560",
+  );
+  assert.ok(document.querySelector("textarea")!.parentElement!.parentElement!.className.includes("max-w-[720px]"));
+});
+
+test("the Always menu has two-line choices with icons: allow once, then full access in amber", async () => {
+  await mountPage();
+  await env.click(document.getElementById("needs-prod"));
+  await env.click(env.buttonNamed(/^Always for Atlas/));
+  const menu = document.querySelector('[data-always-menu][role="menu"]')!;
+  assert.ok(menu, "the menu opens");
+  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  assert.equal(items.length >= 2, true);
+  assert.match(items[0]!.textContent!, /Allow this once\s*Same as Approve/);
+  assert.ok(items[0]!.querySelector("svg"), "an icon on each choice");
+  const last = items.at(-1)!;
+  assert.match(last.textContent!, /Give Atlas full access…\s*Atlas stops asking\. Your Always Ask rules still apply\./);
+  assert.ok(last.querySelector(".text-warn-text"), "full access is amber");
+});
+
+test("on a phone the approval's decisions sit in a bar at the bottom, Approve first and full width", async () => {
+  await mountPage(true);
+  await env.click(document.getElementById("needs-prod"));
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  const approvalCard = pane.querySelector(".kin-approval")!;
+  assert.ok(!env.buttonNamed(/^Approve and run/, approvalCard), "not in the card");
+  const bar = pane.lastElementChild!;
+  const approve = env.buttonNamed(/^Approve and run/, bar);
+  assert.ok(approve, "in the bar");
+  assert.ok(approve!.querySelector("svg.lucide-check"), "with the check");
+  assert.ok(
+    env.buttonNamed(/^(Deny|Decline)/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
+    "Decline and Always beside each other",
+  );
+  assert.ok(pane.querySelector("p[aria-label$='last message']"), "the message is plain text, with no face column");
+});
+
+test("all clear: what was resolved today comes first, with how each ended", async () => {
+  const prod = { ...prodData.items["prod-item"], status: "completed" };
+  await mountPage();
+  // The request is answered: it leaves the list while the page is open.
+  mod.useApp.setState({
+    threadData: {
+      prod: {
+        ...prodData,
+        items: { ...prodData.items, "prod-item": { ...prod, decision: "decline" } },
+        requests: { "prod-request": { ...prodData.requests["prod-request"], status: "resolved", decision: "decline" } },
+      },
+    },
+  });
+  const page = (list: unknown[]) =>
+    h(mod.WorkRows.Provider, { value: list }, h(mod.NeedsYouPage, { narrow: false, onBack: () => {} }));
+  await env.render(page([rows[1]]));
+  await env.render(page([]));
+  const resolved = document.querySelector('section[aria-label="Resolved today"]')!;
+  assert.ok(resolved, "the list says what was resolved");
+  assert.match(resolved.textContent!, /Run a command on prod\s*Declined/);
+  assert.ok(!document.body.textContent!.includes("Nothing needs you."), "the plain line gives way to the list");
+  assert.equal(document.querySelector("footer"), null, "no key hints when nothing is left to move through");
 });
 
 /** Lets a request to the gateway and the page's answer to it finish. */

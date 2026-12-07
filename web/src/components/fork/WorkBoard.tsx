@@ -3,7 +3,7 @@
 // is never hidden by it.
 import { useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeft, BriefcaseBusiness } from "lucide-react";
+import { ArrowLeft, LayoutGrid } from "lucide-react";
 import { useApp } from "../../store";
 import { OLDER_PAGE, pageDone, RANGES, type Board, type BoardColumn, type BoardRange } from "../../lib/fork/workBoard";
 import { Avatar } from "../Avatar";
@@ -102,7 +102,7 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
             aria-hidden="true"
             className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
           >
-            <BriefcaseBusiness size={18} />
+            <LayoutGrid size={18} />
           </span>
         )}
         <div className="min-w-0 flex-1">

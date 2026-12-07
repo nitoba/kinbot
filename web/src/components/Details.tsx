@@ -30,6 +30,7 @@ import type { Bot, ModelSelection, ScheduledTask } from "../lib/types";
 
 import { chatDraft } from "../lib/chatDrafts";
 import { formatTokens, readBotUsage, totalIn } from "../lib/usageApi";
+import { BotSpendCard } from "./fork/SpendParts"; // fork: spend and its monthly limit
 import { pushDeviceStatus, type PushDeviceStatus } from "../lib/push";
 import "./routines.css";
 import { anyAlert, effectiveAlerts, routineOwner, routinePlace, taskForBot } from "../lib/routineAlerts";
@@ -198,6 +199,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             {!showRoutines && !archived && (threadId === bot.mainThreadId || threadId === botMainThreadKey(bot)) && <BotMachineSection bot={bot} />}
             {!showRoutines && !archived && threadId === bot.mainThreadId && <CodingWorkSection bot={bot} />}
             {!showRoutines && !archived && <BotUsageLine bot={bot} />}
+            {!showRoutines && !archived && <div className="details-spend"><Section title="Spending"><BotSpendCard slug={bot.slug} name={bot.name} /></Section></div>}{/* fork: spend today, 7 days, month, and the limit */}
             {!showRoutines && threadId && <ThreadFamily bot={bot} threadId={threadId} />}
             {!showRoutines && threadId && <SideChatList parentThreadId={threadId} />}
             {threadId && threadId !== bot.mainThreadId && bot.mainThreadId && <Pill variant="soft" className="mb-4" onClick={() => bot.mainThreadId && selectThread(bot, bot.mainThreadId)}>Back to {bot.name}</Pill>}

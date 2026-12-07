@@ -21,6 +21,7 @@ import { Pill } from "../ui";
 import { AccessPerBot } from "./AccessLevel";
 import { IsolationSetting } from "./IsolationSetting";
 import { ProvidersList } from "./ProvidersList";
+import { SpendingLimits } from "./SpendingLimits";
 import {
   ActionRow,
   FieldStatus,
@@ -135,6 +136,11 @@ export function BotsSection() {
           </SettingsCard>
         ))}
       </SettingBlock>
+      {list.length > 0 && (
+        <SettingBlock id="bots.spending">
+          <SpendingLimits bots={list} />
+        </SettingBlock>
+      )}
       {skills && <SkillsDialog onClose={() => setSkills(false)} />}
       {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={() => setImporting(false)} />}
     </>

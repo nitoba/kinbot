@@ -107,6 +107,8 @@ export function createUsagePass({ file, botsByEnvironment, shellThreads, usageRo
 
   return {
     refresh,
+    /** fork: the same ledger the spend guard (fork-spend.mts) adds a finished turn to and reads its sums from. */
+    ledger,
     get lastPassAt() { return lastPassAt; },
     rows: (options: Parameters<typeof ledger.rows>[0]) => ledger.rows({ ...options, include: (entry) => filters.get(entry.bot)?.(entry) ?? true }),
   };

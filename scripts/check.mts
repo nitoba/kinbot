@@ -49,7 +49,7 @@ if (runs('rest')) {
   run('bun', ['run', 'typecheck'], path.join(root, 'server'));
   run('node', ['--test', TEST_TIMEOUT, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts'))], path.join(root, 'server'));
 }
-if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts']); // fork: and the sandbox's own
+if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts', 'scripts/fork-fixture-spend.test.mts']); // fork: and the sandbox's own, and the spend caps'
 if (runs('rest')) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
   run('bun', ['check', '--no-script', '-p', 'telemetry/tsconfig.json', '--no-pretty']);
@@ -62,7 +62,7 @@ if (runs('rest')) {
 if (runs('bun')) {
   const bunTest = ['test', `--timeout=${TEST_TIMEOUT_MS}`];
   run('bun', [...bunTest, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts')).map((name) => `./${name}`)], path.join(root, 'server'));
-  run('bun', [...bunTest, './scripts/fixture.test.mts', './scripts/fork-sandbox.test.mts']);
+  run('bun', [...bunTest, './scripts/fixture.test.mts', './scripts/fork-sandbox.test.mts', './scripts/fork-fixture-spend.test.mts']);
 }
 // fork: Kinbot's own code is linted and formatted; Threebot's files keep their style.
 if (runs('rest')) {

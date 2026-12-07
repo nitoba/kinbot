@@ -146,6 +146,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Import Bot…",
         "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory, skills and routines before anything is written.",
       ),
+      row(
+        "bots.spending",
+        "Spending limits",
+        "Cap what each bot may spend in a month. It warns at 80% and pauses at 100%, and you can continue anyway.",
+      ),
       row("bots.skills", "Skills", "What your Bots know how to do, and the ones you add."),
     ],
   },

@@ -3,6 +3,7 @@
 // `homeModel`. The clock ticks every half minute so "in 38 min" stays true.
 import { useMemo } from "react";
 import { useNeedsItems, useNow } from "../../components/fork/useNeedsYou";
+import { useBudgetNeeds } from "./spendHooks";
 import { useWorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
 import { displayTimezone } from "../routines";
@@ -19,6 +20,7 @@ export function useHomeModel() {
   const tasks = useApp((state) => state.tasks);
   const userName = useApp((state) => state.settings?.userName);
   const needs = useNeedsItems();
+  const budgetNeeds = useBudgetNeeds(); // a bot its cap paused, or one near its limit: waiting on the person too
   const work = useWorkRows();
   const now = useNow();
   const viewerZone = displayTimezone(useApp((state) => state.settings?.timezone ?? ""));
@@ -38,11 +40,23 @@ export function useHomeModel() {
       ),
     [visible, threads, previews, quiet],
   );
+  const budget = useMemo(
+    () =>
+      budgetNeeds.map((need) => ({
+        bot:
+          need.scope === "bot"
+            ? (bots[need.subject] ?? null)
+            : (Object.values(bots).find(
+                (bot) => bot.projectId === tasks.find((task) => task.id === need.subject)?.projectId,
+              ) ?? null),
+      })),
+    [budgetNeeds, bots, tasks],
+  );
   return useMemo(
     () => ({
-      model: homeModel({ now, userName, bots: visible, chats, needs, work, tasks, zone, viewerZone }),
+      model: homeModel({ now, userName, bots: visible, chats, needs, budget, work, tasks, zone, viewerZone }),
       bots: visible,
     }),
-    [now, userName, visible, chats, needs, work, tasks, zone, viewerZone],
+    [now, userName, visible, chats, needs, budget, work, tasks, zone, viewerZone],
   );
 }

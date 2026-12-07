@@ -22,6 +22,7 @@ import { StopAllButton, useThreadRunning } from "./RunControls";
 import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
+import { BudgetBanner } from "./fork/BudgetBanner"; // fork: a bot its cap has stopped says why, above the input
 import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { chatMentionEdit, parseChatRefs, type ChatRef } from "../lib/fork/chatRefs"; // fork
 import { chatRefOptions } from "../lib/fork/chats"; // fork
@@ -354,6 +355,7 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
               extra={<ConversationOptions chats={chatSuggestions} offset={suggestions.length} activeIndex={mention.index} id={mentionListId} onPick={pickChat} onHover={(index) => setMention((current) => current ? { ...current, index } : null)} />}
             />
           )}
+          {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}{/* fork */}
           {threadId && !embedded && !archived && <ComposerStatus bot={bot} threadId={threadId} working={working} />}{/* fork */}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
           {sending && <p role="status" className="px-3 text-[12px] text-muted">Sending…</p>}

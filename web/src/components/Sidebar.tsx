@@ -24,7 +24,7 @@ import { SidebarBrand } from "./fork/SidebarBrand"; // fork
 import { SidebarFooter } from "./fork/SidebarFooter"; // fork
 import { InstallApp } from "./fork/InstallApp"; // fork: "Install app"
 import { RoomsRail, RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
-import { useNeedsItems } from "./fork/useNeedsYou"; // fork
+import { useNeedsCount } from "./fork/useNeedsYou"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
@@ -393,7 +393,7 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
 }
 
 function WorkRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useNeedsItems().length; // fork: the Needs you page's own count, failures included
+  const count = useNeedsCount(); // fork: the Needs you page's own count, failures and budget pauses included
   return <button type="button" onClick={openWork} aria-label="Work" aria-description={count ? `${count} waiting for you` : undefined} title={compact ? "Work" : undefined} aria-current={current ? "page" : undefined}
     className={clsx("relative flex min-w-0 items-center rounded-[10px] text-left transition-colors", compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2", !compact && (large ? "py-[9px]" : "py-[7px]"), current ? "bg-active" : "hover:bg-hover")}>
     <span className={clsx("grid shrink-0 place-items-center rounded-[12px] text-muted", !compact && "border border-line", large ? "size-11" : "size-9")}><BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" /></span>

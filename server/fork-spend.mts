@@ -15,7 +15,6 @@ import {
   parseCapKey,
   type CapRecord,
   type CapScope,
-  type CapState,
   type PauseCause,
 } from "../shared/spend-cap.mts";
 import {
@@ -27,9 +26,10 @@ import {
   spendOf,
   windowSpend,
   type PriceBook,
+  type CapView,
   type Spend,
   type SpendEntry,
-  type SpendWindow,
+  type SpendView,
 } from "../shared/spend.mts";
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -93,31 +93,6 @@ export function createPriceSource({
 }
 
 // ---- What the app reads ----
-
-export type CapView = {
-  key: string;
-  limitUsd: number;
-  period: string;
-  state: CapState;
-  /** What the cap's period has cost in priced dollars. */
-  spentUsd: number;
-  /** Tokens of the period that have no price: the cap cannot count them. */
-  unpricedTokens: number;
-};
-
-export type SpendView = {
-  today: string;
-  zone: string;
-  /** How many models have a price from T3. 0 means every cost is unknown. */
-  pricedModels: number;
-  bots: Record<string, Record<SpendWindow, Spend>>;
-  /** Per chat, the last 30 days. */
-  chats: Record<string, { bot: string; spend: Spend }>;
-  /** Per routine, the spend of each of its latest runs. */
-  runs: Record<string, Record<string, Spend>>;
-  caps: Record<string, CapView>;
-  stallMinutes: number;
-};
 
 const RUNS_PER_TASK = 30;
 

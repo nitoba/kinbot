@@ -5,6 +5,8 @@
 // Prices are never invented. A model has a price only when T3 states one (see `priceBookFromT3`); every other model
 // is "cost unknown", and its tokens are counted but never turned into dollars.
 
+import type { CapState } from "./spend-cap.mts";
+
 /** The four kinds of tokens a turn is charged for. `input` is the uncached part; cache reads and writes are apart. */
 export type Tokens = { input: number; cached: number; cacheWrite: number; output: number };
 
@@ -64,6 +66,34 @@ export const inWindow = (day: string, window: SpendWindow, today: string): boole
 
 /** The month a bot's cap counts: `2026-12`. */
 export const monthKey = (day: string): string => day.slice(0, 7);
+
+// ---- What the gateway answers (GET /api/spend) ----
+
+export type CapView = {
+  key: string;
+  limitUsd: number;
+  /** The month (`2026-12`) for a bot, the run id for a routine. */
+  period: string;
+  state: CapState;
+  /** What the cap's period has cost in priced dollars. */
+  spentUsd: number;
+  /** Tokens of the period that have no price: the cap cannot count them. */
+  unpricedTokens: number;
+};
+
+export type SpendView = {
+  today: string;
+  zone: string;
+  /** How many models have a price from T3. 0 means every cost is unknown. */
+  pricedModels: number;
+  bots: Record<string, Record<SpendWindow, Spend>>;
+  /** Per chat, the last 30 days. */
+  chats: Record<string, { bot: string; spend: Spend }>;
+  /** Per routine, the spend of each of its latest runs. */
+  runs: Record<string, Record<string, Spend>>;
+  caps: Record<string, CapView>;
+  stallMinutes: number;
+};
 
 // ---- Prices ----
 

@@ -1,5 +1,7 @@
 # DESIGN.md · Kinbot (fork do Threebot)
 
+> **Um só arquivo de design.** O Pencil abre e edita apenas `/var/home/nitoba/Documents/repos/kinbot/docs/design/kinbot-redesign.pen`, no checkout principal; nenhum worktree abre a sua cópia. Uma mudança de desenho vira commit numa branch `design/*` desse checkout e entra na `main` por PR; os worktrees recebem o arquivo pela `main`, sem editar. Pedido do dono do produto (2026-12-07): cópias abertas em vários worktrees ficavam dessincronizadas.
+
 > Se este arquivo e o código discordarem, o código vale até a pessoa decidir. Registre o conflito em Perguntas em aberto.
 
 ## Produto

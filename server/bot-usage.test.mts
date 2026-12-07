@@ -263,3 +263,31 @@ test("usage buckets for the same Windows profile casing share an account", () =>
   ], "C:\\Users\\u");
   assert.deepEqual(rows.map(({ account, output }) => ({ account, output })), [{ account: "Claude (Work)", output: 10 }]);
 });
+
+// fork: spend per chat and per routine run needs each entry to say where it came from.
+test("an entry names its chat, and a routine turn its task and run", () => {
+  const [you] = turnsFromProjection(projection(), { bot: "scout", timeZone: "UTC" });
+  assert.equal(you!.thread, "th1");
+  assert.equal(you!.task, undefined);
+  assert.equal(you!.run, "r1");
+  const [routine] = turnsFromProjection(projection({ messages: [{ id: "msg1", scheduledTaskId: "task-1" }] }), { bot: "scout", timeZone: "UTC" });
+  assert.deepEqual([routine!.thread, routine!.task, routine!.run], ["th1", "task-1", "r1"]);
+  // A turn with no run (T3 did not link the attempt) still counts for its chat.
+  const [orphan] = turnsFromProjection(projection({ attempts: [] }), { bot: "scout", timeZone: "UTC" });
+  assert.deepEqual([orphan!.thread, orphan!.run], ["th1", undefined]);
+});
+
+test("the ledger keeps the new fields, refuses junk ones, and still reads an old entry", async () => {
+  const { ledger, cleanup } = await ledgerHarness();
+  try {
+    await ledger.add([
+      entry({ key: "old" }),
+      entry({ key: "new", thread: "th1", task: "task-1", run: "r1" }),
+      entry({ key: "junk", thread: "" }),
+      entry({ key: "junk2", run: 5 as unknown as string }),
+    ]);
+    const keys = (await ledger.entries()).map((e) => e.key);
+    assert.deepEqual(keys, ["old", "new"]);
+    assert.equal((await ledger.entries())[1]!.run, "r1");
+  } finally { await cleanup(); }
+});

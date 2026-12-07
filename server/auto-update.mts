@@ -5,6 +5,7 @@
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { isActive, isFinished, type UpdateRun } from "./fork-update-run.mts"; // fork: what the guarded updater says happened
 
 /** An update that hasn't restarted us by then failed (on Linux the gateway can't see the updater exit). */
 export const PENDING_MS = 30 * 60 * 1000;
@@ -30,7 +31,8 @@ export interface BotRef {
   ownedThreadIds?: Iterable<string>;
 }
 
-export interface AutoUpdateNotice { kind: "updated" | "rolledBack" | "failed" | "waited"; version: string; from: string; url: string; at: string }
+// fork: `deferred` is an update held back (T3 Code out of range or down); `reason` says why a rolled-back, failed or deferred one was.
+export interface AutoUpdateNotice { kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred"; version: string; from: string; url: string; at: string; reason?: string }
 /** What auto-update.json holds. */
 export interface AutoUpdateState {
   auto: boolean;
@@ -39,6 +41,8 @@ export interface AutoUpdateState {
   skip?: string[];
   gaveUp?: string | null;
   notice?: AutoUpdateNotice | null;
+  /** fork: the release held back for T3 Code, and the T3 it was held back at: it is looked at again when T3 changes. */
+  deferred?: { version: string; code: string; t3: string | null } | null;
 }
 export type AutoUpdateStore = ReturnType<typeof createAutoUpdateStore>;
 /** The fields of an update check's answer (release.mts's UpdateStatus) this file reads. */
@@ -108,19 +112,27 @@ export function createAutoUpdateStore(file: string) {
  * once it's running; `onExit` from the gateway reports an updater that ended while this process lives,
  * which only happens when it failed before swapping. `isBusy()` resolves to the busy Bot threads.
  */
-export function createAutoUpdater({ store, version, isBusy, install, installed = () => false, now = Date.now, maxWaitMs = MAX_WAIT_MS, log = () => {} }: {
+export function createAutoUpdater({ store, version, isBusy, install, installed = () => false, outcome = () => null, t3Version = async () => null, now = Date.now, maxWaitMs = MAX_WAIT_MS, log = () => {} }: {
   store: AutoUpdateStore;
   version: string;
   isBusy: () => Promise<unknown[]>;
   install: (version: string) => Promise<unknown>;
   installed?: (version: string) => boolean;
+  /** fork: what the guarded updater wrote about its last run (update-run.json). */
+  outcome?: () => UpdateRun | null;
+  /** fork: the T3 Code version now, so a release held back for it is tried again when it changes. */
+  t3Version?: () => Promise<string | null>;
   now?: () => number;
   maxWaitMs?: number;
   log?: (line: string) => void;
 }) {
   let lastCheckedAt: string | null = null, running = false;
 
-  /** On start-up: an update this gateway's predecessor began either worked (we run its version) or didn't. */
+  /**
+   * An update this gateway began (or its predecessor did) either worked (we run its version), ended in the guarded
+   * updater's own verdict (rolled back, held back, failed before the switch), or is still going. Runs at start-up
+   * and every minute after, so a held-back update shows up when it ends, not when the gateway next restarts.
+   */
   async function settle() {
     const s = await store.read();
     if (!s.pending) return s;
@@ -128,7 +140,22 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     const at = new Date(now()).toISOString();
     if (version === to) {
       log(`auto-update: now running ${to} (was ${from})`);
-      return store.update(() => ({ pending: null, waiting: null, notice: { kind: "updated", version: to, from, url, at } }));
+      return store.update(() => ({ pending: null, waiting: null, deferred: null, notice: { kind: "updated", version: to, from, url, at } }));
+    }
+    // fork: the guarded updater's verdict, with its reason, when it has one for this release.
+    const run = outcome();
+    if (run?.to === to && isActive(run)) return s;
+    if (run?.to === to && isFinished(run) && run.phase !== "done") {
+      running = false; // the updater ended without restarting us: this gateway may look again
+      const reason = run.reason;
+      if (run.phase === "deferred" && (run.code === "t3-incompatible" || run.code === "t3-down")) {
+        const same = s.deferred?.version === to && s.deferred.code === run.code && s.deferred.t3 === run.t3;
+        log(`auto-update: ${to} is waiting: ${reason}`);
+        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: run.t3 }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason } }) }));
+      }
+      const kind = run.phase === "rolledBack" ? "rolledBack" : "failed";
+      log(`auto-update: ${to} ${kind === "rolledBack" ? "didn't work, rolled back" : "failed"}: ${reason}; staying on ${version}`);
+      return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind, version: to, from: version, url, at, reason } }));
     }
     // Still on the old version: the new one was installed and didn't start (rolled back), or never got that far.
     const kind = installed(to) ? "rolledBack" : "failed";
@@ -146,6 +173,8 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (result.error || !result.updateAvailable || !result.latest) return;
     const target = result.latest.version, url = result.latest.url;
     if (s.skip?.includes(target) || s.gaveUp === target) return;
+    // fork: a release held back for T3 Code waits for T3 Code to change, so it isn't downloaded again every check.
+    if (s.deferred?.version === target && s.deferred.code === "t3-incompatible" && s.deferred.t3 === await t3Version().catch(() => null)) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();
     let busy;
     try { busy = await isBusy(); } catch (error) { busy = [{ id: `unknown (${error instanceof Error ? error.message : error})` }]; }

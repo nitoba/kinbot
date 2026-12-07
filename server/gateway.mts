@@ -70,6 +70,8 @@ import {
   updateLogger,
 } from "./release.mts";
 import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
+import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
+import { abandoned, readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
@@ -515,16 +517,39 @@ async function usageBotRoster(bots: Bot[], tasks: UsageRoutine[] | null) {
 async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
+// fork: T3's server config names its version; the guarded update asks for it before and after a switch.
+const t3Config = async () => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call("server.getConfig", {}), 10_000, "T3 timed out");
+const t3Version = async (): Promise<string | null> => {
+  const served = (await t3Config())?.environment?.serverVersion;
+  return typeof served === "string" ? served : null;
+};
+const readiness = () => checkReadiness({ version, t3Config, threads: () => withTimeout(shellThreads(), 12_000, "T3 timed out"), bots: listBots });
 const updateLog = updateLogger(dataRoot, { print: null });
 const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
   version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
+  outcome: () => readRun(dataRoot), t3Version, // fork: why an update didn't stay, and when a release held back for T3 Code is worth another look
   install: async (target) => {
     await startSelfUpdate({ target, onExit: (v, code) => void autoUpdate.failed(v, new Error(`the updater exited (${code}) without switching`)) });
   },
 });
+/**
+ * fork: an update whose updater died (killed, rebooted) is finished by a new one: the version that worked before the switch
+ * when it is still there, since it is the one that can be trusted to put things right. It looks once a minute and at start.
+ */
+let resumingUpdate = false;
+function resumeStuckUpdate() {
+  const run = readRun(dataRoot);
+  if (!selfUpdating || resumingUpdate || !abandoned(run)) return;
+  resumingUpdate = true;
+  const older = path.join(runtimePaths(dataRoot).versions, run.from, "server", "cli.mjs");
+  console.log(`auto-update: the updater to ${run.to} stopped in ${run.phase}; finishing it`);
+  updateLog(`The updater to ${run.to} stopped in ${run.phase}; starting another to finish it`);
+  const child = startUpdater(run.to, { resume: true, ...(version !== run.from && existsSync(older) ? { cli: older } : {}) });
+  child.on("exit", () => { resumingUpdate = false; });
+}
 // Settings → Usage stats: off until the user says yes. One ping a day at most, from here, never the browser.
 const telemetry = createTelemetry({ file: path.join(appDir, "telemetry.json"), collect: collectUsageStats, log: (line) => console.log(line) });
 /** This install's numbers for a usage-stats ping. Anything T3 can't answer is left out rather than failing the ping. */
@@ -1815,6 +1840,11 @@ const server = http.createServer(async (req, res) => {
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
     // The updater and `threebot up` wait on this; it only says the gateway is up and its version.
     if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
+    // fork: the deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
+    if (p === "/api/health/ready" && req.method === "GET") {
+      if (!isLocalProfileRequest(req, profileId, cfg.port)) return send(res, 403, { error: "Only this device can ask" });
+      return send(res, 200, await readiness());
+    }
     if (publicPortClosed(req)) {
       if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
@@ -1960,7 +1990,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7)
+      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(readRun(dataRoot)) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);
@@ -2425,7 +2455,11 @@ if (!secondaryProfile) {
   // Copies that can update themselves check on their own, so the sidebar's update button shows without
   // anyone opening Settings, and an automatic update can start. The checker answers from its stored
   // result until a check is due; the automatic update acts once per new answer.
-  if (selfUpdating) startUpdateChecks(() => checkUpdates().then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error)));
+  if (selfUpdating) startUpdateChecks(() => {
+    resumeStuckUpdate(); // fork
+    // fork: an update that ended without restarting us (held back, rolled back before the switch) is noticed now, not at the next start
+    return autoUpdate.settle().then(() => checkUpdates()).then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error));
+  });
   telemetry.start();
 }
 const onListening = () => {

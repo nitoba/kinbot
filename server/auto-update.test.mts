@@ -167,3 +167,75 @@ test("an update that never restarts the gateway (Linux can't see the updater exi
   assert.deepEqual([notice!.kind, notice!.version], ["failed", "0.2.0"]);
   assert.deepEqual(installs, ["0.2.0", "0.2.1"], "the stuck one is skipped and the newer release goes ahead");
 });
+
+// fork: the guarded updater's verdict (update-run.json) says why an update didn't stay, and a release held back for T3 Code waits for T3 Code.
+const at = new Date(0).toISOString();
+const run = (extra: Record<string, unknown>) => ({ from: "0.1.0", to: "0.2.0", startedAt: at, at, pid: 1, ...extra }) as never;
+
+test("a rollback carries the reason the guarded updater gave, and the release isn't retried", async () => {
+  let verdict = run({ phase: "rolledBack", reason: "v0.2.0 didn't answer within 90 seconds", restored: true, answering: true });
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(file()), version: "0.1.0", isBusy: async () => [], install: async () => {}, outcome: () => verdict });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.settle();
+  const { notice } = await updater.status();
+  assert.deepEqual({ kind: notice?.kind, reason: notice?.reason, from: notice?.from }, { kind: "rolledBack", reason: "v0.2.0 didn't answer within 90 seconds", from: "0.1.0" });
+  verdict = null as never;
+});
+
+test("an update that is still running isn't settled early", async () => {
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(file()), version: "0.1.0", isBusy: async () => [], install: async () => {}, outcome: () => run({ phase: "verifying", backup: null, previousDir: null, deadline: at }) });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.settle();
+  assert.equal((await updater.status()).notice, null);
+});
+
+test("an update held back for T3 Code says so once, and waits until T3 Code changes", async () => {
+  const f = file();
+  const installs: string[] = [];
+  let t3 = "0.1.14";
+  const verdict = run({ phase: "deferred", code: "t3-incompatible", reason: "v0.2.0 needs T3 Code 0.2.0 or newer, and this is 0.1.14. Update T3 Code first.", t3: "0.1.14" });
+  const make = () => createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); }, outcome: () => verdict, t3Version: async () => t3 });
+  const updater = make();
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.settle();
+  const first = (await updater.status()).notice;
+  assert.ok(first?.kind === "deferred" && /Update T3 Code first/.test(first.reason ?? ""));
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).skip ?? [], [], "held back, not given up on");
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"], "not asked again while T3 Code is the same");
+  t3 = "0.2.1";
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0", "0.2.0"], "asked again once T3 Code changed");
+});
+
+test("T3 Code being down holds an update back and tries again next check, without repeating the notice", async () => {
+  const f = file();
+  const verdict = run({ phase: "deferred", code: "t3-down", reason: "T3 Code isn't answering, so 0.2.0 waits until it does.", t3: null });
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async () => {}, outcome: () => verdict });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.settle();
+  const notice = (await updater.status()).notice;
+  assert.equal(notice?.kind, "deferred");
+  await updater.dismiss(notice?.at);
+  await updater.consider(found());
+  await updater.settle();
+  assert.equal((await updater.status()).notice, null, "the same reason isn't announced again");
+});
+
+test("a release that failed before the switch is reported with its reason and not retried", async () => {
+  const f = file();
+  const installs: string[] = [];
+  const verdict = run({ phase: "deferred", code: "backup-failed", reason: "the database couldn't be backed up (disk full)", t3: null });
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); }, outcome: () => verdict });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.settle();
+  const { notice } = await updater.status();
+  assert.ok(notice?.kind === "failed" && /disk full/.test(notice.reason ?? ""));
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"]);
+});

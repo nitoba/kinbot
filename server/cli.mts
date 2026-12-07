@@ -24,6 +24,7 @@ import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
+import { uninstallKinbot } from "./fork-uninstall.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -62,6 +63,9 @@ Usage: ${CLI_NAME} <command> [options]
   password           Set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
+  uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
+                       --purge          Also delete the data in THREEBOT_HOME (asks first)
+                       --yes            Don't ask
   version            Print the version.
 
 Data, settings and installed versions live in THREEBOT_HOME (default ~/.threebot).
@@ -472,6 +476,19 @@ async function migrateCommand() { // fork
   if (result !== "done") process.exitCode = 1;
 }
 
+/** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork
+async function uninstallCommand(flags: Flags) { // fork
+  if (process.platform === "win32") fail("No Windows, desinstale pelo menu Aplicativos do sistema.");
+  const binDir = process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin");
+  const s = spec();
+  await uninstallKinbot({
+    home, binDir, purge: Boolean(flags.purge), say,
+    serviceInstalled: () => serviceSupported() && serviceInstalled(s),
+    removeService: () => uninstallService(s),
+    confirm: (question) => confirm(question, flags.yes),
+  });
+}
+
 async function restartIfManaged() {
   if (serviceSupported() && serviceInstalled(spec())) { await restartService(spec()); await waitForHealth({ timeoutMs: 45000 }); return true; }
   say(`Restart ${PRODUCT_NAME} for this to take effect.`); // fork
@@ -641,6 +658,7 @@ try {
   else if (command === "bridge") await bridgeCommand(args);
   else if (command === "password") await passwordCommand();
   else if (command === "isolation") await isolationCommand(args); // fork
+  else if (command === "uninstall") await uninstallCommand(flags); // fork
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

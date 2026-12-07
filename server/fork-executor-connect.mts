@@ -237,6 +237,30 @@ async function rejected(response: Response, input: SetupInput, organization: str
  * The organization the token is for, asked of `GET /api/context`. Null when Executor says none or doesn't have the
  * route; a refused token or an Executor that doesn't answer is the same error `testExecutor` gives.
  */
+const DETECTED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/**
+ * What Executor said the organization is, kept only when it looks like a slug or an id. Text from the remote side is never
+ * passed on (it ends up in messages and in a path), so anything else is "it didn't say": the person types the name.
+ */
+function usableOrganization(found: string | null): string | null {
+  if (found === null) return null;
+  let organization = "";
+  try {
+    organization = cleanOrganization(found);
+  } catch {
+    // Reported below, in the same words as any other answer that can't be used.
+  }
+  if (!DETECTED.test(organization)) {
+    throw new ExecutorSetupError(
+      "needs-organization",
+      "Which organization?",
+      "Executor's answer for this token's organization wasn't one Kinbot can use. Type its name: the part after /org/ in its address.",
+    );
+  }
+  return organization;
+}
+
 export async function detectOrganization(input: SetupInput, options: SetupOptions = {}): Promise<string | null> {
   const token = cleanToken(input.token);
   const known = cleanOrganization(input.organization);
@@ -247,11 +271,13 @@ export async function detectOrganization(input: SetupInput, options: SetupOption
     await response.body?.cancel().catch(() => {});
     return null;
   }
+  let found: string | null;
   try {
-    return organizationFrom(await response.json());
+    found = organizationFrom(await response.json());
   } catch {
     return null;
   }
+  return usableOrganization(found);
 }
 
 /**

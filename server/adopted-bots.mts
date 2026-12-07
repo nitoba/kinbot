@@ -292,6 +292,12 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     const [top, sub] = key.split(".");
     const holder = sub ? (current[top] && typeof current[top] === "object" ? current[top] : (current[top] = {})) : current;
     const name = sub ?? top;
+    // fork: `undefined` takes the key out: the user's own value comes back if the key was theirs, else it is deleted.
+    if (value === undefined) {
+      if (entry.mode !== "merged" || keys.has(key)) { delete holder[name]; keys.delete(key); }
+      else if (key in originals) { holder[name] = originals[key]; delete originals[key]; }
+      continue;
+    }
     // The first time adoption writes a key, remember whether it was the user's, and what it held.
     if (entry.mode === "merged" && !keys.has(key) && !(key in originals)) {
       if (name in holder) originals[key] = holder[name]; else keys.add(key);
@@ -300,7 +306,7 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
   }
   if (entry.mode === "merged") {
     entry.keys = [...keys];
-    if (Object.keys(originals).length) entry.originals = originals;
+    entry.originals = Object.keys(originals).length ? originals : undefined; // fork: a restored original is no longer one
   }
   await writeInside(root, file, JSON.stringify(current, null, 2) + "\n", 0o600); // fork: the project is the Bot's folder
 }

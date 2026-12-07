@@ -149,7 +149,7 @@ export function MachineSwitcher({ machines, selected, onSelect }: { machines: Ma
 export type BotTarget = { bot: Bot; projectId: string };
 
 /** "Off for Beta" or "On for 2 Bots": the Bots on this machine that differ from the server's own switch. */
-function exceptions(list: McpList, name: string, targets: BotTarget[]) {
+export function exceptions(list: McpList, name: string, targets: BotTarget[]) {
   const on = list.servers[name].enabled;
   const differ = targets.filter(({ projectId }) => (list.projects[projectId]?.[name]?.enabled ?? on) !== on);
   if (!differ.length) return undefined;

@@ -429,3 +429,46 @@ test("Cloud's address is EXECUTOR_CLOUD_API_URL when that is a plain https addre
     assert.equal(asked[before], `${CLOUD_API}/api/organizations/acme-home/apps`, unsafe);
   }
 });
+
+test("an organization Executor names that isn't a slug or an id is refused in plain words, and never echoed", async (t) => {
+  for (const hostile of ["../../etc/passwd", "<script>alert(1)</script>", "a b", "x".repeat(300), "evil\nname"]) {
+    const fake = await fakeExecutor(t, { context: { organization: hostile } });
+    const detect = await failure(detectOrganization({ backend: "cloud", token: GOOD }, { fetch: toFake(fake) }));
+    assert.equal(detect.code, "needs-organization");
+    const tested = await failure(testExecutor({ backend: "cloud", token: GOOD }, { fetch: toFake(fake) }));
+    assert.equal(tested.code, "needs-organization");
+    assert.doesNotMatch(`${detect.title} ${detect.message} ${tested.message}`, /script|passwd|evil|xxxx/);
+    assert.deepEqual(
+      fake.requests.map((request) => request.path).filter((route) => route.startsWith("/api/organizations")),
+      [],
+      "no request carries the hostile name",
+    );
+  }
+  const fine = await fakeExecutor(t, { context: { organization: { slug: "acme_home.2" } } });
+  assert.equal(await detectOrganization({ backend: "cloud", token: GOOD }, { fetch: toFake(fine) }), "acme_home.2");
+});
+
+test("a redirect from a self-hosted Executor fails the request and the token never goes to the other host", async (t) => {
+  const other = await fakeExecutor(t);
+  const redirecting = http.createServer((_req, res) => {
+    res.writeHead(307, { location: `${other.origin}/api/organizations/acme-home/apps` });
+    res.end();
+  });
+  await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        redirecting.closeAllConnections();
+        redirecting.close(resolve);
+      }),
+  );
+  const url = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+  for (const run of [
+    () => testExecutor({ backend: "self-hosted", url, token: GOOD, organization: "acme-home" }),
+    () => detectOrganization({ backend: "self-hosted", url, token: GOOD }),
+  ]) {
+    const refused = await failure(run());
+    assert.equal(refused.code, "unreachable");
+  }
+  assert.equal(other.requests.length, 0, "the other host was never asked, so it never saw an Authorization header");
+});

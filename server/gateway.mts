@@ -1067,7 +1067,11 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       botToken,
       executor: execDef,
       previousFingerprint: botMcpFingerprints.get(key),
-    }).catch(() => ({ managedByT3: false as const }));
+    }).catch(() => {
+      // fork: never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
+      if (!execDef) console.warn(`Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`);
+      return { managedByT3: false as const };
+    });
     if (synced.managedByT3) {
       botMcpFingerprints.set(key, synced.fingerprint);
       if (process.env.THREEBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
@@ -1103,6 +1107,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const piPath = path.join(dir, ".pi", "mcp.json");
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
+  delete pi.mcpServers.executor; // fork: Executor going away (Disconnect) must take its token out of this file too
   for (const [name, definition] of Object.entries(servers)) {
     if (!definition.url) continue;
     pi.mcpServers[name] = {
@@ -1136,12 +1141,15 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   await fs.mkdir(path.dirname(bridgeConfig), { recursive: true });
   await fs.writeFile(`${bridgeConfig}.tmp`, JSON.stringify({ mcpServers: servers }, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(`${bridgeConfig}.tmp`, bridgeConfig);
-  await write(CONFIG_FILES.mcp, named("mcpServers", servers));
+  // fork: an Executor that is no longer configured is taken out of the files adoption wrote it in (an undefined value removes
+  // the key, and gives back the user's own `executor` server if the project had one), never left holding the old token.
+  const gone = servers.executor ? {} : { executor: undefined };
+  await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
   if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
-  await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
+  await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
-  }]))));
+  }])), ...gone }));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
     let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";

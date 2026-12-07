@@ -1,10 +1,11 @@
 // fork: the Executor setup saved in the app: where the token lives, and that it wins over the environment.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { executorCredential, publicExecutorConfiguration } from "./executor-config.mts";
+import { assertAppKeys } from "./fork-app-keys.mts";
 import {
   createSavedExecutorStore,
   executorConfigurationWith,
@@ -175,4 +176,50 @@ test("the public view of a saved setup never carries the token", () => {
   const view = JSON.stringify(publicExecutorConfiguration(configuration));
   assert.doesNotMatch(view, new RegExp(TOKEN));
   assert.match(view, /"hasToken":true/);
+});
+
+test("a link at the file's name is never read, a write replaces it without following it, and the keys' folder as a link refuses the write", async () => {
+  const where = await folder();
+  try {
+    const target = path.join(where.dir, "elsewhere.json");
+    await writeFile(target, JSON.stringify({ ...cloud, savedAt: "x" }), { mode: 0o600 });
+    await symlink(target, where.file);
+    const warnings: string[] = [];
+    const store = createSavedExecutorStore(where.file, { warn: (message) => warnings.push(message) });
+    assert.equal(store.read(), null, "a planted link is not followed");
+    assert.equal(warnings.length, 1);
+    assert.doesNotMatch(warnings[0], new RegExp(TOKEN));
+    await store.save({ ...cloud, token: "exe_live_another_token_0000zzzz" });
+    assert.equal((await lstat(where.file)).isSymbolicLink(), false, "the link is replaced");
+    assert.equal(JSON.parse(await readFile(target, "utf8")).token, TOKEN, "what it pointed at is untouched");
+    assert.equal(createSavedExecutorStore(where.file).read()?.token, "exe_live_another_token_0000zzzz");
+
+    // A keys' folder that became a link: the check before the write refuses it.
+    const real = path.join(where.dir, "real-keys");
+    await mkdir(real, { mode: 0o700 });
+    const linked = path.join(where.dir, "keys-link");
+    await symlink(real, linked);
+    const guarded = createSavedExecutorStore(path.join(linked, "executor.json"), {
+      beforeWrite: () => assertAppKeys(linked),
+    });
+    await assert.rejects(guarded.save(cloud), /can't be trusted/);
+    assert.deepEqual(await readdir(real), [], "nothing was written through it");
+  } finally {
+    await where.done();
+  }
+});
+
+test("a file open to group or others is refused, never read", { skip: process.platform === "win32" }, async () => {
+  const where = await folder();
+  try {
+    await writeFile(where.file, JSON.stringify({ ...cloud, savedAt: "x" }), { mode: 0o644 });
+    await chmod(where.file, 0o644);
+    const warnings: string[] = [];
+    assert.equal(createSavedExecutorStore(where.file, { warn: (message) => warnings.push(message) }).read(), null);
+    assert.equal(warnings.length, 1);
+    await chmod(where.file, 0o600);
+    assert.equal(createSavedExecutorStore(where.file).read()?.token, TOKEN);
+  } finally {
+    await where.done();
+  }
 });

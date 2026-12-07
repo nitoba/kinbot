@@ -5,7 +5,7 @@
 //     wrapper hides whole and which the gateway checks before every write (`beforeWrite`), like the password hash.
 // The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a `.env` setup keeps working. Nothing
 // here talks to Executor: `fork-executor-connect.mts` tests a token, and the gateway holds the resulting configuration.
-import { promises as fs, readFileSync } from "node:fs";
+import { promises as fs, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { executorConfiguration, type ExecutorConfiguration } from "./executor-config.mts";
 import { replaceFile } from "./fork-safe-write.mts";
 
@@ -49,15 +49,44 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
 }
 
 /**
+ * The file's text, read the way `executorCredential` reads a token file: the file itself and never a link at its name
+ * (O_NOFOLLOW), a regular file of the user's own, closed to group and others, and small. Anything else is a file a bot or
+ * another user could have put there, so it is refused (null), never read.
+ */
+function readPrivate(file: string): string | null {
+  let descriptor: number | undefined;
+  try {
+    descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile() || stat.size > 16_384) return null;
+    if (process.platform !== "win32") {
+      if (stat.mode & 0o077) return null;
+      if (process.getuid && stat.uid !== process.getuid()) return null;
+    }
+    return readFileSync(descriptor, "utf8");
+  } catch {
+    return null;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+/**
  * The saved setup, read from one file. `read` is synchronous (the gateway reads it where it builds a bot's tool
  * config) and cached; a change goes through `save` and `clear`, which check the keys' folder first.
  */
-export function createSavedExecutorStore(file: string, { beforeWrite }: { beforeWrite?: () => void } = {}) {
+export function createSavedExecutorStore(
+  file: string,
+  { beforeWrite, warn = console.warn }: { beforeWrite?: () => void; warn?: (message: string) => void } = {},
+) {
   let cache: SavedExecutor | null | undefined;
   const read = (): SavedExecutor | null => {
     if (cache !== undefined) return cache;
     try {
-      cache = parseSaved(JSON.parse(readFileSync(file, "utf8")));
+      const body = readPrivate(file);
+      cache = body === null ? null : parseSaved(JSON.parse(body));
+      if (body === null && lstatSync(file, { throwIfNoEntry: false }))
+        warn("Executor: the saved setup file isn't a private file of yours, so it is ignored (never its contents).");
     } catch {
       cache = null;
     }

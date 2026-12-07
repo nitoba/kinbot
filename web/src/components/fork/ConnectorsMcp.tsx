@@ -10,10 +10,11 @@ import { clsx } from "clsx";
 import { ChevronRight, Database, Folder, Globe, Plus, RefreshCw, Search, Terminal } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { botsLabel, botsUsing, matchesServer, mcpStatus, mcpSummary, type McpTarget } from "../../lib/fork/connectors";
-import { botsOnMachine, gatewaySignIn, mcpApi, type McpList, type McpServer } from "../../lib/mcp";
+import { asInput, botsOnMachine, gatewaySignIn, mcpApi, type McpList, type McpServer } from "../../lib/mcp";
 import { toast, useApp } from "../../store";
 import {
   CopyFromMachine,
+  exceptions,
   GatewaySignInDialog,
   MachineSwitcher,
   ServerEditor,
@@ -23,7 +24,7 @@ import {
   useMcpMachines,
   useSignInNotices,
 } from "../McpServers";
-import { Pill } from "../ui";
+import { Pill, Switch } from "../ui";
 import { BotsOn, GroupHead, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
 import { SettingBlock } from "./SettingRows";
 
@@ -77,6 +78,33 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     setAsked(addAsk);
     if (addAsk > 0) setEditing({ name: null });
   }
+
+  // What the old pane did on each row: the switch, and Sign out of the MCP Gateway.
+  const [busy, setBusy] = useState<string | null>(null);
+  const toggle = async (name: string, on: boolean) => {
+    if (!list) return;
+    setBusy(name);
+    try {
+      await mcpApi.save(name, asInput(list.servers[name], on), environmentId);
+      await reload();
+    } catch (failure) {
+      toast(errorText(failure, "Couldn't change the server"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const signOut = async (name: string) => {
+    setBusy(name);
+    try {
+      await mcpApi.gatewaySignOut(name, environmentId);
+      toast(`Signed out of ${name}`);
+      await reload();
+    } catch (failure) {
+      toast(errorText(failure, "Couldn't sign out"));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const syncFleet = async () => {
     setSyncing(true);
@@ -145,6 +173,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       const using = botsUsing(name, server, list, targets);
       const label = botsLabel(using.on, using.total);
       const open = () => setEditing({ name });
+      const exception = exceptions(list, name, targets);
       return (
         <div
           key={name}
@@ -160,7 +189,17 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
           >
             <Tile>{glyphOf(name, server)}</Tile>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold">{name}</span>
+              <span className="flex min-w-0 items-center gap-2 text-[14px] font-semibold">
+                <span className="truncate">{name}</span>
+                {exception && (
+                  <span
+                    data-exception
+                    className="shrink-0 rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
+                  >
+                    {exception}
+                  </span>
+                )}
+              </span>
               <span
                 className={clsx(
                   "block truncate text-[12.5px]",
@@ -183,6 +222,24 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
               {status.action}
             </Pill>
           )}
+          {gatewaySignIn(list, name) === "signed-in" && (
+            <button
+              type="button"
+              disabled={busy === name}
+              onClick={() => void signOut(name)}
+              aria-label={`Sign out of ${name}`}
+              className="flex min-h-9 shrink-0 items-center px-1 text-[12.5px] text-text-subtle underline-offset-2 hover:text-fg hover:underline disabled:opacity-40"
+            >
+              Sign out
+            </button>
+          )}
+          <Switch
+            checked={server.enabled}
+            onChange={(on) => void toggle(name, on)}
+            label={`${name} on or off`}
+            busy={busy === name}
+            disabled={busy === name}
+          />
           <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
         </div>
       );

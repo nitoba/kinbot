@@ -83,14 +83,16 @@ export function ExecutorSetup({
 
   // When the token is in, Executor is asked who it is for, so the person doesn't have to say. Quietly: a token Executor
   // refuses is told at once, anything else waits for Test & save.
-  const detect = async () => {
+  // `latest` is what the field holds right now: a paste fires before React has re-rendered, so the `token` of this render is stale.
+  const detect = async (latest: { token?: string; url?: string } = {}) => {
     detecting.current?.abort();
-    if (!ready || testing) return;
+    const asked = { token: latest.token ?? token, url: latest.url ?? url };
+    if (!asked.token.trim() || (backend === "self-hosted" && !asked.url.trim()) || testing) return;
     const request = new AbortController();
     detecting.current = request;
     try {
       const found = await executorSetupApi.detect(
-        { backend, token, ...(backend === "self-hosted" ? { url } : {}) },
+        { backend, token: asked.token, ...(backend === "self-hosted" ? { url: asked.url } : {}) },
         request.signal,
       );
       if (!alive.current || request.signal.aborted) return;
@@ -100,6 +102,8 @@ export function ExecutorSetup({
       if (!alive.current || request.signal.aborted) return;
       const known = failureOf(error);
       if (!isSoftFailure(known)) setFailure(known);
+      // Executor named an organization Kinbot can't use: say so, and ask for the name.
+      if (known.code === "needs-organization") setAskOrganization(true);
     }
   };
 
@@ -147,8 +151,8 @@ export function ExecutorSetup({
           setDetected(null);
         })
       }
-      onPaste={() => window.setTimeout(() => void detect(), 0)}
-      onBlur={() => void detect()}
+      onPaste={(event) => void detect({ token: event.clipboardData.getData("text") })}
+      onBlur={(event) => void detect({ token: event.currentTarget.value })}
       onKeyDown={(event) => event.key === "Enter" && void save()}
       className={clsx(fieldClass, failure && !isSoftFailure(failure) && "border-danger-text!")}
     />
@@ -201,7 +205,8 @@ export function ExecutorSetup({
               </Pill>
             }
           >
-            Create a token in Executor (Account › Tokens). It's shown once.
+            Create a token in Executor (Account › Tokens). It's shown once. Make it for one organization, not Full
+            account: your bots use it to reach your apps.
           </Step>
           <Step n={2}>Paste it here</Step>
         </>
@@ -223,7 +228,7 @@ export function ExecutorSetup({
                   setDetected(null);
                 })
               }
-              onBlur={() => void detect()}
+              onBlur={(event) => void detect({ url: event.currentTarget.value })}
               className="settings-input h-9 w-full font-mono text-[12.5px]"
             />
           </div>
@@ -274,7 +279,7 @@ export function ExecutorSetup({
           <p className="text-[12.5px] text-text-subtle">
             {backend === "cloud"
               ? "The organization is read from the token. Self-hosted? Switch above and give its address too."
-              : "The token stays on this computer, out of reach of your bots."}
+              : "Your bots use this token to reach your apps. Create one for a single organization, not Full account."}
           </p>
         )}
       </div>

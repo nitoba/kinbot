@@ -1,15 +1,17 @@
 // fork: Settings › Connectors against the real gateway and a fake Executor Cloud (issue #82, part 1): Test & save with a token,
 // that the token is kept in the keys' folder and nowhere the app can read it back, that the bots' tool config follows, that
-// a restart keeps the setup, and that Disconnect takes it away. The fake Executor answers over https with its own
-// certificate, and Cloud's address points at it: nothing here reaches the real executor.sh.
+// a restart keeps the setup, that Disconnect takes Executor out of every place a bot or T3 held it, and who may call the
+// routes. The fake Executor answers over https with its own certificate, and Cloud's address points at it: nothing here
+// reaches the real executor.sh.
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createFixture } from "./fixture.mts";
+import { EXECUTOR_FIXTURE_LONG_TOKEN, EXECUTOR_FIXTURE_TOKEN as TOKEN } from "./fixture-executor.mts";
 
 type Json = any;
-const TOKEN = "fixture-only"; // what the fake Executor accepts
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const executorFile = (root: string) => {
@@ -20,24 +22,45 @@ const executorFile = (root: string) => {
   }
   return null;
 };
+const readText = (file: string) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+};
 const botConfig = (root: string, slug: string): Record<string, any> => {
   try {
-    return JSON.parse(readFileSync(path.join(root, "bots", slug, ".mcp.json"), "utf8")).mcpServers ?? {};
+    return JSON.parse(readText(path.join(root, "bots", slug, ".mcp.json"))).mcpServers ?? {};
   } catch {
     return {};
   }
 };
-async function until<T>(read: () => T, done: (value: T) => boolean) {
-  let value = read();
+/** Every place a bot's own folder holds Executor's address or token. */
+const folderFiles = (root: string, slug: string) => ({
+  ".mcp.json": readText(path.join(root, "bots", slug, ".mcp.json")),
+  ".codex/config.toml": readText(path.join(root, "bots", slug, ".codex", "config.toml")),
+  ".pi/mcp.json": readText(path.join(root, "bots", slug, ".pi", "mcp.json")),
+});
+/** What T3's settings hold for the bot's project: the servers T3 starts for it, with their headers. */
+async function t3Servers(fixture: { t3Port?: number }, slug: string): Promise<string> {
+  const inspect: Json = await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/interactions`)).json();
+  return JSON.stringify(inspect.settings?.projectSettingsOverrides?.[`project-${slug}`]?.mcpServers ?? {});
+}
+async function until<T>(read: () => T | Promise<T>, done: (value: T) => boolean) {
+  let value = await read();
   for (let attempt = 0; attempt < 40 && !done(value); attempt++) {
     await sleep(250);
-    value = read();
+    value = await read();
   }
   return value;
 }
+const SLUGS = ["alpha", "beta", "gamma"];
+/** Executor as a server of the bot (the comment in Codex's file that names it is not that). */
+const HOLDS_EXECUTOR = /mcp_servers\.executor|"executor"|acme-home|mcp\.executor\.sh|fixture-only/;
 
 test(
-  "Test & save keeps the token private, tells the bots, survives a restart and Disconnect removes it",
+  "Test & save keeps the token private, tells the bots, survives a restart and Disconnect removes it everywhere",
   { timeout: 120000 },
   async () => {
     const fixture = await createFixture({ scenario: "connectors" });
@@ -107,12 +130,25 @@ test(
         "reconnect",
       );
 
-      // Every bot's tool config now has Executor: it follows the save by itself.
+      // Every bot's tool config, and T3's settings for its project, now hold Executor: they follow the save by themselves.
       const executor = await until(
         () => botConfig(fixture.root, "alpha").executor,
         (value) => Boolean(value),
       );
       assert.equal(executor?.url, "https://mcp.executor.sh/org/acme-home/mcp");
+      for (const slug of SLUGS) {
+        const files = await until(
+          () => folderFiles(fixture.root, slug),
+          (value) => Object.values(value).every((text) => text.includes("acme-home")),
+        );
+        for (const [name, text] of Object.entries(files))
+          assert.match(text, /acme-home/, `${slug}: ${name} holds Executor`);
+        const t3 = await until(
+          () => t3Servers(fixture, slug),
+          (value) => /acme-home/.test(value),
+        );
+        assert.match(t3, /mcp\.executor\.sh\/org\/acme-home/, `${slug}: T3's settings hold Executor`);
+      }
 
       // A restart keeps it.
       await fixture.restart();
@@ -120,19 +156,154 @@ test(
       assert.deepEqual([again.source, again.organization, again.tokenHint], ["app", "acme-home", "••••"]);
       assert.equal((await fixture.request("/api/executor")).body.connections.length, 5);
 
-      // Disconnect: the file is gone, the app says nothing is set up, and the bots lose Executor.
+      // Disconnect: the file is gone, the app says nothing is set up, and Executor, with its token, is gone from every
+      // bot's folder (the Claude, Codex and Pi files) and from T3's settings for every bot's project.
       const gone = await fixture.request("/api/executor/settings", "DELETE");
       assert.equal(gone.status, 200);
       assert.deepEqual([gone.body.source, gone.body.configured], ["none", false]);
       assert.equal(executorFile(fixture.root), null);
       assert.equal((await fixture.request("/api/executor")).body.configured, false);
+      for (const slug of SLUGS) {
+        const files = await until(
+          () => folderFiles(fixture.root, slug),
+          (value) => !Object.values(value).some((text) => HOLDS_EXECUTOR.test(text)),
+        );
+        for (const [name, text] of Object.entries(files)) {
+          assert.doesNotMatch(text, HOLDS_EXECUTOR, `${slug}: ${name} still holds Executor`);
+        }
+        assert.ok(files[".pi/mcp.json"].includes('"bot"'), `${slug}: Pi keeps its own bot server`);
+        const t3 = await until(
+          () => t3Servers(fixture, slug),
+          (value) => !/executor/.test(value),
+        );
+        assert.doesNotMatch(t3, /executor/, `${slug}: T3's settings still hold Executor`);
+      }
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "a long token shows exactly its last four characters, and no log line, response or file but the private one holds it",
+  { timeout: 120000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      const token = EXECUTOR_FIXTURE_LONG_TOKEN;
+      const saved = await fixture.request("/api/executor/settings", "PUT", { backend: "cloud", token });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      assert.equal(saved.body.tokenHint, `••••${token.slice(-4)}`);
+      assert.equal(saved.body.tokenHint, "••••wxyz");
+      const seen = JSON.stringify([
+        saved.body,
+        (await fixture.request("/api/executor/settings")).body,
+        (await fixture.request("/api/executor")).body,
+        (await fixture.request("/api/config")).body,
+        (await fixture.request("/api/bots")).body,
+        (await fixture.request("/api/settings")).body,
+      ]);
+      assert.ok(!seen.includes(token), "no response carries the token");
+      assert.ok(!seen.includes(token.slice(0, -4)), "nor all but its last four characters");
+      // A refused one too: the error says nothing of what was pasted.
+      const wrong = await fixture.request("/api/executor/settings", "PUT", { backend: "cloud", token: `${token}-no` });
+      assert.equal(wrong.status, 422);
+      assert.ok(!JSON.stringify(wrong.body).includes(token));
+      await fixture.restart();
+      assert.equal((await fixture.request("/api/executor/settings")).body.tokenHint, "••••wxyz");
+      await sleep(500);
+      assert.ok(!fixture.logs.includes(token), "the gateway's own output never holds the token");
+      assert.ok(!fixture.logs.includes(token.slice(0, -4)));
+      // Disk: the one private file, and no other in the install's data holds it, bots' tool config aside (they hold it by design).
+      assert.equal(JSON.parse(readFileSync(executorFile(fixture.root)!, "utf8")).token, token);
+      const settingsFiles: string[] = [];
+      const walk = (dir: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const file = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            if (!["node_modules", ".git"].includes(entry.name)) walk(file);
+          } else if (/settings.*\.json$/.test(entry.name)) settingsFiles.push(file);
+        }
+      };
+      walk(path.join(fixture.root, "bots", ".botapp"));
+      for (const file of settingsFiles) assert.ok(!readText(file).includes(token), `${file} holds no token`);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "the routes need the signed-in session while isolation is on, and a change from another origin is refused",
+  { timeout: 120000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      const call = async (
+        route: string,
+        {
+          method = "GET",
+          body,
+          cookie,
+          origin,
+        }: { method?: string; body?: unknown; cookie?: string; origin?: string } = {},
+      ) => {
+        const response = await fetch(fixture.url + route, {
+          method,
+          signal: AbortSignal.timeout(5000),
+          headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        return {
+          status: response.status,
+          text: await response.text(),
+          cookie: response.headers.get("set-cookie")?.split(";")[0],
+        };
+      };
+      const set = await call("/api/access/password", { method: "PUT", body: { password: "fixture-password-1" } });
+      assert.equal(set.status, 200, set.text);
+      const cookie = set.cookie!;
+      const state = path.join(fixture.root, "home", ".threebot", "bin", "isolation-state.json");
+      await mkdir(path.dirname(state), { recursive: true });
+      await writeFile(state, JSON.stringify({ enabled: true }));
+      await fixture.restart();
+      // What a program a bot starts would send: no cookie, no Origin.
+      for (const [method, body] of [
+        ["GET", undefined],
+        ["PUT", { backend: "cloud", token: TOKEN }],
+        ["DELETE", undefined],
+      ] as const) {
+        assert.equal(
+          (await call("/api/executor/settings", { method, body })).status,
+          401,
+          `${method} without a session`,
+        );
+      }
       assert.equal(
-        await until(
-          () => botConfig(fixture.root, "alpha").executor,
-          (value) => value === undefined,
-        ),
-        undefined,
+        (await call("/api/executor/settings/detect", { method: "POST", body: { backend: "cloud", token: TOKEN } }))
+          .status,
+        401,
       );
+      assert.equal((await call("/api/executor/settings", { cookie })).status, 200, "with the session it reads");
+      // A page of another origin, even with the session's cookie: refused, and nothing is asked of Executor or saved.
+      const other = "https://evil.example";
+      for (const [method, route, body] of [
+        ["PUT", "/api/executor/settings", { backend: "cloud", token: TOKEN }],
+        ["DELETE", "/api/executor/settings", undefined],
+        ["POST", "/api/executor/settings/detect", { backend: "cloud", token: TOKEN }],
+      ] as const) {
+        const refused = await call(route, { method, body, cookie, origin: other });
+        assert.equal(refused.status, 403, `${method} ${route} from another origin`);
+      }
+      assert.equal(executorFile(fixture.root), null);
+      // The app's own origin saves.
+      const mine = await call("/api/executor/settings", {
+        method: "PUT",
+        body: { backend: "cloud", token: TOKEN },
+        cookie,
+        origin: fixture.url,
+      });
+      assert.equal(mine.status, 200, mine.text);
     } finally {
       await fixture.close();
     }

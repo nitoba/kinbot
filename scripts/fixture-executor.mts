@@ -17,6 +17,8 @@ type FixtureState = {
 };
 
 export const EXECUTOR_FIXTURE_TOKEN = 'fixture-only';
+/** A second token that is long enough for the app to show its end ("••••" and the last four) without showing it all. */
+export const EXECUTOR_FIXTURE_LONG_TOKEN = 'fixture-long-token-0123456789-wxyz';
 export const EXECUTOR_FIXTURE_IDS = { service: 'app_generic_service', single: 'app_generic_single', ready: 'app_generic_ready', catalog: 'catalog_generic_new' };
 const stamp = '2026-01-01T12:00:00.000Z';
 const json = (res: http.ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -95,7 +97,7 @@ export async function startFakeExecutor(port = 0, { sample = false, org = 'fixtu
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(`<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sample connection</title><style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:1rem}button{font:inherit;padding:.8rem;margin:.4rem 0}form{display:inline-block;margin-right:.5rem}</style><h1>${escaped(entry.target.name)}</h1><p>Disposable local fixture. No provider sign-in or credentials.</p><p role="status">Connection ${entry.state.status}</p>${controls}</html>`); return;
       }
-      if (req.headers.authorization !== `Bearer ${EXECUTOR_FIXTURE_TOKEN}`) return json(res, 401, { error: 'Fixture access denied' });
+      if (![EXECUTOR_FIXTURE_TOKEN, EXECUTOR_FIXTURE_LONG_TOKEN].some((token) => req.headers.authorization === `Bearer ${token}`)) return json(res, 401, { error: 'Fixture access denied' });
       if (pathname === '/fixture/executor' && req.method === 'GET') return json(res, 200, { fixtureOnly: true, ...state.counts,
         apps: state.apps.size, accounts: state.accounts.size, connections: [...state.connections.values()].map(({ id, state }) => ({ id, status: state.status })) });
       if (pathname === '/fixture/executor/fail-once' && req.method === 'POST') {

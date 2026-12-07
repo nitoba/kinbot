@@ -198,6 +198,8 @@ beforeEach(() => {
       return reply(answer.status, answer.body);
     }
     if (url === "/api/executor") return reply(200, gateway.status);
+    if (url.startsWith("/api/mcp/servers/") && req.method === "PUT") return reply(200, { servers: {} });
+    if (url === "/api/mcp/gateway/sign-out") return reply(200, { signedOut: true });
     if (url === "/api/mcp") return "error" in gateway.mcp ? reply(500, gateway.mcp) : reply(200, gateway.mcp);
     return reply(503, { error: "Not part of this test" });
   }) as typeof fetch;
@@ -471,7 +473,7 @@ test("Disconnect asks first, then removes the saved token and the card is the fo
   await click(button("Disconnect"));
   assert.match(
     text($("[role=group][aria-label='Disconnect Executor']")),
-    /Bots lose their apps until you connect Executor again\./,
+    /Bots lose their apps until you connect Executor again, and Kinbot forgets the token\./,
   );
   assert.equal(calls("DELETE", "/api/executor/settings").length, 0, "nothing is removed by the first click");
   await click(button("Disconnect", $("[role=group][aria-label='Disconnect Executor']")!));
@@ -521,7 +523,7 @@ test("the MCP servers that moved here: command or address, status with a reason,
   assert.match(text(by("brave")), /Fix/);
   assert.match(
     text(by("context7")),
-    /context7 https:\/\/mcp\.context7\.com\/mcp Only Dev Only Dev Needs sign-in Sign in/,
+    /context7 Off for Atlas https:\/\/mcp\.context7\.com\/mcp Only Dev Only Dev Needs sign-in Sign in/,
     "the gateway wants a sign-in, and only one bot has it",
   );
   assert.equal(by("parked").dataset.status, "Off");
@@ -605,4 +607,103 @@ test("on a phone the Add a connector bar offers an app or an MCP server, and the
   await click(labeled("Executor Cloud: manage"));
   assert.equal(text(labeled("Saved token, last four characters")), "••••3f9a");
   assert.match(text($("[data-executor-row]")), /acme-home · 2 apps/, "the phone's shorter line is there too");
+});
+
+// ---------- what the old MCP pane did on each row ----------
+
+test("each server row has its switch, saved through T3's route with the server as it is", async () => {
+  await mount();
+  const row = $("[data-mcp=filesystem]")!;
+  const toggle = $<HTMLElement>("[role=switch]", row)!;
+  assert.equal(toggle.getAttribute("aria-label"), "filesystem on or off");
+  assert.equal(toggle.getAttribute("aria-checked"), "true");
+  await click(toggle);
+  const [put] = calls("PUT", "/api/mcp/servers/filesystem");
+  assert.deepEqual(put.body, {
+    enabled: false,
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Docs"],
+    env: {},
+  });
+  assert.ok(calls("GET", "/api/mcp").length >= 2, "the list is read again after the change");
+});
+
+test("a server the MCP Gateway holds a sign-in for offers Sign out, and signing out asks the gateway", async () => {
+  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signedIn: true }] } };
+  await mount();
+  assert.match(text($("[data-mcp=context7]")), /Signed in/);
+  assert.equal(
+    $$("button", $("[data-mcp=filesystem]")!).filter((el) => /Sign out/.test(text(el))).length,
+    0,
+    "only a server with a sign-in has it",
+  );
+  await click(labeled("Sign out of context7"));
+  assert.deepEqual(calls("POST", "/api/mcp/gateway/sign-out")[0].body, { name: "context7" });
+});
+
+test("a server that differs for some bots says so beside its name, as the old pane did", async () => {
+  await mount();
+  // MCP has context7 on, and Atlas's own switch off.
+  assert.equal(text($("[data-mcp=context7] [data-exception]")), "Off for Atlas");
+  assert.ok(!$("[data-mcp=filesystem] [data-exception]"), "a server that is the same for every bot has no label");
+});
+
+// ---------- what the page tells about the token ----------
+
+test("the page says plainly that bots use the token, and to make it for one organization", async () => {
+  await mount();
+  assert.match(
+    text($("[data-executor-setup]")),
+    /Make it for one organization, not Full account: your bots use it to reach your apps\./,
+  );
+  await click($$("[role=tab]")[1]);
+  assert.match(
+    text($("[data-executor-setup]")),
+    /Your bots use this token to reach your apps\. Create one for a single organization, not Full account\./,
+  );
+  assert.ok(!/out of reach of your bots/.test(text($("[data-executor-setup]"))), "the old, untrue sentence is gone");
+});
+
+test("Disconnect says to revoke the token in Executor, that running chats keep it, and that .env applies again", async () => {
+  gateway.settings = CONNECTED;
+  await mount();
+  await click(button("Manage"));
+  await click(button("Disconnect"));
+  const disconnectText = text($("[role=group][aria-label='Disconnect Executor']"));
+  assert.match(disconnectText, /Revoke it in Executor too \(app\.executor\.sh\/account\/tokens\)/);
+  assert.match(disconnectText, /A chat that is running keeps using it until it restarts\./);
+  assert.match(disconnectText, /If your \.env has EXECUTOR_\* settings, they apply again\./);
+});
+
+test("detect asks with the pasted value, not the one the page last drew", async () => {
+  await mount();
+  const field = labeled<HTMLInputElement>("Executor token")!;
+  // A paste fires before React re-renders: the field still draws an older token.
+  await type(field, "exe_live_older_value_000000aaaa");
+  const before = calls("POST", "/api/executor/settings/detect").length;
+  const event = new window.Event("paste", { bubbles: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => TOKEN } });
+  await act(async () => void field.dispatchEvent(event));
+  await settle();
+  const detects = calls("POST", "/api/executor/settings/detect");
+  assert.equal(detects.length, before + 1);
+  assert.equal(detects.at(-1)!.body!.token, TOKEN);
+});
+
+test("an organization Executor named that Kinbot can't use asks for the name", async () => {
+  gateway.detect = () => ({
+    status: 422,
+    body: {
+      error:
+        "Executor's answer for this token's organization wasn't one Kinbot can use. Type its name: the part after /org/ in its address.",
+      title: "Which organization?",
+      code: "needs-organization",
+    },
+  });
+  await mount();
+  const field = labeled<HTMLInputElement>("Executor token");
+  await type(field, TOKEN);
+  await blur(field);
+  assert.match(text($("[data-notice=bad]")), /Which organization\?/);
+  assert.ok($("#executor-organization"), "the field to type it is there");
 });

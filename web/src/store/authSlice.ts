@@ -2,6 +2,7 @@ import { api } from "../lib/api";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/fork/homeBox"; // fork
+import { loadProviderStates, onProvidersChanged } from "../lib/fork/providers"; // fork: every provider and its sign-in state
 import { allT3Clients, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
 import type { Bot, Machine, Provider } from "../lib/types";
@@ -144,6 +145,7 @@ export function signedOut(session: { accessLogin: boolean; passwordRequired: boo
 }
 
 async function loadProviders() {
+  void loadProviderStates(); // fork: the gateway's view (signed in or not), beside T3's models
   const cfg = await t3.call("server.getConfig", {}).catch(() => null);
   if (cfg) {
     set({
@@ -155,6 +157,8 @@ async function loadProviders() {
     });
   }
 }
+
+onProvidersChanged(() => void loadProviders()); // fork: a sign-in or install finished, so T3's models are read again
 
 function startRuntime() {
   if (runtimeStarted) return;

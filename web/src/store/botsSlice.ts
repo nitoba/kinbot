@@ -10,6 +10,8 @@ import type { Bot, ModelSelection, ProjectShell, Run, Settings, ThreadPreview, T
 import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, useApp, type BotStatus, type State } from "./context";
 import { signedOut } from "./authSlice";
 import { refreshChatPreviews } from "../lib/fork/chatPreviews"; // fork
+import { providerStates } from "../lib/fork/providers"; // fork: which providers can run a bot
+import { confirmedRuns, runs } from "../lib/fork/providersModel"; // fork
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
 
@@ -178,13 +180,22 @@ export function botStatus(bot: Bot, s = get()): BotStatus {
 const PREFERRED_MODEL: ModelSelection = { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
 const FALLBACK_MODEL: ModelSelection = { instanceId: "codex", model: "gpt-6.1-sol" };
 
+// fork: a model only counts when its provider can run it (signed in, installed, on). Until the gateway has said who
+// can, nothing is ruled out, as before. With nothing able to run there is no default (null) and "New bot" says to sign in.
 export function defaultModel(s = get()): ModelSelection | null {
-  if (s.settings?.defaultModel) return s.settings.defaultModel;
-  if (s.providers.length === 0) return PREFERRED_MODEL;
-  const available = (sel: ModelSelection) => s.providers.some((p) => p.instanceId === sel.instanceId && p.models.some((m) => m.slug === sel.model));
+  const states = providerStates();
+  const ok = (selection: ModelSelection) => runs(states, selection.instanceId);
+  if (s.settings?.defaultModel && ok(s.settings.defaultModel)) return s.settings.defaultModel;
+  if (s.providers.length === 0) {
+    // T3 hasn't listed its models yet: the usual defaults, but only one the gateway says can run.
+    if (!states) return PREFERRED_MODEL;
+    return [PREFERRED_MODEL, FALLBACK_MODEL].find((selection) => confirmedRuns(states, selection.instanceId)) ?? null;
+  }
+  const usable = s.providers.filter((p) => runs(states, p.instanceId));
+  const available = (sel: ModelSelection) => usable.some((p) => p.instanceId === sel.instanceId && p.models.some((m) => m.slug === sel.model));
   if (available(PREFERRED_MODEL)) return PREFERRED_MODEL;
   if (available(FALLBACK_MODEL)) return FALLBACK_MODEL;
-  const first = s.providers.find((p) => p.models.length > 0);
+  const first = usable.find((p) => p.models.length > 0);
   return first ? { instanceId: first.instanceId, model: (first.models.find((m) => m.isDefault) ?? first.models[0]).slug } : null;
 }
 

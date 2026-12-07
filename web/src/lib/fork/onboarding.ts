@@ -3,7 +3,9 @@
 // reducer the gateway runs, so every click answers in the same frame, and then reconciles with what the gateway says. Requests
 // go out one at a time, so their answers come back in order; while some are out, a state the gateway broadcasts is ignored (the
 // last answer comes after it and already includes it). Another tab or device reaches this store through `receiveOnboarding`,
-// fed by the `onboarding` event of /api/events: "finished on another device" is that.
+// fed by the `onboarding` event of /api/events: "finished on another device" is that. Nothing here may keep the app waiting: the
+// read gives up after `ONBOARDING_TIMEOUT_MS`, and a gateway that can't save a pause, a finish or a dismiss doesn't undo it for
+// this session (`hold`).
 import { useEffect } from "react";
 import { create } from "zustand";
 import {
@@ -23,29 +25,59 @@ type Store = {
   error: string | null;
   /** Another device finished the guide while this page was showing it: the page says so before it leaves. */
   elsewhere: boolean;
+  /** A small, non-blocking line for something the gateway couldn't save that the page kept anyway. */
+  note: string | null;
+  /** The person left the guide for this session ("Open Kinbot" after the guide itself broke); nothing is saved. */
+  bypassed: boolean;
 };
 
-export const useOnboardingStore = create<Store>(() => ({ state: null, loaded: false, error: null, elsewhere: false }));
+const blank = (): Store => ({ state: null, loaded: false, error: null, elsewhere: false, note: null, bypassed: false });
+export const useOnboardingStore = create<Store>(blank);
 
 /** The page has told the person the guide ended elsewhere. */
 export const acknowledgeElsewhere = () => useOnboardingStore.setState({ elsewhere: false });
+export const dismissNote = () => useOnboardingStore.setState({ note: null });
+/** Opens the app in place of a guide that can't be drawn, for this session only: the gateway keeps the guide where it was. */
+export const bypassGuide = () => useOnboardingStore.setState({ bypassed: true });
+
+/** How long the read waits for the gateway: a phone with Tailscale off would otherwise wait for the TCP timeout. */
+export const ONBOARDING_TIMEOUT_MS = 6_000;
+const HELD_NOTE = "Couldn't save that on this computer. It stays as you left it until you close this window.";
+/** What can't be undone by a gateway that fails to save: leaving the guide for now, finishing it, and dismissing it. */
+const HELD_OPS: ReadonlySet<OnboardingAction["op"]> = new Set(["pause", "finish", "dismiss"]);
 
 let pending = 0;
 let confirmed: OnboardingState | null = null;
 let chain: Promise<unknown> = Promise.resolve();
 let loading: Promise<void> | null = null;
+/**
+ * A pause, finish or dismiss the gateway didn't save (its disk is full, the request failed): the page keeps it for the session,
+ * because bouncing back into the guide the person just left is worse than not remembering it. `base` is what the gateway held
+ * then; a state it holds from after that (another device acted) wins.
+ */
+let hold: { state: OnboardingState; base: number } | null = null;
 
-const settle = (state: OnboardingState | null) => {
-  confirmed = state;
+const shown = (state: OnboardingState | null) => {
+  if (hold && state && state.updatedAt <= hold.base) return hold.state;
+  hold = null;
+  return state;
+};
+
+const settle = (gateway: OnboardingState | null) => {
+  confirmed = gateway;
+  const state = shown(gateway);
   // A guide that is active again has no "finished elsewhere" left to say.
   useOnboardingStore.setState(
     state?.status === "active" ? { state, loaded: true, elsewhere: false } : { state, loaded: true },
   );
 };
 
-/** `GET /api/onboarding`. Callers that ask while it is on its way share it. A gateway without the route means no guide. */
-export function loadOnboarding(): Promise<void> {
-  loading ??= apiRequest<{ state: unknown }>("/api/onboarding", { cache: "no-store" })
+/**
+ * `GET /api/onboarding`. Callers that ask while it is on its way share it. A gateway without the route means no guide, and so
+ * does one that doesn't answer in time.
+ */
+export function loadOnboarding(timeoutMs = ONBOARDING_TIMEOUT_MS): Promise<void> {
+  loading ??= apiRequest<{ state: unknown }>("/api/onboarding", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) })
     .then(({ state }) => {
       const parsed = parseState(state);
       if (pending > 0) return;
@@ -85,7 +117,8 @@ export function onboard(action: OnboardingAction): Promise<void> {
   if (!before) return Promise.resolve();
   const optimistic = applyOnboarding(before, action, Date.now());
   pending += 1;
-  useOnboardingStore.setState({ state: optimistic, error: null });
+  hold = null; // the person acted again: what they do now builds on what they see
+  useOnboardingStore.setState({ state: optimistic, error: null, note: null });
   const sent = chain
     .then(() => apiRequest<{ state: unknown }>("/api/onboarding", { method: "POST", body: JSON.stringify(action) }))
     .then(({ state }) => {
@@ -96,7 +129,9 @@ export function onboard(action: OnboardingAction): Promise<void> {
     })
     .catch((cause) => {
       pending -= 1;
-      useOnboardingStore.setState({ error: sentence(cause) });
+      const held = HELD_OPS.has(action.op) && optimistic !== before;
+      if (held) hold = { state: optimistic, base: confirmed?.updatedAt ?? 0 };
+      useOnboardingStore.setState({ error: sentence(cause), note: held ? HELD_NOTE : null });
       if (pending === 0) {
         if (confirmed) settle(confirmed);
         void loadOnboarding();
@@ -108,11 +143,11 @@ export function onboard(action: OnboardingAction): Promise<void> {
 
 /** The guide for a component: its state, whether the gateway has answered, and the way to act. Loads once. */
 export function useOnboarding() {
-  const { state, loaded, error, elsewhere } = useOnboardingStore();
+  const { state, loaded, error, elsewhere, note, bypassed } = useOnboardingStore();
   useEffect(() => {
     if (!useOnboardingStore.getState().loaded) void loadOnboarding();
   }, []);
-  return { state, loaded, error, elsewhere, onboard };
+  return { state, loaded, error, elsewhere, note, bypassed, onboard };
 }
 
 export function resetOnboardingForTest() {
@@ -120,5 +155,6 @@ export function resetOnboardingForTest() {
   confirmed = null;
   chain = Promise.resolve();
   loading = null;
-  useOnboardingStore.setState({ state: null, loaded: false, error: null, elsewhere: false });
+  hold = null;
+  useOnboardingStore.setState(blank());
 }

@@ -1034,3 +1034,25 @@ li[data-status="locked"] .kin-ob-step-title {
     transform: scaleY(0.08);
   }
 }
+
+/* ---------- a pause, finish or dismiss the gateway couldn't save ---------- */
+.kin-ob-note-hold {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  display: flex;
+  max-width: min(420px, calc(100vw - 32px));
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--warn-text);
+}
+.kin-ob-note-hold button {
+  flex: none;
+  font-weight: 600;
+  text-decoration: underline;
+}

@@ -891,7 +891,16 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
   const calls: { threadId: string; requestId: string }[] = [];
   return {
     tasks: [task, ...more], requests, subagents, inspect: () => ({ calls }), armFailure: () => false,
-    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string }): FixtureResponse | null {
+    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; id?: string }): FixtureResponse | null {
+      // fork: "Try again" on a failed routine run: the run finishes, so the card leaves Needs you.
+      if (tag === 'scheduledTasks.runNow') {
+        const run = more.find((entry) => entry.id === payload.id);
+        const failed = run && threads.find((entry) => `work-${entry.id}` === run.id);
+        if (!failed) return { error: 'Unknown fixture routine.' };
+        present(failed, failed.title, 'completed', 0);
+        failed.lastError = null;
+        return { ok: true, value: { task: run }, tasks: true };
+      }
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
       const thread = threads.find((entry) => entry.id === payload.threadId);
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
@@ -941,11 +950,27 @@ export function seedNeedsYou({ threads, items, runs, model }: {
   ask(byId('thread-beta'), 'Login refactor', 60, 'user_input', { questions: [{ id: 'library', question: 'Which session library?', options: [{ label: 'iron-session' }, { label: 'lucia' }, { label: 'auth.js' }], allowCustomAnswer: false }] });
   ask(chat('thread-chat-backups', 'alpha', 'Backups'), 'Backups', 18, 'file-change', { requestKind: 'file-change', title: 'Delete old backup snapshots', prompt: 'rm 14 snapshots · frees 140 GB', options });
   present(byId('thread-gamma'), 'Weekly health summary', 'failed', 3 * 60);
+  // fork: a routine's run that failed (Saúde's weekly summary on the board): "Try again" runs the routine again (scheduledTasks.runNow).
+  const health = byId('thread-gamma');
+  const routineThread: FixtureThread = { ...health, id: 'thread-needs-routine', pendingRuntimeRequest: null, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-needs-routine' } };
+  threads.push(routineThread);
+  const healthRun = present(routineThread, 'Daily brief', 'failed', 40);
+  routineThread.lastError = 'Claude hit its usage limit';
+  const healthTask = { id: 'needs-brief', title: 'Daily brief', prompt: 'Summarise the day.', projectId: routineThread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
+  items.set(routineThread.id, [{ id: 'needs-brief-message', threadId: routineThread.id, runId: healthRun.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: healthRun.startedAt, completedAt: healthRun.startedAt, updatedAt: healthRun.startedAt, text: 'Summarise the day.', scheduledTaskId: healthTask.id }]);
   present(chat('thread-chat-papers', 'beta', 'Reading 12 papers'), 'Reading 12 papers', 'running', 8);
   const calls: { threadId: string; requestId: string; decision?: unknown }[] = [];
   return {
-    requests, inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
-    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }): FixtureResponse | null {
+    requests, tasks: [healthTask], inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
+    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown; answers?: Record<string, string | string[]>; id?: string }): FixtureResponse | null {
+      // "Try again" on the failed routine runs it again: the run finishes, so the all-clear page can be reached.
+      if (tag === 'scheduledTasks.runNow') {
+        if (payload.id !== healthTask.id) return { error: 'Unknown fixture routine.' };
+        present(routineThread, routineThread.title, 'completed', 0);
+        routineThread.lastError = null;
+        calls.push({ threadId: routineThread.id, requestId: `run-now:${healthTask.id}` });
+        return { ok: true, value: { task: healthTask }, tasks: true };
+      }
       // A message to the failed conversation is the person's retry: the fixture's run then finishes, so the all-clear page can be reached.
       if (tag === 'orchestration.dispatchCommand' && payload.type === 'message.dispatch') {
         const failed = threads.find((entry) => entry.id === payload.threadId && entry.status === 'failed');
@@ -957,12 +982,15 @@ export function seedNeedsYou({ threads, items, runs, model }: {
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
       if (!thread || !request || request.status !== 'pending') return { error: 'Unknown needs-you request' };
       request.status = 'resolved';
+      // fork: what was answered stays on the request, so the Needs you page can say how it ended.
+      if (typeof payload.decision === 'string') request.decision = payload.decision;
+      if (payload.answers) request.answers = payload.answers;
       thread.pendingRuntimeRequest = null;
       present(thread, thread.title, 'completed', 0);
       calls.push({ threadId: thread.id, requestId: request.id, decision: payload.decision });
       return { ok: true };
     },
-  } satisfies FixtureInteractions;
+  } satisfies FixtureInteractions & { tasks: unknown[] };
 }
 
 // fork: per-bot access. Alpha asks first, Beta has full access and Gamma follows the global default, and their threads
@@ -1333,6 +1361,9 @@ export function seedHome({ threads, items, runs, model }: {
   const gamma = byId('thread-gamma');
   Object.assign(gamma, { title: 'Gamma', status: 'idle', latestRunId: null, activeRunId: null, latestRunStartedAt: undefined, latestRunCompletedAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3) });
   runs.set(gamma.id, []);
+  // fork: Needs you's failed routine run ("Try again") belongs to that page; Home has its own failed chat instead.
+  const routineRun = threads.findIndex((thread) => thread.id === 'thread-needs-routine');
+  if (routineRun >= 0) threads.splice(routineRun, 1);
   const failedAt = ago(3 * 60);
   chat('thread-home-health', 'gamma', 'Weekly health summary', "Couldn't run: usage limit.", 3 * 60, { status: 'failed', latestRunId: 'run-home-health', latestRunStartedAt: failedAt, latestRunCompletedAt: failedAt });
   runs.set('thread-home-health', [{ id: 'run-home-health', ordinal: 1, status: 'failed', requestedAt: failedAt, startedAt: failedAt, completedAt: failedAt, modelSelection: model }]);

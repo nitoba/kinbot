@@ -1,5 +1,7 @@
 // fork: the Work board, read from the same overview the sidebar, the Needs you page and Threebot's Work page share.
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { loadDismissed } from "../../lib/fork/needsDismissedSync";
+import { useDismissed } from "../../lib/fork/needsDismissed";
 import { requestInfo } from "../../lib/fork/needsYou";
 import { buildBoard, type BoardRange } from "../../lib/fork/workBoard";
 import type { Machine } from "../../lib/types";
@@ -14,6 +16,9 @@ export function useWorkBoard(range: BoardRange) {
   const machines = useApp((state) => state.machines) ?? NO_MACHINES;
   const data = useApp((state) => state.threadData);
   const now = useNow();
+  // A failure dismissed on any device leaves Needs you (the board reads it through `needsKindOf`) and shows in Done.
+  const dismissed = useDismissed((state) => state.dismissed);
+  useEffect(() => void loadDismissed(), []);
   const board = useMemo(
     () =>
       buildBoard({
@@ -21,13 +26,14 @@ export function useWorkBoard(range: BoardRange) {
         machines,
         now,
         range,
+        dismissed,
         // A request's own title ("Revert pool on prod") lives in its thread's items, once they are loaded.
         requestInfo: (row) =>
           row.group === "needs" && row.request.kind === "inline"
             ? requestInfo(data[row.id]?.items, row.request.id)
             : undefined,
       }),
-    [rows, machines, now, range, data],
+    [rows, machines, now, range, data, dismissed],
   );
   return { board, now, loaded: rows.length > 0 };
 }

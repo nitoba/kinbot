@@ -48,7 +48,7 @@ import { createExecutorClient } from "./executor-client.mts";
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
-import { createRoutineAlertRoutes, createRoutinePrefs } from "./routine-alerts.mts";
+import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // fork: routineOwner, for spend caps
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
@@ -86,9 +86,9 @@ import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { applyChatPermissions } from "./chat-permissions.mts";
 import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
-import { accountsFromBuckets, createUsageLedger, nextScanWatermark, turnsFromProjection, usageDays, usageEntryFilter, type UsageEntry } from "./bot-usage.mts";
+import { accountsFromBuckets, createUsageLedger, dayIn, nextScanWatermark, turnsFromProjection, usageDays, usageEntryFilter, type UsageEntry } from "./bot-usage.mts";
 import { AVATAR_BODY_LIMIT, avatarImagePatch, decodeAvatarImage, storeAvatarImage, readAvatarImage } from "./avatar-images.mts";
-import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, roomIdentity } from "./bot-icons.mts";
+import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIdentity } from "./bot-icons.mts"; // fork: botIdentity, for spend pushes
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -118,6 +118,12 @@ import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
+import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
+import { liveRunFromProjection, recently, type LiveProjection } from "./fork-spend-live.mts"; // fork
+import { createSpendRoutes } from "./fork-spend-routes.mts"; // fork
+import { spendPush } from "./fork-spend-notice.mts"; // fork
+import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork
+import { parseCapKey } from "../shared/spend-cap.mts"; // fork
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
@@ -1571,6 +1577,82 @@ void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: 
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
+// fork: spend and caps (issues #55 and #56). Judged after every finished turn; T3 stays the scheduler and the runtime.
+type SpendTask = GuardTask & { projectId?: string | null; schedule?: unknown };
+const spendTasks = async (): Promise<SpendTask[]> => (await firstOf<SpendTask[]>("scheduledTasks.subscribe", {}, (event) => Array.isArray(event.tasks) ? event.tasks : undefined)).filter((task) => typeof task?.id === "string");
+const spendToday = async () => {
+  const timeZone = (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return { zone: timeZone, day: dayIn(timeZone, Date.now()) };
+};
+// One read of a thread's projection serves both the ledger refresh and the live look at its running turn (the same snapshot, so no turn is counted twice).
+// It is kept for less than the settle delay (1.5 s), so the settle that follows a finished turn never reads a snapshot from before it.
+const spendProjection = recently(async (threadId: string) => {
+  const client = await withTimeout(t3rpc(), 10000, "T3 timed out");
+  return withTimeout(client.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out");
+}, 1000);
+const spendGuard = createSpendGuard({
+  file: path.join(appDir, "spend-caps.json"),
+  ledger: usageLedger,
+  refresh: async (threadId, bot) => {
+    const { zone } = await spendToday();
+    const projection = await spendProjection(threadId);
+    const entries = turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], { bot, timeZone: zone });
+    if (entries.length) { await usageLedger.add(entries); await usageLedger.save(); }
+  },
+  live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
+  prices: createPriceSource({
+    call: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
+    today: spendToday,
+  }),
+  tasks: spendTasks,
+  tasksOfBot: async (slug, tasks) => {
+    const bots = await listBots();
+    const owned: string[] = [];
+    for (const task of tasks) {
+      const owner = routineOwner(task, bots, await routinePrefs.get(task.id).catch(() => null));
+      if (owner !== "ambiguous" && owner?.slug === slug) owned.push(task.id);
+    }
+    return owned;
+  },
+  ownerOf: async (thread) => {
+    const bots = await listBots();
+    const shown = thread as typeof thread & { projectId?: string | null; lineage?: BotThread["lineage"]; tags?: string[] | null };
+    const owner = botThreadOwner(bots)(shown) ?? bots.find((bot) => isTaggedBotChat(bot, shown));
+    return owner?.slug ?? null;
+  },
+  t3: {
+    setTaskEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
+    interrupt: async (threadId, runId) => (await t3rpc()).dispatch({ commandId: randomUUID(), type: "run.interrupt", threadId, runId }),
+  },
+  notify: async (notice) => {
+    const scope = parseCapKey(notice.key);
+    const push = await spendPush(notice, {
+      botName: async () => {
+        if (scope?.kind === "bot") { const bot = await getBot(scope.bot).catch(() => null); return bot ? { slug: bot.slug, name: bot.name } : null; }
+        const task = scope?.kind === "routine" ? (await spendTasks().catch(() => [])).find((entry) => entry.id === scope.task) : undefined;
+        const owner = task ? routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null)) : null;
+        return owner && owner !== "ambiguous" ? { slug: owner.slug, name: owner.name } : null;
+      },
+      taskTitle: async (id) => (await spendTasks().catch(() => [])).find((task) => task.id === id)?.title ?? null,
+    });
+    if (!push) return;
+    const bot = push.bot ? await getBot(push.bot).catch(() => null) : null;
+    await pushStore.send({ ...push, ...(bot ? await botIdentity(bot) : {}), timestamp: Date.now() });
+  },
+  zone: async () => (await spendToday()).zone,
+  // A pass older than two minutes may have missed recent turns: start one and wait at most 2 s for it (the app asks again every 20 s).
+  beforeView: async () => { if (Date.now() - usagePassAt > 120_000) await Promise.race([refreshUsageLedger(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
+  log: (line) => console.log(line),
+});
+const spendRoutes = createSpendRoutes({
+  guard: spendGuard, send, readBody, requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  botExists: async (slug) => (await getBot(slug)) !== null,
+});
+// The anomaly watch runs every minute, and T3's scheduler is made to agree with the caps every minute and at start.
+setInterval(() => void spendGuard.watchAnomalies().catch((error) => console.error("[spend]", (error as Error).message ?? error)), 60_000).unref();
+setInterval(() => void spendGuard.reconcile().catch((error) => console.error("[spend]", (error as Error).message ?? error)), 60_000).unref();
+setTimeout(() => void spendGuard.reconcile().then(() => spendGuard.judgeAll()).catch((error) => console.error("[spend]", (error as Error).message ?? error)), 20_000).unref();
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
@@ -1833,6 +1915,7 @@ const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
   webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
   authed,
   runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }),
+  mayRun: (id) => spendGuard.mayRun(id), // fork: a routine a spend cap holds never runs from a webhook (any other reaches T3 as before)
   recordAudit: (entry) => { try { db.recordAudit(entry); } catch { /* best effort */ } },
   send,
 }));
@@ -2163,6 +2246,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
+    if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
@@ -2434,7 +2518,7 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
-  onShell: (event) => accessReconciler.noticeShell(event), // fork: a Kinbot thread whose mode was changed in T3 Code is put back
+  onShell: (event) => { accessReconciler.noticeShell(event); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 pushNotifier.start();
 

@@ -141,6 +141,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Your Bots",
         "Each bot, its folder and the section it is in. A bot made from a project can turn back into a plain project.",
       ),
+      row(
+        "bots.spending",
+        "Spending limits",
+        "Cap what each bot may spend in a month. It warns at 80% and pauses at 100%, and you can continue anyway.",
+      ),
       row("bots.skills", "Skills", "What your Bots know how to do, and the ones you add."),
     ],
   },

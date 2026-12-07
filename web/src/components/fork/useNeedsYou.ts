@@ -1,6 +1,7 @@
 // fork: the Needs you list, read from the same Work overview the sidebar and the Work page share.
 import { useEffect, useMemo, useState } from "react";
 import { needsItems } from "../../lib/fork/needsYou";
+import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useWorkRows } from "../useWorkOverview";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
@@ -11,6 +12,11 @@ export function useNow(everyMs = 30_000) {
     return () => window.clearInterval(timer);
   }, [everyMs]);
   return now;
+}
+
+/** What waits on you: the Needs you page's items, and the bots and routines the budget has paused. */
+export function useNeedsCount() {
+  return useNeedsItems().length + useBudgetNeeds().length;
 }
 
 export function useNeedsItems() {

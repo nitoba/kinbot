@@ -8,42 +8,27 @@ curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 
 [Install Kinbot on Linux](docs/install.md) walks through it step by step, with screenshots. For AI agents: the [Kinbot agent skill](skills/kinbot/SKILL.md) has the commands to install, check, update and remove it.
 
-> **Kinbot** is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT).
-> It keeps Threebot's engine on T3 Code. The planned changes (many chats per bot, a redesigned interface with bot characters, access levels per bot) are described in [docs/design](docs/design) and land one release at a time.
-> The install command downloads the newest release from [Kinbot's GitHub Releases](https://github.com/nitoba/kinbot/releases), so it works once a release is published there.
-> Development uses [Bun](https://bun.sh): `bun run setup`, `bun run check`. How the fork is kept in sync with Threebot is in [FORK.md](FORK.md).
+## What it does
 
-<p align="center"><img src="docs/assets/threebot.png" width="128" alt="The Threebot ball" /></p>
+- **Bots with a face.** Each bot is a character that shows what it is doing: working, waiting for you, done, or stuck.
+- **They remember and act.** Markdown memory you own, routines on a schedule, a vault for logins, and connected apps.
+- **You stay in charge.** Approvals sit inside the chat, each bot has its own access level, and Needs you lists only what is blocking a bot.
+- **On your machine, on your plans.** Kinbot runs on your computer through [T3 Code](https://t3.codes) and the Claude, ChatGPT or Gemini plan you already pay for. It sells no AI, and usage stats stay off unless you turn them on.
+- **Set up in the browser.** One command installs it, then a guided setup connects T3 Code and your AI account and creates your first bot. Kinbot installs as an app and notifies you when a bot needs you.
 
-<h1 align="center">Threebot</h1>
-
-<p align="center"><b>Your Bot is a T3 thread.</b><br />Open-source, self-hosted personal AI agents on T3 Code, on your own subscriptions.</p>
-
-<p align="center"><a href="https://bot.swk.tools/"><b>Threebot website</b></a> · <a href="https://bot.swk.tools/docs/">Threebot docs</a> · <a href="https://bot.swk.tools/llms.txt">Threebot llms.txt</a> · <a href="https://t3.codes">T3 Code</a></p>
-
-![The ball looking over the Threebot desktop app](docs/assets/hero.webp)
-
-**Threebot** is an open-source, self-hosted personal AI agents app built on [T3 Code](https://github.com/pingdotgg/t3code). Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for.
-
-An open-source alternative to Grok Bot, OpenClaw, and hosted personal AI assistants: each Bot is a long-lived T3 thread with a face, Markdown memory, scheduled routines, an encrypted login vault, connected apps, and an installable messaging app on your phone. Nothing new to pay for — Threebot doesn't resell AI; your Bots use the subscriptions T3 Code already has.
-
-| First the Bot | Then its thread, with the same face |
+| Connect your AI account | Meet your first bot |
 |---|---|
-| ![Create New Bot](web/public/welcome/img/create.webp) | ![The same icon in T3 Code's sidebar](web/public/welcome/img/thread.webp) |
-
-| The desktop app | It asks on your phone |
-|---|---|
-| ![Ship's chat, subagents and details](web/public/welcome/img/desktop.webp) | ![A question with small Send and Not yet buttons](web/public/welcome/img/ask.webp) |
-
-| Connect your apps | A vault for its logins |
-|---|---|
-| ![Connect apps with real logos](web/public/welcome/img/connect.webp) | ![The Vault](web/public/welcome/img/vault-logos.webp) |
-
-| Routines | Choose the model |
-|---|---|
-| ![Do this every weekday at 8](web/public/welcome/img/routine-chat.webp) | ![Threebot's model selector](web/public/welcome/img/model-sheet.webp) |
+| <img src="docs/assets/install/providers.png" alt="The setup step that connects an AI account" /> | <img src="docs/assets/install/first-bot.png" alt="The setup step that creates the first bot" /> |
+| **Turn on notifications** | **You're ready** |
+| <img src="docs/assets/install/notifications.png" alt="The setup step that turns on notifications" /> | <img src="docs/assets/install/ready.png" alt="The last setup step, with the new bot in the crew" /> |
 
 The screens are real runs on sample data.
+
+## Built on Threebot
+
+Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT). It keeps Threebot's engine on T3 Code and adds many chats per bot, a redesigned interface with bot characters, access levels per bot, and the guided setup. The design notes are in [docs/design](docs/design), and how the fork stays in sync with Threebot is in [FORK.md](FORK.md). Threebot's own site: [website](https://bot.swk.tools/) · [docs](https://bot.swk.tools/docs/).
+
+The install command downloads the newest release from [Kinbot's GitHub Releases](https://github.com/nitoba/kinbot/releases). Development uses [Bun](https://bun.sh): `bun run setup`, `bun run check`.
 
 ## Run it
 

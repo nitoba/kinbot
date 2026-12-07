@@ -48,17 +48,6 @@ test("the link check catches a link to another repo", () => {
   );
 });
 
-// The banner and the setup screenshots the owner is making for R7 (docs/design/ROUND-APP.md). Delete this list once
-// they are committed, so a missing one fails like any other link.
-const PENDING_ASSETS = new Set(
-  [
-    "kinbot-banner.png",
-    ...["t3", "providers", "first-bot", "install-app", "notifications", "ready", "phone"].map(
-      (name) => `install/${name}.png`,
-    ),
-  ].map((name) => path.join(root, "docs", "assets", name)),
-);
-
 test("every relative link in the user docs exists in the repo", () => {
   for (const file of [...DOCS, "skills/kinbot/references/cli.md", "skills/kinbot/references/troubleshooting.md"]) {
     const text = read(file);
@@ -69,7 +58,7 @@ test("every relative link in the user docs exists in the repo", () => {
     for (const target of targets) {
       if (/^[a-z]+:/i.test(target) || target.startsWith("#")) continue;
       const local = path.join(root, path.dirname(file), target.split("#")[0]);
-      assert.ok(existsSync(local) || PENDING_ASSETS.has(local), `${file}: ${target}`);
+      assert.ok(existsSync(local), `${file}: ${target}`);
     }
   }
 });

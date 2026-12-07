@@ -1,0 +1,345 @@
+// fork: the onboarding as a person meets it (docs/design/ROUND-APP.md, R6), through the real page in happy-dom: the guide's store
+// (optimistic apply, the gateway's answer, another device's), the rail and its locks, each step's rules (Continue waits for an AI
+// account, a T3 that doesn't answer says so in plain words, "Skip this step too"), Home's resume card and the last step's
+// hand-off to the first bot. The gateway is the test's `fetch`, running the same reducer the real one does. Reduced motion is
+// on, so a step swaps at once and no clock matters. Never `assert.equal` on a DOM node: a failing one prints the whole tree.
+import assert from "node:assert/strict";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { applyOnboarding, parseAction, seedState, type OnboardingState } from "../../shared/fork-onboarding.mts";
+import { forkEnv } from "./fork-harness.mts";
+
+const env = await forkEnv("onboarding-ui", (path) =>
+  [
+    `export { Onboarding } from ${path("components/fork/Onboarding.tsx")};`,
+    `export { FinishSetup } from ${path("components/fork/FinishSetup.tsx")};`,
+    `export { useApp } from ${path("store.ts")};`,
+    `export { setProviders, resetProvidersForTest } from ${path("lib/fork/providers.ts")};`,
+    `export { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } from ${path("lib/fork/onboarding.ts")};`,
+  ].join("\n"),
+);
+const { h, mod, click, buttonNamed, flush } = env;
+const { Onboarding, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
+const { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } = mod as any;
+after(() => env.close());
+
+const globals = globalThis as Record<string, any>;
+const realFetch = globals.fetch;
+const realMedia = env.window.matchMedia;
+let server: OnboardingState;
+let posted: unknown[];
+let failPosts: boolean;
+let clock: number;
+/** What the gateway says the providers are. */
+let gateway: unknown[];
+
+const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+const provider = (patch: Record<string, unknown> = {}) => ({
+  id: "claudeAgent",
+  driver: "claudeAgent",
+  name: "Claude",
+  installed: true,
+  version: "1",
+  enabled: true,
+  status: "ready",
+  message: null,
+  signedIn: true,
+  account: { email: "maria@example.com", label: null, type: null },
+  canInstall: false,
+  signIn: "cli",
+  task: null,
+  ...patch,
+});
+const signedOut = () => provider({ signedIn: false, account: null });
+
+beforeEach(() => {
+  resetOnboardingForTest();
+  resetProvidersForTest();
+  server = seedState("new", 1);
+  posted = [];
+  failPosts = false;
+  clock = 1_000;
+  gateway = [];
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    if (url === "/api/onboarding" && method === "GET") return json(200, { state: server });
+    if (url === "/api/onboarding" && method === "POST") {
+      posted.push(JSON.parse(String(init.body)));
+      if (failPosts) return json(500, { error: "The gateway is busy." });
+      const action = parseAction(JSON.parse(String(init.body)));
+      if (!action.ok) return json(400, { error: action.error });
+      server = applyOnboarding(server, action.value, (clock += 10));
+      return json(200, { state: server });
+    }
+    if (url === "/api/providers") return json(200, { providers: gateway });
+    return json(404, { error: "Not found" });
+  }) as typeof fetch;
+  // Reduced motion: a step swaps at once.
+  env.window.matchMedia = ((query: string) => {
+    const list = realMedia.call(env.window, query);
+    return new Proxy(list, {
+      get: (target, key) => {
+        if (key === "matches") return query.includes("reduce");
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }) as typeof realMedia;
+  useApp.setState({ connection: "open", offline: false, providers: [], settings: { userName: "Maria" }, bots: {} });
+});
+afterEach(async () => {
+  await env.unmount();
+  globals.fetch = realFetch;
+  env.window.matchMedia = realMedia;
+});
+
+const text = (el: Element | null | undefined) => el?.textContent ?? "";
+const title = () => text(document.querySelector(".kin-ob-title"));
+const primary = () => document.querySelector<HTMLButtonElement>(".kin-ob-primary")!;
+const railItem = (id: string) => document.querySelector<HTMLElement>(`.kin-ob-rail li[data-step="${id}"]`)!;
+const stored = () => useOnboardingStore.getState().state as OnboardingState;
+const settle = () => env.act(async () => void (await flush(), await flush()));
+const open = async (patch: Partial<OnboardingState> = {}, list: unknown[] | null = null) => {
+  server = { ...server, ...patch };
+  if (list) {
+    gateway = list;
+    setProviders(list, true);
+  }
+  await env.act(async () => void (await loadOnboarding(), await flush()));
+  await env.mount(h(Onboarding));
+  await settle();
+};
+
+// ---------- the store ----------
+
+test("an action applies at once, then the gateway's answer settles it", async () => {
+  await env.act(async () => void (await loadOnboarding()));
+  assert.equal(stored().at, "t3");
+  let pending!: Promise<void>;
+  await env.act(async () => {
+    pending = onboard({ op: "complete", step: "t3" });
+  });
+  assert.equal(stored().at, "providers", "moved before the gateway answered");
+  await env.act(async () => void (await pending));
+  assert.equal(stored().updatedAt, server.updatedAt, "and then holds the gateway's own state");
+  assert.deepEqual(posted, [{ op: "complete", step: "t3" }]);
+});
+
+test("a gateway that refuses an action puts the page back on what it holds, and says so", async () => {
+  await env.act(async () => void (await loadOnboarding()));
+  failPosts = true;
+  await env.act(async () => void (await onboard({ op: "complete", step: "t3" })));
+  assert.equal(stored().at, "t3");
+  assert.equal(useOnboardingStore.getState().error, "The gateway is busy.");
+});
+
+test("what another device did arrives on the stream; an older state and a state mid-action are ignored", async () => {
+  await env.act(async () => void (await loadOnboarding()));
+  const other = applyOnboarding(server, { op: "complete", step: "t3" }, 5_000);
+  await env.act(async () => receiveOnboarding(other));
+  assert.equal(stored().at, "providers");
+  await env.act(async () => receiveOnboarding({ ...server, updatedAt: 1 }));
+  assert.equal(stored().at, "providers", "older than what the page knows");
+  await env.act(async () => receiveOnboarding({ nope: true }));
+  assert.equal(stored().at, "providers", "not a state");
+});
+
+test("a guide finished on another device while this one shows it is remembered, and a restart forgets it", async () => {
+  await env.act(async () => void (await loadOnboarding()));
+  await env.act(async () => receiveOnboarding(applyOnboarding(server, { op: "finish" }, 9_000)));
+  assert.equal(useOnboardingStore.getState().elsewhere, true);
+  await env.act(async () => receiveOnboarding(applyOnboarding(stored(), { op: "restart" }, 9_500)));
+  assert.equal(useOnboardingStore.getState().elsewhere, false);
+});
+
+test("a gateway with no guide leaves the page loaded with no state", async () => {
+  globals.fetch = (async () => json(404, { error: "Not found" })) as typeof fetch;
+  await env.act(async () => void (await loadOnboarding()));
+  assert.equal(useOnboardingStore.getState().loaded, true);
+  assert.equal(useOnboardingStore.getState().state, null);
+});
+
+// ---------- the page ----------
+
+test("the rail lists the six steps and the page opens on the current one", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.equal(title(), "Connect an AI account");
+  assert.deepEqual(
+    [...document.querySelectorAll(".kin-ob-rail li")].map((li) => li.getAttribute("data-status")),
+    ["done", "current", "next", "next", "next", "next"],
+  );
+  assert.equal(railItem("providers").getAttribute("aria-current"), "step");
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 2 OF 6/);
+  assert.ok(buttonNamed("Skip setup for now"));
+});
+
+test("Continue waits for one AI account, says so, and goes on once there is one", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [signedOut()]);
+  assert.ok(primary().disabled, "nothing connected: Continue waits");
+  assert.match(text(document.querySelector(".kin-ob-note")), /Connect one to continue/);
+  assert.equal(railItem("bot").getAttribute("data-status"), "locked");
+  assert.match(text(railItem("bot")), /Needs an AI account/);
+  await env.act(async () => ((gateway = [provider()]), setProviders(gateway, true), await flush()));
+  assert.ok(!primary().disabled);
+  assert.match(text(document.querySelector(".kin-ob-note")), /1 connected/);
+  await click(primary());
+  await settle();
+  assert.deepEqual(posted, [{ op: "complete", step: "providers" }]);
+  assert.equal(title(), "Meet your first bot");
+});
+
+test("skipping the AI step locks the first bot, and the locked card leads back or skips it too", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [signedOut()]);
+  await click(buttonNamed("Skip this step"));
+  await settle();
+  assert.deepEqual(posted, [{ op: "skip", step: "providers" }]);
+  assert.equal(title(), "Meet your first bot");
+  assert.match(text(document.body), /Needs an AI account/);
+  assert.match(text(railItem("providers")), /Skipped · come back anytime/);
+  assert.ok(primary().disabled);
+  await click(buttonNamed("Connect an AI account"));
+  await settle();
+  assert.equal(title(), "Connect an AI account", "back to the step that fixes it");
+  await click(buttonNamed("Skip this step"));
+  await settle();
+  await click(buttonNamed("Skip this step too"));
+  await settle();
+  assert.equal(title(), "Install the app");
+  assert.match(text(railItem("bot")), /Skipped/);
+});
+
+test("T3 not answering is said in plain words, with Try again and the restart command folded away", async () => {
+  useApp.setState({ connection: "closed", offline: true });
+  await open({}, []);
+  assert.match(text(document.body), /T3 Code isn't answering/);
+  assert.ok(buttonNamed("Try again"));
+  const details = document.querySelector<HTMLDetailsElement>(".kin-ob-details")!;
+  assert.ok(details && !details.open, "the technical part is collapsed");
+  assert.match(text(details), /systemctl --user restart t3code/);
+  assert.match(text(document.querySelector(".kin-ob-actions")), /Checking again in \d+ s/);
+  assert.ok(primary().disabled);
+  assert.equal(railItem("providers").getAttribute("data-status"), "locked");
+  assert.match(text(railItem("providers")), /Needs T3 Code/);
+  assert.match(text(railItem("t3")), /Not answering/);
+});
+
+test("T3 connecting shows the wait, and answering turns it into a card that lets Continue through", async () => {
+  useApp.setState({ connection: "connecting", offline: false });
+  await open({}, []);
+  assert.match(text(document.body), /Connecting to T3 Code/);
+  assert.ok(primary().disabled);
+  await env.act(async () => (useApp.setState({ connection: "open" }), await flush()));
+  assert.match(text(document.body), /T3 Code is connected/);
+  assert.ok(!primary().disabled);
+  await click(primary());
+  await settle();
+  assert.equal(title(), "Connect an AI account");
+});
+
+test("Back goes to the step before; a settled step can be reopened from the rail", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  await click(buttonNamed("Back"));
+  await settle();
+  assert.equal(title(), "Connect to T3 Code");
+  await click(primary());
+  await settle();
+  assert.equal(title(), "Connect an AI account");
+  await click(railItem("t3").querySelector("button"));
+  await settle();
+  assert.equal(title(), "Connect to T3 Code");
+});
+
+test("Skip setup for now pauses the guide", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  await click(buttonNamed("Skip setup for now"));
+  await settle();
+  assert.deepEqual(posted, [{ op: "pause" }]);
+  assert.equal(stored().status, "paused");
+});
+
+test("the last step names what is set and what was skipped, and says hi to the bot", async () => {
+  useApp.setState({
+    bots: {
+      atlas: {
+        slug: "atlas",
+        name: "Atlas",
+        label: "Personal assistant",
+        shape: "squircle",
+        color: "green",
+        model: null,
+      },
+    },
+    settings: { userName: "Maria" },
+  });
+  await open(
+    {
+      at: "ready",
+      botSlug: "atlas",
+      outcomes: { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" },
+    },
+    [provider()],
+  );
+  assert.equal(title(), "You're ready");
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /ALL SET/);
+  const rows = [...document.querySelectorAll(".kin-ob-sumrow")];
+  assert.deepEqual(
+    rows.map((row) => row.getAttribute("data-status")),
+    ["done", "done", "done", "skipped", "skipped"],
+  );
+  assert.match(text(rows[1]), /Claude\s*maria@example\.com/);
+  assert.match(text(rows[4]), /Settings › Notifications/);
+  assert.match(text(document.querySelector(".kin-crew-tag")), /NEW · ATLAS/);
+  assert.match(text(document.querySelector(".kin-crew-line")), /You did it, Maria!/);
+  await click(buttonNamed("Say hi to Atlas"));
+  await settle();
+  assert.deepEqual(posted, [{ op: "finish" }]);
+  assert.equal(stored().status, "done");
+  assert.equal(useApp.getState().selected, "atlas");
+});
+
+test("a step that arrives offline is dimmed out of reach, with the words from the board", async () => {
+  Object.defineProperty(env.window.navigator, "onLine", { configurable: true, value: false });
+  try {
+    await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+    env.window.dispatchEvent(new env.window.Event("offline"));
+    await settle();
+    assert.match(text(document.querySelector(".kin-ob-offline")), /You're offline/);
+    assert.match(text(document.querySelector(".kin-ob-offline")), /keeps your progress/);
+    assert.ok(document.querySelector(".kin-ob-col")!.hasAttribute("inert"));
+  } finally {
+    Object.defineProperty(env.window.navigator, "onLine", { configurable: true, value: true });
+  }
+});
+
+// ---------- Home ----------
+
+test("Home's card appears only while the guide is paused, counts what is left and resumes or dismisses it", async () => {
+  server = { ...seedState("new", 1), outcomes: { t3: "done", providers: "done" }, at: "bot", status: "paused" };
+  await env.act(async () => void (await loadOnboarding()));
+  await env.mount(h(FinishSetup));
+  const card = document.querySelector("[data-testid=finish-setup]")!;
+  assert.ok(card);
+  assert.match(text(card), /Finish setting up/);
+  assert.match(text(card), /4 steps left/);
+  await click(buttonNamed("Continue setup", card));
+  await settle();
+  assert.deepEqual(posted, [{ op: "resume" }]);
+  assert.equal(stored().status, "active");
+  assert.ok(
+    !document.querySelector("[data-testid=finish-setup]"),
+    "active again: the page takes over, the card is gone",
+  );
+
+  await env.act(async () => receiveOnboarding(applyOnboarding(stored(), { op: "pause" }, 9_000)));
+  assert.ok(document.querySelector("[data-testid=finish-setup]"));
+  await click(document.querySelector("[aria-label='Dismiss setup guide']"));
+  await settle();
+  assert.equal(stored().status, "done");
+  assert.ok(!document.querySelector("[data-testid=finish-setup]"));
+});
+
+test("a finished guide shows no card", async () => {
+  server = seedState("existing", 1);
+  await env.act(async () => void (await loadOnboarding()));
+  await env.mount(h(FinishSetup));
+  assert.ok(!document.querySelector("[data-testid=finish-setup]"));
+});

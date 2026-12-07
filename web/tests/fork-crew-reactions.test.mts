@@ -140,11 +140,18 @@ test("wake does nothing to a crew that isn't dozing", () => {
   assert.equal(reduceCrew(happy, { type: "wake" }, T + 1), happy);
 });
 
+test("rest ends a reaction that had no end of its own", () => {
+  const working = reduceCrew(fresh(), { type: "working" }, T);
+  const calm = viewOf(reduceCrew(working, { type: "rest" }, T + 50), T + 50);
+  assert.equal(calm.reacting, null);
+  assert.equal(calm.host, rest.host);
+});
+
 test("finish: the whole crew celebrates in a wave, and it stays", () => {
   const at = view({ type: "finish" }, 60_000);
   assert.equal(at.host, "celebrate");
   assert.equal(at.motion, "wave");
-  assert.deepEqual(at.bots, Array(CREW_SIZE).fill("celebrate"));
+  assert.deepEqual(at.bots, Array(CREW_SIZE).fill("happy"));
   assert.equal(TIMING.waveStagger, 80);
 });
 

@@ -126,7 +126,17 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
   maxWaitMs?: number;
   log?: (line: string) => void;
 }) {
-  let lastCheckedAt: string | null = null, running = false;
+  let lastCheckedAt: string | null = null, running = false, settledBefore = false;
+
+  /**
+   * fork: the guarded updater's run for some other release, going now or finished since `since` (when this release's update was
+   * started). The one updater at a time (the lock) turns a second one away, so this release's updater was refused, not defeated:
+   * the release itself was never tried.
+   */
+  function turnedAwayBy(to: string, since: string) {
+    const other = outcome();
+    return other && other.to !== to && (isActive(other) || Date.parse(other.at) >= Date.parse(since)) ? other : null;
+  }
 
   /**
    * An update this gateway began (or its predecessor did) either worked (we run its version), ended in the guarded
@@ -134,6 +144,8 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
    * and every minute after, so a held-back update shows up when it ends, not when the gateway next restarts.
    */
   async function settle() {
+    const starting = !settledBefore; // the first look since this gateway began: whatever updater it knew about is gone
+    settledBefore = true;
     const s = await store.read();
     if (!s.pending) return s;
     const { from, to, url } = s.pending;
@@ -164,6 +176,15 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
       log(`auto-update: ${to} failed: ${reason}; staying on ${version}`);
       return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind: "failed", version: to, from: version, url, at, reason } }));
     }
+    // No verdict from the updater about this release. It may not have written one yet (still looking for the release), or have been
+    // turned away by another update; only at start-up, or once it has had PENDING_MS, does that count as the release having failed.
+    const other = turnedAwayBy(to, s.pending.at);
+    if (other) {
+      if (isActive(other)) return s; // another update is going: this release waits its turn
+      log(`auto-update: ${to} was turned away while ${other.to} updated; it will be looked at again`);
+      return store.update(() => ({ pending: null }));
+    }
+    if (!starting && now() - Date.parse(s.pending.at) < PENDING_MS) return s;
     // Still on the old version: the new one was installed and didn't start (rolled back), or never got that far.
     const kind = installed(to) ? "rolledBack" : "failed";
     log(`auto-update: ${to} ${kind === "rolledBack" ? "didn't start, rolled back" : "failed"}; staying on ${version}`);
@@ -184,7 +205,8 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     // downloaded again every check. The guard's own run says so too, whatever this file was told: a gateway that settled early, or never.
     const last = outcome();
     const heldAt = s.deferred?.version === target && (s.deferred.code === "t3-incompatible" || s.deferred.code === "rolled-back") ? s.deferred.t3 : last?.to === target && last.phase === "rolledBack" ? (last.t3 ?? null) : undefined;
-    if (heldAt !== undefined && (heldAt ?? null) === await t3Version().catch(() => null)) return;
+    // A T3 Code that wasn't known then (null) is held until a newer release: that it shows a version now is no evidence this one works.
+    if (heldAt !== undefined && (heldAt === null || heldAt === await t3Version().catch(() => null))) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();
     let busy;
     try { busy = await isBusy(); } catch (error) { busy = [{ id: `unknown (${error instanceof Error ? error.message : error})` }]; }
@@ -216,9 +238,9 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     // fork: the updater's own verdict wins, whatever its exit code: held back is not given up on, and a run still going isn't over.
     const run = outcome();
     if (run?.to === target) { await settle(); return; }
-    if (isActive(run)) {
-      // Another update's run is going: our updater was turned away. The release is still wanted; it is looked at again at the next check.
-      log(`auto-update: ${target} waits: another update is running`);
+    if (turnedAwayBy(target, s.pending.at)) {
+      // Another update's run is going, or finished since: our updater was turned away. The release is still wanted; it is looked at again at the next check.
+      log(`auto-update: ${target} waits: another update was running`);
       await store.update(() => ({ pending: null }));
       return;
     }

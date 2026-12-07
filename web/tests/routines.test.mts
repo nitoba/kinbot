@@ -541,7 +541,7 @@ test('the routine detail saves each notification choice, keeps it on failure and
  const task={...original,threadId:'own-thread',threadMode:'continue',modelSelection:own2,runCount:1,lastRunAt:'2026-11-19T03:30:00Z',lastRunStatus:'succeeded'};
  useApp.setState({threads:{'own-thread':{id:'own-thread',modelSelection:own2,latestRunId:'run-1'}},routineAlerts:{}});
  const puts=[];
- globalThis.fetch=async(url,init)=>{ if(String(url).startsWith('/api/routine-alerts/')&&init?.method==='PUT'){ const body=JSON.parse(String(init.body)); puts.push([String(url),body]); if(body.alerts?.failed===true) return new Response(JSON.stringify({error:'Couldn’t save'}),{status:500,headers:{'content-type':'application/json'}}); return new Response(JSON.stringify({task:{...body,alerts:{...(body.alerts??{})}}}),{status:200,headers:{'content-type':'application/json'}}); } if(String(url).startsWith('/api/routine-history')) return new Response(JSON.stringify({rows:[],observingSince:'2026-11-01T00:00:00Z',incomplete:true,observing:true}),{status:200,headers:{'content-type':'application/json'}}); return new Response('{}',{status:404}); };
+ globalThis.fetch=async(url,init)=>{ if(String(url).startsWith('/api/routine-alerts/')&&init?.method==='PUT'){ const body=JSON.parse(String(init.body)); puts.push([String(url),body]); if(body.alerts?.failed===false) return /* fork: Failed is on by default, so the click turns it off */ new Response(JSON.stringify({error:'Couldn’t save'}),{status:500,headers:{'content-type':'application/json'}}); return new Response(JSON.stringify({task:{...body,alerts:{...(body.alerts??{})}}}),{status:200,headers:{'content-type':'application/json'}}); } if(String(url).startsWith('/api/routine-history')) return new Response(JSON.stringify({rows:[],observingSince:'2026-11-01T00:00:00Z',incomplete:true,observing:true}),{status:200,headers:{'content-type':'application/json'}}); return new Response('{}',{status:404}); };
  await render(h(RoutineDetail,{bot,task,onBack(){},onEdit(){}}));
  assert.match(host.textContent,/Its runs happen in their own conversation/);
  await click(document.querySelector('[aria-label="Routine notifications: Finished"]'));
@@ -635,7 +635,7 @@ test('a main-chat routine exposes its own choices with the compatible chat defau
  assert.match(host.textContent,/follow the Bot’s Notifications switch/);
  const checked=(label)=>document.querySelector(`[aria-label="Routine notifications: ${label}"]`).getAttribute('aria-checked');
  assert.equal(checked('Finished'),'true');
- assert.equal(checked('Failed'),'false');
+ assert.equal(checked('Failed'),'true'); // fork: a failed routine notifies by default (R5)
  assert.equal(checked('Needs attention'),'true');
  globalThis.fetch=async()=>new Response('{}',{status:404});
 });

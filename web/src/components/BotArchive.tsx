@@ -4,10 +4,11 @@ import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner } from "./ui";
 import { FileButton } from "./fork/FileButton"; // fork: a button of ours opens the picker, not the browser's file field
 import { refreshBots, select } from "../store";
-import type { Bot } from "../lib/types";
+import type { Bot, ScheduledTask } from "../lib/types";
+import { scheduleText } from "../lib/routines";
 
 type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
-type Preview = { name: string; label: string; shape: string; color: string; avatarImage?: string; avatarDefinition?: Bot["avatarDefinition"]; material?: Bot["material"]; instructions: string; memory: string; skills: string[]; report: Report };
+type Preview = { name: string; label: string; shape: string; color: string; avatarImage?: string; avatarDefinition?: Bot["avatarDefinition"]; material?: Bot["material"]; instructions: string; memory: string; skills: string[]; routines?: { title: string; prompt: string; schedule: ScheduledTask["schedule"] }[]; report: Report };
 
 async function responseJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
@@ -103,6 +104,10 @@ export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose
         <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Instructions</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.instructions || "No instructions"}</pre></details>
         <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Memory</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.memory || "No memory"}</pre></details>
         <div className="text-[13px]"><strong>Skills ({preview.skills.length})</strong>{preview.skills.map(skill => <div className="break-all" key={skill}>{skill}</div>)}</div>
+        {/* fork: its routines travel too; each comes in paused, so the person reads what it will say first */}
+        {!!preview.routines?.length && <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Routines ({preview.routines.length}) · come in paused</summary>
+          <ul className="mt-2 space-y-3 text-[13px]">{preview.routines.map((routine, index) => <li key={index}><strong className="break-words">{routine.title}</strong> <span className="text-muted">{scheduleText({ schedule: routine.schedule })}</span><pre className="mt-1 whitespace-pre-wrap break-words text-[12px]">{routine.prompt}</pre></li>)}</ul>
+        </details>}
         <ReportView report={preview.report} />
       </>}
       {report && <><p role="status">Bot imported. Review these details before using it.</p><ReportView report={report} /></>}

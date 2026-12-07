@@ -139,7 +139,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "bots.import",
         "Import Bot…",
-        "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory and skills before anything is written.",
+        "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory, skills and routines before anything is written.",
       ),
       row("bots.skills", "Skills", "What your Bots know how to do, and the ones you add."),
     ],

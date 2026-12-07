@@ -4,6 +4,9 @@
   "private": true,
   "description": "Open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and AI subscriptions.",
   "license": "MIT",
+  "kinbot": {
+    "t3": { "min": "0.1.6", "before": "0.2.0" }
+  },
   "engines": {
     "bun": ">=1.4.4",
     "node": ">=22.18"

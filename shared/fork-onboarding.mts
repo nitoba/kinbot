@@ -54,7 +54,8 @@ const sameState = (a: OnboardingState, b: OnboardingState) =>
 
 /**
  * The state after one action. Step actions (go, complete, skip) only move an active guide and pause only pauses one, so a
- * tab that is behind (the guide finished on another device) changes nothing. An action that changes nothing returns the
+ * tab that is behind (the guide finished on another device) changes nothing. `complete` and `skip` only move `at` forward: a
+ * late one for an earlier step records its outcome and keeps the person where they are. An action that changes nothing returns the
  * same state, `updatedAt` included, so applying it twice is the same as once.
  */
 export function applyOnboarding(state: OnboardingState, action: OnboardingAction, now: number): OnboardingState {
@@ -72,9 +73,11 @@ function reduce(state: OnboardingState, action: OnboardingAction): OnboardingSta
       if (!active) return state;
       const outcome: StepOutcome = action.op === "complete" ? "done" : "skipped";
       const botSlug = action.op === "complete" && action.botSlug ? action.botSlug : state.botSlug;
+      // A late answer for a step the person already left records its outcome and leaves them where they are.
+      const forward = stepIndex(action.step) >= stepIndex(state.at);
       return {
         ...state,
-        at: nextStep(action.step),
+        at: forward ? nextStep(action.step) : state.at,
         outcomes: { ...state.outcomes, [action.step]: outcome },
         ...(botSlug ? { botSlug } : {}),
       };

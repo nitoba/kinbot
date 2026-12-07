@@ -95,6 +95,24 @@ test("a guide that isn't active ignores step actions; one that isn't paused igno
   assert.equal(apply(done, { op: "dismiss" }), done);
 });
 
+test("a late complete or skip for an earlier step records its outcome and never moves the person back", () => {
+  const ahead: OnboardingState = { ...fresh(), at: "notify", outcomes: { t3: "done", providers: "done" } };
+  const lateComplete = apply(ahead, { op: "complete", step: "bot", botSlug: "atlas" });
+  assert.equal(lateComplete.at, "notify");
+  assert.equal(lateComplete.outcomes.bot, "done");
+  assert.equal(lateComplete.botSlug, "atlas");
+  const lateSkip = apply(ahead, { op: "skip", step: "app" });
+  assert.equal(lateSkip.at, "notify");
+  assert.equal(lateSkip.outcomes.app, "skipped");
+  // the step the person is on, and one ahead of it, still move forward
+  assert.equal(apply(ahead, { op: "complete", step: "notify" }).at, "ready");
+  assert.equal(apply(ahead, { op: "skip", step: "ready" }).at, "ready");
+  // a person who went Back and answers that step moves on from it, not from where they were
+  assert.equal(apply({ ...ahead, at: "providers" }, { op: "complete", step: "providers" }).at, "bot");
+  // and the same late action twice is the same as once
+  assert.equal(apply(lateComplete, { op: "complete", step: "bot", botSlug: "atlas" }), lateComplete);
+});
+
 test("every action is idempotent: the second time changes nothing, updatedAt included", () => {
   const actions: OnboardingAction[] = [
     { op: "go", at: "app" },

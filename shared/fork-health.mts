@@ -20,7 +20,9 @@ export type HealthActionId =
   | "backup-kinbot"
   | "trim-kinbot"
   | "restart-service"
-  | "guide";
+  | "guide"
+  /** Asks the gateway about this row again. */
+  | "recheck";
 
 export type HealthAction = {
   id: HealthActionId;

@@ -225,6 +225,25 @@ test("Needs you gets one card for one cause: T3's data and the full disk are one
   assert.deepEqual(needs.map((row) => row.id).toSorted(), ["data-kinbot", "disk", "memory"]);
 });
 
+test("the data rows agree with themselves too: fine rows have no button, every row past a limit has one", async () => {
+  const fine = setup({ rss: () => 100 * MiB });
+  for (const row of await fine.watch.checks()) assert.equal(row.action, undefined, `${row.id} is fine`);
+  const bad = setup({
+    rss: () => 4 * GiB,
+    statfs: async () => ({ free: 1 * GiB, total: 100 * GiB }),
+    canRestart: () => true,
+  });
+  truncateSync(bad.t3File, 20 * GiB);
+  truncateSync(bad.kinbotFile, 5 * GiB);
+  writeFileSync(`${bad.kinbotFile}-wal`, "x");
+  truncateSync(`${bad.kinbotFile}-wal`, 2 * GiB);
+  const rows = await bad.watch.checks();
+  assert.ok(
+    rows.every((row) => row.state === "problem" && row.action),
+    "five problems, five things to do",
+  );
+});
+
 test("without a service that can restart it, a memory row says how instead of offering a button that can't work", async () => {
   const { watch } = setup({ rss: () => 4 * GiB, canRestart: () => false });
   const memory = byId(await watch.checks(), "memory");

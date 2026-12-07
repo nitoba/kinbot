@@ -550,19 +550,29 @@ test("the T3 row: connected, unreachable, outside the supported range", async ()
   assert.match(old.message, /needs T3 Code 0\.3\.0 or newer/);
 });
 
-test("the notifications and access rows", async () => {
+test("the notifications and access rows: a ✓ only when it really works, a warning when the sentence says there is something to set up", async () => {
   const home = temp();
-  assert.equal(
-    (await pushChecks(deps({ home, push: async () => ({ devices: 2 }) })))[0].message,
-    "2 devices get notifications from your bots.",
-  );
+  const two = (await pushChecks(deps({ home, push: async () => ({ devices: 2 }) })))[0];
+  assert.equal(two.message, "2 devices get notifications from your bots.");
+  assert.equal(two.state, "ok");
+  assert.equal(two.action, undefined);
   const none = (await pushChecks(deps({ home, push: async () => ({ devices: 0 }) })))[0];
-  assert.equal(none.state, "ok");
+  assert.match(none.message, /No phone or computer gets notifications yet/);
+  assert.equal(none.state, "warn", "no device hears from the bots: not a ✓");
   assert.equal(none.action?.id, "open-notifications");
   const broken = (await pushChecks(deps({ home, push: async () => Promise.reject(new Error("keys")) })))[0];
   assert.equal(broken.state, "problem");
   const local = (await remoteChecks(deps({ home })))[0];
   assert.match(local.message, /Only this computer can open Kinbot/);
+  assert.equal(local.state, "warn", "it says the phone can't reach it: not a ✓");
+  assert.equal(local.action?.id, "open-remote");
+  const on = (
+    await remoteChecks(
+      deps({ home, access: async () => ({ tailscale: { enabled: true, serving: true, url: "https://x.ts.net" } }) }),
+    )
+  )[0];
+  assert.equal(on.state, "ok");
+  assert.equal(on.action, undefined);
   const tunnel = (
     await remoteChecks(
       deps({ home, access: async () => ({ tunnel: { enabled: true, url: null, error: "no token" } }) }),
@@ -574,6 +584,60 @@ test("the notifications and access rows", async () => {
     await remoteChecks(deps({ home, access: async () => ({ tailscale: { enabled: true, serving: false } }) }))
   )[0];
   assert.equal(idle.state, "warn");
+});
+
+test("every row agrees with itself: a ✓ never has a button, and anything that isn't fine has one", async () => {
+  const home = temp();
+  plant(path.join(home, ".bun", "bin"), "claude");
+  const variants: Partial<SourceDeps>[] = [
+    {},
+    { push: async () => ({ devices: 0 }) },
+    { push: async () => Promise.reject(new Error("x")) },
+    { access: async () => ({ tunnel: { enabled: true, url: "https://t.example", error: null } }) },
+    { access: async () => ({ tunnel: { enabled: true, url: null, error: "bad" } }) },
+    { access: async () => ({ tailscale: { enabled: true, serving: false } }) },
+    { service: async () => ({ managed: false, installed: false, linger: null, detail: "" }) },
+    { service: async () => ({ managed: true, installed: true, linger: false, detail: "" }) },
+    { t3Config: async () => Promise.reject(new Error("down")) },
+    { t3Range: { min: "0.3.0", before: "0.4.0" } },
+    {
+      providers: async () => [
+        provider({ signedIn: false, auth: "unauthenticated" }),
+        provider({ id: "codex", driver: "codex", name: "Codex", installed: false, canInstall: true }),
+      ],
+    },
+    {
+      providers: async () => [provider({ status: "warning", message: "Slow" })],
+      servicePath: () => `${path.join(home, ".bun", "bin")}:/usr/bin`,
+    },
+    { providers: async () => [provider({ enabled: false })] },
+    { platform: "win32" },
+  ];
+  let seen = 0;
+  for (const variant of variants) {
+    const d = deps({ home, ...variant });
+    const rows = [
+      ...(await serviceChecks(d)),
+      ...(await t3Checks(d)),
+      ...(await providerChecks(d)),
+      ...(await pushChecks(d).catch(() => [])),
+      ...(await remoteChecks(d)),
+    ];
+    for (const row of rows) {
+      seen += 1;
+      if (row.state === "ok")
+        assert.equal(row.action, undefined, `${row.id} is fine but offers "${row.action?.label}": ${row.message}`);
+      else assert.ok(row.action, `${row.id} is ${row.state} (${row.message}) but offers nothing to do`);
+    }
+  }
+  assert.ok(seen > 40);
+  // A row that didn't answer says so, and has its own button.
+  const late = unanswered(
+    { id: "t3", group: "kinbot", title: "T3 Code" },
+    Object.assign(new Error("slow"), { timedOut: true }),
+  );
+  assert.equal(late.state, "warn");
+  assert.deepEqual(late.action, { id: "recheck", label: "Check again" });
 });
 
 test("the page's summary counts what isn't fine", () => {

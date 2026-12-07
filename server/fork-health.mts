@@ -280,7 +280,8 @@ export async function pushChecks(d: SourceDeps): Promise<HealthCheck[]> {
       return [
         {
           ...base,
-          state: "ok",
+          // Nothing reaches you outside the app: a ✓ here would contradict the sentence and the "Set up" beside it.
+          state: "warn",
           message: "No phone or computer gets notifications yet, so you only hear from your bots in the app.",
           action: { id: "open-notifications", label: "Set up" },
         },
@@ -343,7 +344,7 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
   return [
     {
       ...base,
-      state: "ok",
+      state: "warn",
       message: `Only this computer can open ${PRODUCT_NAME}. Turn on access to use it from your phone.`,
       action: { id: "open-remote", label: "Set up" },
     },
@@ -369,6 +370,7 @@ export function unanswered(base: Pick<HealthCheck, "id" | "group" | "title">, er
       ? `${base.title} didn't answer in time. Check again in a moment.`
       : `${base.title} couldn't be checked right now.`,
     detail: why(error),
+    action: { id: "recheck", label: "Check again" },
   };
 }
 

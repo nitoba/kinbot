@@ -38,7 +38,10 @@ test(
         "warn",
         "a gateway started from a terminal says it stops when the window closes",
       );
-      assert.ok(rows.push && rows.remote);
+      assert.equal(rows.push.state, "warn", "no device gets notifications: amber, with its Set up button");
+      assert.equal(rows.remote.state, "warn");
+      for (const row of body.checks as Json[])
+        assert.equal(row.state === "ok", !row.action, `${row.id}: a ✓ has no button, anything else has one`);
 
       // #70: the sizes are on the report, the fixture's own, and the limits turned them amber and red.
       assert.equal(rows["data-t3"].meter.value, 6 * GiB);

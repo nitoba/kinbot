@@ -145,6 +145,7 @@ export function HealthButton({
   };
   const press = () => {
     if (action.id === "guide") return onGuide?.();
+    if (action.id === "recheck") return void recheck(check.id);
     if (action.id === "open-providers") return openSettings("models");
     if (action.id === "open-notifications") return openSettings("notifications");
     if (action.id === "open-remote") return openSettings("remote-access");

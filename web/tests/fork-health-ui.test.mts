@@ -111,6 +111,7 @@ const json = (status: number, body: unknown) =>
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
 const q = (selector: string) => document.querySelector<HTMLElement>(selector);
 const row = (id: string) => q(`[data-check="${id}"]`);
+const marks = (id: string) => row(id)!.querySelector('[role="img"]')!.getAttribute("aria-label");
 
 beforeEach(() => {
   localStorage.clear();
@@ -482,4 +483,41 @@ test("Needs you shows one card for one cause: T3's data and a full disk, Kinbot'
   const cards = [...document.querySelectorAll("[data-need]")].map((el) => el.getAttribute("data-need"));
   assert.equal(cards.length, 2, "four rows past a limit, two causes");
   assert.deepEqual(cards.toSorted(), ["data-kinbot", "disk"]);
+});
+
+test("the header and the brand count the same rows, and a row's mark agrees with its sentence (notifications with no device is amber)", async () => {
+  const notifications = {
+    id: "push",
+    group: "reach",
+    title: "Notifications",
+    state: "warn",
+    message: "No phone or computer gets notifications yet, so you only hear from your bots in the app.",
+    action: { id: "open-notifications", label: "Set up" },
+  };
+  const remote = {
+    id: "remote",
+    group: "reach",
+    title: "Using it away from this computer",
+    state: "warn",
+    message: "Only this computer can open Kinbot. Turn on access to use it from your phone.",
+    action: { id: "open-remote", label: "Set up" },
+  };
+  const rows = [fine[0], fine[1], providerOffPath, t3Big, notifications, remote];
+  current = report(rows);
+  useHealth.setState({ report: current });
+  await env.mount(h("div", null, h(SidebarBrand, null, null), h(HealthPage, { narrow: false, onBack: () => {} })));
+  await env.act(async () => flush());
+  assert.equal(marks("push"), "Worth a look", "not a ✓ beside 'no device gets notifications'");
+  assert.equal(marks("remote"), "Worth a look");
+  assert.equal(marks("t3"), "All good");
+  const problems = rows.filter((r: any) => r.state === "problem").length;
+  const warns = rows.filter((r: any) => r.state === "warn").length;
+  assert.match(text(q("header")), new RegExp(`${problems} problem · ${warns} to look at`));
+  assert.match(
+    text(q("[data-health-link]")),
+    new RegExp(`^${problems + warns} need a look$`),
+    "the brand counts every row that isn't fine",
+  );
+  const notOk = document.querySelectorAll('[data-check]:not([data-state="ok"])').length;
+  assert.equal(notOk, problems + warns, "and so does what is on screen");
 });

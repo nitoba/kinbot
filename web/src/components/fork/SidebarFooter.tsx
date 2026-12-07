@@ -23,7 +23,7 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
   return (
     <>
       <InstallApp variant="row" />
-      <div className="kin-footer flex h-[60px] shrink-0 items-center gap-2 px-3">
+      <div className="kin-footer flex h-[52px] shrink-0 items-center gap-3 pr-4 pl-[22px]">
         <button
           type="button"
           onClick={(event) => {
@@ -31,13 +31,13 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
             setMenu({ x: box.left, y: box.top - 150 });
           }}
           aria-label="Open account menu"
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left hover:bg-hover"
+          className="-ml-3.5 flex h-full min-w-0 flex-1 items-center gap-3 rounded-xl pl-3.5 text-left hover:bg-hover"
         >
           <span className="relative grid size-7 shrink-0 place-items-center rounded-full bg-pill-soft text-[12px] font-medium">
             {name[0]?.toUpperCase()}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-[13.5px] leading-4 font-medium">{name}</span>
+            <span className="block truncate text-[13px] leading-4 font-semibold">{name}</span>
             <span className="flex items-center gap-1.5 text-[11.5px] leading-4 text-text-subtle">
               <span
                 key={connection}
@@ -51,12 +51,12 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
           </span>
         </button>
         <RoundButton
-          className="kin-gear border-0 bg-transparent"
+          className="kin-gear rounded-[8px]! border-0 bg-transparent"
           onClick={() => openDialog("settings")}
           title="Settings"
           aria-label="Settings"
         >
-          <SettingsIcon size={15} aria-hidden="true" />
+          <SettingsIcon size={16} aria-hidden="true" />
         </RoundButton>
         {update}
         {menu && <AccountMenu {...menu} onClose={() => setMenu(null)} />}

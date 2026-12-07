@@ -14,6 +14,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -146,7 +147,7 @@ type Machine = {
   browser?: boolean;
   /** A gateway of this version (or `version`) already answers on its port. Default: no. */
   gateway?: string | false;
-  /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: this machine's own. */
+  /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: Linux on x86_64, whatever runs the tests. */
   darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
   /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
   sha256sum?: boolean;
@@ -168,14 +169,15 @@ function machine({
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-installers-"));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "kb-installers-"))); // macOS: /var is a link to /private/var
   const tools = path.join(root, "tools");
   const home = path.join(root, "home");
   mkdirSync(tools);
   mkdirSync(home);
   mkdirSync(path.join(root, "tmp"));
   // macOS answers `uname` with Darwin and has no sha256sum, no loginctl and no xdg-open: the fakes below stand in for it.
-  const fakeTools = new Set([...(darwin ? ["uname"] : []), ...(sha256sum ? [] : ["sha256sum", "shasum"])]);
+  // `uname` is always a fake: a test that says nothing about macOS is a Linux machine, whatever runs the tests.
+  const fakeTools = new Set(["uname", ...(sha256sum ? [] : ["sha256sum", "shasum"])]);
   for (const name of TOOLS) {
     const file = onPath(name);
     if (file && !fakeTools.has(name)) symlinkSync(file, path.join(tools, name));
@@ -245,6 +247,7 @@ function machine({
   }
   if (browser)
     script(darwin ? "open" : "xdg-open", `#!/bin/sh\necho "${darwin ? "open" : "xdg-open"} $*" >> "${calls}"\n`);
+  if (!darwin) script("uname", `#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n`);
   if (darwin) {
     script("uname", `#!/bin/sh\ncase "$1" in -m) echo ${darwin.arch} ;; *) echo Darwin ;; esac\n`);
     script(

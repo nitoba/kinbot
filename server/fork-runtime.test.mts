@@ -31,10 +31,12 @@ import {
 } from "./fork-runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 
+// The files below are what Linux writes (and Windows, for the .cmd); a Mac adds Homebrew's folder (fork-macos.test.mts).
+const goldenPlatform: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
 const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
 
 function sandbox() {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-runtime-"));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "kb-runtime-"))); // macOS: /var is a link to /private/var
   const binary = (...parts: string[]) => {
     const file = path.join(dir, ...parts);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -316,7 +318,7 @@ const nodeCmd = [
 ].join("\r\n");
 
 test("with runtime node, the launchd plist, systemd unit and Windows .cmd are byte for byte what they were", () => {
-  const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli, home, pathEnv });
+  const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli, home, pathEnv, platform: goldenPlatform });
   assert.equal(launchdPlist(spec), nodePlist);
   assert.equal(systemdUnit(spec), nodeUnit);
   assert.equal(windowsRunnerScript(spec), nodeCmd);
@@ -331,7 +333,7 @@ const bunPath = [
 ].join(path.delimiter);
 
 test("with runtime bun, the plist, unit and .cmd run bun with --no-env-file and keep bun's folder first on PATH", () => {
-  const spec = serviceSpec({ runtime: "bun", bin: bun, cli, home, pathEnv });
+  const spec = serviceSpec({ runtime: "bun", bin: bun, cli, home, pathEnv, platform: goldenPlatform });
   assert.equal(spec.env.PATH, bunPath);
   assert.equal(
     systemdUnit(spec),

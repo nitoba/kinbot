@@ -38,7 +38,8 @@ function macSandboxProfile(root: string, git: string | null = null) {
   }
   // The adopt scenario's gateway runs git (and only git) on the fixture's own repo.
   if (git) runtimeReads.push(path.resolve(path.dirname(git), '..'));
-  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', ...runtimeReads];
+  // fork: Bun on macOS reads the system's ICU data there; without it, toLocaleString throws "Failed to format a number".
+  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', '/usr/share/icu', ...runtimeReads];
   return `(version 1)
 (allow default)
 (deny file-read-data)
@@ -49,7 +50,7 @@ ${git ? '' : '(deny process-fork)\n'}(deny process-exec)
   ${subpaths.map((dir) => `(subpath ${JSON.stringify(dir)})`).join(' ')}
   (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null"))
-(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (literal ${JSON.stringify(git)})` : ''})
+(allow process-exec (literal ${JSON.stringify(executable)})${git ? ` (subpath ${JSON.stringify(path.resolve(path.dirname(git), '..'))})` : ''})
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))`;
@@ -120,7 +121,14 @@ function findGit() {
     // Windows ships git as git.exe; every other platform calls it git.
     for (const name of process.platform === 'win32' ? ['git.exe', 'git'] : ['git']) {
       const candidate = path.join(dir, name);
-      if (existsSync(candidate)) return realpathSync(candidate);
+      if (!existsSync(candidate)) continue;
+      // fork: macOS's /usr/bin/git is Xcode's xcrun shim, which the sandbox can't let read and run the Command Line
+      // Tools behind it: the real git sits two folders above its own exec path (Homebrew's too).
+      if (process.platform === 'darwin') {
+        const real = path.resolve(execFileSync(candidate, ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', 'bin', 'git');
+        if (existsSync(real)) return realpathSync(real);
+      }
+      return realpathSync(candidate);
     }
   }
   throw new Error('The adopt scenario needs git on PATH.');

@@ -5,7 +5,15 @@
 import { clsx } from "clsx";
 import { memo, useEffect, useState } from "react";
 import { loadProviderStates, useProviders, useWatchProviders } from "../../lib/fork/providers";
-import { isActive, percentOf, rowOf, type FlowKind, type ProviderInfo, type Tone } from "../../lib/fork/providersModel";
+import {
+  isActive,
+  percentOf,
+  rowOf,
+  withHint,
+  type FlowKind,
+  type ProviderInfo,
+  type Tone,
+} from "../../lib/fork/providersModel";
 import { useApp } from "../../store";
 import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Pill } from "../ui";
@@ -48,7 +56,8 @@ const ProviderRow = memo(function ProviderRow({
     row.detail ??
     (models ? modelsText(models) : provider.version ? `Version ${provider.version}` : "") ??
     "";
-  const text = sub || (guide && row.status === "not-installed" ? "Not installed on this computer" : "");
+  const detail = sub || (guide && row.status === "not-installed" ? "Not installed on this computer" : "");
+  const text = guide ? withHint(provider, row, detail) : detail;
   return (
     <div
       data-provider={provider.id}

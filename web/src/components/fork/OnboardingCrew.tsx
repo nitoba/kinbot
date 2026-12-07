@@ -44,6 +44,7 @@ export function OnboardingCrew({
     <div
       className="kin-crew"
       data-narrow={narrow || undefined}
+      data-newcomer={newcomer ? "" : undefined}
       data-motion={view.motion ?? undefined}
       data-reacting={view.reacting ?? undefined}
     >
@@ -78,7 +79,11 @@ export function OnboardingCrew({
                 state={view.bots[index]}
                 glow
               />
-              {joined && <span className="kin-crew-tag">NEW · {newcomer.name.toUpperCase()}</span>}
+              {joined && (
+                <span className="kin-crew-tag" title={newcomer.name}>
+                  NEW · {newcomer.name.toUpperCase()}
+                </span>
+              )}
             </span>
           );
         })}

@@ -196,23 +196,40 @@ li[data-status="locked"] .kin-ob-step-title {
   line-height: 1.6;
   color: var(--fg-muted);
 }
+/* One row on a desktop. The note takes what the buttons leave and is dropped whole when its words don't fit (the box is one
+   line tall and a word that doesn't fit wraps out of sight); the primary button's label is cut with an ellipsis only after. */
 .kin-ob-footer {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 16px 0 36px;
 }
 .kin-ob-note {
-  margin-left: auto;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
+  min-width: 0;
+  height: 1.5em;
+  overflow: hidden;
   font-size: 12.5px;
+  line-height: 1.5;
+  white-space: nowrap;
   color: var(--text-subtle);
+}
+/* An empty first item: a lone flex item never wraps, so the words are the second one and wrap out of sight when they don't fit. */
+.kin-ob-note::before {
+  content: "";
+  flex: none;
+  height: 1.5em;
 }
 .kin-ob-note [data-tone="good"] {
   color: var(--success-text);
 }
 .kin-ob-skip-step {
+  flex: none;
   font-size: 13px;
   color: var(--fg-muted);
   border-radius: 8px;
@@ -230,8 +247,25 @@ li[data-status="locked"] .kin-ob-step-title {
   font-weight: 600;
 }
 .kin-ob-back {
+  flex: none;
   padding: 0 16px;
   font-weight: 500;
+}
+/* A long name ("Say hi to Assistente da Maria Fernanda") stays on one line: the label is cut with an ellipsis, the button keeps
+   its height, and the full text is its aria-label and title. */
+.kin-ob-primary {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.kin-ob-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-ob-primary > svg {
+  flex: none;
 }
 .kin-ob-light {
   height: 36px;
@@ -642,6 +676,24 @@ li[data-status="locked"] .kin-ob-step-title {
   letter-spacing: 0.1em;
   white-space: nowrap;
   color: var(--on-bot);
+  /* A long name is cut with an ellipsis: the tag stays on one line above its bot and never reaches the bubble. */
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* With a newcomer the tag sits above its bot, so the stage grows until that band is below the bubble's tallest case
+   (a line and two lines of words, cut after that). */
+.kin-crew[data-newcomer] {
+  min-height: 184px;
+}
+.kin-crew[data-newcomer] .kin-crew-line > * {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.kin-crew[data-newcomer] .kin-crew-line > b {
+  -webkit-line-clamp: 1;
 }
 .kin-crew[data-narrow] {
   min-height: 112px;
@@ -654,6 +706,12 @@ li[data-status="locked"] .kin-ob-step-title {
 }
 .kin-crew[data-narrow] .kin-crew-floor {
   gap: 8px;
+}
+.kin-crew[data-narrow][data-newcomer] {
+  min-height: 148px;
+}
+.kin-crew[data-narrow] .kin-crew-tag {
+  max-width: 6.5rem;
 }
 
 /* ---------- the phone ---------- */
@@ -724,6 +782,7 @@ li[data-status="locked"] .kin-ob-step-title {
   font-size: 14px;
 }
 .kin-ob[data-narrow] .kin-ob-footer {
+  flex-wrap: wrap;
   gap: 8px 10px;
   border-top: 1px solid var(--border);
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -732,8 +791,15 @@ li[data-status="locked"] .kin-ob-step-title {
 }
 .kin-ob[data-narrow] .kin-ob-note {
   order: -1;
+  flex: none;
   width: 100%;
-  margin-left: 0;
+  height: auto;
+  overflow: visible;
+  justify-content: flex-start;
+  white-space: normal;
+}
+.kin-ob[data-narrow] .kin-ob-note::before {
+  display: none;
 }
 .kin-ob[data-narrow] .kin-ob-skip-step {
   order: -1;
@@ -746,6 +812,7 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob[data-narrow] .kin-ob-primary {
   height: 48px;
   flex: 1;
+  min-width: 0;
   font-size: 15px;
 }
 .kin-ob[data-narrow] .kin-ob-bot-card {

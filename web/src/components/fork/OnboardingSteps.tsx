@@ -4,7 +4,7 @@
 import { Check, Download, Info, MessageCircle, Minus, Server, ServerOff, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useInstall } from "../../lib/fork/install";
-import { summaryOf } from "../../lib/fork/onboardingModel";
+import { summaryOf, t3Line } from "../../lib/fork/onboardingModel";
 import { useProviders } from "../../lib/fork/providers";
 import { statusOf } from "../../lib/fork/providersModel";
 import { allT3Clients } from "../../lib/t3";
@@ -35,6 +35,8 @@ const pingT3 = () => {
 export function T3Step() {
   const step = useStep();
   const { t3 } = step.live;
+  // T3's version is what the gateway read from it (Settings › Machines); nothing new is asked.
+  const version = useApp((s) => s.machines?.find((machine) => machine.route === "local")?.t3Version);
   const [seconds, setSeconds] = useState(RETRY_S);
   const [asking, setAsking] = useState(false);
   const deadline = useRef(0);
@@ -86,7 +88,7 @@ export function T3Step() {
           </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">T3 Code is connected</p>
-            <p className="kin-ob-card-text">Kinbot talks to it on this computer.</p>
+            <p className="kin-ob-card-text">{t3Line(version)}</p>
           </div>
           <span className="kin-ob-chip" data-tone="good">
             Connected
@@ -379,7 +381,6 @@ export function ReadyStep() {
           : "Your setup is done. Make a bot from the sidebar whenever you want to start."
       }
       footer={{
-        back: true,
         note: "Settings › Set up again brings this back",
         primary: {
           label: name ? `Say hi to ${name}` : "Go to Home",

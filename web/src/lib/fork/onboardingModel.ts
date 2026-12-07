@@ -121,6 +121,13 @@ function subOf(step: StepId, status: RailStatus, state: OnboardingState, live: L
   }
 }
 
+/** "Skip setup for now" (the rail's link, the phone's "Skip") is for a guide still going: the last step is the end of it. */
+export const canPause = (step: StepId) => step !== "ready";
+
+/** What the T3 step's card says under "T3 Code is connected": the version when the gateway knows it. */
+export const t3Line = (version: string | null | undefined) =>
+  version ? `Version ${version} · running on this computer` : "Kinbot talks to it on this computer.";
+
 /** The six rows of the left rail (the top bar's progress on a phone reads `status` too). */
 export function railOf(state: OnboardingState, live: Live): RailItem[] {
   return STEPS.map((id) => {

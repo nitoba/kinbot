@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { STEPS, stepIndex, type StepId } from "../../../../shared/fork-onboarding.mts";
 import { restOf, TIMING } from "../../lib/fork/crewReactions";
 import { acknowledgeElsewhere, onboard, useOnboarding } from "../../lib/fork/onboarding";
-import { progressOf, providerEvent, railOf, reachable, type RailItem } from "../../lib/fork/onboardingModel";
+import { canPause, progressOf, providerEvent, railOf, reachable, type RailItem } from "../../lib/fork/onboardingModel";
 import { useProviders } from "../../lib/fork/providers";
 import { useCrew } from "../../lib/fork/useCrew";
 import { useNarrow, useOnline } from "../../lib/fork/useNarrow";
@@ -147,9 +147,11 @@ function Guide({
         onInput={input}
         onKeyDown={keepEscape}
       >
-        {!narrow && <Rail items={rail} onGo={context.go} onSkip={pause} current={state.at} />}
+        {!narrow && (
+          <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
+        )}
         <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
-          {narrow && <TopBar state={state} onSkip={pause} />}
+          {narrow && <TopBar state={state} onSkip={canPause(state.at) ? pause : undefined} />}
           {!online && (
             <div className="kin-ob-offline" role="status">
               <WifiOff size={15} aria-hidden="true" />
@@ -227,7 +229,7 @@ function Rail({
   items: RailItem[];
   current: StepId;
   onGo: (step: StepId) => void;
-  onSkip: () => void;
+  onSkip?: () => void;
 }) {
   return (
     <aside className="kin-ob-rail" aria-label="Setup steps">
@@ -278,26 +280,30 @@ function Rail({
           );
         })}
       </ol>
-      <div className="kin-ob-rail-foot">
-        <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-          Skip setup for now
-        </button>
-        <p>Finish it later from Home or Settings.</p>
-      </div>
+      {onSkip && (
+        <div className="kin-ob-rail-foot">
+          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
+            Skip setup for now
+          </button>
+          <p>Finish it later from Home or Settings.</p>
+        </div>
+      )}
     </aside>
   );
 }
 
-function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; onSkip: () => void }) {
+function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; onSkip?: () => void }) {
   const { at, total } = progressOf(state);
   return (
     <header className="kin-ob-top">
       <div className="kin-ob-top-row">
         <KinbotMark size={26} />
         <span className="kin-ob-top-title">Set up Kinbot</span>
-        <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-          Skip
-        </button>
+        {onSkip && (
+          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
+            Skip
+          </button>
+        )}
       </div>
       <div
         className="kin-ob-progress"

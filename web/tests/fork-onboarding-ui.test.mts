@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { applyOnboarding, parseAction, seedState, type OnboardingState } from "../../shared/fork-onboarding.mts";
+import { readFileSync } from "node:fs";
 import { forkEnv } from "./fork-harness.mts";
 
 const env = await forkEnv("onboarding-ui", (path) =>
@@ -17,7 +18,7 @@ const env = await forkEnv("onboarding-ui", (path) =>
     `export { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } from ${path("lib/fork/onboarding.ts")};`,
   ].join("\n"),
 );
-const { h, mod, click, buttonNamed, flush } = env;
+const { h, mod, click, typeInto, buttonNamed, flush } = env;
 const { Onboarding, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
 const { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } = mod as any;
 after(() => env.close());
@@ -31,6 +32,8 @@ let failPosts: boolean;
 let clock: number;
 /** What the gateway says the providers are. */
 let gateway: unknown[];
+/** Draw the page for a phone (the layout query matches). */
+let phone: boolean;
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 const provider = (patch: Record<string, unknown> = {}) => ({
@@ -59,6 +62,7 @@ beforeEach(() => {
   failPosts = false;
   clock = 1_000;
   gateway = [];
+  phone = false;
   globals.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     if (url === "/api/onboarding" && method === "GET") return json(200, { state: server });
@@ -78,7 +82,7 @@ beforeEach(() => {
     const list = realMedia.call(env.window, query);
     return new Proxy(list, {
       get: (target, key) => {
-        if (key === "matches") return query.includes("reduce");
+        if (key === "matches") return query.includes("reduce") || (phone && query.includes("max-width: 760px"));
         const value = Reflect.get(target, key);
         return typeof value === "function" ? value.bind(target) : value;
       },
@@ -294,6 +298,128 @@ test("the last step names what is set and what was skipped, and says hi to the b
   assert.deepEqual(posted, [{ op: "finish" }]);
   assert.equal(stored().status, "done");
   assert.equal(useApp.getState().selected, "atlas");
+});
+
+const LONG = "Assistente da Maria Fernanda";
+const withLongBot = () =>
+  useApp.setState({
+    bots: {
+      maria: { slug: "maria", name: LONG, label: "Personal assistant", shape: "squircle", color: "green", model: null },
+    },
+  });
+const readyAt = (list: unknown[] = [provider()]) =>
+  open(
+    {
+      at: "ready",
+      botSlug: "maria",
+      outcomes: { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" },
+    },
+    list,
+  );
+
+test("a long bot name keeps the last step's button on one line: cut by its class, the whole name in aria-label", async () => {
+  withLongBot();
+  await readyAt();
+  const button = primary();
+  assert.equal(button.getAttribute("aria-label"), `Say hi to ${LONG}`);
+  assert.equal(button.getAttribute("title"), `Say hi to ${LONG}`);
+  const label = button.querySelector(".kin-ob-label");
+  assert.ok(label, "the label has the class that cuts it with an ellipsis");
+  assert.equal(text(label), `Say hi to ${LONG}`);
+  // The name on the crew's stage is cut the same way, and is still whole for a pointer hovering it.
+  const tag = document.querySelector(".kin-crew-tag");
+  assert.ok(tag);
+  assert.equal(tag.getAttribute("title"), LONG);
+  assert.ok(document.querySelector(".kin-crew")?.hasAttribute("data-newcomer"));
+});
+
+test("the stylesheet cuts the label and the tag with an ellipsis and keeps the footer on one row", () => {
+  const css = readFileSync(new URL("../src/fork-onboarding.css", import.meta.url), "utf8");
+  const rule = (selector: string) =>
+    css.match(new RegExp(`^${selector.replace(/[.[\]]/g, "\\$&")} \\{([^}]*)\\}`, "m"))?.[1] ?? "";
+  for (const selector of [".kin-ob-label", ".kin-crew-tag"]) {
+    assert.match(rule(selector), /text-overflow:\s*ellipsis/, selector);
+    assert.match(rule(selector), /overflow:\s*hidden/, selector);
+  }
+  assert.match(rule(".kin-ob-label"), /white-space:\s*nowrap/);
+  assert.doesNotMatch(rule(".kin-ob-footer"), /flex-wrap:\s*wrap/);
+});
+
+test("any step's primary label is the same: Create <name> on the first-bot step", async () => {
+  await open({ at: "bot", outcomes: { t3: "done", providers: "done" } }, [provider()]);
+  await typeInto(document.querySelector(".kin-ob-bot-form input"), LONG);
+  assert.equal(primary().getAttribute("aria-label"), `Create ${LONG}`);
+  assert.ok(primary().querySelector(".kin-ob-label"));
+});
+
+test("the ready step has no Back and no Skip, on a desktop and on a phone", async () => {
+  withLongBot();
+  await readyAt();
+  assert.equal(buttonNamed("Back"), undefined);
+  assert.equal(buttonNamed("Skip setup for now"), undefined);
+  assert.equal(document.querySelector("[data-skip]"), null);
+  assert.equal(document.querySelector(".kin-ob-rail-foot"), null);
+  await env.unmount();
+  phone = true;
+  await readyAt();
+  assert.ok(document.querySelector('[data-testid="onboarding"][data-narrow]'));
+  assert.equal(buttonNamed("Back"), undefined);
+  assert.equal(buttonNamed("Skip"), undefined);
+  assert.equal(document.querySelector(".kin-ob-top .kin-ob-skip"), null);
+  assert.ok(document.querySelector(".kin-ob-top"), "the progress stays");
+});
+
+test("the earlier steps keep Back and Skip", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.ok(buttonNamed("Back"));
+  assert.ok(buttonNamed("Skip setup for now"));
+  await env.unmount();
+  phone = true;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.ok(buttonNamed("Skip"));
+});
+
+const line = (id: string) => text(document.querySelector(`[data-provider="${id}"] .truncate`));
+
+test("the AI accounts step says what each provider that isn't connected uses, and keeps the rest of the row", async () => {
+  const codex = provider({
+    id: "codex",
+    driver: "codex",
+    name: "ChatGPT",
+    signedIn: false,
+    account: null,
+    version: "0.9",
+  });
+  const gemini = provider({
+    id: "antigravity",
+    driver: "antigravity",
+    name: "Gemini",
+    installed: false,
+    signedIn: false,
+    account: null,
+    version: null,
+    canInstall: true,
+  });
+  const claudeOut = provider({ signedIn: false, account: null, version: null });
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider(), codex, gemini]);
+  assert.equal(line("claudeAgent"), "Version 1", "a connected row has no hint");
+  assert.equal(line("codex"), "Uses Codex · ChatGPT Plus or Pro · Version 0.9");
+  assert.equal(line("antigravity"), "Uses Antigravity · Not installed on this computer");
+  await env.unmount();
+  await open({ at: "providers", outcomes: { t3: "done" } }, [claudeOut]);
+  assert.equal(line("claudeAgent"), "Claude Pro or Max");
+});
+
+test("the T3 step says the version the gateway read, or nothing it doesn't know", async () => {
+  await open({ at: "t3" }, [provider()]);
+  assert.match(text(document.querySelector('[data-t3="open"]')), /Kinbot talks to it on this computer\./);
+  await env.unmount();
+  useApp.setState({
+    machines: [{ environmentId: "here", label: "Here", route: "local", t3Version: "0.0.27" }],
+  });
+  await open({ at: "t3" }, [provider()]);
+  assert.match(text(document.querySelector('[data-t3="open"]')), /Version 0\.0\.27 · running on this computer/);
+  useApp.setState({ machines: null });
 });
 
 test("a step that arrives offline is dimmed out of reach, with the words from the board", async () => {

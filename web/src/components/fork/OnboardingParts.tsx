@@ -66,17 +66,19 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
         </button>
       )}
       <span className="kin-ob-note" aria-live="polite">
-        {note}
+        <span className="kin-ob-note-text">{note}</span>
       </span>
       <Pill
         variant={primary.quiet ? "soft" : "primary"}
         className="kin-ob-primary"
         disabled={primary.disabled || primary.busy}
         aria-busy={primary.busy || undefined}
+        aria-label={primary.label}
+        title={primary.label}
         onClick={primary.onClick}
       >
         {primary.busy && <Spinner size={14} />}
-        <span key={primary.label} className="kin-swap">
+        <span key={primary.label} className="kin-swap kin-ob-label">
           {primary.label}
         </span>
         {primary.icon}

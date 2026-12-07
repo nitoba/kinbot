@@ -1,0 +1,151 @@
+// fork: the cap state machine and the anomaly detector (server/fork-spend-cap.mts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { capKey, capPercent, parseCapKey, pauseReason } from "../shared/spend-cap.mts";
+import {
+  DEFAULT_ANOMALY_LIMITS,
+  detectAnomaly,
+  newCapRecord,
+  stepCap,
+  type CapEvent,
+  type CapStep,
+} from "./fork-spend-cap.mts";
+
+const T = "2026-12-07T10:00:00.000Z";
+const spend = (spentUsd: number, period = "2026-12"): CapEvent => ({ type: "spend", spentUsd, period, at: T });
+const run = (events: CapEvent[], limit = 10) => {
+  let record = newCapRecord(limit, "2026-12");
+  const effects: string[][] = [];
+  for (const event of events) {
+    const step: CapStep = stepCap(record, event);
+    record = step.record;
+    effects.push(step.effects.map((effect) => effect.type));
+  }
+  return { record, effects };
+};
+
+test("under 80% nothing happens; 80% warns once; 100% pauses once", () => {
+  const { record, effects } = run([spend(2), spend(8), spend(8.5), spend(9.9), spend(10), spend(12)]);
+  assert.deepEqual(effects, [[], ["warn"], [], [], ["pause"], []]);
+  assert.equal(record.state.phase, "paused");
+});
+
+test("a jump over 80% straight to 100% pauses and does not also warn", () => {
+  const { effects, record } = run([spend(1), spend(11)]);
+  assert.deepEqual(effects, [[], ["pause"]]);
+  assert.deepEqual(record.state.phase === "paused" && record.state.cause, { kind: "budget" });
+});
+
+test("the same spend twice is the same state and no second effect (retries are safe)", () => {
+  const first = stepCap(newCapRecord(10, "2026-12"), spend(9));
+  const again = stepCap(first.record, spend(9));
+  assert.deepEqual(again.effects, []);
+  assert.deepEqual(again.record, first.record);
+});
+
+test("Continue anyway resumes, and the cap stays quiet for the rest of the period", () => {
+  const { record, effects } = run([spend(11), { type: "continue", at: T }, spend(15), spend(40)]);
+  assert.deepEqual(effects, [["pause"], ["resume"], [], []]);
+  assert.equal(record.state.phase, "continued");
+});
+
+test("Continue anyway on a cap that is not paused does nothing", () => {
+  const { effects, record } = run([spend(1), { type: "continue", at: T }]);
+  assert.deepEqual(effects, [[], []]);
+  assert.equal(record.state.phase, "ok");
+});
+
+test("a new month starts over: warned and continued caps are ok again, and a paused one resumes", () => {
+  const next = (spentUsd: number) => spend(spentUsd, "2027-01");
+  const warned = run([spend(9), next(1)]);
+  assert.equal(warned.record.state.phase, "ok");
+  assert.equal(warned.record.period, "2027-01");
+  const continued = run([spend(11), { type: "continue", at: T }, next(11)]);
+  assert.equal(continued.record.state.phase, "paused");
+  const paused = run([spend(11), next(1)]);
+  assert.deepEqual(paused.effects, [["pause"], ["resume"]]);
+  assert.equal(paused.record.state.phase, "ok");
+});
+
+test("raising the limit lifts a budget pause and starts the cap over", () => {
+  let step = stepCap(newCapRecord(10, "2026-12"), spend(11));
+  step = stepCap(step.record, { type: "limit-changed", limitUsd: 50 });
+  assert.deepEqual(
+    step.effects.map((e) => e.type),
+    ["resume"],
+  );
+  assert.equal(step.record.limitUsd, 50);
+  assert.equal(step.record.state.phase, "ok");
+  assert.deepEqual(stepCap(step.record, spend(11)).effects, []);
+  // And lowering it under the spend pauses again on the next look.
+  const low = stepCap(stepCap(step.record, { type: "limit-changed", limitUsd: 5 }).record, spend(11));
+  assert.deepEqual(
+    low.effects.map((e) => e.type),
+    ["pause"],
+  );
+});
+
+test("a spend that falls under the limit by itself (a corrected price) resumes a budget pause", () => {
+  const paused = stepCap(newCapRecord(10, "2026-12"), spend(11)).record;
+  const back = stepCap(paused, spend(8.5));
+  assert.deepEqual(
+    back.effects.map((e) => e.type),
+    ["resume"],
+  );
+  assert.equal(back.record.state.phase, "warned");
+});
+
+test("an anomaly pauses; raising the money limit does not lift an anomaly pause; Continue anyway does", () => {
+  let step = stepCap(newCapRecord(10, "2026-12"), { type: "anomaly", why: "stalled", at: T });
+  assert.deepEqual(
+    step.effects.map((e) => e.type),
+    ["pause"],
+  );
+  assert.deepEqual(stepCap(step.record, { type: "anomaly", why: "stalled", at: T }).effects, []);
+  step = stepCap(step.record, { type: "limit-changed", limitUsd: 99 });
+  assert.equal(step.record.state.phase, "paused");
+  assert.deepEqual(step.effects, []);
+  assert.equal(stepCap(step.record, spend(0)).record.state.phase, "paused");
+  step = stepCap(step.record, { type: "continue", at: T });
+  assert.equal(step.record.state.phase, "continued");
+  assert.deepEqual(stepCap(step.record, { type: "anomaly", why: "stalled", at: T }).effects, []);
+});
+
+test("cap keys round-trip and refuse anything that is not a bot slug or a task id", () => {
+  assert.equal(capKey({ kind: "bot", bot: "scout" }), "bot:scout");
+  assert.deepEqual(parseCapKey("bot:scout"), { kind: "bot", bot: "scout" });
+  assert.deepEqual(parseCapKey("routine:task-1"), { kind: "routine", task: "task-1" });
+  assert.equal(parseCapKey("bot:../x"), null);
+  assert.equal(parseCapKey("chat:x"), null);
+  assert.equal(capPercent(8, 10), 80);
+  assert.equal(capPercent(1, 0), 0);
+  assert.equal(pauseReason({ kind: "budget" }), "Paused by budget");
+});
+
+const probe = (over: Partial<Parameters<typeof detectAnomaly>[0]> = {}) => ({
+  now: 100 * 60_000,
+  startedAt: 0,
+  lastProgressAt: 99 * 60_000,
+  inputTokens: 1_000,
+  outputTokens: 500,
+  ...over,
+});
+
+test("a long turn with no output is stalled; one that keeps making progress is not", () => {
+  assert.equal(detectAnomaly(probe({ lastProgressAt: 70 * 60_000 })), "stalled");
+  assert.equal(detectAnomaly(probe({ lastProgressAt: 80 * 60_000 + 1 })), null);
+  assert.equal(detectAnomaly(probe({ lastProgressAt: 80 * 60_000 })), "stalled");
+  assert.equal(detectAnomaly(probe({ startedAt: 0, now: 600 * 60_000, lastProgressAt: 599 * 60_000 })), null);
+});
+
+test("a run that read a lot and wrote almost nothing is a heavy-context anomaly", () => {
+  const heavy = DEFAULT_ANOMALY_LIMITS.heavyInputTokens;
+  assert.equal(detectAnomaly(probe({ inputTokens: heavy, outputTokens: 100 })), "heavy-context");
+  assert.equal(detectAnomaly(probe({ inputTokens: heavy, outputTokens: heavy * 0.01 })), null);
+  assert.equal(detectAnomaly(probe({ inputTokens: heavy - 1, outputTokens: 0 })), null);
+  // The limits are the caller's to change.
+  assert.equal(
+    detectAnomaly(probe({ lastProgressAt: 90 * 60_000 }), { ...DEFAULT_ANOMALY_LIMITS, stallMs: 5 * 60_000 }),
+    "stalled",
+  );
+});

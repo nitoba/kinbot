@@ -61,9 +61,10 @@ export const cliCan = (instanceId: string, driver: string, kind: CliKind) =>
 export const cliAcceptsCode = (driver: string) => CLI_SPECS[driver]?.login?.acceptsCode === true;
 
 /** Where a program may be when it isn't on the gateway's PATH (a service starts with a short one). */
-export const usualDirs = (home: string) => [
+export const usualDirs = (home: string, platform: NodeJS.Platform = process.platform) => [
   path.join(home, ".local", "bin"),
   path.join(home, ".bun", "bin"),
+  ...(platform === "darwin" ? ["/opt/homebrew/bin"] : []), // Homebrew on Apple Silicon
   "/usr/local/bin",
   "/usr/bin",
 ];

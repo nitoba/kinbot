@@ -1,7 +1,7 @@
 // fork: pushes about Kinbot itself (the link to T3, the gateway coming back), as opposed to a bot's
 // own. They name no bot or room, so a device that has the app in focus is not sent them: the app's
 // lamp already shows it.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import type { PushPayload } from "./push.mts";
 
@@ -72,4 +72,31 @@ export function stoppedUnexpectedly(
   }
   const pid = Number(text);
   return Number.isInteger(pid) && pid > 0 && pid !== ownPid && !isAlive(pid);
+}
+
+/** One restart notice per window, however often a crash loop restarts the service (systemd retries every 5 s). */
+export const RESTART_NOTICE_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * Whether to say "Kinbot restarted" now: the last notice, stamped in `stampFile`, is older than the window. Stamps the
+ * file when it says yes; a stamp it can't write costs at most one extra notice.
+ */
+export function restartNoticeDue(
+  stampFile: string,
+  now: number = Date.now(),
+  windowMs: number = RESTART_NOTICE_WINDOW_MS,
+): boolean {
+  let last = 0;
+  try {
+    last = statSync(stampFile).mtimeMs;
+  } catch {
+    // no notice yet
+  }
+  if (now - last < windowMs) return false;
+  try {
+    writeFileSync(stampFile, String(now));
+  } catch {
+    // best effort
+  }
+  return true;
 }

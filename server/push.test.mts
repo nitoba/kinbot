@@ -864,13 +864,33 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
   assert.equal(sent.length, 0, "a short gap says nothing");
   notifier.stop();
 
-  // A real outage: down past the grace period, then up.
+  // A boot before T3 is up: never connected yet, so nothing was lost.
   up = false;
+  const boot: any[] = [];
+  const early = createPushNotifier({
+    connect: async () => {
+      if (!up) throw new Error("T3 refused");
+      return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } } as any;
+    },
+    bots: async () => [],
+    send: async (item) => { boot.push(item); },
+    retryMs: 5,
+    lostAfterMs: 60,
+    log: () => {},
+  });
+  void early.start();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(boot.length, 0, "T3 slow to start after a reboot is not a lost link");
+  early.stop();
+
+  // A real outage: T3 answered, then went away past the grace period, then came back.
+  up = true;
+  let drop: (error: Error) => void = () => {};
   const outage: any[] = [];
   const real = createPushNotifier({
     connect: async () => {
       if (!up) throw new Error("T3 refused");
-      return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } } as any;
+      return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>((_resolve, reject) => { drop = reject; }), cancel() {} }; } } as any;
     },
     bots: async () => [],
     send: async (item) => { outage.push(item); },
@@ -879,13 +899,16 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
     log: () => {},
   });
   void real.start();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  emit({ kind: "snapshot", snapshot: { threads: [] } });
+  up = false;
+  drop(new Error("T3 went away"));
   await until(() => outage.length > 0);
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(outage.length, 1, "one notice, not one per retry");
   assert.deepEqual([outage[0].title, outage[0].tag, outage[0].kind, outage[0].unlessWatching], ["Kinbot", "kinbot:t3-link", "failed", true]);
   assert.match(outage[0].body, /Lost the connection to T3/u);
   up = true;
-  await until(() => outage.length > 1 && true);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(outage.length, 1, "connected but T3 has not spoken yet");
   emit({ kind: "snapshot", snapshot: { threads: [] } });

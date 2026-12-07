@@ -428,8 +428,9 @@ export function createPushNotifier({
   let linkAway = false;
   let linkLost = false;
   let linkTimer: ReturnType<typeof setTimeout> | null = null;
+  let linkSeen = false; // fork: T3 never answered yet (a boot before T3 is up) is not a lost link
   function linkDown() {
-    if (linkAway || stopped) return;
+    if (!linkSeen || linkAway || stopped) return;
     linkAway = true;
     linkTimer = setTimeout(() => {
       linkTimer = null;
@@ -440,6 +441,7 @@ export function createPushNotifier({
     linkTimer.unref?.();
   }
   function linkUp() {
+    linkSeen = true;
     if (!linkAway) return;
     linkAway = false;
     if (linkTimer) clearTimeout(linkTimer);

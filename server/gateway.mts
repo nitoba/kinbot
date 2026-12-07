@@ -50,7 +50,7 @@ import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs } from "./routine-alerts.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
-import { restartNotice, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
+import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
@@ -2418,7 +2418,7 @@ const onListening = () => {
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
     // fork: a pid file of a process that is gone means the last run was killed, so say we are back.
-    if (stoppedUnexpectedly(pidFile)) void pushStore.send(restartNotice()).catch((error) => console.error("push: restart notice failed", (error as Error).message));
+    if (stoppedUnexpectedly(pidFile) && restartNoticeDue(path.join(dataRoot, "restart-notice.stamp"))) void pushStore.send(restartNotice()).catch((error) => console.error("push: restart notice failed", (error as Error).message));
     try { replaceFileSync(pidFile, String(process.pid)); } catch { /* best effort */ } // fork: never through a link
   }
 };

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { restartNotice, stoppedUnexpectedly, t3LinkNotice } from "./fork-notices.mts";
+import { restartNotice, restartNoticeDue, stoppedUnexpectedly, t3LinkNotice } from "./fork-notices.mts";
 
 test("a pid file of a process that is gone means the last run was killed", async () => {
   const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-notices-")), "gateway.pid");
@@ -41,4 +41,12 @@ test("the notices name Kinbot, share one tag per link and wait for nobody who is
     assert.equal(notice.url, "/");
     assert.equal(notice.bot, undefined, "no bot or room: nothing for presence to match");
   }
+});
+
+test("a crash loop says it restarted once per half hour, not every few seconds", async () => {
+  const stamp = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-notices-")), "restart-notice.stamp");
+  const t0 = Date.now();
+  assert.equal(restartNoticeDue(stamp, t0), true, "the first restart is said");
+  assert.equal(restartNoticeDue(stamp, t0 + 6_000), false, "systemd restarted it 6 s later: quiet");
+  assert.equal(restartNoticeDue(stamp, t0 + 31 * 60_000), true, "a crash half an hour later is news again");
 });

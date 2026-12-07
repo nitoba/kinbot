@@ -1,14 +1,14 @@
 // fork: Settings → Updates keeps saying what happened to the last update when it didn't stay, until the next one changes
-// it: "Update undone: <why>. Kinbot is on v…" (rolled back) or "v… is waiting" (held back for T3 Code). The toast says it
-// once; this is where the person finds it again.
-import { Clock, Undo2 } from "lucide-react";
+// it: "Update undone: <why>. Kinbot is on v…" (rolled back), "v… is waiting" (held back until T3 Code changes or answers) or
+// "v… wasn't installed" (stopped for good: download, backup, interrupted). The toast says it once; this is where the person finds it again.
+import { Clock, TriangleAlert, Undo2 } from "lucide-react";
 import type { LastUpdate } from "../../lib/api";
 import { updateOutcome } from "../../lib/fork/updateOutcome";
 
 export function UpdateOutcome({ last, running }: { last: LastUpdate | null | undefined; running: string }) {
   const outcome = updateOutcome(last, running);
   if (!outcome) return null;
-  const Icon = outcome.kind === "undone" ? Undo2 : Clock;
+  const Icon = outcome.kind === "undone" ? Undo2 : outcome.kind === "failed" ? TriangleAlert : Clock;
   return (
     <div
       role="status"

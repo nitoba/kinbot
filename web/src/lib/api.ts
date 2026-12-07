@@ -37,7 +37,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 // fork: `deferred` is an update held back for T3 Code; `reason` says why a rolled-back, failed or held-back one was.
 export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred"; version: string; from: string; url: string; at: string; reason?: string };
 /** fork: the guarded update's last run (phase, versions, why it ended), kept in update-run.json. */
-export type LastUpdate = { phase: string; from: string; to: string; at: string; reason: string | null; restored: boolean | null };
+export type LastUpdate = { phase: string; from: string; to: string; at: string; reason: string | null; restored: boolean | null; code?: string | null }; // `code` says why a held-back one was held back
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
 export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;

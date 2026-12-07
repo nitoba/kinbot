@@ -37,6 +37,7 @@ test("a held-back update says why and that Kinbot stays where it is", () => {
   const held = {
     ...rolledBack,
     phase: "deferred",
+    code: "t3-incompatible",
     reason: "v0.3.0 needs T3 Code 0.2.0 or newer, and this is 0.1.14. Update T3 Code first.",
     restored: null,
   };
@@ -47,6 +48,49 @@ test("a held-back update says why and that Kinbot stays where it is", () => {
     outcome.detail,
     "v0.3.0 needs T3 Code 0.2.0 or newer, and this is 0.1.14. Update T3 Code first. Kinbot stays on v0.2.0 until then.",
   );
+});
+
+test("an update held back until T3 Code answers says it tries again by itself", () => {
+  const outcome = updateOutcome(
+    {
+      ...rolledBack,
+      phase: "deferred",
+      code: "t3-down",
+      reason: "T3 Code isn't answering, so v0.3.0 waits until it does",
+      restored: null,
+    },
+    "0.2.0",
+  );
+  assert.equal(outcome.kind, "waiting");
+  assert.equal(
+    outcome.detail,
+    "T3 Code isn't answering, so v0.3.0 waits until it does. Kinbot stays on v0.2.0 and tries again when T3 Code answers.",
+  );
+});
+
+test("an update that stopped for good doesn't say it is waiting: it says nothing was installed and how to try again", () => {
+  for (const code of ["download-failed", "backup-failed", "interrupted"]) {
+    const outcome = updateOutcome(
+      {
+        ...rolledBack,
+        phase: "deferred",
+        code,
+        reason: "the database couldn't be backed up (disk full)",
+        restored: null,
+      },
+      "0.2.0",
+    );
+    assert.equal(outcome.kind, "failed", code);
+    assert.equal(outcome.title, "v0.3.0 wasn't installed", code);
+    assert.equal(
+      outcome.detail,
+      "The database couldn't be backed up (disk full). Kinbot stays on v0.2.0 and won't try v0.3.0 again on its own. Update from Settings → Updates when you want to try again.",
+      code,
+    );
+    assert.ok(!/waiting|until then|again when/i.test(`${outcome.title} ${outcome.detail}`), code);
+  }
+  // A held-back update from a gateway that doesn't say why is not promised a retry.
+  assert.equal(updateOutcome({ ...rolledBack, phase: "deferred", restored: null }, "0.2.0").kind, "failed");
 });
 
 test("nothing to say when the update worked, is going, or is old news", () => {
@@ -87,6 +131,25 @@ test("the toast after an automatic update names the reason and the version in us
     updateNoticeText({ ...notice, kind: "failed" }).text,
     /^Couldn't update to v0\.3\.0 automatically: .*You're on v0\.2\.0\.$/,
   );
+});
+
+test("the card for an update that stopped for good says so, with its own look", async () => {
+  await mount(
+    h(UpdateOutcome, {
+      last: {
+        ...rolledBack,
+        phase: "deferred",
+        code: "download-failed",
+        reason: "Couldn't download (HTTP 404)",
+        restored: null,
+      },
+      running: "0.2.0",
+    }),
+  );
+  const card = env.window.document.querySelector('[data-testid="update-outcome"]');
+  assert.equal(card?.getAttribute("data-kind"), "failed");
+  assert.match(card?.textContent ?? "", /v0\.3\.0 wasn't installed\. Couldn't download \(HTTP 404\)\./);
+  await unmount();
 });
 
 test("the card shows the reason and goes away when there's nothing to say", async () => {

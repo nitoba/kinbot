@@ -4,8 +4,11 @@ import type { LastUpdate, UpdateNotice } from "../api";
 
 /** A reason ends in one full stop, whatever the gateway wrote. */
 const sentence = (text: string) => `${text.trim().replace(/[.\s]+$/, "")}.`;
+/** A reason that starts a sentence of its own starts with a capital, unless it starts with a version ("v0.3.0 didn't answer"). */
+const capitalized = (text: string) => sentence(text).replace(/^(?!v\d)\p{L}/u, (letter) => letter.toUpperCase());
 
-export type Outcome = { kind: "undone" | "waiting"; title: string; detail: string };
+/** `undone`: rolled back. `waiting`: held back, and tried again by itself. `failed`: stopped for good, until the person updates again. */
+export type Outcome = { kind: "undone" | "waiting" | "failed"; title: string; detail: string };
 
 /**
  * The card for the last update, or null when there is nothing to say: it worked, it is still going, or it is old news
@@ -21,12 +24,26 @@ export function updateOutcome(last: LastUpdate | null | undefined, running: stri
       detail: `${reason} Kinbot is on v${running} again${last.restored ? ", with your data as it was before the update" : ""}.`,
     };
   }
-  if (last.phase === "deferred")
+  if (last.phase === "deferred") {
+    // Only the two reasons the app looks at again by itself (T3 Code changing, or answering) are "waiting".
+    if (last.code === "t3-incompatible")
+      return {
+        kind: "waiting",
+        title: `v${last.to} is waiting`,
+        detail: `${reason} Kinbot stays on v${running} until then.`,
+      };
+    if (last.code === "t3-down")
+      return {
+        kind: "waiting",
+        title: `v${last.to} is waiting`,
+        detail: `${reason} Kinbot stays on v${running} and tries again when T3 Code answers.`,
+      };
     return {
-      kind: "waiting",
-      title: `v${last.to} is waiting`,
-      detail: `${reason} Kinbot stays on v${running} until then.`,
+      kind: "failed",
+      title: `v${last.to} wasn't installed`,
+      detail: `${capitalized(last.reason ?? "it didn't work")} Kinbot stays on v${running} and won't try v${last.to} again on its own. Update from Settings → Updates when you want to try again.`,
     };
+  }
   return null;
 }
 

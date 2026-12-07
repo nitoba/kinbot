@@ -86,23 +86,32 @@ export function serviceControl(
   };
 }
 
+/** The deep check asks T3 for its config (10 s to connect, 10 s to answer) and for the Bots' threads (12 s): 32 s at worst. */
+export const READY_TIMEOUT_MS = 40_000;
+
 /**
- * One look at the gateway on `port`: the deep check (/api/health/ready) when it has one, else the plain /api/health
- * of a version too old for it, which can only say it is up (`ready: null`). Null when nothing answers.
+ * One look at the gateway on `port`: the deep check (/api/health/ready) when it has one, else the plain /api/health of a version
+ * too old for it (a 404), which can only say it is up (`ready: null`). A deep check that answers any other way, or not in time, is a
+ * gateway that isn't ready (`ready: false`): never the plain check's say-so. Null when nothing answers.
  */
 export function gatewayProbe(
   port: number,
-  { fetchImpl = fetch, timeoutMs = 15_000 }: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  {
+    fetchImpl = fetch,
+    timeoutMs = READY_TIMEOUT_MS,
+    plainTimeoutMs = 15_000,
+  }: { fetchImpl?: typeof fetch; timeoutMs?: number; plainTimeoutMs?: number } = {},
 ): () => Promise<Probe | null> {
-  const get = async (route: string) => {
+  const get = async (route: string, ms: number) => {
     try {
-      return await fetchImpl(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(timeoutMs) });
+      return await fetchImpl(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(ms) });
     } catch {
       return null;
     }
   };
   return async () => {
-    const deep = await get("/api/health/ready");
+    const deep = await get("/api/health/ready", timeoutMs);
+    let failure: string | null = null;
     if (deep?.ok) {
       const r = (await deep.json().catch(() => null)) as Readiness | null;
       if (r && typeof r.version === "string")
@@ -112,10 +121,15 @@ export function gatewayProbe(
           problems: Array.isArray(r.problems) ? r.problems : [],
           t3: r.t3 ?? null,
         };
-    }
-    const plain = await get("/api/health");
+      failure = "answered with something it can't read";
+    } else if (deep?.status !== 404)
+      failure = deep ? `answered HTTP ${deep.status}` : `didn't answer within ${Math.round(timeoutMs / 1000)} seconds`;
+    const plain = await get("/api/health", plainTimeoutMs);
     if (!plain?.ok) return null;
     const h = (await plain.json().catch(() => null)) as { ok?: boolean; version?: string } | null;
-    return h?.ok && typeof h.version === "string" ? { version: h.version, ready: null, problems: [], t3: null } : null;
+    if (!h?.ok || typeof h.version !== "string") return null;
+    return failure
+      ? { version: h.version, ready: false, problems: [`the readiness check ${failure}`], t3: null }
+      : { version: h.version, ready: null, problems: [], t3: null };
   };
 }

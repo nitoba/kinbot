@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { gatewayProbe, serviceControl } from "./fork-update-deps.mts";
+import { gatewayProbe, READY_TIMEOUT_MS, serviceControl } from "./fork-update-deps.mts";
 import { serviceSpec } from "./service.mts";
 
 const listen = (handler: http.RequestListener) =>
@@ -50,6 +50,58 @@ test("a version without the deep check is only known to be up", async () => {
   } finally {
     gateway.close();
   }
+});
+
+/** A gateway that is up (the plain check answers) and whose deep check does `ready`. */
+const withDeep = (ready: http.RequestListener) =>
+  listen((req, res) =>
+    req.url === "/api/health/ready"
+      ? ready(req, res)
+      : req.url === "/api/health"
+        ? reply(res, 200, { ok: true, version: "1.2.0" })
+        : reply(res, 404, {}),
+  );
+
+test("the deep check fails closed: a gateway whose deep check errors is not ready, whatever its plain check says", async () => {
+  for (const [name, handler, said] of [
+    ["500", (_req, res) => reply(res, 500, { error: "boom" }), /HTTP 500/],
+    ["403", (_req, res) => reply(res, 403, { error: "Only this device can ask" }), /HTTP 403/],
+    ["503", (_req, res) => reply(res, 503, {}), /HTTP 503/],
+    ["a reply that isn't the check's", (_req, res) => reply(res, 200, { hello: "world" }), /can't read/],
+    ["no reply in time", () => {}, /didn't answer within/],
+  ] as [string, http.RequestListener, RegExp][]) {
+    const gateway = await withDeep(handler);
+    try {
+      const probe = await gatewayProbe(gateway.port, { timeoutMs: 150 })();
+      assert.equal(probe?.version, "1.2.0", name);
+      assert.equal(probe?.ready, false, `${name}: not ready, not "unknown"`);
+      assert.match(probe?.problems.join(" ") ?? "", said, name);
+    } finally {
+      gateway.close();
+    }
+  }
+});
+
+test("only a 404 means the version is too old for the deep check", async () => {
+  const gateway = await withDeep((_req, res) => reply(res, 404, "nope"));
+  try {
+    assert.deepEqual(await gatewayProbe(gateway.port)(), { version: "1.2.0", ready: null, problems: [], t3: null });
+  } finally {
+    gateway.close();
+  }
+});
+
+test("a gateway that answers neither check is no answer", async () => {
+  const gateway = await listen((_req, res) => reply(res, 500, {}));
+  try {
+    assert.equal(await gatewayProbe(gateway.port, { timeoutMs: 150 })(), null);
+  } finally {
+    gateway.close();
+  }
+});
+
+test("the deep check is given longer than its worst case: T3's config (up to 20 s) and its thread list (12 s)", () => {
+  assert.ok(READY_TIMEOUT_MS >= 40_000, String(READY_TIMEOUT_MS));
 });
 
 test("nothing listening is no answer", async () => {

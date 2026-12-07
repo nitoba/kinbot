@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GuardTask } from "./fork-spend.mts";
-import { harness, liveRun, running, settleLoop, usd } from "./fork-spend-harness.mts";
+import { harness, liveRun, running, settleLoop, until, usd } from "./fork-spend-harness.mts";
 
 const DAILY: GuardTask = { id: "daily", title: "Daily", enabled: true, threadId: null, threadMode: "new_thread" };
 const ROUTINE = { kind: "routine", task: "daily" } as const;
@@ -25,7 +25,7 @@ test("a routine's per-run cap stops the run that passes it, with no turn finishe
     spent = 3;
     h.world.clock += 20_000;
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main-r1", "run-9") });
-    await settleLoop();
+    await until(() => h.world.notices.length > 0, "the pause");
     assert.deepEqual(h.world.interrupts, ["main-r1:run-9"]);
     assert.equal(h.world.tasks[0]!.enabled, false);
     assert.deepEqual(
@@ -48,7 +48,7 @@ test("a bot's monthly cap counts the turn that is running: finished spend plus t
     h.world.entries.push(usd(4));
     spent = 2;
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "run-live") });
-    await settleLoop();
+    await until(() => h.world.notices.length > 0, "the pause");
     assert.deepEqual(h.world.interrupts, ["main:run-live"], "$4 finished + $2 running is over $5");
     assert.deepEqual(
       h.world.tasks.map((t) => t.enabled),
@@ -66,6 +66,7 @@ test("a turn that finishes is counted once: the ledger's copy replaces the live 
     // The same turn is already in the ledger under the key T3's projection gives it.
     h.world.entries.push(usd(3, { key: "main:t1" }));
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "run-live") });
+    await until(() => h.world.probes >= 2, "the look at the run and the settle after it");
     await settleLoop();
     const cap = (await h.guard.view()).caps["bot:scout"]!;
     assert.equal(cap.spentUsd, 3, "$3, not $6");
@@ -83,6 +84,7 @@ test("a provider that reports no usage while a turn runs is judged when the turn
   try {
     await h.guard.setCap(ROUTINE, 2);
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main-r1", "run-9") });
+    await until(() => h.world.probes >= 2, "the look at the run and the settle after it");
     await settleLoop();
     assert.deepEqual(h.world.interrupts, []);
     assert.equal((await h.guard.view()).caps["routine:daily"]!.live, "none");
@@ -100,6 +102,7 @@ test("a provider that reports usage while a turn runs says so", async () => {
   try {
     await h.guard.setCap(ROUTINE, 2);
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main-r1", "run-9") });
+    await until(() => h.world.probes >= 1, "the look at the run");
     await settleLoop();
     assert.equal((await h.guard.view()).caps["routine:daily"]!.live, "reported");
   } finally {
@@ -116,7 +119,7 @@ test("a paused routine's next run is stopped as it starts, found by the message 
     assert.equal((await h.guard.view()).caps["routine:daily"]!.state.phase, "paused");
     // The person presses "Run now" in T3 Code: a new thread, not bound to the routine.
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main-r2", "run-2") });
-    await settleLoop();
+    await until(() => h.world.interrupts.length > 0, "the interrupt");
     assert.deepEqual(h.world.interrupts, ["main-r2:run-2"]);
   } finally {
     await h.cleanup();
@@ -135,8 +138,7 @@ test("a live look at a run is made at most every liveEveryMs, not on every item 
     assert.ok(first <= 2, `probed ${first} times for six items in one instant`);
     h.world.clock += 16_000;
     h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "run-live") });
-    await settleLoop();
-    assert.ok(h.world.probes > first);
+    await until(() => h.world.probes > first, "a look after the interval");
   } finally {
     await h.cleanup();
   }

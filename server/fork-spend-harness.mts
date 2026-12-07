@@ -136,7 +136,12 @@ export async function harness(opts: HarnessOptions = {}) {
       ...(opts.liveEveryMs !== undefined ? { liveEveryMs: opts.liveEveryMs } : {}),
       log: () => {},
     });
-  return { world, file, guard: make(), reopen: make, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  const cleanup = async () => {
+    // The guard's own timers (a settle after an event) may still be writing its file: let them end, then remove the folder.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  };
+  return { world, file, guard: make(), reopen: make, cleanup };
 }
 
 export const running = (id: string, runId = "run-1", over: Partial<GuardThread> = {}): GuardThread => ({
@@ -148,3 +153,11 @@ export const running = (id: string, runId = "run-1", over: Partial<GuardThread> 
 });
 export const idle = (id: string): GuardThread => ({ id, status: "idle", activityRunStatus: null, activeRunId: null });
 export const settleLoop = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Waits for something the guard does on its own timers (a settle after an event), instead of guessing how long it takes. */
+export async function until(done: () => boolean, label = "the guard to act", ms = 3000) {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}

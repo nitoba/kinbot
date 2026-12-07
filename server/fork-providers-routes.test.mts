@@ -45,8 +45,12 @@ async function setup(t: TestContext) {
       throw new CliUnavailable("not-installed", "claude isn't installed on this machine.");
     },
   });
+  const signIns: { remote?: boolean }[] = [];
   const routes = createProviderRoutes({
-    providers,
+    providers: {
+      ...providers,
+      signIn: (id, body, options) => (signIns.push({ remote: options?.remote }), providers.signIn(id, body, options)),
+    },
     send,
     readBody,
     requireJson,
@@ -94,7 +98,7 @@ async function setup(t: TestContext) {
     });
     return { status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
   };
-  return { call, base, fake };
+  return { call, base, fake, signIns };
 }
 
 test("GET /api/providers lists every provider and is never cached", async (t) => {
@@ -171,6 +175,30 @@ test("a change that didn't come from the app is refused before anything runs", a
       assert.equal((await call(method, url, { origin, json: {} })).status, 403, `${method} ${url} from ${origin}`);
   }
   assert.equal(fake.providers!.calls.length, 0);
+});
+
+test("a provider id with a broken escape is a 404, not a 500", async (t) => {
+  const { call } = await setup(t);
+  for (const [method, url] of [
+    ["POST", "/api/providers/%E0%A4%A/install"],
+    ["POST", "/api/providers/%/sign-in"],
+    ["DELETE", "/api/providers/%zz/sign-in"],
+    ["POST", "/api/providers/%ff/sign-in/code"],
+  ]) {
+    const { status, body } = await call(method, url, { json: {} });
+    assert.deepEqual([status, body.code], [404, "unknown-provider"], `${method} ${url}`);
+  }
+});
+
+test("the route says whether the request came from this machine", async (t) => {
+  const { call, signIns } = await setup(t);
+  await call("POST", "/api/providers/cursor/sign-in");
+  await call("DELETE", "/api/providers/cursor/sign-in");
+  await call("POST", "/api/providers/cursor/sign-in", { headers: { "x-forwarded-for": "100.64.0.9" } });
+  await call("DELETE", "/api/providers/cursor/sign-in");
+  await call("POST", "/api/providers/cursor/sign-in", { headers: { "cf-ray": "abc" } });
+  await call("DELETE", "/api/providers/cursor/sign-in");
+  assert.deepEqual(signIns, [{ remote: false }, { remote: true }, { remote: true }]);
 });
 
 test("routes of other shapes fall through", async (t) => {

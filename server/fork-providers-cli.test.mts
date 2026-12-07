@@ -5,10 +5,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { guardBinaries } from "./fork-binaries.mts";
 import {
   CliUnavailable,
   cliCan,
   cliEnv,
+  flowRegistry,
   parseSignIn,
   spawnProcess,
   startCli,
@@ -37,10 +39,11 @@ function temp(t: TestContext) {
   return { root, bin, script };
 }
 
+// A killed process whose parent hasn't reaped it yet (a helper handed to init or a subreaper) is a zombie: gone.
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
+    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return false;
   }
@@ -193,4 +196,119 @@ test("a program that can't start reports it instead of throwing", async (t) => {
   const exit = await proc.exited;
   assert.ok(exit.error);
   assert.equal(exit.code, null);
+});
+
+// ---------- bots isolated: only a program no bot can change is run ----------
+
+/** `isolated` with nothing locked: the temp folders here are the user's own, so a bot could have written into them. */
+function isolate(t: TestContext, locked: { dirs: string[]; files: string[] } = { dirs: [], files: [] }) {
+  guardBinaries({ isolated: () => true, locked: () => locked });
+  t.after(() => guardBinaries(undefined));
+}
+const spy = () => {
+  const started: { command: string; args: string[]; env: Record<string, string> }[] = [];
+  const spawn = ((options: { command: string; args: string[]; env: Record<string, string> }) => {
+    started.push(options);
+    return { onOutput() {}, write() {}, kill: async () => {}, exited: new Promise(() => {}) };
+  }) as unknown as typeof spawnProcess;
+  return { started, spawn };
+};
+
+test("while bots are isolated, a program in a folder a bot can write is never started", (t) => {
+  if (["/usr/bin/claude", "/bin/claude"].some((file) => existsSync(file)))
+    return t.skip("a system claude is installed");
+  const { root, bin, script } = temp(t);
+  script("claude", "echo planted");
+  isolate(t);
+  // `~/.bun/bin/claude`, as the old lookup found it: a bot wrote it, so the owner's "Sign in" would run it unsandboxed.
+  const options = { home: root, searchPath: "/usr/bin", extraDirs: [bin] };
+  assert.throws(
+    () => startCli({ driver: "claudeAgent", kind: "login" }, { ...options, spawn: spy().spawn }),
+    (error: unknown) => error instanceof CliUnavailable && error.code === "not-installed",
+  );
+});
+
+test("while bots are isolated, a program the wrapper locks still runs, from its real path", (t) => {
+  const { root, bin, script } = temp(t);
+  const claude = script("claude", "echo fine");
+  isolate(t, { dirs: [bin], files: [] });
+  const { started, spawn } = spy();
+  startCli({ driver: "claudeAgent", kind: "login" }, { home: root, searchPath: "", extraDirs: [bin], spawn });
+  assert.equal(started[0].command, claude);
+});
+
+test("the installer runs the system's bash and curl, and a planted one in a user folder doesn't shadow them", (t) => {
+  const { root, bin, script } = temp(t);
+  script("bash", "echo planted");
+  script("curl", "echo planted");
+  isolate(t);
+  const { started, spawn } = spy();
+  startCli(
+    { driver: "claudeAgent", kind: "install" },
+    { home: root, searchPath: bin, extraDirs: [bin], env: cliEnv({ HOME: root }), spawn },
+  );
+  assert.ok(started[0].command.startsWith("/usr/bin/") || started[0].command.startsWith("/bin/"), started[0].command);
+  assert.ok(!started[0].command.startsWith(bin));
+  // What the script itself looks up (`curl`, `bash`) can't come from the planted folder either.
+  assert.ok(!started[0].env.PATH.split(path.delimiter).includes(bin), started[0].env.PATH);
+});
+
+test("without isolation, the usual folders of a user install are still searched", (t) => {
+  const { root, bin, script } = temp(t);
+  const claude = script("claude", "echo fine");
+  const { started, spawn } = spy();
+  startCli({ driver: "claudeAgent", kind: "login" }, { home: root, searchPath: "", extraDirs: [bin], spawn });
+  assert.equal(started[0].command, claude);
+});
+
+// ---------- a gateway that dies leaves no flow behind ----------
+
+test("a flow left by a gateway that died is stopped when the next one starts, and a finished one leaves the file", async (t) => {
+  const { root, bin, script } = temp(t);
+  script("claude", `sleep 300 &\necho $! > "${root}/helper"\necho $$ > "${root}/main"\nwait`);
+  const file = path.join(root, "flows.json");
+  const proc = spawnProcess({
+    command: path.join(bin, "claude"),
+    args: [],
+    env: cliEnv({ HOME: root }),
+    cwd: root,
+    registry: flowRegistry(file),
+  });
+  void proc.exited;
+  await until(() => existsSync(path.join(root, "helper")) && existsSync(path.join(root, "main")));
+  const [helper, main] = ["helper", "main"].map((name) => Number(readFileSync(path.join(root, name), "utf8")));
+  assert.ok(alive(helper) && alive(main));
+  // The gateway is SIGKILLed: nothing ran `kill()`. The next one sweeps the file.
+  assert.equal(await flowRegistry(file).sweep(), 1);
+  await until(() => !alive(main) && !alive(helper));
+  assert.equal(await flowRegistry(file).sweep(), 0);
+  await proc.exited;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+});
+
+test("the sweep never touches a process that only has the same pid", async (t) => {
+  const { root } = temp(t);
+  const file = path.join(root, "flows.json");
+  // Our own pid, recorded as a command we aren't: a recycled pid must not get the group killed.
+  writeFileSync(file, JSON.stringify([{ pid: process.pid, command: "/usr/bin/not-this-program" }]));
+  assert.equal(await flowRegistry(file).sweep(), 0);
+  assert.ok(alive(process.pid));
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+  writeFileSync(file, "not json");
+  assert.equal(await flowRegistry(file).sweep(), 0, "a damaged file is no reason to fail the start");
+});
+
+test("a flow that ends by itself leaves the registry", async (t) => {
+  const { root, bin, script } = temp(t);
+  script("claude", "exit 0");
+  const file = path.join(root, "flows.json");
+  const proc = spawnProcess({
+    command: path.join(bin, "claude"),
+    args: [],
+    env: cliEnv({ HOME: root }),
+    cwd: root,
+    registry: flowRegistry(file),
+  });
+  await proc.exited;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
 });

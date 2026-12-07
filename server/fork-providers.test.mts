@@ -10,10 +10,11 @@ import { cliEnv, startCli } from "./fork-providers-cli.mts";
 import { createProviders, ProviderError, toProvider, type ProviderEvent } from "./fork-providers.mts";
 import { T3Client } from "./t3rpc.mts";
 
+// A killed process whose parent hasn't reaped it yet (a helper handed to init or a subreaper) is a zombie: gone.
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
+    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return false;
   }
@@ -347,4 +348,52 @@ test("closing the gateway stops the CLIs the app started", async (t) => {
   await providers.close();
   assert.equal(alive(pid), false);
   assert.equal(existsSync(path.join(root, "code")), false);
+});
+
+test("Codex signs in with a device code when the request isn't from this machine", async (t) => {
+  const { providers, script, root } = await setup(t);
+  // Records how it was called, prints what `codex login --device-auth` prints, and stays up.
+  script(
+    "codex",
+    `echo "$*" >> "${root}/codex-args"\nprintf 'Open\\n   https://auth.openai.com/codex/device\\n\\n2. Enter this one-time code\\n   NHQ5-UIKOX\\n\\nbye\\n'\nsleep 300`,
+  );
+  const args = () => readFileSync(path.join(root, "codex-args"), "utf8").trim().split("\n");
+  const remote = await providers.signIn("codex", {}, { remote: true });
+  assert.deepEqual(args(), ["login --device-auth"]);
+  assert.equal(remote.interaction?.kind, "device-code");
+  await providers.cancelSignIn("codex");
+  // The browser flow asks for a callback on the server's own localhost:1455, which a phone can't reach: even a
+  // request for it is answered with the device code.
+  await providers.signIn("codex", { method: "browser" }, { remote: true });
+  assert.deepEqual(args().at(-1), "login --device-auth");
+  await providers.cancelSignIn("codex");
+  // From this machine the browser flow stays the default.
+  await providers.signIn("codex", {}, { remote: false }).catch(() => {});
+  assert.equal(args().at(-1), "login");
+});
+
+test("a code that wasn't accepted brings the prompt back: the sign-in waits again with the same link", async (t) => {
+  const { providers, script, root } = await setup(t);
+  // The first code is refused (the CLI asks again); the second is taken.
+  script(
+    "claude",
+    `printf 'visit:\\nhttps://claude.ai/oauth/authorize?fake=1\\nPaste code here if prompted > '\nread one\nprintf 'Invalid code. Paste code here if prompted > '\nread two\necho "$one $two" > "${root}/codes"\necho done`,
+  );
+  const first = await providers.signIn("claudeAgent");
+  const link = first.interaction;
+  assert.equal((await providers.answer("claudeAgent", { code: "wrong" })).phase, "running");
+  const waiting = async () => (await providers.list()).find((entry) => entry.id === "claudeAgent")!.task!;
+  let task = await waiting();
+  for (let i = 0; i < 100 && task.phase !== "waiting"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    task = await waiting();
+  }
+  assert.equal(task.phase, "waiting");
+  assert.deepEqual(task.interaction, link, "the same link, so the person can open it again");
+  assert.match(task.message ?? "", /wasn't accepted/);
+  assert.equal(task.message?.includes("https://"), false);
+  // The second answer is no longer a 409.
+  assert.equal((await providers.answer("claudeAgent", { code: "right" })).phase, "running");
+  await until(() => existsSync(path.join(root, "codes")));
+  assert.equal(readFileSync(path.join(root, "codes"), "utf8").trim(), "wrong right");
 });

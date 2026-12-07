@@ -7,8 +7,9 @@
 // This file holds the pieces that don't need T3: the table, the process (its own group, killed as a group, a minimal
 // environment) and the reading of what the CLI prints. `fork-providers.mts` runs them.
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { botsIsolated, findBinary, mayRun } from "./fork-binaries.mts";
 
 export type CliKind = "login" | "install";
 export type CliMethod = "browser" | "device";
@@ -67,18 +68,6 @@ export const usualDirs = (home: string) => [
   "/usr/bin",
 ];
 
-export function findBinary(
-  name: string,
-  { searchPath, extraDirs }: { searchPath: string; extraDirs: string[] },
-): string | null {
-  const dirs = [...searchPath.split(path.delimiter), ...extraDirs];
-  for (const dir of dirs) {
-    const candidate = dir && path.isAbsolute(dir) ? path.join(dir, name) : null;
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
 // What a login or an installer may see: never the gateway's tokens or password. No browser is opened from here (the
 // app shows the link), and no colour codes are printed.
 const ENV_KEYS = [
@@ -113,18 +102,84 @@ export function cliEnv(source: NodeJS.ProcessEnv = process.env): Record<string, 
   return { ...env, TERM: "dumb", NO_COLOR: "1", BROWSER: "true" };
 }
 
+/** What a registry file holds for each flow that is running: its group leader and what it was started as. */
+type Flow = { pid: number; command: string };
+
+/** Whether `pid` is still the leader of its group, running `command`. Only `/proc` can say; elsewhere, no. */
+const leaderOf = ({ pid, command }: Flow) => {
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    // `/proc/<pid>/stat` is "pid (comm) state ppid pgrp ...": the fields after the last ")" start at the state.
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return argv.includes(command) && Number(fields[2]) === pid;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The flows the gateway has running, in a file. A group the gateway started outlives it when it is SIGKILLed or crashes,
+ * so the next start stops what is left (`sweep`). Only where `/proc` can say the pid is still that group's leader running
+ * that program: a pid that was reused since is never touched.
+ */
+export function flowRegistry(file: string) {
+  const read = (): Flow[] => {
+    try {
+      const flows = JSON.parse(readFileSync(file, "utf8"));
+      return Array.isArray(flows)
+        ? flows.filter((flow) => Number.isInteger(flow?.pid) && flow.pid > 1 && typeof flow.command === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  };
+  const write = (flows: Flow[]) => {
+    try {
+      writeFileSync(`${file}.tmp`, JSON.stringify(flows), { mode: 0o600 });
+      renameSync(`${file}.tmp`, file);
+    } catch {
+      // the registry is a safety net: a flow must not fail for want of it
+    }
+  };
+  return {
+    add: (flow: Flow) => write([...read().filter((entry) => entry.pid !== flow.pid), flow]),
+    remove: (pid: number) => write(read().filter((entry) => entry.pid !== pid)),
+    /** Stops every group left in the file and empties it. Resolves with how many it stopped. */
+    async sweep(): Promise<number> {
+      const left = read();
+      write([]);
+      let stopped = 0;
+      for (const flow of left) {
+        if (!leaderOf(flow)) continue;
+        try {
+          process.kill(-flow.pid, "SIGKILL");
+          stopped++;
+        } catch {
+          // already gone
+        }
+      }
+      return stopped;
+    },
+  };
+}
+export type FlowRegistry = ReturnType<typeof flowRegistry>;
+
 export function spawnProcess({
   command,
   args,
   env,
   cwd,
   killGraceMs = 3000,
+  registry,
 }: {
   command: string;
   args: string[];
   env: Record<string, string>;
   cwd: string;
   killGraceMs?: number;
+  /** Where the group is written down while it runs, for a gateway that dies before it can stop it. */
+  registry?: FlowRegistry;
 }): CliProcess {
   // Its own group, so the stop reaches the helpers a CLI starts (a callback server, curl, bash), not only the CLI.
   const child = spawn(command, args, {
@@ -134,6 +189,7 @@ export function spawnProcess({
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
+  if (registry && child.pid && process.platform !== "win32") registry.add({ pid: child.pid, command });
   const listeners: ((text: string) => void)[] = [];
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding("utf8");
@@ -161,6 +217,7 @@ export function spawnProcess({
   });
   void exited.then(() => {
     ended = true;
+    if (registry && child.pid) registry.remove(child.pid);
   });
   const settled = (ms: number) =>
     new Promise<CliExit | null>((resolve) => {
@@ -195,31 +252,51 @@ export function startCli(
     extraDirs = usualDirs(home),
     env = cliEnv(),
     spawn: run = spawnProcess,
+    registry,
   }: {
     home: string;
     searchPath?: string;
     extraDirs?: string[];
     env?: Record<string, string>;
     spawn?: typeof spawnProcess;
+    registry?: FlowRegistry;
   },
 ): CliProcess {
   const spec = CLI_SPECS[action.driver];
-  const where = { searchPath, extraDirs };
+  // The gateway's own lookup (`fork-binaries.mts`): while bots are isolated it only answers with a program no bot can
+  // change. `~/.local/bin` and `~/.bun/bin` are folders a bot writes into, so a `claude` or `bash` planted there would
+  // otherwise run as the owner, outside the sandbox, on the next "Sign in".
+  const found: string[] = [];
   const needs = (name: string) => {
-    const found = findBinary(name, where);
-    if (!found) throw new CliUnavailable("not-installed", `${name} isn't installed on this machine.`);
-    return found;
+    const file = findBinary(name, { pathEnv: searchPath, also: extraDirs });
+    if (!file) {
+      throw new CliUnavailable(
+        "not-installed",
+        botsIsolated()
+          ? `${name} isn't installed where a bot can't change it, and bots are isolated: install it with the system's package manager.`
+          : `${name} isn't installed on this machine.`,
+      );
+    }
+    found.push(path.dirname(file));
+    return file;
   };
+  // What the program (or the installer's script) starts by name comes from folders that are safe to run from: the
+  // ones of what was just found and the system's. Not the folders a bot can write into.
+  const pathFor = () =>
+    botsIsolated()
+      ? [...new Set([...found, ...["/usr/local/bin", "/usr/bin", "/bin"].filter(mayRun)])].join(path.delimiter)
+      : [searchPath, ...extraDirs].filter(Boolean).join(path.delimiter);
   // Run from the home folder: a login never needs a project, and none of the gateway's folders belong to it.
-  const base = { env: { ...env, PATH: [searchPath, ...extraDirs].filter(Boolean).join(path.delimiter) }, cwd: home };
+  const start = (command: string, args: string[]) =>
+    run({ command, args, env: { ...env, PATH: pathFor() }, cwd: home, registry });
   if (action.kind === "install") {
     if (!spec?.install) throw new CliUnavailable("unavailable", "This provider has no installer here.");
     needs("curl");
-    return run({ ...base, command: needs("bash"), args: ["-c", spec.install.script] });
+    return start(needs("bash"), ["-c", spec.install.script]);
   }
   if (!spec?.login) throw new CliUnavailable("unavailable", "This provider has no sign-in here.");
   const args = action.method === "device" && spec.login.device ? spec.login.device : spec.login.args;
-  return run({ ...base, command: needs(spec.bin), args });
+  return start(needs(spec.bin), args);
 }
 
 // Built from the escape character's code, so the pattern holds no control character of its own.

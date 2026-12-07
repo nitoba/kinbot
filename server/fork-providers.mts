@@ -10,6 +10,7 @@ import {
   cliAcceptsCode,
   cliCan,
   parseSignIn,
+  stripAnsi,
   summarizeOutput,
   type CliAction,
   type CliProcess,
@@ -136,6 +137,8 @@ type Op = {
   respond: ((answer: ProviderAnswer) => Promise<void>) | null;
 };
 
+/** The line a CLI prints when it waits for a pasted code. */
+const PROMPT = /paste code here/i;
 const CALL_MS = 15_000;
 const REFRESH_MS = 30_000;
 const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -406,24 +409,37 @@ export function createProviders({
     { device = false, acceptsCode = false }: { device?: boolean; acceptsCode?: boolean },
   ) {
     let output = "";
+    // What the CLI printed since the last code went in: a prompt in it means the code wasn't taken.
+    let afterCode: string | null = null;
+    let asked: ProviderInteraction | null = null;
     proc.onOutput((text) => {
       output = (output + text).slice(-16_384);
+      if (afterCode !== null && !op.finished && op.task.phase === "running" && op.task.interaction === null) {
+        afterCode = (afterCode + text).slice(-1024);
+        if (PROMPT.test(stripAnsi(afterCode))) {
+          afterCode = null;
+          return update(op, {
+            phase: "waiting",
+            interaction: asked,
+            message: "That code wasn't accepted. Open the link again and paste the new code.",
+          });
+        }
+      }
       if (op.finished || op.kind !== "sign-in" || op.task.phase !== "starting") return;
       const hint = parseSignIn(output, { device });
       if (!hint) return;
-      update(op, {
-        phase: "waiting",
-        interaction: hint.userCode
-          ? { kind: "device-code", url: hint.url, userCode: hint.userCode }
-          : { kind: "link", url: hint.url, acceptsCode, consent: false },
-      });
+      asked = hint.userCode
+        ? { kind: "device-code", url: hint.url, userCode: hint.userCode }
+        : { kind: "link", url: hint.url, acceptsCode, consent: false };
+      update(op, { phase: "waiting", interaction: asked });
     });
     op.abort = () => proc.kill();
     if (acceptsCode) {
       op.respond = async (answer) => {
         if (!answer.code) throw new ProviderError(400, "bad-code", "Paste the code the page shows.");
         proc.write(`${answer.code}\n`);
-        update(op, { phase: "running", interaction: null });
+        afterCode = "";
+        update(op, { phase: "running", interaction: null, message: null });
       };
     }
     void proc.exited.then((exit) => {
@@ -579,7 +595,12 @@ export function createProviders({
       return op.task;
     },
 
-    async signIn(id: string, body: unknown = {}): Promise<ProviderTask> {
+    /**
+     * `remote`: the request didn't come from this machine. Codex's browser sign-in comes back to the server's own
+     * localhost:1455, which a phone can't reach (and the process would hold the port until it expires), so it signs in
+     * with a device code instead.
+     */
+    async signIn(id: string, body: unknown = {}, { remote = false }: { remote?: boolean } = {}): Promise<ProviderTask> {
       const input = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
       if (input.method !== undefined && input.method !== "browser" && input.method !== "device") {
         throw new ProviderError(400, "bad-method", "method must be browser or device.");
@@ -589,7 +610,7 @@ export function createProviders({
         if (provider.signIn === "none")
           throw new ProviderError(409, "cannot-sign-in", `${provider.name} can't be signed in to from here.`);
         if (provider.signIn === "t3") return startT3SignIn(id, input);
-        const device = input.method === "device" && provider.driver === "codex";
+        const device = provider.driver === "codex" && (input.method === "device" || remote);
         const proc = startCli({ driver: provider.driver, kind: "login", method: device ? "device" : "browser" });
         const started = register(id, "sign-in", "cli", true);
         runCli(started, proc, { device, acceptsCode: cliAcceptsCode(provider.driver) });

@@ -103,9 +103,9 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
-import { startCli } from "./fork-providers-cli.mts"; // fork
+import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
-import { createProviderRoutes } from "./fork-providers-routes.mts"; // fork
+import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -1522,8 +1522,12 @@ const accessRoutes = createAccessRoutes({
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
 // fork: the app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
-const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir() }), log: (line) => console.log(line) });
-const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+// fork: a sign-in or install the app started runs in its own process group, which outlives a gateway that is killed.
+// Its groups are written down, and the next start stops what is left.
+const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
+void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
+const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,

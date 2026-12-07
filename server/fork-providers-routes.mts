@@ -5,12 +5,36 @@
 //                                                   `task` ({ id, task }) on every change of a task
 //   POST   /api/providers/:id/install           -> 202 { task }  T3 installs it when it can; else the vendor's own installer
 //   POST   /api/providers/:id/sign-in           { method?: "browser" | "device", methodId? } -> 202 { task } once the task has
-//                                                   its link (or after 15 s): the link to open, a device code, or a code to paste
+//                                                   its link (or after 15 s): the link to open, a device code, or a code to paste.
+//                                                   From beyond this machine, Codex signs in with a device code whatever `method` says.
 //   POST   /api/providers/:id/sign-in/code      { code?, values?, action? } -> 200 { task }  the person's answer
 //   DELETE /api/providers/:id/sign-in           -> 200 { task }  stops the sign-in and the process behind it
 // One task per provider at a time: asking again for the one that runs returns it, asking for the other kind is 409 `busy`.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Providers } from "./fork-providers.mts";
+
+const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
+const LOOPBACK_HOST = new Set(["127.0.0.1", "localhost", "[::1]"]);
+// What a proxy in front of the gateway adds: cloudflared, `tailscale serve`, any reverse proxy.
+const PROXY_HEADERS = [
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "forwarded",
+  "cf-ray",
+  "cf-connecting-ip",
+  "tailscale-user-login",
+];
+
+/**
+ * Whether the request didn't come from this machine's own browser: a peer that isn't the loopback, a proxy's header (a
+ * proxy on this machine connects from the loopback), or a host that isn't the loopback's. Anything in doubt is remote.
+ */
+export function requestIsRemote(req: IncomingMessage): boolean {
+  if (!LOOPBACK.test(req.socket.remoteAddress ?? "")) return true;
+  if (PROXY_HEADERS.some((name) => req.headers[name] !== undefined)) return true;
+  const host = String(req.headers.host ?? "").replace(/:\d+$/, "");
+  return !LOOPBACK_HOST.has(host.toLowerCase());
+}
 
 const ROUTE = /^\/api\/providers(?:\/(events)|\/([^/]+)\/(install|sign-in|sign-in\/code))?$/;
 const HEARTBEAT_MS = 25_000;
@@ -22,6 +46,7 @@ export function createProviderRoutes({
   requireJson,
   checkOrigin,
   heartbeatMs = HEARTBEAT_MS,
+  isRemote = requestIsRemote,
 }: {
   providers: Providers;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -29,6 +54,8 @@ export function createProviderRoutes({
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
   heartbeatMs?: number;
+  /** Whether a request came from beyond this machine; the gateway adds its Tailscale listener to the default. */
+  isRemote?: (req: IncomingMessage) => boolean;
 }) {
   const noStore = { "cache-control": "no-store" };
   const streams = new Set<() => void>();
@@ -84,7 +111,13 @@ export function createProviderRoutes({
         openStream(req, res);
         return true;
       }
-      const id = decodeURIComponent(rawId);
+      let id: string;
+      try {
+        id = decodeURIComponent(rawId);
+      } catch {
+        // a bad escape names no provider
+        return (send(res, 404, { error: "No such provider.", code: "unknown-provider" }), true);
+      }
       const route = `${req.method} ${action}`;
       if (!["POST install", "POST sign-in", "POST sign-in/code", "DELETE sign-in"].includes(route)) return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
@@ -98,7 +131,16 @@ export function createProviderRoutes({
           const hasBody = Number(req.headers["content-length"] ?? 0) > 0 || Boolean(req.headers["transfer-encoding"]);
           if (hasBody) requireJson(req);
           return (
-            send(res, 202, { task: await providers.signIn(id, hasBody ? await readBody(req, 16 << 10) : {}) }, noStore),
+            send(
+              res,
+              202,
+              {
+                task: await providers.signIn(id, hasBody ? await readBody(req, 16 << 10) : {}, {
+                  remote: isRemote(req),
+                }),
+              },
+              noStore,
+            ),
             true
           );
         }

@@ -8,7 +8,7 @@ import { ModelPicker, modelDisplayName } from "../ModelPicker";
 import { Pill } from "../ui";
 import { botTokens } from "../../lib/fork/botTokens";
 import { roleLabel } from "../../lib/fork/newBot";
-import { useApp } from "../../store";
+import { toast, useApp } from "../../store";
 import { Card, StepFrame, useStep } from "./OnboardingParts";
 import { FaceStep, PreviewCard } from "./NewBotFace";
 import { RoleChips } from "./NewBotRole";
@@ -23,10 +23,13 @@ const changeLink = (open: () => void) => (
 export function FirstBotStep() {
   const step = useStep();
   const bots = Object.values(useApp((state) => state.bots)).filter((bot) => !bot.hidden);
+  // Decided once, when the step opens: creating the bot publishes it before the step is done, and "your bots are already here"
+  // must never replace the form that is making this very bot.
+  const [hadBots] = useState(() => Object.values(useApp.getState().bots).some((bot) => !bot.hidden));
   const [another, setAnother] = useState(false);
   const locked = step.live.providersKnown && step.live.connected.length === 0;
   if (locked) return <LockedBot />;
-  if (bots.length > 0 && !step.state.botSlug && !another)
+  if (hadBots && !step.state.botSlug && !another)
     return (
       <StepFrame
         step="bot"
@@ -74,7 +77,13 @@ function LockedBot() {
 
 function Form() {
   const step = useStep();
-  const form = useNewBotForm({ onCreated: (bot) => step.next("bot", bot.slug) });
+  // What T3 didn't do is said the way the New bot dialog says it (a toast), and the last step doesn't claim a chat the bot lacks.
+  const form = useNewBotForm({
+    onCreated: (bot, problem) => {
+      if (problem) toast(problem);
+      step.next("bot", bot.slug);
+    },
+  });
   const { draft, set, name, nameProblem, nameInput, busy, error, created, locked, confirming } = form;
   const providers = useApp((state) => state.providers);
   const model = modelDisplayName(draft.model, providers);

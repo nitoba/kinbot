@@ -43,6 +43,8 @@ export function useNewBotForm({ onCreated }: { onCreated: (bot: Bot, problem: st
 
   /** Whether the name is good; when it isn't, says so and puts the cursor in the field. */
   const validate = () => {
+    // The bot exists and only its access is left: its own name is taken now, and that is no reason to stop the retry.
+    if (created) return true;
     setAttempted(true);
     if (!nameError(draft.name, bots, true)) return true;
     nameInput.current?.focus();

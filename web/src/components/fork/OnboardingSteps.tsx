@@ -365,10 +365,12 @@ export function ReadyStep() {
   );
   // The page asks the crew to celebrate when it gets here.
   const name = bot?.name ?? null;
+  // T3 made the bot but never started its conversation (the dialog toasts the same): there is no chat to say hi in.
+  const chatless = bot?.mainThreadId === null;
   const finish = () => {
     step.send({ type: "click" });
     void onboard({ op: "finish" });
-    if (bot) select(bot.slug);
+    if (bot && !chatless) select(bot.slug);
     else openHome();
   };
   return (
@@ -377,19 +379,27 @@ export function ReadyStep() {
       eyebrow="ALL SET"
       lede={
         name
-          ? `${name} is waiting in its first chat. Ask it anything: plan your week, sort your inbox, research a trip.`
+          ? chatless
+            ? `${name} is made, but T3 didn't start its first chat. Open ${name} from the sidebar to try again.`
+            : `${name} is waiting in its first chat. Ask it anything: plan your week, sort your inbox, research a trip.`
           : "Your setup is done. Make a bot from the sidebar whenever you want to start."
       }
       footer={{
         note: "Settings › Set up again brings this back",
         primary: {
-          label: name ? `Say hi to ${name}` : "Go to Home",
+          label: name && !chatless ? `Say hi to ${name}` : "Go to Home",
           onClick: finish,
-          icon: name ? <MessageCircle size={15} aria-hidden="true" /> : undefined,
-          arrow: !name,
+          icon: name && !chatless ? <MessageCircle size={15} aria-hidden="true" /> : undefined,
+          arrow: !name || chatless,
         },
       }}
     >
+      {chatless && (
+        <Card tone="warn" className="kin-ob-warn-chat">
+          <p className="kin-ob-card-title">T3 didn't start {name}'s first chat</p>
+          <p className="kin-ob-card-text">The bot is in your sidebar. Open it to start the chat once T3 is answering.</p>
+        </Card>
+      )}
       <Card className="kin-ob-summary" aria-label="What is set up">
         {rows.map((row) => (
           <div key={row.id} className="kin-ob-sumrow" data-status={row.status}>

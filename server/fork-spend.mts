@@ -1,0 +1,650 @@
+// fork: spend, and the caps that stop it (issues #55 and #56). This is the one place the gateway reads what bots cost and
+// acts on a cap:
+//
+// - `buildSpendView` is the pure read the app shows: spend per bot, chat and routine run, and every cap's standing.
+// - `createSpendGuard` keeps the caps (`spend-caps.json`), judges them with the state machine in `fork-spend-cap.mts`
+//   after every finished turn, and carries the answer out: it interrupts the run, switches routines off in T3, tells the
+//   person once, and keeps T3's scheduler and its own state the same (`reconcile`).
+//
+// T3 stays the scheduler and the runtime. The guard only asks it to interrupt a run or to switch a routine, and reads
+// back what it did.
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import {
+  capKey,
+  parseCapKey,
+  type CapRecord,
+  type CapScope,
+  type CapState,
+  type PauseCause,
+} from "../shared/spend-cap.mts";
+import {
+  EMPTY_PRICES,
+  inScope,
+  monthKey,
+  priceBookFromT3,
+  spendByRun,
+  spendOf,
+  windowSpend,
+  type PriceBook,
+  type Spend,
+  type SpendEntry,
+  type SpendWindow,
+} from "../shared/spend.mts";
+import { dayIn, type UsageEntry } from "./bot-usage.mts";
+import { replaceFile } from "./fork-safe-write.mts";
+import {
+  DEFAULT_ANOMALY_LIMITS,
+  detectAnomaly,
+  newCapRecord,
+  stepCap,
+  type CapEffect,
+  type CapEvent,
+} from "./fork-spend-cap.mts";
+
+/** A ledger entry as the model reads it. */
+export const spendEntry = (entry: UsageEntry): SpendEntry => ({
+  bot: entry.bot,
+  day: entry.day,
+  model: entry.model,
+  tokens: { input: entry.input, cached: entry.cached, cacheWrite: entry.cacheWrite, output: entry.output },
+  ...(entry.thread ? { thread: entry.thread } : {}),
+  ...(entry.task ? { task: entry.task } : {}),
+  ...(entry.run ? { run: entry.run } : {}),
+});
+
+// ---- The prices T3 states ----
+
+type Call = (tag: string, payload: Record<string, unknown>) => Promise<unknown>;
+
+/** The price book from T3, read at most every `ttlMs`. Whatever T3 cannot answer leaves that part empty. */
+export function createPriceSource({
+  call,
+  today,
+  ttlMs = 10 * 60_000,
+  now = Date.now,
+}: {
+  call: Call;
+  today: () => Promise<{ day: string; zone: string }>;
+  ttlMs?: number;
+  now?: () => number;
+}) {
+  let cached: { at: number; book: PriceBook } | null = null;
+  return async (): Promise<PriceBook> => {
+    if (cached && now() - cached.at < ttlMs) return cached.book;
+    const { day, zone } = await today();
+    const since = new Date(Date.parse(`${day}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+    const [config, summary] = await Promise.all([
+      call("server.getConfig", {}).catch(() => null),
+      call("server.getUsageSummary", { sinceDay: since, untilDay: day, timeZone: zone, provisional: true }).catch(
+        () => null,
+      ),
+    ]);
+    const settings = (config as { settings?: Record<string, unknown> } | null)?.settings;
+    const book = priceBookFromT3({
+      overrides: settings?.usagePriceOverrides,
+      aliases: settings?.usageModelAliases,
+      buckets: (summary as { buckets?: unknown } | null)?.buckets,
+    });
+    // An empty answer is not remembered for the whole ttl: T3 may simply not be ready yet.
+    cached = { at: Object.keys(book).length ? now() : now() - ttlMs + 30_000, book };
+    return book;
+  };
+}
+
+// ---- What the app reads ----
+
+export type CapView = {
+  key: string;
+  limitUsd: number;
+  period: string;
+  state: CapState;
+  /** What the cap's period has cost in priced dollars. */
+  spentUsd: number;
+  /** Tokens of the period that have no price: the cap cannot count them. */
+  unpricedTokens: number;
+};
+
+export type SpendView = {
+  today: string;
+  zone: string;
+  /** How many models have a price from T3. 0 means every cost is unknown. */
+  pricedModels: number;
+  bots: Record<string, Record<SpendWindow, Spend>>;
+  /** Per chat, the last 30 days. */
+  chats: Record<string, { bot: string; spend: Spend }>;
+  /** Per routine, the spend of each of its latest runs. */
+  runs: Record<string, Record<string, Spend>>;
+  caps: Record<string, CapView>;
+  stallMinutes: number;
+};
+
+const RUNS_PER_TASK = 30;
+
+/** The spend a cap counts, and the period it counts it in. A bot: this month. A routine: its latest run. */
+export function capSpend(
+  scope: CapScope,
+  entries: readonly SpendEntry[],
+  prices: PriceBook,
+  today: string,
+): { period: string; spend: Spend } {
+  if (scope.kind === "bot") {
+    const month = monthKey(today);
+    return {
+      period: month,
+      spend: spendOf(
+        entries.filter((entry) => entry.bot === scope.bot && monthKey(entry.day) === month),
+        prices,
+      ),
+    };
+  }
+  // The latest run is the last entry that names a run of this task: the ledger appends as turns arrive.
+  const last = entries.findLast((entry) => entry.task === scope.task && entry.run);
+  if (!last?.run) return { period: "none", spend: spendOf([], prices) };
+  const run = last.run;
+  return {
+    period: run,
+    spend: spendOf(
+      entries.filter((e) => inScope(e, { kind: "routine-run", task: scope.task, run })),
+      prices,
+    ),
+  };
+}
+
+export function buildSpendView({
+  entries,
+  prices,
+  today,
+  zone,
+  caps,
+  stallMinutes,
+}: {
+  entries: readonly SpendEntry[];
+  prices: PriceBook;
+  today: string;
+  zone: string;
+  caps: Record<string, CapRecord>;
+  stallMinutes: number;
+}): SpendView {
+  const byBot = new Map<string, SpendEntry[]>();
+  const byChat = new Map<string, SpendEntry[]>();
+  const tasks = new Set<string>();
+  const chatSince = new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+  for (const entry of entries) {
+    byBot.set(entry.bot, [...(byBot.get(entry.bot) ?? []), entry]);
+    if (entry.thread && entry.day >= chatSince) byChat.set(entry.thread, [...(byChat.get(entry.thread) ?? []), entry]);
+    if (entry.task) tasks.add(entry.task);
+  }
+  const runs: SpendView["runs"] = {};
+  for (const task of tasks) {
+    const perRun = spendByRun(entries, prices, task);
+    runs[task] = Object.fromEntries(Object.entries(perRun).slice(-RUNS_PER_TASK));
+  }
+  const capViews: Record<string, CapView> = {};
+  for (const [key, record] of Object.entries(caps)) {
+    const scope = parseCapKey(key);
+    if (!scope) continue;
+    const { spend } = capSpend(scope, entries, prices, today);
+    capViews[key] = {
+      key,
+      limitUsd: record.limitUsd,
+      period: record.period,
+      state: record.state,
+      spentUsd: spend.usd,
+      unpricedTokens: spend.unpricedTokens,
+    };
+  }
+  return {
+    today,
+    zone,
+    pricedModels: Object.keys(prices).length,
+    bots: Object.fromEntries([...byBot].map(([bot, list]) => [bot, windowSpend(list, prices, today)])),
+    chats: Object.fromEntries(
+      [...byChat].map(([thread, list]) => [thread, { bot: list[0]!.bot, spend: spendOf(list, prices) }]),
+    ),
+    runs,
+    caps: capViews,
+    stallMinutes,
+  };
+}
+
+// ---- The guard ----
+
+export type SpendNotice =
+  | { kind: "warned"; key: string; reason: string }
+  | { kind: "paused"; key: string; cause: PauseCause; reason: string }
+  | { kind: "resumed"; key: string };
+
+export type GuardTask = {
+  id: string;
+  title?: string;
+  enabled: boolean;
+  threadId?: string | null;
+  threadMode?: string | null;
+};
+
+export type GuardThread = {
+  id: string;
+  status: string;
+  activityRunStatus?: string | null;
+  activeRunId?: string | null;
+  latestRunId?: string | null;
+  archivedAt?: string | null;
+};
+
+export type ShellEvent = {
+  kind?: string;
+  snapshot?: { threads?: GuardThread[] } | null;
+  thread?: GuardThread;
+  threadId?: string;
+};
+
+type GuardState = { version: 1; stallMinutes: number; caps: Record<string, CapRecord> };
+const ACTIVE = new Set(["preparing", "queued", "starting", "running"]);
+const MAX_LIMIT_USD = 1_000_000;
+const SETTLE_DELAY_MS = 1_500;
+
+export type SpendGuardDeps = {
+  file: string;
+  ledger: { entries(): Promise<readonly UsageEntry[]> };
+  /** Reads the usage of one thread into the ledger (or of every Bot thread, with no id). */
+  refresh: (threadId?: string) => Promise<void>;
+  prices: () => Promise<PriceBook>;
+  /** T3's routines now. Fails when T3 can't be reached; the guard then keeps what it knew. */
+  tasks: () => Promise<GuardTask[]>;
+  /** The routines that belong to a bot. */
+  tasksOfBot: (slug: string, tasks: readonly GuardTask[]) => Promise<readonly string[]>;
+  /** The bot a thread belongs to, or null. */
+  ownerOf: (thread: GuardThread) => Promise<string | null>;
+  t3: {
+    setTaskEnabled: (id: string, enabled: boolean) => Promise<unknown>;
+    interrupt: (threadId: string, runId: string) => Promise<unknown>;
+  };
+  notify: (notice: SpendNotice) => Promise<void>;
+  zone: () => Promise<string>;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** How long a turn that just finished waits for T3 to write its usage before the cap is judged. */
+  settleDelayMs?: number;
+};
+
+export function createSpendGuard(deps: SpendGuardDeps) {
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? (() => {});
+  let state: GuardState | null = null;
+  let chain: Promise<unknown> = Promise.resolve();
+  /** One thing at a time: a cap changes only inside here, so two callers cannot pause or resume twice. */
+  const serial = <T,>(work: () => Promise<T>): Promise<T> => {
+    const next = chain.then(work, work);
+    chain = next.catch(() => {});
+    return next;
+  };
+
+  const load = async (): Promise<GuardState> => {
+    if (state) return state;
+    try {
+      const saved = JSON.parse(await fs.readFile(deps.file, "utf8")) as Partial<GuardState>;
+      if (saved.version !== 1 || !saved.caps || typeof saved.caps !== "object") throw new Error("not a caps file");
+      state = {
+        version: 1,
+        stallMinutes: Number.isFinite(saved.stallMinutes) && saved.stallMinutes! > 0 ? saved.stallMinutes! : 20,
+        caps: saved.caps,
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // Never overwrite a file that could not be read: that would drop every cap on the next save.
+        await fs.rename(deps.file, `${deps.file}.broken`).catch(() => {});
+        log(`spend: caps file unreadable; kept as ${path.basename(deps.file)}.broken`);
+      }
+      state = { version: 1, stallMinutes: 20, caps: {} };
+    }
+    return state;
+  };
+  const save = async () => {
+    await fs.mkdir(path.dirname(deps.file), { recursive: true, mode: 0o700 });
+    await replaceFile(deps.file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
+  };
+
+  const today = async () => ({ zone: await deps.zone(), day: dayIn(await deps.zone(), now()) });
+  const entriesNow = async () => (await deps.ledger.entries()).map(spendEntry);
+
+  // The shell: which threads are running, for whom, and since when.
+  const watching = new Map<
+    string,
+    { owner: string; runId: string | null; startedAt: number; lastProgressAt: number }
+  >();
+  const interrupted = new Set<string>();
+  let lastTasks: GuardTask[] = [];
+
+  async function readTasks(): Promise<GuardTask[]> {
+    try {
+      lastTasks = await deps.tasks();
+    } catch (error) {
+      log(`spend: couldn't read T3's routines: ${(error as Error).message}`);
+    }
+    return lastTasks;
+  }
+
+  // ---- Carrying a cap's effects out ----
+
+  /** The bot's routines that are on now: what a pause must switch off. */
+  async function enabledTasksOf(scope: CapScope, tasks: readonly GuardTask[]): Promise<string[]> {
+    const ids = scope.kind === "routine" ? [scope.task] : await deps.tasksOfBot(scope.bot, tasks);
+    return tasks.filter((task) => ids.includes(task.id) && task.enabled).map((task) => task.id);
+  }
+
+  async function holdWork(key: string, scope: CapScope, record: CapRecord) {
+    const tasks = await readTasks();
+    const off = await enabledTasksOf(scope, tasks);
+    for (const id of off) {
+      await deps.t3.setTaskEnabled(id, false);
+      record.disabledTasks = [...new Set([...(record.disabledTasks ?? []), id])];
+    }
+    // Stop what is running now; what starts later is stopped by `observe`.
+    for (const [threadId, run] of watching)
+      if (await heldBy(threadId, run.owner)) await interruptRun(threadId, run.runId);
+    log(`spend: held ${key}${off.length ? ` (switched off ${off.length} routine${off.length === 1 ? "" : "s"})` : ""}`);
+  }
+
+  async function releaseWork(key: string, record: CapRecord) {
+    // Only the routines this cap switched off, and only while they are still off: one the person switched on
+    // or deleted since is theirs. A failed switch stays in the list and is retried by `reconcile`.
+    const tasks = await readTasks();
+    const left: string[] = [];
+    for (const id of record.disabledTasks ?? []) {
+      const task = tasks.find((entry) => entry.id === id);
+      if (!task || task.enabled) continue;
+      try {
+        await deps.t3.setTaskEnabled(id, true);
+      } catch {
+        left.push(id);
+      }
+    }
+    if (left.length) record.disabledTasks = left;
+    else delete record.disabledTasks;
+    log(`spend: released ${key}`);
+  }
+
+  async function interruptRun(threadId: string, runId: string | null) {
+    if (!runId || interrupted.has(runId)) return;
+    interrupted.add(runId);
+    if (interrupted.size > 500) interrupted.delete(interrupted.values().next().value!);
+    try {
+      await deps.t3.interrupt(threadId, runId);
+    } catch (error) {
+      interrupted.delete(runId);
+      log(`spend: couldn't interrupt a run: ${(error as Error).message}`);
+    }
+  }
+
+  /** Whether a paused cap holds this thread: its bot's cap, or the cap of the routine bound to it. */
+  async function heldBy(threadId: string, owner: string): Promise<boolean> {
+    const s = await load();
+    if (s.caps[`bot:${owner}`]?.state.phase === "paused") return true;
+    return lastTasks.some(
+      (task) => task.threadId === threadId && s.caps[`routine:${task.id}`]?.state.phase === "paused",
+    );
+  }
+
+  async function carryOut(key: string, scope: CapScope, record: CapRecord, effects: CapEffect[]) {
+    for (const effect of effects) {
+      try {
+        if (effect.type === "pause") await holdWork(key, scope, record);
+        else if (effect.type === "resume") await releaseWork(key, record);
+        await save();
+        if (effect.type === "warn") await deps.notify({ kind: "warned", key, reason: effect.reason });
+        else if (effect.type === "pause")
+          await deps.notify({ kind: "paused", key, cause: effect.cause, reason: effect.reason });
+        else await deps.notify({ kind: "resumed", key });
+      } catch (error) {
+        // The state is already saved; `reconcile` finishes what failed.
+        log(`spend: ${effect.type} for ${key} failed: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  // ---- Judging a cap ----
+
+  async function step(key: string, event: (period: string) => CapEvent) {
+    const s = await load();
+    const record = s.caps[key];
+    const scope = parseCapKey(key);
+    if (!record || !scope) return;
+    const next = stepCap(record, event(record.period));
+    s.caps[key] = next.record;
+    await save();
+    await carryOut(key, scope, next.record, next.effects);
+  }
+
+  const judge = (key: string) => serial(() => judgeLocked(key));
+
+  async function judgeAll() {
+    for (const key of Object.keys((await load()).caps)) await judge(key);
+  }
+
+  /** Reads what a thread's finished turns cost, then judges every cap that thread's turns count toward. */
+  async function settle(threadId: string, owner: string) {
+    await deps.refresh(threadId).catch((error) => log(`spend: usage read failed: ${(error as Error).message}`));
+    const s = await load();
+    const keys = new Set<string>([`bot:${owner}`]);
+    for (const entry of await deps.ledger.entries())
+      if (entry.thread === threadId && entry.task) keys.add(`routine:${entry.task}`);
+    for (const key of keys) if (s.caps[key]) await judge(key);
+  }
+
+  // ---- Watching the shell ----
+
+  const settling = new Map<string, ReturnType<typeof setTimeout>>();
+  const settleSoon = (threadId: string, owner: string) => {
+    if (settling.has(threadId)) return;
+    const timer = setTimeout(() => {
+      settling.delete(threadId);
+      void settle(threadId, owner).catch((error) => log(`spend: ${(error as Error).message}`));
+    }, deps.settleDelayMs ?? SETTLE_DELAY_MS);
+    timer.unref?.();
+    settling.set(threadId, timer);
+  };
+
+  async function observe(thread: GuardThread) {
+    if (thread.archivedAt) {
+      watching.delete(thread.id);
+      return;
+    }
+    const known = watching.get(thread.id);
+    const active = ACTIVE.has(thread.activityRunStatus ?? thread.status);
+    if (!active) {
+      if (known) {
+        watching.delete(thread.id);
+        settleSoon(thread.id, known.owner);
+      }
+      return;
+    }
+    const owner = known?.owner ?? (await deps.ownerOf(thread));
+    if (!owner) return;
+    const runId = thread.activeRunId ?? thread.latestRunId ?? null;
+    const at = now();
+    watching.set(thread.id, {
+      owner,
+      runId,
+      startedAt: known && known.runId === runId ? known.startedAt : at,
+      lastProgressAt: at,
+    });
+    if (await heldBy(thread.id, owner)) {
+      await interruptRun(thread.id, runId);
+      return;
+    }
+    // A run that is still going spends while it runs: look again now and then, not on every item it writes.
+    if ((await load()).caps[`bot:${owner}`]) settleSoon(thread.id, owner);
+  }
+
+  function noticeShell(event: ShellEvent) {
+    if (event.kind === "thread.removed" && event.threadId) {
+      watching.delete(event.threadId);
+      return;
+    }
+    const changed = event.kind === "snapshot" ? (event.snapshot?.threads ?? []) : event.thread ? [event.thread] : [];
+    if (event.kind === "snapshot") {
+      const live = new Set(changed.map((thread) => thread.id));
+      for (const id of watching.keys()) if (!live.has(id)) watching.delete(id);
+    }
+    for (const thread of changed) {
+      if (typeof thread?.id === "string")
+        void observe(thread).catch((error) => log(`spend: ${(error as Error).message}`));
+    }
+  }
+
+  /** Looks at every active run for the two anomalies. Called every minute. */
+  const watchAnomalies = () =>
+    serial(async () => {
+      const s = await load();
+      const limits = { ...DEFAULT_ANOMALY_LIMITS, stallMs: s.stallMinutes * 60_000 };
+      const ledger = await deps.ledger.entries();
+      for (const [threadId, run] of watching) {
+        const key = `bot:${run.owner}`;
+        const record = s.caps[key];
+        if (!record || record.state.phase === "paused" || record.state.phase === "continued") continue;
+        const turns = run.runId ? ledger.filter((entry) => entry.run === run.runId) : [];
+        const why = detectAnomaly(
+          {
+            now: now(),
+            startedAt: run.startedAt,
+            lastProgressAt: run.lastProgressAt,
+            inputTokens: turns.reduce((sum, e) => sum + e.input + e.cached + e.cacheWrite, 0),
+            outputTokens: turns.reduce((sum, e) => sum + e.output, 0),
+          },
+          limits,
+        );
+        if (!why) continue;
+        await step(key, () => ({ type: "anomaly", why, at: new Date(now()).toISOString() }));
+        await interruptRun(threadId, run.runId);
+      }
+    });
+
+  // ---- The state T3's scheduler must match ----
+
+  /**
+   * Makes T3's routines agree with the caps. A paused cap's routines must be off in T3, including one the person
+   * switched on or created since; a cap that is not paused has nothing left to hold. Safe to run any time.
+   */
+  const reconcile = () =>
+    serial(async () => {
+      const s = await load();
+      const tasks = await readTasks();
+      let changed = false;
+      for (const [key, record] of Object.entries(s.caps)) {
+        const scope = parseCapKey(key);
+        if (!scope) continue;
+        if (record.state.phase === "paused") {
+          for (const id of await enabledTasksOf(scope, tasks)) {
+            try {
+              await deps.t3.setTaskEnabled(id, false);
+              record.disabledTasks = [...new Set([...(record.disabledTasks ?? []), id])];
+              changed = true;
+            } catch (error) {
+              log(`spend: couldn't switch off a routine: ${(error as Error).message}`);
+            }
+          }
+        } else if (record.disabledTasks?.length) {
+          const before = record.disabledTasks.length;
+          await releaseWork(key, record);
+          changed ||= (record.disabledTasks?.length ?? 0) !== before;
+        }
+      }
+      if (changed) await save();
+    });
+
+  /** Whether a routine may run now: T3 has it on and no cap holds it. The webhook asks this before it runs one. */
+  async function mayRun(taskId: string): Promise<{ ok: true } | { ok: false; why: "disabled" | "paused" }> {
+    const s = await load();
+    const tasks = await readTasks();
+    const task = tasks.find((entry) => entry.id === taskId);
+    if (task && !task.enabled) return { ok: false, why: "disabled" };
+    // A routine a paused cap covers is held even if it is new, or the person switched it on a moment ago.
+    for (const [key, record] of Object.entries(s.caps)) {
+      const scope = parseCapKey(key);
+      if (!scope || record.state.phase !== "paused") continue;
+      const covered = scope.kind === "routine" ? [scope.task] : await deps.tasksOfBot(scope.bot, tasks);
+      if (covered.includes(taskId) || record.disabledTasks?.includes(taskId)) return { ok: false, why: "paused" };
+    }
+    return { ok: true };
+  }
+
+  return {
+    noticeShell,
+    watchAnomalies,
+    reconcile,
+    mayRun,
+    judgeAll,
+    settle,
+    /** The caps and spend the app shows. */
+    async view(): Promise<SpendView> {
+      const s = await load();
+      const { day, zone } = await today();
+      return buildSpendView({
+        entries: await entriesNow(),
+        prices: await deps.prices().catch(() => EMPTY_PRICES),
+        today: day,
+        zone,
+        caps: s.caps,
+        stallMinutes: s.stallMinutes,
+      });
+    },
+    /** Sets, changes or removes (`null`) a cap. */
+    setCap: (scope: CapScope, limitUsd: number | null) =>
+      serial(async () => {
+        const s = await load();
+        const key = capKey(scope);
+        if (limitUsd !== null && !(Number.isFinite(limitUsd) && limitUsd > 0 && limitUsd <= MAX_LIMIT_USD)) {
+          throw Object.assign(new Error("The limit must be a number of dollars above 0."), { status: 400 });
+        }
+        const record = s.caps[key];
+        if (limitUsd === null) {
+          if (record) {
+            await carryOut(key, scope, record, record.state.phase === "paused" ? [{ type: "resume" }] : []);
+            delete s.caps[key];
+            await save();
+          }
+          return;
+        }
+        if (!record) {
+          const { day } = await today();
+          const period = scope.kind === "bot" ? monthKey(day) : "none";
+          s.caps[key] = newCapRecord(limitUsd, period);
+          await save();
+        } else if (record.limitUsd !== limitUsd) {
+          const next = stepCap(record, { type: "limit-changed", limitUsd });
+          s.caps[key] = next.record;
+          await save();
+          await carryOut(key, scope, next.record, next.effects);
+        }
+        await judgeLocked(key);
+      }),
+    /** "Continue anyway". */
+    continueAnyway: (key: string) =>
+      serial(async () => {
+        if (!(await load()).caps[key]) throw Object.assign(new Error("No cap there."), { status: 404 });
+        await step(key, () => ({ type: "continue", at: new Date(now()).toISOString() }));
+      }),
+    setStallMinutes: (minutes: number) =>
+      serial(async () => {
+        if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) {
+          throw Object.assign(new Error("Minutes must be between 1 and 1440."), { status: 400 });
+        }
+        (await load()).stallMinutes = Math.round(minutes);
+        await save();
+      }),
+  };
+
+  /** `judge` for a caller already inside `serial`. */
+  async function judgeLocked(key: string) {
+    const s = await load();
+    const scope = parseCapKey(key);
+    if (!s.caps[key] || !scope) return;
+    const { day } = await today();
+    const { period, spend } = capSpend(scope, await entriesNow(), await deps.prices().catch(() => EMPTY_PRICES), day);
+    if (scope.kind === "routine" && period === "none") return;
+    await step(key, () => ({ type: "spend", spentUsd: spend.usd, period, at: new Date(now()).toISOString() }));
+  }
+}
+
+export type SpendGuard = ReturnType<typeof createSpendGuard>;

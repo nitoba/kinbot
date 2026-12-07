@@ -11,6 +11,7 @@ import { MANAGED_START, splitManaged } from "./bot-template.mts";
 import { sanitizeInstructions } from "./instructions.mts";
 import type { Bot } from "./main-bot.mts";
 import { objectAvatarPatch } from "./object-avatars.mts";
+import { parseArchivedRoutines, ROUTINES_FILE, routinesFile, type ArchivedRoutine } from "./bot-archive-routines.mts"; // fork: a Bot's routines travel too
 
 export const ARCHIVE_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const ARCHIVE_MAX_ENTRIES = 5000;
@@ -99,7 +100,7 @@ const skillRoots = [".agents/skills", ".claude/skills", ".codex/skills"] as cons
 const omitted = ["Chats and transcripts", "Other workspace files", "Other memory files", "Credentials, Vault and token files", ".env files and private keys", ".git and node_modules"];
 const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
 type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
-export type ArchivePreview = { name: string; label: string; shape: string; color: string; material?: unknown; avatarDefinition?: unknown; avatarImage?: string; instructions: string; memory: string; skills: string[]; report: Report };
+export type ArchivePreview = { name: string; label: string; shape: string; color: string; material?: unknown; avatarDefinition?: unknown; avatarImage?: string; instructions: string; memory: string; skills: string[]; routines: ArchivedRoutine[]; report: Report };
 
 /** Only explicit, portable fields travel; arbitrary Bot metadata may contain credentials or IDs. */
 function portableBot(bot: Bot) {
@@ -126,7 +127,8 @@ async function readLocalFile(root: string, relative: string): Promise<Buffer | n
   } finally { await handle?.close(); }
 }
 
-export async function exportBotArchive(bot: Bot) {
+/** `routines`: the Bot's routines from T3, already made portable (fork). `warning` says why there are none to carry. */
+export async function exportBotArchive(bot: Bot, routines?: { routines: ArchivedRoutine[]; skipped: string[]; warning?: string }) {
   const files = new Map<string, Buffer>();
   const report: Report = { included: [], excluded: [...omitted], redacted: [], warnings: ["Text is scanned for some recognizable secrets; review the archive before sharing."] };
   const exclude = (name: string) => report.excluded.push(redactArchiveText(name).text);
@@ -147,6 +149,12 @@ export async function exportBotArchive(bot: Bot) {
   const memoryText = memory?.toString("utf8") ?? "";
   if (memoryText.length > 1024 * 1024) throw bad("Memory exceeds the supported import limit.");
   addText("memory/MEMORY.md", memoryText);
+  if (routines) {
+    if (routines.routines.length) addText(ROUTINES_FILE, routinesFile(routines.routines)); // fork: paused again on import
+    for (const skipped of routines.skipped) exclude(skipped);
+    if (routines.warning) report.warnings.push(routines.warning);
+    else if (routines.routines.length) report.warnings.push("Routines come in paused; turn them on in Routines once you have read them.");
+  }
   if (bot.avatarImage) {
     try { files.set("avatar.png", await readAvatarImage(bot, bot.avatarImage)); }
     catch { exclude("avatar.png (unavailable)"); }
@@ -212,17 +220,18 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
     for (let i = 1; i < parts.length; i++) if (paths.has(parts.slice(0, i).join("/"))) throw bad(`Conflicting ZIP entry: ${name}`);
   }
   for (const name of files.keys()) {
-    if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png"].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
+    if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png", ROUTINES_FILE].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
   }
   const rawInstructions = required("AGENTS.md").toString("utf8"), instructions = sanitizeInstructions(rawInstructions), memory = required("memory/MEMORY.md").toString("utf8");
   if (instructions.length > 12000 || memory.length > 1024 * 1024) throw bad("Instructions or memory exceed the supported limit.");
   const avatar = files.get("avatar.png");
   const avatarImage = avatar ? `data:image/png;base64,${avatar.toString("base64")}` : undefined;
   if (avatarImage) await decodeAvatarImage(avatarImage);
+  const routines = files.has(ROUTINES_FILE) ? parseArchivedRoutines(files.get(ROUTINES_FILE)!.toString("utf8")) : []; // fork
   const skills = [...new Set([...files.keys()].flatMap(name => skillRoots.flatMap(root => name.startsWith(`${root}/`) ? [`${root}/${name.slice(root.length + 1).split("/")[0]}`] : [])))].sort();
   const report: Report = { included: [...files.keys()].sort(), excluded: Array.isArray(manifest?.report?.excluded) ? manifest.report.excluded.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], redacted: Array.isArray(manifest?.report?.redacted) ? manifest.report.redacted.filter((x: unknown) => typeof x === "string").slice(0, 5000) : [], warnings: ["Archive contents are untrusted. Review instructions and skills before using this Bot."] };
   if (rawInstructions !== instructions) report.warnings.push("Some unsafe instruction markers or control characters were removed.");
-  return { preview: { name: bot.name.trim(), label: bot.label, shape: appearance.shape as string, color: appearance.color, ...(bot.material !== undefined ? { material: avatarMaterial(bot.material) } : {}), avatarDefinition: appearance.avatarDefinition, avatarImage, instructions, memory, skills, report }, files };
+  return { preview: { name: bot.name.trim(), label: bot.label, shape: appearance.shape as string, color: appearance.color, ...(bot.material !== undefined ? { material: avatarMaterial(bot.material) } : {}), avatarDefinition: appearance.avatarDefinition, avatarImage, instructions, memory, skills, routines, report }, files };
 }
 
 /** Retry transient Windows sharing violations when installing an imported file. */

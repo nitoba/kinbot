@@ -3,6 +3,8 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
+import { importRoutines, portableRoutines } from "./bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
+import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
@@ -2245,7 +2247,11 @@ const server = http.createServer(async (req, res) => {
       // A Bot hosted on another machine keeps its files there; a copy from here would be stale.
       const hostedOn = bot.environmentId ?? "local";
       if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null))) return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
-      const archive = await exportBotArchive(bot);
+      // fork: its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
+      const routines = bot.projectId
+        ? await listScheduledTasks(await t3rpc()).then((tasks) => portableRoutines(tasks, bot), () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
+        : undefined;
+      const archive = await exportBotArchive(bot, routines);
       return send(res, 200, archive.bytes, { "content-type": "application/zip", "content-disposition": `attachment; filename="${bot.slug}.zip"`, "cache-control": "no-store" });
     }
     if ((p === "/api/bots/import/preview" || p === "/api/bots/import") && req.method === "POST") {
@@ -2275,6 +2281,15 @@ const server = http.createServer(async (req, res) => {
         for (const [name, data] of files) if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some(root => name.startsWith(root))) await install(name, data);
       }));
       events.emit("bots", { action: "created", slug: created.slug });
+      if (preview.routines.length) {
+        // fork: each routine comes in paused, on the new Bot's project, with its model; a failure is said, never fatal
+        const model = created.model ?? (await settingsOrDefaults()).defaultModel;
+        const outcome = created.projectId && created.mainThreadId
+          ? await importRoutines({ client: await t3rpc(), bot: created, routines: preview.routines, modelSelection: model, runtimeMode: "approval-required" }).catch((error: Error) => ({ imported: 0, failed: [error.message] }))
+          : { imported: 0, failed: ["the Bot's conversation has not started yet"] };
+        if (outcome.imported) preview.report.warnings.push(`${outcome.imported} of ${preview.routines.length} routines imported, paused. Turn them on in Routines once you have read them.`);
+        for (const failure of outcome.failed) preview.report.warnings.push(`Routine not imported (${failure}).`);
+      }
       if (!created.mainThreadId) preview.report.warnings.push("The Bot was created, but its conversation has not started. Check the T3 connection.");
       return send(res, 200, { bot: created, report: preview.report }, { "cache-control": "no-store" });
     }

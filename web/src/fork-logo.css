@@ -131,3 +131,92 @@
     opacity: 1;
   }
 }
+
+/* The host's moods (KinbotMark's `mood`; docs/design/DESIGN.md, 2026-12-07). The face keeps its blink and its lamp; a mood
+ * only shows or hides these pieces and moves the gaze. With no `mood` none of them is drawn. The moods change at once under
+ * reduced motion (the faces still change; nothing slides). */
+.kin-logo[data-mood] .kin-logo-gaze {
+  --mood-x: 0px;
+  --mood-y: 0px;
+  transform: translate(calc(var(--mood-x) + var(--gaze-x, 0px)), calc(var(--mood-y) + var(--gaze-y, 0px)));
+}
+.kin-logo[data-mood="curious"] .kin-logo-gaze {
+  --mood-x: 4px;
+  --mood-y: -3px;
+}
+.kin-logo[data-mood="curious"] g[data-eye="1"] .kin-logo-eye {
+  transform: scale(1.18);
+}
+.kin-logo[data-mood="thinking"] .kin-logo-gaze {
+  --mood-x: 5px;
+  --mood-y: -7px;
+}
+.kin-logo[data-mood="sad"] .kin-logo-pupil {
+  transform: translateY(5px) scaleY(0.72);
+}
+.kin-logo[data-mood] .kin-logo-pupil {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.kin-logo[data-mood="wink"] g[data-eye="1"] .kin-logo-eye,
+.kin-logo[data-mood="sleeping"] .kin-logo-eye {
+  opacity: 0;
+}
+.kin-logo[data-mood="wink"] g[data-eye="1"] .kin-logo-lid,
+.kin-logo[data-mood="sleeping"] .kin-logo-lid {
+  opacity: 1;
+}
+/* An arc for the happy eye, a brow for the sad and the startled, a round eye for a surprise. */
+.kin-logo .kin-logo-mood {
+  fill: none;
+  stroke: var(--kin-logo-eye);
+  stroke-width: 4.6;
+  stroke-linecap: round;
+  opacity: 0;
+}
+.kin-logo .kin-logo-round,
+.kin-logo .kin-logo-grin,
+.kin-logo .kin-logo-o {
+  fill: var(--kin-logo-eye);
+  opacity: 0;
+}
+.kin-logo[data-mood="happy"] .kin-logo-pupil,
+.kin-logo[data-mood="happy"] .kin-logo-eye-glint,
+.kin-logo[data-mood="celebrate"] .kin-logo-pupil,
+.kin-logo[data-mood="celebrate"] .kin-logo-eye-glint,
+.kin-logo[data-mood="surprised"] .kin-logo-pupil,
+.kin-logo[data-mood="surprised"] .kin-logo-eye-glint,
+.kin-logo[data-mood="oops"] .kin-logo-pupil,
+.kin-logo[data-mood="oops"] .kin-logo-eye-glint {
+  opacity: 0;
+}
+.kin-logo[data-mood="happy"] .kin-logo-arc,
+.kin-logo[data-mood="celebrate"] .kin-logo-arc,
+.kin-logo[data-mood="sad"] .kin-logo-brow,
+.kin-logo[data-mood="oops"] .kin-logo-brow,
+.kin-logo[data-mood="celebrate"] .kin-logo-grin,
+.kin-logo[data-mood="surprised"] .kin-logo-round,
+.kin-logo[data-mood="oops"] .kin-logo-round,
+.kin-logo[data-mood="surprised"] .kin-logo-o,
+.kin-logo[data-mood="oops"] .kin-logo-o {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-logo[data-mood] .kin-logo-gaze {
+    transition: transform 200ms var(--ease-kin, ease-out);
+  }
+  .kin-logo[data-mood] .kin-logo-mood,
+  .kin-logo[data-mood] .kin-logo-round,
+  .kin-logo[data-mood] .kin-logo-grin,
+  .kin-logo[data-mood] .kin-logo-o,
+  .kin-logo[data-mood] .kin-logo-pupil {
+    transition:
+      opacity 160ms var(--ease-kin, ease-out),
+      transform 200ms var(--ease-kin, ease-out);
+  }
+  /* A blink while the lids are already shut would only twitch the closed line. */
+  .kin-logo[data-mood="sleeping"] .kin-logo-eye,
+  .kin-logo[data-mood="wink"] g[data-eye="1"] .kin-logo-eye {
+    animation: none;
+  }
+}

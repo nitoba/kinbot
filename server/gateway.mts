@@ -107,6 +107,7 @@ import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
+import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -186,6 +187,11 @@ const firstStart = !existsSync(appDir); // fork: a new install updates itself (a
 await fs.mkdir(appDir, { recursive: true });
 // fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
 if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
+// fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
+// A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
+// `events` (below) exists by the time anything changes the state; seeding never emits.
+const onboarding = createOnboardingStore({ file: path.join(appDir, "onboarding.json"), onChange: (state) => events.emit("onboarding", state) });
+await onboarding.seed(firstStart && !secondaryProfile).catch((error) => console.error("onboarding: couldn't save its first state", error));
 /**
  * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
@@ -1532,6 +1538,7 @@ const accessRoutes = createAccessRoutes({
 const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
 void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
@@ -2120,6 +2127,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
+    if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });

@@ -331,7 +331,8 @@ test("an interrupted install resumes without downloading verified files again", 
   assert.equal(seen.filter((url) => url !== "/").length, core.length - 1);
 });
 
-test("activating an update reloads open windows once, and a first install does not", async () => {
+// fork: an update no longer navigates open windows; the page shows "New version · Reload" (lib/fork/appUpdate.ts).
+test("activating an update leaves open windows alone (the page offers Reload), and a first install does too", async () => {
   serve(app);
   const caches = cacheStorage();
   const first = worker({ ...app, openWindows: [`${origin}/`] }, caches);
@@ -340,7 +341,7 @@ test("activating an update reloads open windows once, and a first install does n
   serve(update);
   const next = worker({ ...update, openWindows: [`${origin}/?bot=main`] }, caches);
   await next.lifecycle("install"); await next.lifecycle("activate");
-  assert.deepEqual(next.navigated, [`${origin}/?bot=main`]);
+  assert.deepEqual(next.navigated, []);
 });
 
 test("content revisions migrate only this app's caches on activation, leaving old shell usable while waiting", async () => {

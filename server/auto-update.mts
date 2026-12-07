@@ -76,7 +76,7 @@ export function createAutoUpdateStore(file: string) {
   let state: AutoUpdateState | null = null;
   const read = async (): Promise<AutoUpdateState> => state ??= { auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) };
   let chain: Promise<unknown> = Promise.resolve();
-  return {
+  const store = {
     read,
     /** Apply `change(state)` and save; changes run one at a time. */
     update(change: (state: AutoUpdateState) => Partial<AutoUpdateState>): Promise<AutoUpdateState> {
@@ -90,7 +90,17 @@ export function createAutoUpdateStore(file: string) {
       chain = next.catch(() => {});
       return next;
     },
+    /**
+     * fork: a new install updates itself. Called once, on the gateway's first start ever (its data folder didn't exist),
+     * and only when the user hasn't chosen yet: no file means no choice. An install that already ran keeps what it has,
+     * on or off, and the switch in Settings → Updates still wins from then on.
+     */
+    async seedNewInstall(): Promise<AutoUpdateState> {
+      if (existsSync(file)) return read();
+      return store.update(() => ({ auto: true }));
+    },
   };
+  return store;
 }
 
 /**

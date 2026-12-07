@@ -280,3 +280,24 @@ In a bot's chat composer, `@` lists the bots and, under them, a **Conversations*
 - **Once.** The block is built once, when the draft is submitted, and is part of the message text: a retry, Edit (`parseChatRefs` puts the chips back in the draft) and the offline outbox resend that same text under the same message id.
 - **Missing targets.** A chip is checked against the app's threads as it is drawn: an archived or deleted conversation turns the chip red ("Archived" / "Deleted"), and the send is held with a toast until the chip is removed. Nothing is dropped silently.
 - **Transcript.** `buildEntries` splits the blocks off the user message (`Entry.chatRefs`) and the chat draws the chips, which open the conversation when it still exists. Chat previews and `previewText` hide the blocks.
+
+## Notifications (system push)
+
+The gateway pushes (`server/push.mts`, Web Push with VAPID) and the page shows its own notice with the same tag, so one replaces the other. What speaks:
+
+- **A bot needs you** (an approval or a question) in its main conversation, in **any of its own chats** (`kinbot:chat`, `isTaggedBotChat`) and in a side chat. The body says what it wants ("Wants to run a command", `shared/waiting-words.mts`). The link opens the chat (`/?bot=<slug>&thread=<id>`).
+- **A run finished** in the main conversation or a chat. A chat has its own tag (`<slug>:<threadId>`) and presence key.
+- **A routine failed**, by default in every place (`defaultAlerts`; a routine's own switch still wins), and a run that never started.
+- **T3 lost for 30 s, and back** (`t3LinkNotice`), and **the gateway started after a kill** (a pid file of a dead process, `stoppedUnexpectedly`). These name no bot, so a device with the app in focus does not get them (`PushPayload.unlessWatching`).
+- **Presence** holds back a push about what a device has open and in focus (`/api/push/presence`, every 12 s). Looking at the bot's main chat does not hide a push about one of its chats.
+
+The permission is no longer asked on the first message. `NotificationsStep` (`components/fork/`, state in `lib/fork/notifySetup.ts`) is the one step: "Turn on notifications", then "Send a test" (`POST /api/push/test`, this device only). Settings › Notifications and a dismissible card on Home mount it; the onboarding (R6) mounts it too and listens to `onStage` / `onDone`. Tests: `server/push.test.mts`, `server/fork-notices.test.mts`, `web/tests/fork-notify-setup.test.mts`, `web/tests/fork-notifications-step.test.mts`.
+
+## Installing and staying current (web)
+
+The app installs from the browser and tells the person when it was updated underneath them (`docs/design/ROUND-APP.md`, R4).
+
+- **Install app.** `lib/fork/install.ts` holds Chromium's `beforeinstallprompt` (`watchInstall()` runs first thing in `main.tsx`, since the event can fire before React mounts) and `components/fork/InstallApp.tsx` draws the button: a row above the sidebar footer, a round button on the collapsed rail. It shows only while the browser says the app can be installed; it goes on `appinstalled` or in an app window (`display-mode: standalone` and its cousins). An event works once, so after "Cancel" the button waits for the browser to offer again (next page load). Firefox on Linux can't install a web app: the row says so and points to Chromium, Edge or Brave. The phone layout has no button (its browser's menu installs).
+- **"New version · Reload".** An open window never looked for a newer worker (the browser only does on a navigation or after a day), so an upgrade left it on the old bundle. `lib/fork/appUpdate.ts` asks for one when the window becomes visible, when the network or the gateway connection comes back (an upgrade ends with a gateway restart) and every 10 minutes; a worker that takes over from another turns on `components/fork/UpdateNotice.tsx`. `sw.ts` no longer navigates the open windows on activation (fork edit), so the person picks the moment. An old page that hasn't reloaded can miss a lazy chunk of the previous build until it does.
+- **Automatic updates on a new install.** The first start of a gateway whose `.botapp` folder doesn't exist yet saves `auto: true` in `auto-update.json` (`seedNewInstall`, `server/auto-update.mts`). Existing installs keep their setting, and the update still waits while a Bot is busy.
+- Tests: `web/tests/fork-install.test.mts`, `web/tests/fork-app-update.test.mts`, `server/auto-update.test.mts`. The preview's embedded browser doesn't fire `beforeinstallprompt`; simulate it with `window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => {}, userChoice: new Promise(() => {}) }))`.

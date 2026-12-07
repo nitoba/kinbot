@@ -1,4 +1,4 @@
-import { answerQuestion, requestNotificationPermission, sendMessage, toast, uploadAttachment, useApp, type Attachment } from "../store";
+import { answerQuestion, sendMessage, toast, uploadAttachment, useApp, type Attachment } from "../store";
 import { T3RpcError, uuid } from "./t3";
 import { parseReply, withReply } from "./reply";
 import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
@@ -173,7 +173,6 @@ class ChatDraft {
     if (!owner.editable) return true;
 
     const revision = this.revision;
-    requestNotificationPermission();
     this.update({ sending: true });
     void owner.send(() => answerQuestion(threadId, request?.id ?? requestId, { [question.id]: answer })).then((sent) => {
       const clear = sent && revision === this.revision;
@@ -193,8 +192,6 @@ class ChatDraft {
     const message: UnsentMessage = { id: this.retryMessageId ?? uuid(), text: withChatRefs(withReply(text, replyTo), refs), attachments: attachments.map((item) => item.attachment), ...(fresh ? { fresh: true } : {}) };
     this.retryMessageId = null;
     this.inFlight = message;
-    // Sending is what makes "tell me when this finishes" a reasonable question.
-    requestNotificationPermission();
     // Claim synchronously, before React renders or another click/Enter arrives.
     this.update({ text: "", attachments: [], sending: true, replyTo: null, fresh: false, refs: [] }, true);
     void this.deliver(message, this.revision);

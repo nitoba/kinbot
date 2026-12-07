@@ -21,6 +21,7 @@ import { RailScroll } from "./fork/RailScroll"; // fork
 import { SidebarNav } from "./fork/SidebarNav"; // fork
 import { SidebarBrand } from "./fork/SidebarBrand"; // fork
 import { SidebarFooter } from "./fork/SidebarFooter"; // fork
+import { InstallApp } from "./fork/InstallApp"; // fork: "Install app"
 import { RoomsRail, RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
 import { useNeedsItems } from "./fork/useNeedsYou"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
@@ -232,7 +233,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       <div className="flex justify-center pt-1 pb-3"><NewBotRail /></div>{/* fork */}
       <RoomsRail />{/* fork: "#" with the members' faces */}
     </RailScroll>
-    <div className="flex shrink-0 flex-col items-center pt-2 empty:hidden"><UpdateButton /></div>
+    <div className="flex shrink-0 flex-col items-center gap-2 pt-2 empty:hidden"><InstallApp variant="rail" /><UpdateButton /></div>{/* fork: Install app above the update button */}
     <AccountRow compact />
     {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
   </aside>;

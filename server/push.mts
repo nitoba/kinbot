@@ -10,6 +10,9 @@ import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
+import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
+import { waitingBody } from "../shared/waiting-words.mts"; // fork
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -53,6 +56,8 @@ export type PushPayload = {
   timestamp?: number;
   /** "resolved" closes the notification with this tag instead of showing one (see quietClose). */
   kind?: "finished" | "waiting" | "failed" | "resolved";
+  /** fork: a notice about Kinbot itself (no Bot or room). A device that has the app in focus is not sent it: the app shows it. */
+  unlessWatching?: true;
 };
 
 // What a presence report may name: a Bot reference as the page keeps it (a slug, or
@@ -301,6 +306,11 @@ export function createPushStore({
           skipped += 1;
           continue;
         }
+        // fork: a notice about Kinbot itself is held back from a device that is looking at any of it.
+        if (payload.unlessWatching && watching.get(subscription.endpoint)) {
+          skipped += 1;
+          continue;
+        }
         try {
           // The same topic as the "waiting" push it answers: a device that was offline gets only this one.
           await sender(subscription as unknown as PushSubscription, JSON.stringify(payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload), { TTL: 3_600, urgency: payload.kind === "resolved" ? "normal" : "high", vapidDetails, topic: pushTopic(payload.tag) });
@@ -332,6 +342,8 @@ type ShellThread = {
   status: string;
   activityRunStatus?: string | null;
   pendingRuntimeRequest?: unknown;
+  /** fork: T3's thread tags; Kinbot marks its chats with "kinbot:chat". */
+  tags?: string[] | null;
   archivedAt?: string | null;
   snoozedUntil?: string | null;
   lineage?: { rootThreadId?: string | null; parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean; workflowStep?: boolean } | null;
@@ -384,6 +396,7 @@ export function createPushNotifier({
   routines,
   onShell, // fork
   retryMs = 5_000,
+  lostAfterMs = 30_000, // fork: how long T3 may stay away before it is news
   log = (line: string) => console.log(line),
   now = () => new Date(),
 }: {
@@ -395,6 +408,7 @@ export function createPushNotifier({
   routines?: { alerts: (taskId: string) => Promise<RoutineRecord | null> };
   onShell?: (event: ShellEvent) => void; // fork: every shell event, also to the access reconciler (a mode changed in T3 Code is put back)
   retryMs?: number;
+  lostAfterMs?: number; // fork
   log?: (line: string) => void;
   now?: () => Date;
 }) {
@@ -410,16 +424,50 @@ export function createPushNotifier({
   let taskStream: ReturnType<T3Client["stream"]> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let started: Promise<void> | null = null;
+  // fork: the link to T3. Away for `lostAfterMs` is one notice; its return is the next, never one per retry.
+  let linkAway = false;
+  let linkLost = false;
+  let linkTimer: ReturnType<typeof setTimeout> | null = null;
+  let linkSeen = false; // fork: T3 never answered yet (a boot before T3 is up) is not a lost link
+  function linkDown() {
+    if (!linkSeen || linkAway || stopped) return;
+    linkAway = true;
+    linkTimer = setTimeout(() => {
+      linkTimer = null;
+      if (!linkAway || stopped) return;
+      linkLost = true;
+      void send(t3LinkNotice("lost")).then(() => log("push: t3 lost")).catch((error) => log(`push: ${(error as Error).message}`));
+    }, lostAfterMs);
+    linkTimer.unref?.();
+  }
+  function linkUp() {
+    linkSeen = true;
+    if (!linkAway) return;
+    linkAway = false;
+    if (linkTimer) clearTimeout(linkTimer);
+    linkTimer = null;
+    if (!linkLost) return;
+    linkLost = false;
+    void send(t3LinkNotice("back")).then(() => log("push: t3 back")).catch((error) => log(`push: ${(error as Error).message}`));
+  }
 
   const sideChat = (thread: ShellThread) => thread.lineage?.sideChat === true;
   const childThread = (thread: ShellThread) => sideChat(thread) || !!thread.lineage?.parentThreadId || thread.lineage?.relationshipToParent === "subagent" || thread.lineage?.workflowStep === true;
   const taskMode = (task: RoutineTask) => task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
 
-  /** The Bot a thread notifies for. `any`: also a hidden or muted Bot, whose earlier notice still needs clearing. */
+  /**
+   * The Bot a thread notifies for: the owner of its main conversation, or (fork) of a chat it keeps
+   * in its project. A side chat belongs to the conversation it was opened from.
+   * `any`: also a hidden or muted Bot, whose earlier notice still needs clearing.
+   */
   async function ownerFor(thread: ShellThread, any = false): Promise<Bot | null> {
-    const mainThreadId = sideChat(thread) ? thread.lineage?.parentThreadId : thread.id;
-    if (!mainThreadId) return null;
-    return (await bots()).find((bot) => (any || (!bot.hidden && bot.notifications !== false)) && bot.mainThreadId === mainThreadId) ?? null;
+    const parentId = sideChat(thread) ? thread.lineage?.parentThreadId : thread.id;
+    if (!parentId) return null;
+    const all = (await bots()).filter((bot) => any || (!bot.hidden && bot.notifications !== false));
+    const main = all.find((bot) => bot.mainThreadId === parentId);
+    if (main) return main;
+    const chat = parentId === thread.id ? thread : previous.get(parentId);
+    return chat ? all.find((bot) => isTaggedBotChat(bot, chat)) ?? null : null;
   }
 
   /** Tasks T3 bound to this exact conversation. A new-thread task has no thread until it runs. */
@@ -561,18 +609,20 @@ export function createPushNotifier({
     if (!owner) return;
     const body = kind === "finished"
       ? completionBody(thread, value) ?? "Finished"
-      : sideChat(thread) ? "A side chat is waiting for you" : "Waiting for you";
+      : sideChat(thread) ? "A side chat is waiting for you" : waitingBody(thread.pendingRuntimeRequest);
     const waiting = kind === "waiting";
+    // fork: a chat other than the Bot's main conversation is its own notice, link and presence key.
+    const chat = (sideChat(thread) ? thread.lineage?.parentThreadId : thread.id) !== owner.mainThreadId;
     await send({
       title: owner.name,
       body,
-      tag: waiting ? waitingTag(owner.slug, thread.id) : owner.slug,
-      url: waiting
+      tag: waiting ? waitingTag(owner.slug, thread.id) : chat ? `${owner.slug}:${thread.id}` : owner.slug,
+      url: waiting || chat
         ? `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`
         : `/?bot=${encodeURIComponent(owner.slug)}`,
       bot: owner.slug,
       // A side chat is a conversation of its own; the Bot's chat is the Bot's view.
-      ...(waiting && thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
+      ...((waiting || chat) && thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
       ...await botIdentity(owner),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind,
@@ -639,6 +689,7 @@ export function createPushNotifier({
 
   function handle(event: ShellEvent) {
     onShell?.(event); // fork
+    linkUp(); // fork: T3 spoke, so it is there
     // A project-only enrichment snapshot (no threads) is not the roster: it must not reset it.
     if (event.kind === "snapshot" && event.resolvedRepositoryIdentityRoots !== undefined && !event.snapshot?.threads?.length) return;
     if (event.kind === "snapshot") {
@@ -733,6 +784,7 @@ export function createPushNotifier({
       } catch (error) {
         if (!stopped) log(`push: T3 shell stream ended: ${(error as Error).message}`);
       } finally {
+        linkDown(); // fork
         stream = null;
         try { taskStream?.cancel(); } catch {}
         taskStream = null;
@@ -755,6 +807,7 @@ export function createPushNotifier({
       try { stream?.cancel(); } catch {}
       try { taskStream?.cancel(); } catch {}
       if (timer) clearTimeout(timer);
+      if (linkTimer) clearTimeout(linkTimer); // fork
     },
   };
 }

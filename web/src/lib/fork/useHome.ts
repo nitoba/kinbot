@@ -7,6 +7,7 @@ import { useWorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
 import { displayTimezone } from "../routines";
 import { allChatRows } from "./allChats";
+import { useQuietPass } from "./useQuietPass";
 import { homeModel } from "./home";
 import { routineZone } from "./routines";
 
@@ -14,6 +15,7 @@ export function useHomeModel() {
   const bots = useApp((state) => state.bots);
   const threads = useApp((state) => state.threads);
   const previews = useApp((state) => state.previews);
+  const quiet = useQuietPass();
   const tasks = useApp((state) => state.tasks);
   const userName = useApp((state) => state.settings?.userName);
   const needs = useNeedsItems();
@@ -32,8 +34,9 @@ export function useHomeModel() {
         visible.filter((bot) => bot.projectId),
         threads,
         previews,
+        quiet,
       ),
-    [visible, threads, previews],
+    [visible, threads, previews, quiet],
   );
   return useMemo(
     () => ({

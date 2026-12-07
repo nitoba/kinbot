@@ -80,66 +80,74 @@ after(async () => { for (const channel of channels) { channel.port1.close(); cha
 
 const render = async () => act(async () => root.render(h(Sidebar, { wide: false })));
 
-test("a Bot row keeps separate working and semantic slots at the same time", async () => {
+// fork: the desktop sidebar draws the fork's rows (one status per bot, in `lib/fork/sidebar.ts`'s order: waiting, failed,
+// working, unread), not Threebot's row with a spinner and a dot side by side. These keep what the dots were for: the
+// state is in the row's name, a routine's quiet pass is no news, and a failure is named as one.
+const spokenRow = (name: string) => host.querySelector(`.kin-bot-row [aria-label^="Chat with ${name}"]`)?.getAttribute("aria-label");
+
+test("a Bot waiting on you says so first, even while it works", async () => {
   thread = baseThread({ status: "waiting", activityRunStatus: "running", pendingRuntimeRequest: request });
   useApp.setState({ threads: { main: thread }, selected: "alpha" });
   await render();
-  const row = host.querySelector('[aria-label="Chat with Alpha, needs your reply, working"]');
-  assert.ok(row, "the accessible name carries both states");
-  assert.ok(row.querySelector('[data-working="true"]'), "the working spinner has its own slot");
-  const dot = row.querySelector('[data-dot="needs_you"]');
-  assert.ok(dot, "the amber dot keeps its own slot");
-  assert.equal(dot?.getAttribute("aria-hidden"), "true", "the row's name, not the dot, says what it means");
-  assert.equal(dot?.getAttribute("data-seen"), null);
+  assert.equal(spokenRow("Alpha"), "Chat with Alpha, waiting for you", "the row's name carries the one status");
+  assert.ok(host.querySelector('.kin-bot-row .kin-face-badge[data-kind="waiting"]'), "the face wears it too");
 });
 
-test("unread ink and the working spinner coexist without hiding each other", async () => {
+test("unread and working: the work is the Bot's status until it ends", async () => {
   thread = baseThread({ status: "running", activityRunStatus: "running" });
   useApp.setState({ threads: { main: thread } });
   await render();
-  const row = host.querySelector('[aria-label="Chat with Alpha, unread, working"]');
-  assert.ok(row);
-  assert.ok(row.querySelector('[data-working="true"]'));
-  assert.ok(row.querySelector('[data-dot="unread"]'));
+  assert.equal(spokenRow("Alpha"), "Chat with Alpha, working");
+  assert.ok(host.querySelector('.kin-bot-row .kin-face-badge[data-kind="working"]'));
 });
 
-test("a routine's quiet pass shows no ink on the row", async () => {
+test("an unread reply is named unread, and a routine's quiet pass is not", async () => {
   thread = baseThread({ latestRunId: "run-quiet" });
-  useApp.setState({ threads: { main: thread }, quietRuns: { main: "run-quiet" } });
+  useApp.setState({ threads: { main: thread }, quietRuns: {} });
+  await render();
+  assert.equal(spokenRow("Alpha"), "Chat with Alpha, unread", "a reply nobody read is news");
+  await act(async () => useApp.setState({ quietRuns: { main: "run-quiet" } }));
   try {
-    await render();
-    assert.ok(host.querySelector('[aria-label="Chat with Alpha"]'), "the quiet pass names no unread state");
-    assert.ok(!host.querySelector('[data-dot="unread"]'));
+    assert.equal(spokenRow("Alpha"), "Chat with Alpha", "the quiet pass names no unread state");
+    assert.ok(!host.querySelector(".kin-bot-row .kin-face-badge[data-kind=\"unread\"]"), "and the face wears no badge for it");
   } finally { useApp.setState({ quietRuns: {} }); }
 });
 
-test("compact and pinned rows include the semantic and working states in their names", async () => {
+test("a routine's quiet pass, known only from the gateway's preview after a reload, is no news either", async () => {
+  thread = baseThread({ latestRunId: "run-quiet" });
+  const preview = { role: "assistant", kind: "text", text: "Nothing new. (pass)", at: at(11), pass: true, routine: { taskId: "task", runId: "run-quiet" } };
+  useApp.setState({ threads: { main: thread }, quietRuns: {}, previews: { main: preview } });
+  await render();
+  try {
+    assert.equal(spokenRow("Alpha"), "Chat with Alpha");
+    // A report that only ends in the word is news.
+    await act(async () => useApp.setState({ previews: { main: { ...preview, text: "- lint (pass)", pass: undefined } } }));
+    assert.equal(spokenRow("Alpha"), "Chat with Alpha, unread");
+  } finally { useApp.setState({ previews: {} }); }
+});
+
+test("the rail and the phone's pinned cards name the state too", async () => {
   thread = baseThread({ pendingRuntimeRequest: request });
   useApp.setState({ threads: { main: thread }, sidebarCompact: true });
   await render();
-  const compact = host.querySelector('.compact-sidebar [aria-label="Alpha, needs your reply"]');
-  assert.ok(compact, "the compact avatar still names the amber state");
-  assert.ok(compact.querySelector('[data-dot="needs_you"]'));
+  const compact = host.querySelector('.compact-sidebar [aria-label="Alpha"]');
+  assert.ok(compact, "the rail's face is named for the Bot");
+  assert.match(compact.getAttribute("aria-description") ?? "", /waiting for you/, "and describes what waits");
 
   await act(async () => root.unmount());
   host.replaceChildren();
   useApp.setState({ sidebarCompact: false, bots: { alpha: bot({ pinned: true }) } });
   root = createRoot(host);
-  await render();
+  await act(async () => root.render(h(Sidebar, { wide: true })));
   const pinned = host.querySelector('.pinned-bot[aria-label="Alpha, needs your reply"]');
   assert.ok(pinned, "a pinned card names the state too");
-  assert.ok(pinned.querySelector('[data-dot="needs_you"]'));
 });
 
-test("failed is named as failed and dims once seen", async () => {
-  thread = baseThread({ status: "failed", latestRunCompletedAt: at(11), lastVisitedAt: at(12) });
+test("a failed run is named as one", async () => {
+  thread = baseThread({ status: "failed", activityRunStatus: "failed", latestRunCompletedAt: at(11), lastVisitedAt: at(12) });
   useApp.setState({ threads: { main: thread } });
   await render();
-  const row = host.querySelector('[aria-label="Chat with Alpha, failed"]');
-  assert.ok(row);
-  const dot = row.querySelector('[data-dot="failed"]');
-  assert.ok(dot);
-  assert.equal(dot.getAttribute("data-seen"), "true", "a seen failure keeps the coral but dims it");
+  assert.equal(spokenRow("Alpha"), "Chat with Alpha, something went wrong");
 });
 
 test("a read receipt waits for visibility and no modal or narrow drawer covers the chat", async () => {

@@ -93,7 +93,7 @@ for (const [label, pane] of [["General", "general"], ["Computer", "computer"], [
 
 test("Connect apps is nested and Back preserves the Settings overview", async () => {
   await render(); await click(button("Connect appsSearch plugins"));
-  assert.equal(document.querySelectorAll('[role="dialog"]').length, 2); assert.match(document.body.textContent, /Apps aren't set up yet/);
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 2); assert.match(document.body.textContent, /Set up Executor in Settings › Connectors/);
   await click(labeled("Back", [...document.querySelectorAll('[role="dialog"]')].at(-1)));
   assert.equal(document.querySelectorAll('[role="dialog"]').length, 1); assert.equal(useApp.getState().settingsPane, "overview");
 });
@@ -752,9 +752,9 @@ test("Connect apps distinguishes request failure from unconfigured state", async
   handleRequest = async () => Response.json({ error: "Service unavailable" }, { status: 503 });
   await render(); await click(button("Connect appsSearch plugins"));
   assert.match(document.body.textContent, /Couldn't load apps/);
-  assert.doesNotMatch(document.body.textContent, /Apps aren't set up yet/);
+  assert.doesNotMatch(document.body.textContent, /Set up Executor in Settings › Connectors/);
   handleRequest = async () => Response.json({ configured: false });
-  await click(button("Retry")); assert.match(document.body.textContent, /Apps aren't set up yet/);
+  await click(button("Retry")); assert.match(document.body.textContent, /Set up Executor in Settings › Connectors/);
 });
 
 test("app search keeps the current filter when the complete catalog arrives", async () => {

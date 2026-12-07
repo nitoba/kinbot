@@ -358,3 +358,41 @@ test('an adopted Bot is told where its folder, memory, library and the other Bot
   assert.match(plain, /Your memory is `memory\/MEMORY\.md`/);
   assert.match(plain, /The other Bots live next to you: each folder in `\/bots`/);
 });
+
+// fork: Executor taken away (Disconnect) must not stay in an adopted bot's files with its token.
+test('an undefined value takes a key an adoption wrote out of a merged or created file, and gives back the user\'s own', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'adopted-unset-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.mcp.json');
+  // Merged: the user's file had its own `executor` server, and adoption replaced it.
+  await writeFile(file, JSON.stringify({ mcpServers: { executor: { url: 'https://mine.test/mcp' }, other: { url: 'https://other.test/mcp' } } }));
+  const merged = { path: '.mcp.json', mode: 'merged' as const, keys: [] as string[] };
+  await mergeJsonFile(file, { 'mcpServers.executor': { url: 'https://cloud.test/mcp', headers: { Authorization: 'Bearer TOKEN' } }, 'mcpServers.bot': { url: 'http://x/mcp/bot' } }, merged);
+  assert.match(await readFile(file, 'utf8'), /TOKEN/);
+  await mergeJsonFile(file, { 'mcpServers.executor': undefined, 'mcpServers.bot': { url: 'http://x/mcp/bot' } }, merged);
+  const after = JSON.parse(await readFile(file, 'utf8'));
+  assert.deepEqual(after.mcpServers.executor, { url: 'https://mine.test/mcp' }, 'the user\'s own server is back');
+  assert.doesNotMatch(await readFile(file, 'utf8'), /TOKEN/);
+  assert.ok(after.mcpServers.other && after.mcpServers.bot);
+  assert.equal((merged as { originals?: unknown }).originals?.['mcpServers.executor' as never], undefined, 'it is no longer an original');
+  // Merged, and adoption added the key itself: it is deleted and forgotten.
+  const added = { path: '.mcp.json', mode: 'merged' as const, keys: [] as string[] };
+  const second = path.join(dir, 'two.json');
+  await writeFile(second, '{}');
+  await mergeJsonFile(second, { 'mcpServers.executor': { headers: { Authorization: 'Bearer TOKEN' } } }, added);
+  assert.deepEqual(added.keys, ['mcpServers.executor']);
+  await mergeJsonFile(second, { 'mcpServers.executor': undefined }, added);
+  assert.equal(JSON.parse(await readFile(second, 'utf8')).mcpServers.executor, undefined);
+  assert.deepEqual(added.keys, []);
+  // Created: the file is Kinbot's, so the key just goes.
+  const created = { path: '.pi/mcp.json', mode: 'created' as const };
+  const third = path.join(dir, 'three.json');
+  await mergeJsonFile(third, { 'mcpServers.executor': { headers: { Authorization: 'Bearer TOKEN' } } }, created);
+  await mergeJsonFile(third, { 'mcpServers.executor': undefined }, created);
+  assert.doesNotMatch(await readFile(third, 'utf8'), /TOKEN/);
+  // A server the user had and adoption never touched stays as it is.
+  const untouched = { path: '.mcp.json', mode: 'merged' as const, keys: [] as string[] };
+  await writeFile(second, JSON.stringify({ mcpServers: { executor: { url: 'https://mine.test/mcp' } } }));
+  await mergeJsonFile(second, { 'mcpServers.executor': undefined }, untouched);
+  assert.deepEqual(JSON.parse(await readFile(second, 'utf8')).mcpServers.executor, { url: 'https://mine.test/mcp' });
+});

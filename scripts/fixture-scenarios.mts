@@ -82,7 +82,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, bot-map, conversation, providers, fresh-install or update-undone.'); // fork: room-discussions, home, routines, bot-map, conversation, providers, fresh-install, update-undone
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, bot-map, conversation, providers, fresh-install or update-undone.'); // fork: room-discussions, home, routines, bot-map, conversation, providers, fresh-install, update-undone
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -1016,11 +1016,11 @@ export const MCP_LINKED_SERVERS = {
   'work-calendar': { enabled: false, url: 'https://calendar.example.invalid/mcp', headers: {}, oauth: { clientId: 'sample-client.apps.example.invalid', clientSecret: { stored: true } } },
 };
 
-export function seedMcp({ projects, items, stamp }: { projects: { id: string }[]; items: Map<string, FixtureItem[]>; stamp: string }) {
+export function seedMcp({ projects, items, stamp, sample = false }: { projects: { id: string }[]; items: Map<string, FixtureItem[]>; stamp: string; sample?: boolean }) {
   // Claude's notice in Alpha's chat that the calendar server needs a sign-in.
   const alpha = items.get('thread-alpha')!;
   alpha.push({ id: 'thread-alpha-mcp-sign-in', threadId: 'thread-alpha', ordinal: alpha.length + 1, type: 'system_notice', status: 'completed', runId: null,
-    title: 'MCP server calendar needs a sign-in', message: 'The calendar MCP server needs a sign-in before Claude can use it.', mcpSignIn: { server: 'calendar' },
+    title: `MCP server ${sample ? 'context7' : 'calendar'} needs a sign-in`, message: `The ${sample ? 'context7' : 'calendar'} MCP server needs a sign-in before Claude can use it.`, mcpSignIn: { server: sample ? 'context7' : 'calendar' },
     providerThreadId: 'provider-alpha', startedAt: stamp, completedAt: stamp, updatedAt: stamp, parentItemId: null });
   const vault = new Map<string, string>([['docs/Authorization', `Bearer ${MCP_DUMMY_SECRET}`], ['tracker/TRACKER_TOKEN', MCP_DUMMY_SECRET]]);
   const settings: { mcpServers: Record<string, McpEntry>; projectSettingsOverrides: Record<string, { mcpServers?: Record<string, McpEntry> } & Record<string, unknown>> } = {
@@ -1054,6 +1054,25 @@ export function seedMcp({ projects, items, stamp }: { projects: { id: string }[]
       }
     }
   };
+  // fork: connectors (Settings › Connectors): servers people know, one with a key nobody entered, one that wants a sign-in, and each
+  // on for a different set of the three bots.
+  if (sample) {
+    const stdio = (command: string, args: string[], env: McpVariable[] = []): McpEntry => ({ enabled: true, transport: { type: 'stdio', command, args, env } });
+    const http = (url: string): McpEntry => ({ enabled: true, transport: { type: 'http', url, headers: [] } });
+    settings.mcpServers = {
+      filesystem: stdio('npx', ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents']),
+      github: { ...http('https://api.githubcopilot.com/mcp/'), enabled: false },
+      playwright: stdio('npx', ['@playwright/mcp@latest']),
+      context7: http('https://mcp.context7.com/mcp'),
+      'brave-search': stdio('uvx', ['brave-search-mcp'], [{ name: 'BRAVE_API_KEY', value: '', sensitive: true }]),
+      postgres: { ...stdio('uvx', ['postgres-mcp', '--access-mode=restricted']), enabled: false },
+    };
+    settings.projectSettingsOverrides = {
+      'project-alpha': { mcpServers: { postgres: { enabled: true } } },
+      'project-beta': { mcpServers: { github: { enabled: true } } },
+      'project-gamma': { mcpServers: { playwright: { enabled: false } } },
+    };
+  }
   const wire = () => JSON.parse(JSON.stringify({ providerModelPreferences: {}, ...settings }));
   const effective = (projectId?: string) => {
     const own = (projectId && settings.projectSettingsOverrides[projectId]?.mcpServers) || {};

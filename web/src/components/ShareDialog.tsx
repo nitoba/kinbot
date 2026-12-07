@@ -48,6 +48,12 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     if (!needle) return available;
     return available.filter((bot) => `${bot.name} ${bot.label ?? ""} ${bot.section ?? ""}`.toLocaleLowerCase().includes(needle));
   }, [available, query]);
+  // fork: each Bot is listed once. The shortcuts are the recent Bots (hidden while searching, when every match shows); the
+  // rest of the roster follows them, so a Bot that is a shortcut isn't offered, and checked, a second time below.
+  const searching = query.trim().length > 0;
+  const shortcuts = searching ? [] : recent;
+  const others = matches.filter((bot) => !shortcuts.some((shortcut) => shortcut.slug === bot.slug));
+  const othersTitle = shortcuts.length > 0 ? "More Bots" : "All Bots";
   const chosen = available.find((bot) => bot.slug === choice) ?? null;
   const noteId = useId();
 
@@ -135,12 +141,13 @@ export function ShareDialog({ shareId }: { shareId: string }) {
         </div>}
         {share.status === "ready" && <>
           <SharePreview payload={share.payload} files={share.files} />
-          {!query.trim() && recent.length > 0 && <section className="share-section">
+          {shortcuts.length > 0 && <section className="share-section">
             <h2 className="share-section-title">Recent</h2>
-            <div role="group" aria-label="Recent Bots" className="space-y-1">{recent.map((bot) => row(bot, true))}</div>
+            <div role="group" aria-label="Recent Bots" className="space-y-1">{shortcuts.map((bot) => row(bot, true))}</div>
           </section>}
-          <section className="share-section">
-            <h2 className="share-section-title">All Bots</h2>
+          {/* fork: with only a few Bots the shortcuts already are all of them, and there is nothing left to list or search */}
+          {(available.length === 0 || others.length > 0 || searching) && <section className="share-section">
+            <h2 className="share-section-title">{othersTitle}</h2>
             {available.length === 0 ? <div className="grid place-items-center gap-3 py-6 text-center">
               <p className="text-[13.5px] text-muted">No Bots yet. Make a Bot, then share to it.</p>
               <Pill variant="soft" onClick={() => openDialog("new-bot")}>Create a Bot</Pill>
@@ -149,11 +156,11 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                 <Search size={16} aria-hidden="true" />
                 <input type="search" aria-label="Search Bots" placeholder="Search Bots" value={query} onChange={(event) => setQuery(event.target.value)} disabled={sending} />
               </div>
-              {matches.length === 0
+              {others.length === 0
                 ? <p role="status" className="py-4 text-center text-[13px] text-muted">No Bots match</p>
-                : <div role="group" aria-label="All Bots" className="mt-1 space-y-1">{matches.map((bot) => row(bot))}</div>}
+                : <div role="group" aria-label={othersTitle} className="mt-1 space-y-1">{others.map((bot) => row(bot))}</div>}
             </>}
-          </section>
+          </section>}
           {error && <p role="alert" className="share-error">{error}</p>}
         </>}
       </div>

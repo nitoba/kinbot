@@ -465,6 +465,10 @@
   padding: 14px 20px;
   background: var(--bg-chat);
 }
+/* A footer of actions only (Cancel, then the one that does it) sits at the end, like the dialog frames' footers. */
+.kin-modal-foot-end {
+  justify-content: flex-end;
+}
 .kin-modal .dialog-footer {
   padding: 14px 20px;
   border-top: 0;

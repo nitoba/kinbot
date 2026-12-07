@@ -198,8 +198,8 @@ test("the sheet previews a share in order and preselects the most recent Bot wit
   const text = document.body.textContent ?? "";
   assert.ok(text.includes("Share to a Bot"));
   assert.ok(text.indexOf("A page") < text.indexOf("Recent"), "the preview comes before the Bots");
-  assert.ok(text.indexOf("Recent") < text.indexOf("All Bots"), "Recent comes before the full roster");
-  assert.ok(text.indexOf("All Bots") < text.indexOf("Send to Gamma"), "the action is last");
+  assert.ok(text.indexOf("Recent") < text.indexOf("More Bots"), "Recent comes before the rest of the roster");
+  assert.ok(text.indexOf("More Bots") < text.indexOf("Send to Gamma"), "the action is last");
   assert.deepEqual(selected(), ["Gamma"], "the most recently shared-to Bot is preselected");
   assert.equal(row("Alpha")?.getAttribute("aria-pressed"), "false");
   assert.ok(labeled("Search Bots"), "the roster has an accessible search field");
@@ -236,7 +236,7 @@ test("search shows every Bot, says when none match, and a non-recent pick is sti
   await seed(payload());
   await open();
   const search = labeled<HTMLInputElement>("Search Bots");
-  assert.equal(rows().length, 7, "Recent shortcuts and the full roster are both listed");
+  assert.equal(rows().length, 4, "the roster is listed once: the three Recent shortcuts and the Bot left over");
   await typeInto(search, "del");
   assert.equal(rows().length, 1);
   assert.equal(row("Delta")?.getAttribute("aria-pressed"), "true", "the newest Bot is preselected");
@@ -244,7 +244,7 @@ test("search shows every Bot, says when none match, and a non-recent pick is sti
   assert.match(document.body.textContent ?? "", /No Bots match/);
   assert.equal(rows().length, 0);
   await typeInto(search, "");
-  assert.equal(rows().length, 7);
+  assert.equal(rows().length, 4);
   await click(row("Alpha"));
   assert.deepEqual(selected(), ["Alpha"]);
 });
@@ -419,4 +419,35 @@ test("the sheet's foreground tokens keep 4.5:1 on Light, Dark and Graphite surfa
   }
   // The message the preview showed is still what Send posts.
   assert.equal(shareMessage(payload()), "A page\n\nWorth reading\n\nhttps://example.com/page");
+});
+
+test("each Bot is listed once: a recent Bot isn't offered again below, and a match is listed once while searching", async () => {
+  localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["gamma", "alpha"]));
+  await seed(payload());
+  await open();
+  const names = () => rows().map(nameOf);
+  assert.equal(new Set(names()).size, names().length, "no Bot appears twice");
+  assert.deepEqual(names().length, 4);
+  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Recent|Bots/.test(text ?? "")), ["Recent", "More Bots"]);
+  assert.equal(selected().length, 1, "the one preselected Bot is checked once");
+  const recent = labeled("Recent Bots")!;
+  const more = labeled("More Bots")!;
+  assert.equal(rows().filter((element) => recent.contains(element) && more.contains(element)).length, 0);
+  assert.equal([...recent.querySelectorAll("button[aria-pressed]")].length + [...more.querySelectorAll("button[aria-pressed]")].length, 4);
+  await typeInto(labeled<HTMLInputElement>("Search Bots")!, "a");
+  assert.equal(new Set(names()).size, names().length, "searching lists each match once");
+  assert.equal(labeled("Recent Bots"), null, "the shortcuts step aside while searching");
+  assert.ok(labeled("All Bots"), "and the list is the whole roster again");
+});
+
+test("with no more Bots than the shortcuts, the sheet doesn't list them a second time or ask for a search", async () => {
+  useApp.setState({ bots: Object.fromEntries(Object.entries(bots()).slice(0, 2)) });
+  localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["alpha"]));
+  await seed(payload());
+  await open();
+  assert.equal(rows().length, 2, "each of the two Bots once");
+  assert.equal(labeled("Search Bots"), null, "nothing left to search");
+  assert.equal(document.querySelector("[aria-label='More Bots']"), null);
+  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Recent|Bots/.test(text ?? "")), ["Recent"]);
+  assert.ok(button("Send to Alpha"), "the action still works");
 });

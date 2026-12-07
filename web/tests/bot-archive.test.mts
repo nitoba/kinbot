@@ -27,6 +27,8 @@ const { createElement: h, act, createRoot, BotImportPreview, BotExportDialog, Ne
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button'));
 const button = (name: string) => { const found = buttons().find(b => b.textContent?.trim() === name); assert.ok(found, name); return found; };
+// fork: the file is asked for with a drop zone (components/fork/ZipDrop.tsx), not a "Choose ZIP" button
+const dropZone = () => buttons().find(b => /Drop a \.zip here/.test(b.textContent ?? ''));
 const report = { included: ['AGENTS.md'], excluded: ['.env'], redacted: ['AGENTS.md'], warnings: ['Review before using'] };
 
 test('import keeps a selected file after invalid ZIP and previews a retry before import', async () => {
@@ -40,7 +42,8 @@ test('import keeps a selected file after invalid ZIP and previews a retry before
   const root = createRoot(document.body);
   try {
     await act(async () => root.render(h(BotImportPreview, { onClose: () => {}, onComplete: () => {} })));
-    assert.ok(button('Choose ZIP'));
+    assert.ok(dropZone());
+    assert.doesNotMatch(document.body.textContent ?? '', /No file chosen/);
     const input = document.querySelector<HTMLInputElement>('input[type=file]'); assert.ok(input);
     assert.equal(input.getAttribute('accept'), '.zip');
     const chosen = new window.File(['zip'], 'alpha.zip', { type: 'application/zip' });
@@ -48,6 +51,7 @@ test('import keeps a selected file after invalid ZIP and previews a retry before
     await pick();
     assert.match(document.querySelector('[role=alert]')?.textContent ?? '', /Invalid ZIP/);
     assert.match(document.body.textContent ?? '', /alpha.zip/);
+    assert.equal(document.querySelector('.kin-zip-name')?.textContent, 'alpha.zip', 'the chosen file shows as a chip');
     await pick();
     assert.match(document.body.textContent ?? '', /Skills \(1\)/);
     assert.match(document.body.textContent ?? '', /\.env/);
@@ -90,6 +94,35 @@ test('full ZIP import is visible on the creation screen without opening More opt
     assert.ok(button('Import Bot…'));
     assert.equal(document.querySelectorAll('#new-bot-more-panel').length, 0);
     await act(async () => button('Import Bot…').click());
-    assert.ok(button('Choose ZIP'));
+    assert.ok(dropZone());
+  } finally { await act(async () => root.unmount()); }
+});
+
+test('a ZIP dropped on the import dialog is previewed, and removing it starts over', async () => {
+  const previews: number[] = [];
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/import/preview')) { previews.push(1); return Response.json({ name: 'Alpha', label: '', shape: 'sphere', color: 'teal', instructions: '', memory: '', skills: [], report }); }
+    return Response.json({ bots: [] });
+  };
+  const root = createRoot(document.body);
+  try {
+    await act(async () => root.render(h(BotImportPreview, { onClose: () => {}, onComplete: () => {} })));
+    const zone = document.querySelector('.kin-zip')!;
+    const drop = new window.Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], files: [new window.File(['zip'], 'dropped.zip', { type: 'application/zip' })] } });
+    await act(async () => { zone.dispatchEvent(drop); });
+    assert.equal(previews.length, 1, 'the dropped file is validated like a picked one');
+    assert.equal(document.querySelector('.kin-zip-name')?.textContent, 'dropped.zip');
+    assert.equal((document.querySelector('input:not([type=file])') as HTMLInputElement).value, 'Alpha');
+    assert.equal(button('Import Bot').disabled, false);
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Remove dropped.zip"]')!.click());
+    assert.ok(dropZone(), 'the zone is back');
+    assert.equal(document.querySelector('.kin-zip-chip'), null);
+    assert.equal(document.querySelector('input:not([type=file])'), null, 'the preview goes with the file');
+    assert.equal(button('Import Bot').disabled, true);
+    // Cancel and Import sit at the end of the footer, like the fork's other dialogs.
+    const foot = button('Cancel').parentElement!;
+    assert.match(foot.className, /kin-modal-foot-end/);
+    assert.deepEqual([...foot.children].map(c => c.textContent?.trim()), ['Cancel', 'Import Bot']);
   } finally { await act(async () => root.unmount()); }
 });

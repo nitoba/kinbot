@@ -575,7 +575,8 @@ function subscribedThread(threadId: string, bounded: boolean) {
   const handle = openThreadStream(threadId, bounded);
   void handle.done.catch((error: unknown) => {
     if (threadSubs.get(threadId)?.handle !== handle) return;
-    const message = error instanceof Error ? error.message : "Couldn't read this conversation";
+    // An error with no words (`new Error("")`) is still a failure: an empty message would read as "no error" (falsy).
+    const message = (error instanceof Error && error.message) || "Couldn't read this conversation";
     const shown = pageShowsLoadError(threadId, useApp.getState().threadData[threadId]); // fork: the page says it, with Try again
     // Still `loaded`: the chat shows what it has instead of a spinner that never ends.
     patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: message })); // fork

@@ -95,7 +95,11 @@ export function AdoptProjectDialog() {
     api.adoptableProjects().then(
       (list) => {
         if (!mounted.current) return;
-        setProjects(list.filter((project) => project.exists));
+        // Only this machine's projects: the gateway lists other machines' too, but this screen has no host picker, and the
+        // adopt call below sends no environmentId, so one of them would be adopted on the wrong machine.
+        setProjects(
+          list.filter((project) => project.exists && (!project.environmentId || project.environmentId === "local")),
+        );
         setError("");
       },
       (cause) => {

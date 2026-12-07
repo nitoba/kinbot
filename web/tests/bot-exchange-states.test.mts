@@ -36,7 +36,7 @@ test('loading, empty and partial failure are distinct and retry resubscribes',as
  assert.match(ui.host.textContent,/Loading exchange/); assert.doesNotMatch(ui.host.textContent,/No messages/);
  await act(async()=>useApp.setState({threadData:{a:empty(),b:empty()}})); assert.match(ui.host.textContent,/No messages between/);
  const item={id:'m',messageId:'m',threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:'From Beta: Available',startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
- await act(async()=>useApp.setState({threadData:{a:empty({items:{m:item}}),b:empty({loaded:false,loadError:true})}}));
+ await act(async()=>useApp.setState({threadData:{a:empty({items:{m:item}}),b:empty({loaded:false,loadError:"T3 did not answer"})}}));
  assert.match(ui.host.textContent,/Some exchange history could not be loaded/);assert.match(ui.host.textContent,/Available/);assert.doesNotMatch(ui.host.textContent,/No messages between/);
  const before=subscriptions;await act(async()=>button(ui.host,'Retry').click());assert.equal(subscriptions,before+1);
  await unmount(ui);
@@ -69,7 +69,7 @@ test('Continue is single flight and leaves the card available after an error',as
 });
 test('the retry button sits beside the partial-failure text, not inside it',async()=>{
  const item={id:'m',messageId:'m',threadId:'a',senderThreadId:'b',runId:'r',type:'user_message',text:'From Beta: Available',startedAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
- const ui=await mount({a:empty({items:{m:item}}),b:empty({loaded:false,loadError:true})});
+ const ui=await mount({a:empty({items:{m:item}}),b:empty({loaded:false,loadError:"T3 did not answer"})});
  const retry=button(ui.host,'Retry');assert.ok(retry);
  assert.match(retry.className,/(^| )inline-flex min-h-11 items-center/);
  assert.match(retry.className,/focus-visible:outline-2/);

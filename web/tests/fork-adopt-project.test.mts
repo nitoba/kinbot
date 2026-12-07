@@ -251,3 +251,17 @@ test("the stylesheet gives the projects and choices their look", () => {
   for (const rule of [".kin-adopt-project", ".kin-adopt-choice", ".kin-adopt-face"])
     assert.ok(css.includes(rule), `${rule} is styled`);
 });
+
+// The gateway lists other machines' projects too (Threebot's remote adoption). This screen has no host picker and its
+// adopt call sends no environmentId, so one of them would be adopted on this machine's gateway as if it were here.
+test("a project on another machine is not offered: this screen can't say where to adopt it", async () => {
+  projects = [
+    project("p1", "threebot-fork"),
+    project("p9", "nas-backups", { environmentId: "env-nas", machineLabel: "NAS" }),
+    project("p2", "checkwork", { environmentId: undefined }),
+  ];
+  await open();
+  const names = [...document.querySelectorAll<HTMLElement>(".kin-adopt-name")].map((el) => el.textContent);
+  assert.deepEqual(names.toSorted(), ["checkwork", "threebot-fork"]);
+  assert.ok(!dialog()!.textContent!.includes("nas-backups"));
+});

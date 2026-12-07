@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { strFromU8, unzipSync } from "fflate";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner } from "./ui";
-import { FileButton } from "./fork/FileButton"; // fork: a button of ours opens the picker, not the browser's file field
+import { MAX_ZIP_BYTES, ZipDrop } from "./fork/ZipDrop"; // fork: a drop zone and a file chip, not the browser's file field
 import { refreshBots, select } from "../store";
 import type { Bot, ScheduledTask } from "../lib/types";
 import { scheduleText } from "../lib/routines";
@@ -61,7 +61,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
       {report && <ReportView report={report} />}
       {error && <p role="alert" className="font-semibold text-fg">{error}</p>}
     </div>
-    <div className="sticky bottom-0 flex shrink-0 gap-2 border-t border-line bg-elevated p-3"><Pill className="min-h-11" variant="soft" onClick={onClose}>Cancel</Pill><Pill className="min-h-11" disabled={!report || busy} onClick={() => void download()}>{busy && <Spinner />} Download ZIP</Pill></div>
+    <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0"><Pill variant="soft" onClick={onClose}>Cancel</Pill><Pill disabled={!report || busy} onClick={() => void download()}>{busy && <Spinner />} Download ZIP</Pill></div>
   </Modal>;
 }
 
@@ -77,13 +77,14 @@ export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose
     if (!chosen) return;
     setFile(chosen); setPreview(null); setReport(null); setError(""); setBusy(true);
     try {
-      if (chosen.size > 20 * 1024 * 1024) throw new Error("Choose a ZIP smaller than 20 MB.");
+      if (chosen.size > MAX_ZIP_BYTES) throw new Error("Choose a ZIP smaller than 20 MB.");
       const data = await responseJson<Preview>(await fetch("/api/bots/import/preview", { method: "POST", headers: { "content-type": "application/zip" }, body: chosen }));
       setPreview(data); setName(data.name);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not validate ZIP."); }
     finally { setBusy(false); }
   };
   useEffect(() => { if (initialFile) void choose(initialFile); }, []); // fork
+  const removeFile = () => { setFile(null); setPreview(null); setError(""); }; // fork: the chip's remove button
   const run = async () => {
     if (!file || !preview || !name.trim()) return;
     setBusy(true); setError("");
@@ -96,7 +97,7 @@ export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose
   const close = () => { if (!busy) { if (report) onComplete(); else onClose(); } };
   return <Modal title="Import Bot from ZIP" onClose={close} className="archive-dialog w-[520px] max-w-full">
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
-      {!report && <div><FileButton inputLabel="Choose Bot ZIP file" accept=".zip" disabled={busy} onFiles={([chosen]) => void choose(chosen)} className="min-h-11 rounded-xl border border-line px-4">Choose ZIP</FileButton><span className="ml-3 break-all text-[13px]">{file?.name ?? "No file chosen"}</span></div>}
+      {!report && <ZipDrop file={file} disabled={busy} onFile={(chosen) => void choose(chosen)} onRemove={removeFile} />}
       {busy && <p role="status" className="text-[13px]"><Spinner /> {preview ? "Importing…" : "Validating ZIP…"}</p>}
       {error && <p role="alert" className="font-semibold text-fg">{error}</p>}
       {preview && !report && <>
@@ -112,6 +113,6 @@ export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose
       </>}
       {report && <><p role="status">Bot imported. Review these details before using it.</p><ReportView report={report} /></>}
     </div>
-    <div className="sticky bottom-0 flex shrink-0 gap-2 border-t border-line bg-elevated p-3"><Pill className="min-h-11" variant="soft" disabled={busy} onClick={close}>{report ? "Done" : "Cancel"}</Pill>{!report && <Pill className="min-h-11" disabled={!preview || !name.trim() || busy} onClick={() => void run()}>Import Bot</Pill>}</div>
+    <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0"><Pill variant="soft" disabled={busy} onClick={close}>{report ? "Done" : "Cancel"}</Pill>{!report && <Pill disabled={!preview || !name.trim() || busy} onClick={() => void run()}>Import Bot</Pill>}</div>
   </Modal>;
 }

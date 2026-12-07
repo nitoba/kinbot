@@ -11,6 +11,10 @@ import path from "node:path";
 export const LAUNCHER_MARK = "Written by the Kinbot installer";
 export const LAUNCHERS = ["kinbot", "threebot"] as const;
 
+/** What the purge question shows, and what it takes for a yes: the question is in Portuguese, so s/sim count (y/yes too). */
+export const CONFIRM_HINT_PT = "s/N";
+export const isYes = (answer: string): boolean => /^(y(es)?|s(im)?)$/i.test(answer.trim());
+
 export type UninstallResult = {
   service: boolean;
   launchersRemoved: string[];

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { assertPurgeable, LAUNCHER_MARK, uninstallKinbot } from "./fork-uninstall.mts";
+import { assertPurgeable, CONFIRM_HINT_PT, isYes, LAUNCHER_MARK, uninstallKinbot } from "./fork-uninstall.mts";
 
 function install() {
   const root = mkdtempSync(path.join(tmpdir(), "kb-uninstall-"));
@@ -115,4 +115,10 @@ test("`kinbot help` lists uninstall with its two options", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^ {2}uninstall {10}Remove the background service/m);
   assert.match(result.stdout, /--purge {10}Also delete the data in THREEBOT_HOME \(asks first\)/);
+});
+
+test("the purge question is Portuguese, so it shows [s/N] and takes s and sim as well as y and yes", () => {
+  assert.equal(CONFIRM_HINT_PT, "s/N");
+  for (const yes of ["s", "S", "sim", "Sim", " SIM ", "y", "yes", "Yes"]) assert.equal(isYes(yes), true, yes);
+  for (const no of ["", "n", "não", "nao", "no", "ss", "simm", "yep", "sí"]) assert.equal(isYes(no), false, no);
 });

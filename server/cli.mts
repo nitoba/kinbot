@@ -24,7 +24,7 @@ import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
-import { uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -207,10 +207,10 @@ async function ask(question: string, { secret = false }: { secret?: boolean } = 
   if (secret) say();
   return answer;
 }
-async function confirm(question: string, yes?: string | boolean) {
+async function confirm(question: string, yes?: string | boolean, hint = "y/N") {
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
-  return /^y(es)?$/i.test((await ask(`${question} [y/N] `)).trim());
+  return isYes(await ask(`${question} [${hint}] `));
 }
 
 // ---------- commands ----------
@@ -491,7 +491,7 @@ async function uninstallCommand(flags: Flags) { // fork
     home, binDir, purge: Boolean(flags.purge), say,
     serviceInstalled: () => serviceSupported() && serviceInstalled(s),
     removeService: () => uninstallService(s),
-    confirm: (question) => confirm(question, flags.yes),
+    confirm: (question) => confirm(question, flags.yes, CONFIRM_HINT_PT), // fork: the question is in Portuguese
   });
 }
 

@@ -165,6 +165,15 @@ async function seed(root: string, scenario = 'basic') {
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
     from: fixtureReleases(packageVersion).previous, url: `https://github.com/RokaSwK/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
+  // fork: the notice and last run of an automatic update the guard undid (docs/self-hosting.md, "Updates that undo themselves"): the app shows
+  // "Update undone: <why>. You're on v…" once, and Settings → Updates keeps the card.
+  if (scenario === 'update-undone') {
+    const next = fixtureReleases(packageVersion).next, at = new Date().toISOString();
+    const reason = `v${next} started, but it can't reach T3 Code (T3 timed out)`;
+    await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, skip: [next], notice: { kind: 'rolledBack', version: next, from: packageVersion, reason, url: `https://github.com/nitoba/kinbot/releases/tag/v${next}`, at } }) + '\n');
+    await mkdir(path.join(root, 'home', '.threebot'), { recursive: true });
+    await writeFile(path.join(root, 'home', '.threebot', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, reason, restored: true, answering: true }) + '\n');
+  }
 }
 
 async function stopChild(child: ChildProcess | undefined) {
@@ -348,7 +357,7 @@ export async function smokeFixture(fixture: Fixture) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|mcp|bot-map|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let port = 0;

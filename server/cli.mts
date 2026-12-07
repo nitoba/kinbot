@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The `threebot` command: set up, run, update and reach Threebot, the way `t3` does for T3 Code.
 import { execFileSync } from "node:child_process";
+import { parseEnv } from "./fork-env.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
@@ -100,11 +101,7 @@ const tokenFile = path.join(home, "t3-token");
 function readEnvFile(file = envFile) {
   const out: Record<string, string> = {};
   if (!existsSync(file)) return out;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m) out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
-  }
-  return out;
+  return { ...out, ...parseEnv(readFileSync(file, "utf8")) }; // fork: a trailing ` # comment` is not part of the value
 }
 /** Set KEY=value lines in THREEBOT_HOME/.env, keeping everything else. */
 async function setEnv(values: Record<string, string | number>) {

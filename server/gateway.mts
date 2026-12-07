@@ -1595,6 +1595,8 @@ const spendGuard = createSpendGuard({
     await pushStore.send({ ...push, ...(bot ? await botIdentity(bot) : {}), timestamp: Date.now() });
   },
   zone: async () => (await spendToday()).zone,
+  // A pass older than two minutes may have missed recent turns: start one and wait at most 2 s for it (the app asks again every 20 s).
+  beforeView: async () => { if (Date.now() - usagePassAt > 120_000) await Promise.race([refreshUsageLedger(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
   log: (line) => console.log(line),
 });
 const spendRoutes = createSpendRoutes({

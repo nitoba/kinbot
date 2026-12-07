@@ -154,7 +154,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           label="Filter"
           value={filter}
           onChange={setFilter}
-          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] }))}
+          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] + (id === "all" ? budget : 0) }))}
         />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">

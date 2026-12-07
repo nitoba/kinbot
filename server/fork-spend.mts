@@ -232,6 +232,8 @@ export type SpendGuardDeps = {
   };
   notify: (notice: SpendNotice) => Promise<void>;
   zone: () => Promise<string>;
+  /** Called before the view is read, so the ledger is not older than a pass can make it (the gateway refreshes a stale one). */
+  beforeView?: () => Promise<void>;
   now?: () => number;
   log?: (line: string) => void;
   /** How long a turn that just finished waits for T3 to write its usage before the cap is judged. */
@@ -548,6 +550,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     settle,
     /** The caps and spend the app shows. */
     async view(): Promise<SpendView> {
+      await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
       const s = await load();
       const { day, zone } = await today();
       return buildSpendView({

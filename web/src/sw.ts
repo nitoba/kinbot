@@ -123,10 +123,8 @@ self.addEventListener("activate", (event) => {
     const replaced = previous.filter((key) => key !== predecessor);
     await Promise.all([...replaced, ...legacy.slice(0, -1), ...obsolete].map((key) => caches.delete(key)));
     await self.clients.claim();
-    if (!predecessor && !legacy.length && !obsolete.length) return;
-    // Start the reload without waiting for it, since its fetch waits for activation.
-    const windows = await self.clients.matchAll({ type: "window" });
-    for (const client of windows) void client.navigate(client.url).catch(() => {});
+    // fork: no longer navigates the open windows. Taking over fires `controllerchange` in the page, which shows
+    // "New version · Reload" (lib/fork/appUpdate.ts) and lets the person pick the moment.
   })());
 });
 

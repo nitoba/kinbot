@@ -46,7 +46,8 @@ export type UpdateRun =
 export type Phase = UpdateRun["phase"];
 /** The run while it is in phase `P`. */
 export type RunIn<P extends Phase> = Extract<UpdateRun, { phase: P }>;
-export type DeferCode = "t3-incompatible" | "t3-down" | "download-failed" | "backup-failed" | "interrupted";
+export type DeferCode =
+  "t3-incompatible" | "t3-down" | "download-failed" | "backup-failed" | "no-way-back" | "interrupted";
 export const ACTIVE = ["checking", "downloading", "backingUp", "switching", "verifying", "rollingBack"] as const;
 export const TERMINAL = ["done", "rolledBack", "deferred"] as const;
 export type Active = (typeof ACTIVE)[number];

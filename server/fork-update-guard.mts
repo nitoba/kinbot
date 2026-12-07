@@ -11,13 +11,14 @@ import type { Release } from "./release.mts";
 import { checkT3, type T3Range } from "./fork-t3-compat.mts";
 import type { Readiness } from "./fork-readiness.mts";
 import { acquireUpdateLock, UpdateBusy, type Lock } from "./fork-update-lock.mts";
-import { isVersion, isVersionDir } from "./fork-update-paths.mts";
+import { isVersion, isVersionDir, versionsDir } from "./fork-update-paths.mts";
 import {
   abandoned,
   advance,
   bootId,
   isActive,
   readRun,
+  sameBoot,
   writeRun,
   type DeferCode,
   type Finished,
@@ -30,6 +31,8 @@ export const VERIFY_MS = 90_000;
 export const BACK_MS = 60_000;
 /** An updater taking over from a dead one gives the new version at least this long, whatever was left of its deadline. */
 export const MIN_GRACE_MS = 30_000;
+/** After a reboot, the machine, T3 Code and the gateway all start at once: a good version that waits for T3 Code gets this long, not 30 s. */
+export const REBOOT_GRACE_MS = 5 * 60_000;
 
 /** One look at whichever gateway answers on the port now. `ready` is null for a version too old to check itself. */
 export type Probe = { version: string; ready: boolean | null; problems: string[]; t3: Readiness["t3"] | null };
@@ -70,6 +73,9 @@ export type GuardDeps = {
   verifyMs?: number;
   backMs?: number;
   pollMs?: number;
+  /** MIN_GRACE_MS and REBOOT_GRACE_MS, for a test. */
+  graceMs?: number;
+  rebootGraceMs?: number;
 };
 
 const sameDir = (a: string | null, b: string) => Boolean(a) && a!.replace(/\/+$/, "") === b.replace(/\/+$/, "");
@@ -165,7 +171,7 @@ export async function updateTo(
       const check = { alive: d.alive, ...(d.boot ? { boot: () => d.boot! } : {}) };
       throw new UpdateBusy(
         abandoned(found, check)
-          ? `An earlier update to ${earlier} didn't finish. Run \`kinbot update --resume\` to finish it first.`
+          ? `An earlier update to ${earlier} didn't finish. Kinbot finishes it by itself within a minute; update again after that.`
           : `An update to ${earlier} is already running.`,
       );
     }
@@ -228,6 +234,18 @@ async function steps(
   const range = checkT3(d.readRange(dir), t3, to);
   if (!range.ok) return defer("t3-incompatible", range.reason, t3);
 
+  // The way back is the version this updater came from, whatever `current` points at by now: another updater may have moved it.
+  // With a service to restart and no such version kept, an update that fails couldn't be undone: it ends here, before the backup.
+  const wanted = d.versionDir(d.from);
+  const previousDir = isVersionDir(wanted, d.from, d.home) ? wanted : null;
+  if (previousDir && sameDir(previousDir, dir)) throw new Error(`The way back from ${to} would be ${to} itself.`);
+  if (!previousDir && d.managed)
+    return defer(
+      "no-way-back",
+      `there is no way back from ${to}: v${d.from} isn't kept in ${versionsDir(d.home)}, so an update that failed couldn't be undone`,
+      t3,
+    );
+
   m.move<RunIn<"backingUp">>({ ...link, phase: "backingUp" });
   let backup: string | null;
   try {
@@ -241,10 +259,6 @@ async function steps(
     );
   }
 
-  // The way back is the version this updater came from, whatever `current` points at by now: another updater may have moved it.
-  const wanted = d.versionDir(d.from);
-  const previousDir = isVersionDir(wanted, d.from, d.home) ? wanted : null;
-  if (previousDir && sameDir(previousDir, dir)) throw new Error(`The way back from ${to} would be ${to} itself.`);
   m.move<RunIn<"switching">>({ ...link, phase: "switching", backup, previousDir, t3 });
   await d.activate(dir);
   d.log(`Switched to ${to}`);
@@ -387,6 +401,9 @@ async function finish(
 ): Promise<Finished> {
   const link = { from: found.from, to: found.to, startedAt: found.startedAt };
   d.log(`Finishing the update to ${found.to} that stopped in ${found.phase}`);
+  // A run that outlived a reboot: the machine, T3 Code and this gateway all started a moment ago, so its new version gets longer.
+  const rebooted = !sameBoot(found.boot, d.boot ?? bootId());
+  const grace = rebooted ? (d.rebootGraceMs ?? REBOOT_GRACE_MS) : (d.graceMs ?? MIN_GRACE_MS);
   const interrupted = () =>
     m.move<RunIn<"deferred">>({
       ...link,
@@ -404,11 +421,16 @@ async function finish(
       const at = await d.currentDir();
       if (!sameDir(at, d.versionDir(found.to))) return interrupted();
       const restart = d.managed ? await restartOnto(d, found.to) : null;
-      return verifyOrRollBack(d, m, d.verifyMs ?? VERIFY_MS, restart);
+      return verifyOrRollBack(
+        d,
+        m,
+        rebooted ? Math.max(d.verifyMs ?? VERIFY_MS, grace) : (d.verifyMs ?? VERIFY_MS),
+        restart,
+      );
     }
     case "verifying": {
       const left = Date.parse(found.deadline) - (d.now ?? (() => new Date()))().getTime();
-      return verifyOrRollBack(d, m, Math.max(left, MIN_GRACE_MS));
+      return verifyOrRollBack(d, m, Math.max(left, grace));
     }
     case "rollingBack":
       return rollBack(d, m, found.reason, found.backup, found.previousDir, found.t3, found.restored);

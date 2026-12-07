@@ -428,7 +428,7 @@ test("an update doesn't start over a run that is still going or was left unfinis
     t3: null,
     deadline: at,
   });
-  await assert.rejects(updateTo({ ...w.deps, boot: "b" }, w.offered["1.1.0"]), /didn't finish.*--resume/);
+  await assert.rejects(updateTo({ ...w.deps, boot: "b" }, w.offered["1.1.0"]), /finishes it by itself within a minute/);
   assert.equal(await w.running(), "1.0.0");
 });
 
@@ -532,4 +532,60 @@ test("a database a bot swapped for a link is not backed up, and the update ends 
     0,
     "the victim was not copied anywhere",
   );
+});
+
+test("with no earlier version to go back to, a managed update ends before the switch, with no backup taken", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  rmSync(path.join(w.paths.versions, "1.0.0"), { recursive: true }); // the version the updater came from isn't kept
+  const run = await updateTo(w.deps, w.offered["1.1.0"]);
+  assert.ok(
+    run.phase === "deferred" && run.code === "no-way-back" && /no way back/.test(run.reason),
+    JSON.stringify(run),
+  );
+  assert.equal(await w.running(), "1.0.0", "nothing was switched");
+  assert.deepEqual(
+    w.service.calls.filter((c) => c !== "probe"),
+    [],
+  );
+  assert.equal(existsSync(backupsDir(w.home)), false);
+});
+
+test("a copy with no service has nothing to roll back, so it installs without a way back", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  rmSync(path.join(w.paths.versions, "1.0.0"), { recursive: true });
+  const run = await updateTo({ ...w.deps, managed: false }, w.offered["1.1.0"]);
+  assert.equal(run.phase, "done");
+});
+
+test("after a reboot the new version gets minutes, not seconds, for T3 Code to come up before it is rolled back", async () => {
+  const at = new Date().toISOString();
+  for (const [boot, phase] of [
+    ["boot-before-the-reboot", "done"],
+    ["this-boot", "rolledBack"],
+  ] as const) {
+    const w = await world({ releases: { "1.1.0": undefined } });
+    await activate(
+      await installRelease(w.offered["1.1.0"], { home: w.home, fetchImpl: w.fetchImpl, bun: noopBun }),
+      w.home,
+    );
+    const previousDir = path.join(w.paths.versions, "1.0.0");
+    writeRun(w.home, {
+      phase: "verifying",
+      from: "1.0.0",
+      to: "1.1.0",
+      startedAt: at,
+      at,
+      pid: 0,
+      boot,
+      backup: null,
+      previousDir,
+      t3: "0.1.14",
+      deadline: at,
+    });
+    w.service.running = false; // the machine is up, and T3 Code and the gateway are still coming up
+    setTimeout(() => (w.service.running = true), 150);
+    const grace = { boot: "this-boot", graceMs: 60, rebootGraceMs: 600, backMs: 300 };
+    const resumed = await resumeUpdate({ ...w.deps, ...grace });
+    assert.equal(resumed?.phase, phase, `${boot}: ${JSON.stringify(resumed)}`);
+  }
 });

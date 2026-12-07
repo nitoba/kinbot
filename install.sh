@@ -158,7 +158,15 @@ find_t3() {
   for candidate in "$(command -v t3 2>/dev/null || true)" "$T3_BIN_DIR/t3" "${T3CODE_HOME:-$HOME/.t3}/bin/t3"; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
   done
-  return 1
+  candidate="$(server_t3)"
+  [ -n "$candidate" ] && [ -x "$candidate" ] && printf '%s' "$candidate"
+}
+# fork: the `t3` of the T3 Code that answers, in the version folder it runs from. A T3 Code started over SSH by T3 Code
+# on another machine has only that one: no `t3` on PATH. Installing T3's stable `t3` next to it would write a second
+# version into T3's home and ask a token from a CLI older than the server.
+server_t3() {
+  v="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
+  [ -z "$v" ] || printf '%s' "$T3_HOME/runtime/versions/$v/t3"
 }
 # fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then THREEBOT_HOME/.env, as the app
 # reads it), else THREEBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
@@ -316,16 +324,21 @@ case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac
 APP_URL="http://127.0.0.1:$PORT"
 running_version() { get "$APP_URL/api/health" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 RUNNING="$(running_version || true)"
+# fork: a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service
+# too, even on the same version: otherwise only the `kinbot` command changes.
+running_runtime() { get "$APP_URL/api/health" | sed -n 's/.*"runtime" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
+SWITCH=""
+if [ -n "$RUNNING" ] && [ "$RUNNING" = "$VERSION" ] && [ -n "$RUNTIME_SOURCE" ] && [ "$(running_runtime)" != "$RUNTIME_NAME" ]; then SWITCH=1; fi
 # `kinbot up` finds `t3` and Bun the way the service will: through PATH.
 TOOLS_PATH="$(dirname "$BUN")"
 [ -z "$T3" ] || TOOLS_PATH="$(dirname "$T3"):$TOOLS_PATH"
-if [ "$RUNNING" = "$VERSION" ]; then
+if [ "$RUNNING" = "$VERSION" ] && [ -z "$SWITCH" ]; then
   say "O Kinbot $VERSION já está rodando."
 else
   say "Ligando o Kinbot..."
   PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" up </dev/null || die "o \`kinbot up\` falhou. Veja o registro em $HOME_DIR/logs/gateway.log"
   if [ -n "$RUNNING" ]; then
-    say "Trocando o Kinbot $RUNNING pelo $VERSION..."
+    if [ -n "$SWITCH" ]; then say "Passando o Kinbot $VERSION para o $RUNTIME_NAME..."; else say "Trocando o Kinbot $RUNNING pelo $VERSION..."; fi
     PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" service restart </dev/null || die "não consegui reiniciar o Kinbot. Veja o registro em $HOME_DIR/logs/gateway.log"
     WAIT=0
     until [ "$(running_version || true)" = "$VERSION" ]; do

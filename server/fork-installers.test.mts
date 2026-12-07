@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -80,7 +81,7 @@ case "$url" in
   */SHA256SUMS) emit < "$RELEASE_DIR/SHA256SUMS" ;;
   */bun-install) if [ -f "$BUN_INSTALLER" ]; then emit < "$BUN_INSTALLER"; else exit 22; fi ;;
   */t3-install.sh) if [ -f "$T3_INSTALLER" ]; then emit < "$T3_INSTALLER"; else exit 22; fi ;;
-  */.well-known/t3/environment) if [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
+  */.well-known/t3/environment) if [ -s "$T3_UP_FILE" ]; then emit < "$T3_UP_FILE"; elif [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
   */api/health) if [ -f "$HEALTH_FILE" ]; then emit < "$HEALTH_FILE"; else exit 7; fi ;;
   *) echo "fake curl: no such address $url" >&2; exit 22 ;;
 esac
@@ -131,6 +132,8 @@ type Machine = {
   t3Running?: boolean;
   /** A `t3` command is on PATH. Default: yes. */
   t3Cli?: boolean;
+  /** The T3 Code that answers says it runs this version, from T3's home (~/.t3/runtime/versions/<it>/t3): a T3 Code started over SSH. Default: none. */
+  t3Server?: string;
   /** T3 Code's desktop app is installed on this machine (whether or not it is open): its data folder, or the `t3` it writes. Default: no. */
   t3Desktop?: false | "userdata" | "launcher";
   /** The T3 Code desktop app is opened by the user while the installer waits (the installer's first `sleep`). Default: no. */
@@ -155,6 +158,7 @@ function machine({
   bunInstaller = true,
   t3Running = true,
   t3Cli = true,
+  t3Server,
   t3Desktop = false,
   t3Opens = false,
   token = false,
@@ -199,7 +203,7 @@ function machine({
   const t3Up = path.join(root, "t3-up");
   const healthFile = path.join(root, "health");
   const lingerFile = path.join(root, "linger");
-  if (t3Running) writeFileSync(t3Up, "");
+  if (t3Running) writeFileSync(t3Up, t3Server ? JSON.stringify({ serverVersion: t3Server }) : "");
   if (gateway !== false) writeFileSync(healthFile, JSON.stringify({ ok: true, version: gateway || VERSION }));
   // T3 Code's `t3`: `service install` is what makes it answer.
   writeFileSync(
@@ -207,6 +211,11 @@ function machine({
     `#!/bin/sh\necho "t3 $*" >> "${calls}"\n[ "$*" = "service install" ] && : > "${t3Up}"\nexit 0\n`,
   );
   if (t3Cli) script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"));
+  if (t3Server) {
+    const dir = path.join(home, ".t3", "runtime", "versions", t3Server);
+    mkdirSync(dir, { recursive: true });
+    script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"), dir);
+  }
   // `sleep` never sleeps; it is where "the user opens T3 Code" happens, and what the waiting loops are counted by.
   script("sleep", `#!/bin/sh\necho "sleep $*" >> "${calls}"\n${t3Opens ? `: > "${t3Up}"\n` : ""}exit 0\n`);
   if (t3Desktop === "userdata") mkdirSync(path.join(home, ".t3", "userdata"), { recursive: true });
@@ -640,6 +649,32 @@ test(
   },
 );
 
+test(
+  "T3 Code started over SSH answers, with no `t3` on PATH and no token: its own `t3` asks for the token, and T3's installer never runs",
+  posix,
+  (t) => {
+    const server = "0.1.14-nightly.20261203.5651";
+    const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: server });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up"]);
+    assert.equal(m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")), false);
+    assert.equal(said(result.stdout).includes("Instalando o T3 Code (pode levar alguns minutos)..."), false);
+    assert.deepEqual(readdirSync(path.join(m.home, ".t3", "runtime", "versions")), [server], "nothing new in T3's home");
+    assert.equal(existsSync(path.join(m.bin, "t3")), false);
+  },
+);
+
+test("T3 Code answers with a version whose folder is not on this machine: T3's installer gives the `t3` command, as before", posix, (t) => {
+  const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: "0.1.14-nightly.20261203.5651" });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  rmSync(path.join(m.home, ".t3", "runtime"), { recursive: true });
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(m.log(), ["t3-installer channel=stable", "kinbot up"]);
+});
+
 test("a `t3 service install` that fails stops the installer before Kinbot is put on the machine", posix, (t) => {
   const m = machine({ t3Running: false, t3Cli: true });
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
@@ -704,6 +739,30 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
     assert.ok(said(result.stdout).includes(`Trocando o Kinbot 0.1.9 pelo ${VERSION}...`), result.stdout);
+  },
+);
+
+test(
+  "the same version already running on Bun moves to Node with --runtime node: the service too, not only the command",
+  posix,
+  (t) => {
+    const bunGateway = () => {
+      const m = machine({ gateway: VERSION });
+      writeFileSync(path.join(m.root, "health"), JSON.stringify({ ok: true, version: VERSION, runtime: "bun" }));
+      return m;
+    };
+    const m = bunGateway();
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run(["--runtime", "node"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
+    assert.ok(said(result.stdout).includes(`Passando o Kinbot ${VERSION} para o node...`), result.stdout);
+    // Already on the runtime asked for, or none asked for: nothing restarts.
+    for (const args of [["--runtime", "bun"], []]) {
+      const same = bunGateway();
+      assert.equal(same.run(args).status, 0);
+      assert.deepEqual(same.log(), [], args.join(" "));
+    }
   },
 );
 

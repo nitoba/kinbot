@@ -11,8 +11,10 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -80,7 +82,7 @@ case "$url" in
   */SHA256SUMS) emit < "$RELEASE_DIR/SHA256SUMS" ;;
   */bun-install) if [ -f "$BUN_INSTALLER" ]; then emit < "$BUN_INSTALLER"; else exit 22; fi ;;
   */t3-install.sh) if [ -f "$T3_INSTALLER" ]; then emit < "$T3_INSTALLER"; else exit 22; fi ;;
-  */.well-known/t3/environment) if [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
+  */.well-known/t3/environment) if [ -s "$T3_UP_FILE" ]; then emit < "$T3_UP_FILE"; elif [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
   */api/health) if [ -f "$HEALTH_FILE" ]; then emit < "$HEALTH_FILE"; else exit 7; fi ;;
   *) echo "fake curl: no such address $url" >&2; exit 22 ;;
 esac
@@ -97,11 +99,15 @@ const real = (name: "node" | "bun") => {
 
 const VERSION = "0.2.0";
 // The CLI of the fake release says what ran it and with what, so a wrapper is proven by running it.
-// `up` and `service restart` also write what the real ones leave behind: a log line, and a gateway answering with the version.
-const FAKE_CLI = `import { appendFileSync, writeFileSync } from "node:fs";
+// `up` and `service restart` also write what the real ones leave behind: a log line, and a gateway answering with the version
+// and the runtime it runs on. `up` starts a gateway only when none answers; `service restart` replaces the one that does, and
+// RESTART_RUNTIME is a restart whose new gateway still comes up on that runtime (a service file that didn't change).
+const FAKE_CLI = `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + argv.join(" ") + "\\n");
-if (process.env.HEALTH_FILE && (argv[0] === "up" || argv.join(" ") === "service restart")) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}" }));
+const restart = argv.join(" ") === "service restart";
+const runtime = (restart && process.env.RESTART_RUNTIME) || (process.versions.bun ? "bun" : "node");
+if (process.env.HEALTH_FILE && (restart || (argv[0] === "up" && !existsSync(process.env.HEALTH_FILE)))) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}", runtime }));
 console.log(JSON.stringify({ runtime: process.versions.bun ? "bun" : "node", runtimeEnv: process.env.KINBOT_RUNTIME ?? null, home: process.env.THREEBOT_HOME, argv }));
 `;
 
@@ -131,6 +137,8 @@ type Machine = {
   t3Running?: boolean;
   /** A `t3` command is on PATH. Default: yes. */
   t3Cli?: boolean;
+  /** The T3 Code that answers says it runs this version, from T3's home (~/.t3/runtime/versions/<it>/t3): a T3 Code started over SSH. Default: none. */
+  t3Server?: string;
   /** T3 Code's desktop app is installed on this machine (whether or not it is open): its data folder, or the `t3` it writes. Default: no. */
   t3Desktop?: false | "userdata" | "launcher";
   /** The T3 Code desktop app is opened by the user while the installer waits (the installer's first `sleep`). Default: no. */
@@ -143,7 +151,7 @@ type Machine = {
   browser?: boolean;
   /** A gateway of this version (or `version`) already answers on its port. Default: no. */
   gateway?: string | false;
-  /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: this machine's own. */
+  /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: Linux on x86_64, whatever runs the tests. */
   darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
   /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
   sha256sum?: boolean;
@@ -155,6 +163,7 @@ function machine({
   bunInstaller = true,
   t3Running = true,
   t3Cli = true,
+  t3Server,
   t3Desktop = false,
   t3Opens = false,
   token = false,
@@ -164,14 +173,15 @@ function machine({
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-installers-"));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "kb-installers-"))); // macOS: /var is a link to /private/var
   const tools = path.join(root, "tools");
   const home = path.join(root, "home");
   mkdirSync(tools);
   mkdirSync(home);
   mkdirSync(path.join(root, "tmp"));
   // macOS answers `uname` with Darwin and has no sha256sum, no loginctl and no xdg-open: the fakes below stand in for it.
-  const fakeTools = new Set([...(darwin ? ["uname"] : []), ...(sha256sum ? [] : ["sha256sum", "shasum"])]);
+  // `uname` is always a fake: a test that says nothing about macOS is a Linux machine, whatever runs the tests.
+  const fakeTools = new Set(["uname", ...(sha256sum ? [] : ["sha256sum", "shasum"])]);
   for (const name of TOOLS) {
     const file = onPath(name);
     if (file && !fakeTools.has(name)) symlinkSync(file, path.join(tools, name));
@@ -199,7 +209,7 @@ function machine({
   const t3Up = path.join(root, "t3-up");
   const healthFile = path.join(root, "health");
   const lingerFile = path.join(root, "linger");
-  if (t3Running) writeFileSync(t3Up, "");
+  if (t3Running) writeFileSync(t3Up, t3Server ? JSON.stringify({ serverVersion: t3Server }) : "");
   if (gateway !== false) writeFileSync(healthFile, JSON.stringify({ ok: true, version: gateway || VERSION }));
   // T3 Code's `t3`: `service install` is what makes it answer.
   writeFileSync(
@@ -207,6 +217,11 @@ function machine({
     `#!/bin/sh\necho "t3 $*" >> "${calls}"\n[ "$*" = "service install" ] && : > "${t3Up}"\nexit 0\n`,
   );
   if (t3Cli) script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"));
+  if (t3Server) {
+    const dir = path.join(home, ".t3", "runtime", "versions", t3Server);
+    mkdirSync(dir, { recursive: true });
+    script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"), dir);
+  }
   // `sleep` never sleeps; it is where "the user opens T3 Code" happens, and what the waiting loops are counted by.
   script("sleep", `#!/bin/sh\necho "sleep $*" >> "${calls}"\n${t3Opens ? `: > "${t3Up}"\n` : ""}exit 0\n`);
   if (t3Desktop === "userdata") mkdirSync(path.join(home, ".t3", "userdata"), { recursive: true });
@@ -236,6 +251,7 @@ function machine({
   }
   if (browser)
     script(darwin ? "open" : "xdg-open", `#!/bin/sh\necho "${darwin ? "open" : "xdg-open"} $*" >> "${calls}"\n`);
+  if (!darwin) script("uname", `#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n`);
   if (darwin) {
     script("uname", `#!/bin/sh\ncase "$1" in -m) echo ${darwin.arch} ;; *) echo Darwin ;; esac\n`);
     script(
@@ -640,6 +656,43 @@ test(
   },
 );
 
+test(
+  "T3 Code started over SSH answers, with no `t3` on PATH and no token: its own `t3` asks for the token, and T3's installer never runs",
+  posix,
+  (t) => {
+    const server = "0.1.14-nightly.20261203.5651";
+    const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: server });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up"]);
+    assert.equal(
+      m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
+      false,
+    );
+    assert.equal(said(result.stdout).includes("Instalando o T3 Code (pode levar alguns minutos)..."), false);
+    assert.deepEqual(
+      readdirSync(path.join(m.home, ".t3", "runtime", "versions")),
+      [server],
+      "nothing new in T3's home",
+    );
+    assert.equal(existsSync(path.join(m.bin, "t3")), false);
+  },
+);
+
+test(
+  "T3 Code answers with a version whose folder is not on this machine: T3's installer gives the `t3` command, as before",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: true, t3Cli: false, token: false, t3Server: "0.1.14-nightly.20261203.5651" });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    rmSync(path.join(m.home, ".t3", "runtime"), { recursive: true });
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["t3-installer channel=stable", "kinbot up"]);
+  },
+);
+
 test("a `t3 service install` that fails stops the installer before Kinbot is put on the machine", posix, (t) => {
   const m = machine({ t3Running: false, t3Cli: true });
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
@@ -706,6 +759,41 @@ test(
     assert.ok(said(result.stdout).includes(`Trocando o Kinbot 0.1.9 pelo ${VERSION}...`), result.stdout);
   },
 );
+
+test(
+  "the same version already running on Bun moves to Node with --runtime node: the service too, not only the command",
+  posix,
+  (t) => {
+    const bunGateway = () => {
+      const m = machine({ gateway: VERSION });
+      writeFileSync(path.join(m.root, "health"), JSON.stringify({ ok: true, version: VERSION, runtime: "bun" }));
+      return m;
+    };
+    const m = bunGateway();
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run(["--runtime", "node"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
+    assert.ok(said(result.stdout).includes(`Passando o Kinbot ${VERSION} para o node...`), result.stdout);
+    // Already on the runtime asked for, or none asked for: nothing restarts.
+    for (const args of [["--runtime", "bun"], []]) {
+      const same = bunGateway();
+      assert.equal(same.run(args).status, 0);
+      assert.deepEqual(same.log(), [], args.join(" "));
+    }
+  },
+);
+
+test("a move to Node whose restarted gateway still answers on Bun fails, instead of saying it's ready", posix, (t) => {
+  const m = machine({ gateway: VERSION });
+  writeFileSync(path.join(m.root, "health"), JSON.stringify({ ok: true, version: VERSION, runtime: "bun" }));
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run(["--runtime", "node"], { RESTART_RUNTIME: "bun" });
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr + result.stdout, /não voltou no node: quem responde ainda é o bun/);
+  assert.ok(!said(result.stdout).some((line) => line.startsWith("Pronto!")), result.stdout);
+  assert.equal(m.log().filter((line) => line === "sleep 1").length, 89, "waits for it first");
+});
 
 test(
   "the browser opens at the welcome page on a first install, and lingering is switched on where allowed",

@@ -275,11 +275,17 @@ export async function activate(versionDir: string, home: string = homeDir()): Pr
   return before;
 }
 
+/** fork: The version `rollback` would go back to; throws when there is none. Ask it before stopping anything, since it is the part that can say no. */
+export async function previousVersionDir(home: string = homeDir()): Promise<string> {
+  const previous = await readLink(runtimePaths(home).previous);
+  if (!previous || !existsSync(previous)) throw new Error("There is no earlier version to go back to.");
+  return previous;
+}
+
 /** Undo the last activate. */
 export async function rollback(home: string = homeDir()): Promise<string> {
   const paths = runtimePaths(home);
-  const previous = await readLink(paths.previous);
-  if (!previous || !existsSync(previous)) throw new Error("There is no earlier version to go back to.");
+  const previous = await previousVersionDir(home);
   await swapLink(paths.current, previous);
   await fs.rm(paths.previous, { force: true });
   return previous;

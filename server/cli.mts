@@ -8,10 +8,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
+import { acquireUpdateLock } from "./fork-update-lock.mts"; // fork
 import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
@@ -469,20 +470,39 @@ async function resumeCommand() {
 }
 
 async function rollbackCommand(flags: Flags) {
-  // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it)
-  const backup = flags["restore-database"] ? latestBackup(home) : null;
-  if (flags["restore-database"] && !backup) fail("There is no database backup from an update to restore.");
-  const control = serviceControl(spec());
+  // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it).
+  // Everything that can say no is settled before anything is stopped, and the service is started again whatever happens after.
   const managed = serviceSupported() && serviceInstalled(spec());
-  if (backup && managed) await control.stop();
-  const back = await rollback(home);
-  if (backup) {
-    const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
-    say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
+  await previousVersionDir(home).catch((error) => fail(error instanceof Error ? error.message : String(error)));
+  const restore = Boolean(flags["restore-database"]);
+  const backup = restore ? latestBackup(home) : null;
+  if (restore && !backup) fail("There is no database backup from an update to restore.");
+  if (restore && !managed && (await health())) fail(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
+  let lock;
+  try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+  try {
+    if (!backup) {
+      const back = await rollback(home);
+      if (managed) await restartService(spec());
+      say(`Switched back to ${path.basename(back)}.`);
+      if (readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
+      return;
+    }
+    const control = serviceControl(spec());
+    let stopped = false;
+    try {
+      if (managed) { await control.stop(); stopped = true; }
+      // The database first: when it fails nothing else has changed, and the version that runs still matches its data.
+      const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
+      say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
+      const back = await rollback(home);
+      say(`Switched back to ${path.basename(back)}.`);
+    } finally {
+      if (stopped) await control.start();
+    }
+  } finally {
+    lock.release();
   }
-  if (managed) await (backup ? control.start() : control.restart());
-  say(`Switched back to ${path.basename(back)}.`);
-  if (!backup && readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
 }
 
 async function serviceCommand([action = "status"]: string[]) {

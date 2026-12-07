@@ -3,7 +3,7 @@
 // real ~/.threebot or threebot.service.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -23,6 +24,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { startUpdater, updateLogFile } from "./release.mts";
 import { bootId, readRun } from "./fork-update-run.mts";
+import { latestBackup } from "./fork-update-backup.mts";
 import { backupsDir, lockFile } from "./fork-update-paths.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -153,28 +155,34 @@ async function install(
   t.after(() => host.close());
   const hostPort = (host.address() as { port: number }).port;
 
+  const env = {
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, "config"),
+    THREEBOT_HOME: home,
+    PORT: String(gatewayPort),
+    THREEBOT_RELEASES_URL: `http://127.0.0.1:${hostPort}/releases`,
+    THREEBOT_RELEASE_BASE_URL: `http://127.0.0.1:${hostPort}/dl`,
+    THREEBOT_UPDATE_VERIFY_SECONDS: "2",
+  };
   const update = (version: string) => {
-    const child = startUpdater(version, {
-      cli: path.join(installed, "server", "cli.mjs"),
-      platform: "darwin",
-      env: {
-        PATH: `${bin}:${process.env.PATH}`,
-        HOME: home,
-        XDG_CONFIG_HOME: path.join(home, "config"),
-        THREEBOT_HOME: home,
-        PORT: String(gatewayPort),
-        THREEBOT_RELEASES_URL: `http://127.0.0.1:${hostPort}/releases`,
-        THREEBOT_RELEASE_BASE_URL: `http://127.0.0.1:${hostPort}/dl`,
-        THREEBOT_UPDATE_VERIFY_SECONDS: "2",
-      },
-    });
+    const child = startUpdater(version, { cli: path.join(installed, "server", "cli.mjs"), platform: "darwin", env });
     return new Promise<number | null>((resolve) => child.on("exit", resolve));
   };
+  /** `kinbot <args>` as a person types it (the releases the tests install have no CLI of their own, so it is 0.1.0's). Async: the gateway above answers from this process. */
+  const cli = (...args: string[]) =>
+    new Promise<{ status: number | null; said: string }>((resolve) => {
+      const child = spawn(process.execPath, [path.join(installed, "server", "cli.mjs"), ...args], { env });
+      let said = "";
+      child.stdout.on("data", (chunk) => (said += chunk));
+      child.stderr.on("data", (chunk) => (said += chunk));
+      child.on("close", (status) => resolve({ status, said }));
+    });
   const current = () =>
     JSON.parse(readFileSync(path.join(home, "runtime", "current", "package.json"), "utf8")).version as string;
   const systemctl = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
   const log = () => readFileSync(updateLogFile(home), "utf8");
-  return { home, dbFile, notes, update, current, systemctl, log };
+  return { home, dbFile, notes, update, cli, unit, current, systemctl, log };
 }
 
 test(
@@ -248,5 +256,75 @@ test(
     assert.deepEqual(w.systemctl(), []);
     assert.equal(readRun(w.home), null, "it didn't touch the other updater's run");
     assert.match(w.log(), /Another update is running/);
+  },
+);
+
+const calls = (w: { systemctl: () => string[] }) =>
+  w.systemctl().map((line) => line.replace(/ threebot\.service$/, ""));
+
+test(
+  "rollback --restore-database after an automatic rollback says there is nothing to go back to, and leaves the service running",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { broken: true } });
+    await w.update("0.2.0"); // rolled back by itself: `previous` is gone
+    const before = calls(w);
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 1);
+    assert.match(done.said, /no earlier version/);
+    assert.deepEqual(calls(w), before, "the service wasn't stopped, so it isn't left stopped");
+    assert.deepEqual(w.notes(), ["before the update"]);
+  },
+);
+
+test(
+  "rollback --restore-database puts the version and the database back, with the service stopped only for that",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    const db = new DatabaseSync(w.dbFile);
+    db.exec("INSERT INTO notes VALUES ('written by 0.2.0')");
+    db.close();
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 0, done.said);
+    assert.equal(w.current(), "0.1.0");
+    assert.deepEqual(w.notes(), ["before the update"]);
+    assert.ok(
+      readdirSync(path.dirname(w.dbFile)).some((name) => name.includes("rolled-back")),
+      "what 0.2.0 wrote is kept",
+    );
+    assert.deepEqual(calls(w), ["--user restart", "--user stop", "--user start"]);
+  },
+);
+
+test(
+  "a restore that fails starts the service again instead of leaving it stopped, and changes no version",
+  { skip: process.platform !== "linux" || process.getuid?.() === 0 },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    chmodSync(latestBackup(w.home)!, 0o000); // the copy can't be read
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 1);
+    assert.equal(w.current(), "0.2.0", "still on the version it was on");
+    assert.deepEqual(calls(w), ["--user restart", "--user stop", "--user start"], "stopped, then started again");
+  },
+);
+
+test(
+  "rollback --restore-database refuses to replace the database under a gateway it can't stop",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    rmSync(w.unit); // no service: the gateway that answers was started by hand, in a terminal
+    const before = calls(w);
+    const done = await w.cli("rollback", "--restore-database");
+    assert.equal(done.status, 1, done.said);
+    assert.match(done.said, /running on its own/);
+    assert.equal(w.current(), "0.2.0");
+    assert.deepEqual(calls(w), before);
+    assert.deepEqual(w.notes(), ["before the update"], "the database wasn't touched");
   },
 );

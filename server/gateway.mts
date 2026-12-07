@@ -104,6 +104,9 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
+import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
+import { createProviders } from "./fork-providers.mts"; // fork
+import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -179,7 +182,10 @@ if (!token) {
   process.exit(1);
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
+const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
+// fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
+if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 /**
  * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
@@ -510,8 +516,9 @@ async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
 const updateLog = updateLogger(dataRoot, { print: null });
+const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
-  store: createAutoUpdateStore(path.join(appDir, "auto-update.json")),
+  store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
   version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
   install: async (target) => {
@@ -1519,6 +1526,13 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+// fork: the app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
+// fork: a sign-in or install the app started runs in its own process group, which outlives a gateway that is killed.
+// Its groups are written down, and the next start stops what is left.
+const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
+void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
+const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
@@ -2105,6 +2119,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
@@ -2387,6 +2402,8 @@ if (envTailnet) {
 if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
 const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
+  providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
+  void providers.close(); // fork
   managedProfiles?.stop();
   events.closeAll();
   remoteAccess.stop();

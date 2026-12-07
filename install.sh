@@ -1,23 +1,40 @@
 #!/bin/sh
 # Install Kinbot:  curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 #
-# Downloads a release from GitHub, checks it against the release's SHA256SUMS, and installs it in
-# $THREEBOT_HOME/runtime/versions/<version>, with `current` pointing at it, like T3 Code's installer.
-# Then run `threebot up` to set it up and start it in the background.
+# One command, nothing else to do in a terminal. It checks what is missing and installs only that:
+#   1. Bun 1.4.4 or newer (the official installer, into ~/.bun, no sudo);
+#   2. the T3 Code `t3` command (t3.codes/install.sh, stable channel), only when it is needed;
+#   3. T3 Code as a background service, unless one already answers on 127.0.0.1:3773 (the desktop app counts) or the
+#      desktop app is installed but closed (then it asks to open T3 Code instead: two T3 Codes would fight);
+#   4. Kinbot itself, from a GitHub release checked against the release's SHA256SUMS, in
+#      $THREEBOT_HOME/runtime/versions/<version> with `current` pointing at it, like T3 Code's installer;
+#   5. `kinbot up` (token, background service) and `loginctl enable-linger` where it is allowed;
+#   6. the browser, at Kinbot's welcome page.
+# Running it again changes nothing that is already right, and never touches a T3 Code that is already running.
 #
 # Settings (environment variables):
 #   THREEBOT_VERSION           exact version to install (default: newest release)
 #   THREEBOT_HOME              data and installs (default: ~/.threebot)
-#   THREEBOT_INSTALL_BIN_DIR   where the `threebot` command goes (default: ~/.local/bin)
+#   THREEBOT_INSTALL_BIN_DIR   where the `kinbot` command goes (default: ~/.local/bin)
 #   THREEBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
 #   KINBOT_RUNTIME             bun (default) or node: what runs Kinbot. Or pass it to the script:
 #                              curl -fsSL <this file's url> | sh -s -- --runtime node
+#   KINBOT_T3_URL              where T3 Code answers (default: T3_URL in THREEBOT_HOME/.env, else http://127.0.0.1:3773)
+#   KINBOT_T3_WAIT             seconds to wait for a closed T3 Code desktop app to be opened (default: 30)
+#   KINBOT_BUN_INSTALL_URL     Bun's installer (default: https://bun.sh/install)
+#   KINBOT_T3_INSTALL_URL      T3 Code's installer (default: https://t3.codes/install.sh)
+#   T3CODE_HOME, T3CODE_INSTALL_BIN_DIR   passed on to T3 Code's installer; BUN_INSTALL to Bun's
 set -eu
 
 REPO="nitoba/kinbot"
 HOME_DIR="${THREEBOT_HOME:-$HOME/.threebot}"
 BIN_DIR="${THREEBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 BASE_URL="${THREEBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
+BUN_HOME="${BUN_INSTALL:-$HOME/.bun}" # fork: where Bun's own installer puts it, and the fixed path the launcher uses
+BUN_INSTALL_URL="${KINBOT_BUN_INSTALL_URL:-https://bun.sh/install}" # fork
+T3_INSTALL_URL="${KINBOT_T3_INSTALL_URL:-https://t3.codes/install.sh}" # fork
+T3_HOME="${T3CODE_HOME:-$HOME/.t3}" # fork
+T3_BIN_DIR="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}" # fork
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; } # fork
@@ -25,13 +42,54 @@ die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; } # fork
 fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
-  else die "needs curl or wget"; fi
+  else die "preciso do curl ou do wget"; fi
 }
+# fork: the answer of a short request, empty when nothing answers; `probe` only asks whether something does.
+get() { # get <url>
+  if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 3 "$1" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 3 -O - "$1" 2>/dev/null
+  else return 1; fi
+}
+probe() { get "$1" >/dev/null; } # fork
+# fork: a setting from THREEBOT_HOME/.env (what `kinbot up` saves there), the way the app reads it: quotes and a comment dropped.
+env_value() { # env_value <NAME>
+  sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\1/p" "$HOME_DIR/.env" 2>/dev/null | head -n 1 || true
+}
+T3_URL="${KINBOT_T3_URL:-$(env_value T3_URL)}"; T3_URL="${T3_URL:-http://127.0.0.1:3773}" # fork
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
-  else die "needs sha256sum or shasum"; fi
+  else die "preciso do sha256sum ou do shasum"; fi
 }
+
+# fork: Node 22.18 or newer; what the launcher may run.
+node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' >/dev/null 2>&1; }
+# fork: a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
+# reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says). Never persisted.
+shim_path() {
+  case "$1" in
+    */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*) return 0 ;;
+  esac
+  return 1
+}
+# fork: the Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
+# Otherwise the `node` on PATH, unless that is a per-shell path: then the real binary behind it.
+stable_node() {
+  kept="$(sed -n 's/^.*exec "\([^"]*\)" "[^"]*cli\.mjs".*$/\1/p' "$BIN_DIR/kinbot" 2>/dev/null | head -n 1 || true)"
+  case "$kept" in
+    */node) if ! shim_path "$kept" && node_ok "$kept"; then printf '%s' "$kept"; return 0; fi ;;
+  esac
+  found="$(command -v node)"
+  if shim_path "$found"; then
+    real="$(readlink -f "$found" 2>/dev/null || true)"
+    if [ -z "$real" ] || shim_path "$real"; then real="$("$found" -p process.execPath)"; fi
+    found="$real"
+  fi
+  printf '%s' "$found"
+}
+
+# fork: everything below runs from `main`, called on the last line, so a download cut short runs nothing at all.
+main() {
 
 # fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install chose on purpose
 # (THREEBOT_HOME/runtime-choice, so running this again keeps it), else bun (docs/design/BUN.md, slices 5 and 7).
@@ -41,54 +99,152 @@ if [ -n "$(trim "${KINBOT_RUNTIME:-}")" ]; then RUNTIME="$KINBOT_RUNTIME"; RUNTI
 while [ $# -gt 0 ]; do
   case "$1" in
     --runtime=*) RUNTIME="${1#--runtime=}"; RUNTIME_SOURCE="--runtime"; shift ;;
-    --runtime) [ $# -ge 2 ] || die "--runtime needs a value: node or bun"; RUNTIME="$2"; RUNTIME_SOURCE="--runtime"; shift 2 ;;
-    *) die "Unknown argument \"$1\"" ;;
+    --runtime) [ $# -ge 2 ] || die "--runtime precisa de um valor: node ou bun"; RUNTIME="$2"; RUNTIME_SOURCE="--runtime"; shift 2 ;;
+    *) die "Argumento desconhecido \"$1\"" ;;
   esac
 done
 if [ -n "$RUNTIME_SOURCE" ]; then
   RUNTIME_NAME="$(trim "$RUNTIME" | tr 'A-Z' 'a-z')"
-  case "$RUNTIME_NAME" in node|bun) ;; *) die "Unknown runtime \"$RUNTIME\" in $RUNTIME_SOURCE. Use node or bun." ;; esac
+  case "$RUNTIME_NAME" in node|bun) ;; *) die "Runtime desconhecido \"$RUNTIME\" em $RUNTIME_SOURCE. Use node ou bun." ;; esac
 elif [ -f "$HOME_DIR/runtime-choice" ] && [ "$(tr -d '[:space:]' < "$HOME_DIR/runtime-choice" | tr 'A-Z' 'a-z')" = node ]; then RUNTIME_NAME=node
 else RUNTIME_NAME=bun; fi
 
-# fork: Kinbot runs on Bun, which also installs its dependencies. With Node as the runtime (--runtime node) Node has to
-# be there too; with Bun, Node isn't needed at all, and Bun has to be one Kinbot was measured on.
-[ "$RUNTIME_NAME" != bun ] || command -v bun >/dev/null 2>&1 || die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh"
-[ "$RUNTIME_NAME" != bun ] || bun -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' \
-  || die "Bun 1.4.4 or newer is required to run Kinbot; this is $(bun --version)"
-[ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Node.js 22.18 or newer is required: https://nodejs.org"
-command -v bun >/dev/null 2>&1 || die "Bun is required to install the server dependencies: https://bun.sh"
-[ "$RUNTIME_NAME" = bun ] || node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
-  || die "Node.js 22.18 or newer is required; this is $(node --version)"
-command -v tar >/dev/null 2>&1 || die "needs tar"
+command -v tar >/dev/null 2>&1 || die "preciso do tar"
+[ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
+[ "$RUNTIME_NAME" = bun ] || node_ok "$(command -v node)" \
+  || die "Precisa do Node.js 22.18 ou mais novo; aqui tem o $(node --version)"
 
-VERSION="${THREEBOT_VERSION:-}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
+
+# ---- 1. Bun ----
+# fork: Kinbot runs on Bun, which also installs its dependencies, whatever the runtime. It has to be one Kinbot was
+# measured on (1.4.4+; a prerelease of 1.4.4 counts as older). One that is missing or too old is replaced by Bun's own
+# installer, into ~/.bun with no sudo, and that fixed path is what the launcher runs.
+bun_ok() { [ -x "$1" ] && "$1" -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' >/dev/null 2>&1; }
+find_bun() {
+  for candidate in "$(command -v bun 2>/dev/null || true)" "$BUN_HOME/bin/bun"; do
+    if [ -n "$candidate" ] && bun_ok "$candidate"; then printf '%s' "$candidate"; return 0; fi
+  done
+  return 1
+}
+# The tail of what a helper installer printed, so a failure says why.
+explain() { sed 's/^/  /' "$1" | tail -n 6 >&2; }
+say "Conferindo o Bun..."
+BUN="$(find_bun || true)"
+if [ -z "$BUN" ]; then
+  say "Instalando o Bun (leva cerca de um minuto)..."
+  fetch "$BUN_INSTALL_URL" "$TMP/bun-install.sh" || die "não consegui baixar o instalador do Bun: $BUN_INSTALL_URL"
+  command -v bash >/dev/null 2>&1 || die "o instalador do Bun precisa do bash"
+  bash "$TMP/bun-install.sh" </dev/null >"$TMP/bun-install.log" 2>&1 \
+    || { explain "$TMP/bun-install.log"; die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."; }
+  BUN="$(find_bun || true)"
+  [ -n "$BUN" ] || die "o Bun foi instalado, mas não é a versão 1.4.4 ou mais nova. Rode \`bun upgrade\` e tente de novo."
+fi
+say "Bun $("$BUN" --version) pronto."
+
+# ---- 2 and 3. T3 Code ----
+# fork: a T3 Code that answers (the desktop app, or a service already running) is used as it is. The `t3` command is only
+# needed to start T3 Code as a service, or to ask a running one for the token `kinbot up` saves.
+find_t3() {
+  for candidate in "$(command -v t3 2>/dev/null || true)" "$T3_BIN_DIR/t3" "${T3CODE_HOME:-$HOME/.t3}/bin/t3"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+  done
+  return 1
+}
+# fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then THREEBOT_HOME/.env, as the app
+# reads it), else THREEBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
+have_token() {
+  token_file="${T3_TOKEN_FILE:-$(env_value T3_TOKEN_FILE)}"
+  [ -n "${T3_TOKEN:-}" ] || [ -s "${token_file:-$HOME_DIR/t3-token}" ] || { [ -f "$HOME_DIR/.env" ] && grep -Eq '^[[:space:]]*T3_TOKEN=.+' "$HOME_DIR/.env"; }
+}
+# fork: signs that T3 Code's desktop app is on this machine (it may just be closed): its data folder, a token saved for
+# it, or the `t3` command it writes, which runs its AppImage.
+t3_seen() {
+  [ -d "$T3_HOME/userdata" ] || have_token || grep -qs -e 'desktop app' -e 'AppImage' "$T3_HOME/bin/t3"
+}
+say "Conferindo o T3 Code..."
+T3_RUNNING=""
+if probe "$T3_URL/.well-known/t3/environment"; then T3_RUNNING=1; fi
+T3_CLOSED=""
+# fork: nothing answers but T3 Code is there (the desktop app, closed): a service now would be a second T3 Code fighting
+# the first one. Ask for the app to be opened, wait a little, and only go on without it when the token is already saved.
+if [ -z "$T3_RUNNING" ] && t3_seen; then
+  say "O T3 Code está instalado, mas fechado. Abra o T3 Code; vou esperar um pouco..."
+  T3_WAIT=0
+  while [ "$T3_WAIT" -lt "${KINBOT_T3_WAIT:-30}" ] && [ -z "$T3_RUNNING" ]; do
+    sleep 1
+    T3_WAIT=$((T3_WAIT + 1))
+    if probe "$T3_URL/.well-known/t3/environment"; then T3_RUNNING=1; fi
+  done
+  if [ -z "$T3_RUNNING" ]; then
+    have_token || die "o T3 Code está instalado, mas fechado. Abra o T3 Code e rode este comando de novo."
+    T3_CLOSED=1
+    say "O T3 Code continua fechado. Sigo sem ele: o Kinbot conecta quando você abrir o T3 Code."
+  fi
+fi
+T3="$(find_t3 || true)"
+if [ -n "$T3_RUNNING" ]; then
+  say "O T3 Code já está rodando em $T3_URL. Vou usar ele, sem mexer."
+fi
+if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && { [ -z "$T3_RUNNING" ] || ! have_token; }; then
+  say "Instalando o T3 Code (pode levar alguns minutos)..."
+  fetch "$T3_INSTALL_URL" "$TMP/t3-install.sh" || die "não consegui baixar o instalador do T3 Code: $T3_INSTALL_URL"
+  T3CODE_CHANNEL=stable sh "$TMP/t3-install.sh" </dev/null >"$TMP/t3-install.log" 2>&1 \
+    || { explain "$TMP/t3-install.log"; die "o instalador do T3 Code falhou."; }
+  T3="$(find_t3 || true)"
+  [ -n "$T3" ] || die "o T3 Code foi instalado, mas não achei o comando t3 em $T3_BIN_DIR."
+fi
+# fork: services (T3 Code's and Kinbot's) keep running after the session ends, where the system allows it (Linux, systemd).
+enable_linger() {
+  [ "$(uname -s)" = Linux ] || return 0
+  command -v loginctl >/dev/null 2>&1 || return 0
+  who="$(id -un)"
+  if loginctl show-user "$who" -p Linger 2>/dev/null | grep -q '^Linger=yes'; then return 0; fi
+  if loginctl --no-ask-password enable-linger "$who" </dev/null >/dev/null 2>&1; then say "Mantendo o Kinbot ligado mesmo depois que você sair da sessão."
+  else say "Dica: para o Kinbot continuar ligado depois que você sair, rode: loginctl enable-linger $who"; fi
+}
+enable_linger
+if [ -z "$T3_RUNNING" ] && [ -z "$T3_CLOSED" ]; then
+  say "Ligando o T3 Code como serviço..."
+  "$T3" service install </dev/null >"$TMP/t3-service.log" 2>&1 || { explain "$TMP/t3-service.log"; die "não consegui ligar o T3 Code como serviço."; }
+  T3_WAIT=0
+  until probe "$T3_URL/.well-known/t3/environment"; do
+    T3_WAIT=$((T3_WAIT + 1))
+    [ "$T3_WAIT" -lt 90 ] || { explain "$TMP/t3-service.log"; die "o T3 Code não respondeu em $T3_URL. Veja: systemctl --user status t3code"; }
+    sleep 1
+  done
+  say "T3 Code no ar."
+fi
+
+# ---- 4. Kinbot ----
+VERSION="${THREEBOT_VERSION:-}"
 if [ -z "$VERSION" ]; then
-  fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" || die "couldn't find the latest release"
+  fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" || die "não consegui achar a versão mais nova do Kinbot"
   VERSION="$(sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
-  [ -n "$VERSION" ] || die "couldn't read the latest release"
+  [ -n "$VERSION" ] || die "não consegui ler a versão mais nova do Kinbot"
 fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"
 
-say "Downloading Kinbot $VERSION"
-fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "download failed: $BASE_URL/v$VERSION/$ARCHIVE"
-fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "download failed: SHA256SUMS"
-EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
-[ -n "$EXPECTED" ] || die "SHA256SUMS has no entry for $ARCHIVE"
-ACTUAL="$(sha256 "$TMP/$ARCHIVE")"
-[ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch for $ARCHIVE (expected $EXPECTED, got $ACTUAL)"
-
 VERSIONS="$HOME_DIR/runtime/versions"
 TARGET="$VERSIONS/$VERSION"
-mkdir -p "$VERSIONS"
-if [ ! -f "$TARGET/.install-complete" ]; then
+# fork: a version that is already installed is not downloaded again.
+if [ -f "$TARGET/.install-complete" ]; then
+  say "O Kinbot $VERSION já está baixado."
+else
+  say "Baixando o Kinbot $VERSION..."
+  fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
+  fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
+  EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
+  [ -n "$EXPECTED" ] || die "o SHA256SUMS não tem $ARCHIVE"
+  ACTUAL="$(sha256 "$TMP/$ARCHIVE")"
+  [ "$EXPECTED" = "$ACTUAL" ] || die "a soma de verificação de $ARCHIVE não bate (esperada $EXPECTED, veio $ACTUAL)"
+  mkdir -p "$VERSIONS"
   STAGING="$(mktemp -d "$VERSIONS/.staging-XXXXXX")"
   tar -xzf "$TMP/$ARCHIVE" -C "$STAGING" --strip-components=1
-  say "Installing server dependencies"
-  (cd "$STAGING/server" && bun install --frozen-lockfile --production --silent) || { rm -rf "$STAGING"; die "bun install failed"; }
+  say "Preparando o Kinbot..."
+  (cd "$STAGING/server" && "$BUN" install --frozen-lockfile --production --silent) || { rm -rf "$STAGING"; die "o bun install falhou"; }
   date > "$STAGING/.install-complete"
   rm -rf "$TARGET"
   mv "$STAGING" "$TARGET"
@@ -112,7 +268,7 @@ if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF -e '--no-
   MOVED_TO_BUN=1
 fi
 # fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
-if [ "$RUNTIME_NAME" = bun ]; then BUN="$(command -v bun)"; else NODE="$(command -v node)"; fi
+if [ "$RUNTIME_NAME" = bun ]; then BUN_RUN="$BUN"; else NODE="$(stable_node)"; fi
 # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
 for CMD in kinbot threebot; do
 if [ "$RUNTIME_NAME" = bun ]; then
@@ -121,7 +277,7 @@ if [ "$RUNTIME_NAME" = bun ]; then
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
 # Written by the Kinbot installer: runs the installed version.
-THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$BUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
+THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$BUN_RUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
 else
 cat > "$BIN_DIR/$CMD" <<EOF
@@ -133,8 +289,52 @@ fi
 chmod 755 "$BIN_DIR/$CMD"
 done
 
+# ---- 5. `kinbot up` ----
+# fork: the port the app listens on: PORT in THREEBOT_HOME/.env, else 3780. A gateway that already runs this version is
+# left alone; one on an older version is restarted onto the new one (what an update does).
+PORT="$(env_value PORT)"
+case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac
+APP_URL="http://127.0.0.1:$PORT"
+running_version() { get "$APP_URL/api/health" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
+RUNNING="$(running_version || true)"
+# `kinbot up` finds `t3` and Bun the way the service will: through PATH.
+TOOLS_PATH="$(dirname "$BUN")"
+[ -z "$T3" ] || TOOLS_PATH="$(dirname "$T3"):$TOOLS_PATH"
+if [ "$RUNNING" = "$VERSION" ]; then
+  say "O Kinbot $VERSION já está rodando."
+else
+  say "Ligando o Kinbot..."
+  PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" up </dev/null || die "o \`kinbot up\` falhou. Veja o registro em $HOME_DIR/logs/gateway.log"
+  if [ -n "$RUNNING" ]; then
+    say "Trocando o Kinbot $RUNNING pelo $VERSION..."
+    PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" service restart </dev/null || die "não consegui reiniciar o Kinbot. Veja o registro em $HOME_DIR/logs/gateway.log"
+    WAIT=0
+    until [ "$(running_version || true)" = "$VERSION" ]; do
+      WAIT=$((WAIT + 1))
+      [ "$WAIT" -lt 90 ] || die "o Kinbot $VERSION não respondeu. Para voltar: kinbot rollback. Registro em $HOME_DIR/logs/gateway.log"
+      sleep 1
+    done
+  fi
+fi
+
+# ---- 6. Browser ----
 say ""
-say "Kinbot $VERSION is installed."
-[ -z "${MOVED_TO_BUN:-}" ] || say "It ran on Node.js before and runs on Bun now. To stay on Node.js: install.sh --runtime node."
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Add $BIN_DIR to your PATH, or run $BIN_DIR/kinbot directly." ;; esac
-say "Next: run \`kinbot up\` to connect it to T3 Code and start it in the background."
+say "Pronto! O Kinbot $VERSION está em $APP_URL"
+[ -z "${MOVED_TO_BUN:-}" ] || say "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node."
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)." ;; esac
+# fork: only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
+if [ -z "$RUNNING" ]; then
+  OPEN=""
+  if [ "$(uname -s)" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then OPEN="$(command -v xdg-open 2>/dev/null || true)"; fi
+  if [ -n "$OPEN" ]; then
+    say "Abrindo o Kinbot no navegador..."
+    "$OPEN" "$APP_URL/?welcome=1" </dev/null >/dev/null 2>&1 &
+  else
+    say "Abra o endereço acima no navegador para começar."
+  fi
+fi
+
+}
+
+main "$@"

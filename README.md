@@ -1,6 +1,6 @@
 > **Kinbot** is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT).
 > It keeps Threebot's engine on T3 Code. The planned changes (many chats per bot, a redesigned interface with bot characters, access levels per bot) are described in [docs/design](docs/design) and land one release at a time.
-> Once the first release is out, install it with `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh`, then `kinbot up`.
+> Once the first release is out, install it on Linux with one command: `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh`.
 > Development uses [Bun](https://bun.sh): `bun run setup`, `bun run check`. How the fork is kept in sync with Threebot is in [FORK.md](FORK.md).
 
 <p align="center"><img src="docs/assets/threebot.png" width="128" alt="The Threebot ball" /></p>
@@ -37,21 +37,24 @@ The screens are real runs on sample data.
 
 ## Run it
 
-You need [T3 Code](https://t3.codes) on the same machine, with a provider signed in, and [Bun](https://bun.sh) 1.4.4 or newer. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
+On Linux and macOS one command installs everything that is missing and opens Kinbot in your browser:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
-kinbot up
 ```
 
-On Windows, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/swk-tools/threebot/releases) for a one-click install with no admin prompt, or the portable bundle (`Threebot-<version>-win64.zip`): unzip it and double-click `Threebot.exe`. Both install into `%LOCALAPPDATA%\Programs\Threebot`, add Start Menu and Startup shortcuts, start the gateway and open the app; Bun and the icon come with them. Or use PowerShell:
+It installs [Bun](https://bun.sh) (into `~/.bun`, no sudo) and [T3 Code](https://t3.codes) (the stable channel) only if they are missing, and runs T3 Code as a background service. A T3 Code that is already running on `127.0.0.1:3773`, like the desktop app, is used as it is and never touched. Then it downloads the latest [release](https://github.com/nitoba/kinbot/releases), checks it against the release's SHA-256 sums, installs it in `~/.threebot`, runs `kinbot up` (a T3 token, Kinbot as a background service: systemd on Linux, launchd on macOS), keeps it running after you log out where the system allows (`loginctl enable-linger`) and opens <http://127.0.0.1:3780/?welcome=1>. Running it again changes nothing that is already right, and updates Kinbot when there is a newer release. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
+
+To take Kinbot off the machine, run `kinbot uninstall`: it stops and removes the service, the `kinbot` command and the installed versions, and keeps your data in `~/.threebot`. `kinbot uninstall --purge` also deletes the data, after asking. T3 Code and Bun stay installed.
+
+On Windows, download `Threebot-Setup-<version>.exe` from [releases](https://github.com/nitoba/kinbot/releases) for a one-click install with no admin prompt, or the portable bundle (`Threebot-<version>-win64.zip`): unzip it and double-click `Threebot.exe`. Both install into `%LOCALAPPDATA%\Programs\Threebot`, add Start Menu and Startup shortcuts, start the gateway and open the app; Bun and the icon come with them. Or use PowerShell, with [T3 Code](https://t3.codes) already installed:
 
 ```powershell
 irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 kinbot up
 ```
 
-The installer downloads the latest [release](https://github.com/swk-tools/threebot/releases), checks it against the release's SHA-256 sums and installs it in `~/.threebot`. `threebot up` asks T3 Code for a token, starts Threebot as a background service (launchd on macOS, systemd on Linux, the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first Bot.
+`kinbot up` asks T3 Code for a token, starts Kinbot as a background service (the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first Bot.
 
 To use it on your phone, open **Settings → Remote access**:
 

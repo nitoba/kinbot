@@ -204,3 +204,60 @@
     animation: kin-exit-fade var(--motion-out) ease-in forwards;
   }
 }
+
+/* ---- Installing and updating the app (docs/design/ROUND-APP.md, R4) ----
+ * "Install app" (components/fork/InstallApp): the row above the sidebar footer and the rail's round button. Its arrow
+ * dips on hover and press, the row leaves as it came (`data-leaving`). "New version · Reload" (UpdateNotice): bottom right
+ * on a desktop; on a phone it sits above the toast, centred by margins (a transform would be replaced by .pop-in's). */
+.kin-update-notice {
+  right: 20px;
+  bottom: 20px;
+}
+@media (max-width: 759px) {
+  .kin-update-notice {
+    right: 16px;
+    bottom: 72px;
+    left: 16px;
+    width: fit-content;
+    margin-inline: auto;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-install-icon svg,
+  .kin-install-rail svg,
+  .kin-update-icon {
+    transition: transform var(--motion-in) var(--ease-kin);
+  }
+  .kin-install-row:enabled:hover .kin-install-icon svg,
+  .kin-install-row:enabled:focus-visible .kin-install-icon svg,
+  .kin-install-rail:enabled:hover svg,
+  .kin-install-rail:enabled:focus-visible svg {
+    transform: translateY(2px);
+  }
+  .kin-install-row:enabled:active {
+    transform: scale(0.985);
+  }
+  .kin-install-row[aria-busy="true"] .kin-install-icon svg {
+    animation: kin-install-bob 900ms var(--ease-kin) infinite;
+  }
+  .kin-install[data-leaving],
+  .kin-install-rail[data-leaving] {
+    animation: kin-exit-fade var(--motion-out) ease-in forwards;
+  }
+  .kin-update-notice:hover .kin-update-icon {
+    transform: rotate(90deg);
+  }
+  .kin-update-icon[data-spinning] {
+    animation: kin-update-spin 900ms linear infinite;
+  }
+}
+@keyframes kin-install-bob {
+  50% {
+    transform: translateY(3px);
+  }
+}
+@keyframes kin-update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

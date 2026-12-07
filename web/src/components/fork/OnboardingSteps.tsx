@@ -40,13 +40,16 @@ export function T3Step() {
   const [seconds, setSeconds] = useState(RETRY_S);
   const [asking, setAsking] = useState(false);
   const deadline = useRef(0);
+  const asked = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(asked.current), []);
   const ask = () => {
     setAsking(true);
     step.send({ type: "click" });
     pingT3();
     deadline.current = Date.now() + RETRY_S * 1_000;
     setSeconds(RETRY_S);
-    setTimeout(() => setAsking(false), 1_200);
+    clearTimeout(asked.current);
+    asked.current = setTimeout(() => setAsking(false), 1_200);
   };
   // While T3 doesn't answer the page asks again every 10 s, and says so.
   useEffect(() => {

@@ -24,8 +24,11 @@ function createClock(first: CrewPose) {
   const listeners = new Set<() => void>();
   let beat: ReturnType<typeof setTimeout> | undefined;
   let doze: ReturnType<typeof setTimeout> | undefined;
+  // Set by the page's cleanup: a `send` that arrives after it (a late callback) must not arm a beat nobody will clear.
+  let disposed = false;
 
   const publish = (crew: CrewState) => {
+    if (disposed) return;
     snapshot = { crew, now: Date.now() };
     arm();
     for (const listener of listeners) listener();
@@ -58,6 +61,7 @@ function createClock(first: CrewPose) {
     },
     /** No input for a minute: the crew dozes. A move, a press or a key puts the timer back and wakes them. */
     run() {
+      disposed = false; // a dev build runs an effect, cleans it up and runs it again
       const touched = () => {
         if (snapshot.crew.reaction?.type === "idle-timeout") send({ type: "wake" });
         sleepy();
@@ -66,6 +70,7 @@ function createClock(first: CrewPose) {
       const events = ["pointermove", "pointerdown", "keydown"] as const;
       for (const name of events) window.addEventListener(name, touched, { passive: true });
       return () => {
+        disposed = true;
         clearTimeout(doze);
         clearTimeout(beat);
         for (const name of events) window.removeEventListener(name, touched);
@@ -77,7 +82,8 @@ function createClock(first: CrewPose) {
 export function useCrew(rest: CrewPose): { view: CrewView; send: (event: CrewEvent) => void } {
   const [clock] = useState(() => createClock(rest));
   const { crew, now } = useSyncExternalStore(clock.subscribe, clock.snapshot);
-  useEffect(() => clock.rest(rest), [clock, rest]);
+  // `run` first: a dev build runs the effects, cleans them up and runs them again, and `run` is what brings the clock back.
   useEffect(() => clock.run(), [clock]);
+  useEffect(() => clock.rest(rest), [clock, rest]);
   return { view: viewOf(crew, now), send: clock.send };
 }

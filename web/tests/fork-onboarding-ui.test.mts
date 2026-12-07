@@ -12,6 +12,7 @@ import { forkEnv } from "./fork-harness.mts";
 const env = await forkEnv("onboarding-ui", (path) =>
   [
     `export { Onboarding } from ${path("components/fork/Onboarding.tsx")};`,
+    `export { useCrew } from ${path("lib/fork/useCrew.ts")};`,
     `export { FinishSetup } from ${path("components/fork/FinishSetup.tsx")};`,
     `export { useApp } from ${path("store.ts")};`,
     `export { setProviders, resetProvidersForTest } from ${path("lib/fork/providers.ts")};`,
@@ -19,7 +20,7 @@ const env = await forkEnv("onboarding-ui", (path) =>
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
-const { Onboarding, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
+const { Onboarding, useCrew, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
 const { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } = mod as any;
 after(() => env.close());
 
@@ -261,6 +262,60 @@ test("T3 not answering is said in plain words, with Try again and the restart co
   assert.equal(railItem("providers").getAttribute("data-status"), "locked");
   assert.match(text(railItem("providers")), /Needs T3 Code/);
   assert.match(text(railItem("t3")), /Not answering/);
+});
+
+/** Every timer the code under test arms, and which of them it cleared. */
+const watchTimers = () => {
+  const armed: Array<{ handle: unknown; ms: number | undefined }> = [];
+  const cleared = new Set<unknown>();
+  const { setTimeout: set, clearTimeout: clear } = globals;
+  globals.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+    const handle = set(fn, ms, ...rest);
+    armed.push({ handle, ms });
+    return handle;
+  }) as typeof setTimeout;
+  globals.clearTimeout = ((handle: unknown) => (cleared.add(handle), clear(handle))) as typeof clearTimeout;
+  return {
+    armed,
+    cleared,
+    stop: () => Object.assign(globals, { setTimeout: set, clearTimeout: clear }),
+  };
+};
+
+test("Try again's 1.2 s timer is cleared when the page goes away", async () => {
+  useApp.setState({ connection: "closed", offline: true });
+  await open({}, []);
+  const timers = watchTimers();
+  // "Try again" asks T3's sockets, which read `location`.
+  Object.defineProperty(globals, "location", { configurable: true, value: env.window.location });
+  try {
+    await click(buttonNamed("Try again"));
+    const mine = timers.armed.filter((timer) => timer.ms === 1_200);
+    assert.equal(mine.length, 1, "Try again armed the timer");
+    await env.unmount();
+    assert.ok(timers.cleared.has(mine[0]!.handle), "and the page cleared it when it left");
+  } finally {
+    timers.stop();
+    delete globals.location;
+  }
+});
+
+test("a send that arrives after the crew's page is gone arms nothing", async () => {
+  let send!: (event: { type: string }) => void;
+  const Probe = () => {
+    send = useCrew({ host: "idle", bots: [], bubble: { title: "Hi" } }).send;
+    return null;
+  };
+  await env.mount(h(Probe));
+  await env.unmount();
+  const timers = watchTimers();
+  try {
+    send({ type: "click" });
+    send({ type: "arrive" });
+    assert.deepEqual(timers.armed, [], "no beat is left running for a page that isn't there");
+  } finally {
+    timers.stop();
+  }
 });
 
 test("T3 connecting shows the wait, and answering turns it into a card that lets Continue through", async () => {

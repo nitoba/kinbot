@@ -4,7 +4,7 @@
 // Step 2 is the same face and name step New bot has. The gateway call (`adoptProject`) and the rule that the first
 // bot is the main one are Threebot's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Folder, FolderGit2 } from "lucide-react";
+import { ArrowRight, Folder, FolderGit2, Sparkles } from "lucide-react";
 import { AvatarEditorDialog } from "../AvatarEditor";
 import { Modal, Pill, Spinner } from "../ui";
 import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store";
@@ -25,6 +25,7 @@ import { initialDraft, nameError, type NewBotDraft } from "../../lib/fork/newBot
 import type { AdoptableProject } from "../../lib/types";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { Select } from "./Select";
+import { ModalFooter } from "./ModalFooter";
 
 const primary =
   "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
@@ -210,7 +211,7 @@ export function AdoptProjectDialog() {
           </div>
         </div>
       )}
-      <div className="kin-modal-foot kin-adopt-foot">
+      <ModalFooter className="kin-adopt-foot">
         {picked && threadId === undefined ? (
           <p role="alert" className="flex-1 text-[13px] text-danger">
             {GONE_THREAD}
@@ -228,8 +229,9 @@ export function AdoptProjectDialog() {
           onClick={() => setFace(true)}
         >
           Next: give it a face
+          <ArrowRight size={14} aria-hidden="true" />
         </button>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
@@ -316,16 +318,16 @@ function FaceDialog({
           It works in {shortPath(project.workspaceRoot)}. The project's own threads, files and git history stay as they
           are, and you can turn it back into a plain project any time.
         </p>
-        <div className="kin-modal-foot" style={botTokens(draft.avatar.color)}>
+        <ModalFooter style={botTokens(draft.avatar.color)}>
           <span className="flex-1" />
           <Pill variant="soft" disabled={busy} onClick={onBack}>
             Back
           </Pill>
           <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
-            {busy && <Spinner />}
+            {busy ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}
             Make {name || "bot"}
           </button>
-        </div>
+        </ModalFooter>
       </Modal>
       {drawing && (
         <AvatarEditorDialog

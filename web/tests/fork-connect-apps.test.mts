@@ -157,3 +157,37 @@ test("the stylesheet makes cards on a desktop and leaves a phone's page alone", 
     assert.ok(css.includes(rule), `${rule} is styled`);
   assert.match(css, /\.kin-apps-bar \{\s*display: contents;/);
 });
+
+const indexCss = await readFile(new URL("../src/index.css", import.meta.url), "utf8");
+/** The `order` a stylesheet gives the elements `selector` names exactly, or 0 (flex's own default) when it gives none. */
+const orderOf = (sheet: string, selector: string) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|[\\s,}])${escaped}\\s*\\{[^}]*?\\border:\\s*(\\d+)`, "m").exec(sheet);
+  return match ? Number(match[1]) : 0;
+};
+
+test("the foot is the last part of the dialog: its order is after the list the stylesheet puts third", async () => {
+  // The dialog is a flex column whose parts are ordered by index.css; a foot with no order drew right under the search.
+  const list = orderOf(indexCss, ".connect-apps-sheet .apps-catalog");
+  const foot = orderOf(css, ".connect-apps-sheet > .kin-apps-foot");
+  assert.ok(list > 0, `the list is ordered (${list})`);
+  assert.ok(foot > list, `the foot (order ${foot}) comes after the list (order ${list})`);
+  await open();
+  const sheet = document.querySelector(".connect-apps-sheet")!;
+  const parts = [...sheet.children].map((child) => child.className.split(/\s+/)[0]);
+  assert.ok(
+    parts.indexOf("kin-modal-foot") > parts.indexOf("apps-catalog"),
+    "and it is after the list in the markup too",
+  );
+});
+
+test("at the root there is one way out: the × on the right, no second × on the left", async () => {
+  await env.mount(h(ConnectApps, { onClose() {}, onBack() {} }));
+  await settle();
+  const header = document.querySelector(".connect-apps-sheet .bot-modal-header")!;
+  const names = [...header.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+  assert.deepEqual(
+    names.filter((name) => name === "Close" || name === "Back"),
+    ["Close"],
+  );
+});

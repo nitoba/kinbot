@@ -10,6 +10,7 @@ import { mobileLink, type MobileLink } from "../../lib/mobileLink";
 import { openDialog, toast, useApp } from "../../store";
 import { QrCode } from "../QrCode";
 import { Modal, Pill, Spinner } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 
 type Route = "tailscale" | "cloudflare";
 
@@ -156,10 +157,10 @@ function Setup({ state }: { state: AccessState }) {
         <p className="text-[13px] leading-5 text-muted">Your phone needs a way to reach this computer. Pick one.</p>
         <Routes state={state} link={{ kind: "none" }} />
       </div>
-      <div className="kin-modal-foot">
+      <ModalFooter>
         <span className="flex-1" />
         <Pill onClick={openRemoteAccess}>Open Remote access</Pill>
-      </div>
+      </ModalFooter>
     </>
   );
 }

@@ -8,6 +8,7 @@ import { parseReleaseNotes } from "../../lib/releaseNotes";
 import { openDialog, useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { Modal, Pill, Spinner } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 
 /** The release to show: the one running, else the newest one the gateway knows. */
 export async function loadRelease(): Promise<ReleaseInfo | null> {
@@ -100,11 +101,7 @@ export function WhatsNew() {
     };
   }, []);
   return (
-    <Modal
-      onClose={close}
-      label="What's new"
-      className="kin-whats-new w-[560px] max-w-full [&_.bot-mobile-only-header]:hidden"
-    >
+    <Modal onClose={close} label="What's new" className="kin-whats-new w-[560px] max-w-full" bare>
       <div className="flex min-h-0 flex-col">
         {release ? (
           <WhatsNewView release={release} />
@@ -116,7 +113,7 @@ export function WhatsNew() {
             {failed ? "Couldn't load the release notes. Try again later." : <Spinner size={18} />}
           </div>
         )}
-        <div className="kin-modal-foot">
+        <ModalFooter>
           {release ? (
             <a
               href={release.url}
@@ -129,7 +126,7 @@ export function WhatsNew() {
           ) : null}
           <span className="flex-1" />
           <Pill onClick={close}>Got it</Pill>
-        </div>
+        </ModalFooter>
       </div>
     </Modal>
   );

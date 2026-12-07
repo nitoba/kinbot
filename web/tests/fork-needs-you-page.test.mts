@@ -14,6 +14,7 @@ type Mod = {
   ) => { setText: (text: string) => void; getSnapshot: () => { text: string } };
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { page: string } };
+  useDismissed: { setState: (patch: object) => void };
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
 const env = await forkEnv<Mod>(
@@ -22,6 +23,7 @@ const env = await forkEnv<Mod>(
              export { APPROVAL_ARM_MS } from ${path("lib/fork/needsYou.ts")};
              export { chatDraft } from ${path("lib/chatDrafts.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
+             export { useDismissed } from ${path("lib/fork/needsDismissed.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -158,7 +160,9 @@ beforeEach(() => {
     archivedThreads: {},
     rooms: [],
     toast: null,
+    offline: false,
   });
+  mod.useDismissed.setState({ dismissed: {} });
 });
 afterEach(async () => {
   globalThis.fetch = realFetch;
@@ -492,4 +496,62 @@ test("on a phone the detail has back, the hand, '1 of 3' and the arrows, and the
   assert.ok(pane.querySelector("button[aria-label^='Open chat']"), "the context bar is the way to the chat");
   assert.ok(!pane.querySelector(".kin-approval-key"), "no key hints on a phone");
   assert.ok(!pane.querySelector("textarea"), "the phone frame has no reply box");
+});
+
+const detail = () => document.querySelector('section[aria-label="Selected request"]')!;
+
+test("a Failed item has Dismiss; dismissing it empties the list, and the chat's other actions stay", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  assert.match(detail().textContent!, /Atlas's run failed/);
+  assert.ok(env.buttonNamed("Open chat", detail()), "Open chat is still there");
+  const dismiss = env.buttonNamed("Dismiss", detail());
+  assert.ok(dismiss, "a failure can be dismissed");
+  await env.click(dismiss);
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+  assert.deepEqual(
+    tabs().map((tab) => tab.textContent),
+    ["All0", "Approvals0", "Questions0", "Failed0"],
+  );
+});
+
+test("an approval has no Dismiss: it leaves by being answered", async () => {
+  await mountPage();
+  assert.ok(!env.buttonNamed("Dismiss", detail()), "the first item is the approval");
+});
+
+test("a failure that was dismissed comes back when the chat fails again", async () => {
+  const first = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [first]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  assert.ok(!document.getElementById("needs-backups"), "dismissed");
+  await env.unmount();
+  await mountPage(false, [{ ...first, at: ago(1) }]);
+  assert.ok(document.getElementById("needs-backups"), "a newer failure is a new item");
+});
+
+test("offline, the approval can't be answered: Approve and Decline are off, with the reason, and ↵ does nothing", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  const approval = detail().querySelector(".kin-approval")!;
+  const approve = env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement;
+  assert.ok(approve.disabled, "Approve is off");
+  const decide = [...approval.querySelectorAll<HTMLButtonElement>("button[data-decision]")];
+  assert.ok(decide.length >= 2 && decide.every((button) => button.disabled), "every decision is off");
+  assert.match(approval.textContent!, /Can't reach T3 Code\. Approve when it's back/, "and it says why");
+  await armed();
+  await press("Enter", document.getElementById("needs-prod")!);
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "nothing is sent, and nothing is queued");
+});
+
+test("back online, the same approval answers again and the reason goes", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  await env.mod.act(async () => {
+    mod.useApp.setState({ offline: false });
+    await env.flush();
+  });
+  const approval = detail().querySelector(".kin-approval")!;
+  assert.ok(!(env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement).disabled);
+  assert.ok(!approval.textContent!.includes("Can't reach T3 Code"));
 });

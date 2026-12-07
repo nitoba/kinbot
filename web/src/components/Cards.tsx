@@ -166,6 +166,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const status = requestStatus(item, request);
   const pending = status === "pending";
   const response = useRequestResponse(pending);
+  const offline = useApp((state) => state.offline); // fork: an approval is never queued, so it can't be answered while T3 can't be reached
   const decided = approvalDecision(item, request);
   const options = approvalOptions(item.options);
   const kindLabel: Record<string, string> = { command: "Run a command", "file-change": "Change files", "file-read": "Read files", permission: "Use a tool", "mcp-elicitation": "Use a connected app" };
@@ -182,9 +183,10 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
       pending={pending}
       statusLabel={statusLabel}
       options={options}
-      disabled={response.disabled}
+      disabled={response.disabled || offline}
+      offline={offline}
       onAct={act}
-      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />}
+      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled || offline} />}
       feedback={<ResponseFeedback pending={pending} state={response.state} />}
     />
   );

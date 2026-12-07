@@ -1101,6 +1101,74 @@ test(
   },
 );
 
+// U2: T3 Code's installer has no `t3` for Intel Macs, so there the installer stops before running it.
+test(
+  "an Intel Mac with no t3, nothing answering and no desktop app stops before T3's installer, with the way out",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: false, t3Cli: false, darwin: { arch: "x86_64" } });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /kinbot install: este é um Mac com processador Intel/);
+    assert.match(result.stderr, /brew install --cask t3-code/);
+    assert.match(result.stderr, /https:\/\/t3\.codes\/download/);
+    assert.equal(
+      m.fetched().some((url) => url.includes("t3-install.sh")),
+      false,
+      m.fetched().join("\n"),
+    );
+    assert.deepEqual(m.log(), [], "T3's installer never ran");
+    assert.equal(existsSync(path.join(m.home, ".threebot")), false, "Kinbot is not put on the machine");
+  },
+);
+
+test(
+  "an Intel Mac that already has T3 Code (answering, a `t3` command, or the desktop app being opened) goes on as before",
+  posix,
+  (t) => {
+    const intel = { arch: "x86_64" } as const;
+    // Answering, with a token: nothing of T3 is needed.
+    const running = machine({ t3Running: true, t3Cli: false, token: true, darwin: intel });
+    if (!running.hasNode || !running.hasBun) return t.skip("needs node and bun on PATH");
+    assert.equal(running.run().status, 0);
+    assert.deepEqual(running.log(), ["kinbot up"]);
+    // A `t3` that is there: it starts the service.
+    const cli = machine({ t3Running: false, t3Cli: true, darwin: intel });
+    assert.equal(cli.run().status, 0);
+    assert.deepEqual(cli.log(), ["t3 service install", "kinbot up"]);
+    // The desktop app, closed: the installer waits for it to be opened, as it does everywhere. Its `t3` launcher is there.
+    const app = machine({ t3Running: false, t3Cli: false, t3Desktop: "launcher", t3Opens: true, darwin: intel });
+    const result = app.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(app.log(), ["sleep 1", "kinbot up"]);
+    assert.equal(
+      app.fetched().some((url) => url.includes("t3-install.sh")),
+      false,
+    );
+  },
+);
+
+test(
+  "an Intel shell under Rosetta on an Apple Silicon Mac runs T3's installer as arm64, and the Linux run does not",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: false, t3Cli: false, darwin: { arch: "x86_64", translated: true } });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    const log = m.log();
+    assert.match(log[0] ?? "", /^arch -arm64 sh .*t3-install\.sh$/);
+    assert.deepEqual(log.slice(1), ["t3-installer channel=stable", "t3 service install", "kinbot up"]);
+    // Native Apple Silicon and Linux run it as plain `sh`.
+    for (const darwin of [mac, false] as const) {
+      const plain = machine({ t3Running: false, t3Cli: false, darwin });
+      assert.equal(plain.run().status, 0);
+      assert.deepEqual(plain.log(), ["t3-installer channel=stable", "t3 service install", "kinbot up"]);
+    }
+  },
+);
+
 test("a download cut short anywhere runs nothing", posix, () => {
   const lines = readFileSync(installSh, "utf8").split("\n");
   const cuts = [20, 40, 70, 100, 140, 180, 220, lines.length - 3, lines.length - 2].filter((n) => n < lines.length);

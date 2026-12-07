@@ -195,10 +195,19 @@ T3="$(find_t3 || true)"
 if [ -n "$T3_RUNNING" ]; then
   say "O T3 Code já está rodando em $T3_URL. Vou usar ele, sem mexer."
 fi
+# fork: T3 Code's installer has no `t3` command for Intel Macs ("there is no t3 CLI for Intel Macs"), so there the desktop
+# app is the only way. A shell running under Rosetta on an Apple Silicon Mac says x86_64 too: its installer is run as arm64.
+rosetta() { [ "$OS" = Darwin ] && [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; }
+run_t3_installer() { # run_t3_installer <file>
+  if rosetta; then T3CODE_CHANNEL=stable arch -arm64 sh "$1"; else T3CODE_CHANNEL=stable sh "$1"; fi
+}
+if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && [ -z "$T3_RUNNING" ] && [ "$OS" = Darwin ] && [ "$(uname -m)" = x86_64 ] && ! rosetta; then
+  die "este é um Mac com processador Intel, e o T3 Code só tem o comando t3 para Apple Silicon. Instale o app do T3 Code (brew install --cask t3-code, ou https://t3.codes/download), abra, e rode este comando de novo."
+fi
 if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && { [ -z "$T3_RUNNING" ] || ! have_token; }; then
   say "Instalando o T3 Code (pode levar alguns minutos)..."
   fetch "$T3_INSTALL_URL" "$TMP/t3-install.sh" || die "não consegui baixar o instalador do T3 Code: $T3_INSTALL_URL"
-  T3CODE_CHANNEL=stable sh "$TMP/t3-install.sh" </dev/null >"$TMP/t3-install.log" 2>&1 \
+  run_t3_installer "$TMP/t3-install.sh" </dev/null >"$TMP/t3-install.log" 2>&1 \
     || { explain "$TMP/t3-install.log"; die "o instalador do T3 Code falhou."; }
   T3="$(find_t3 || true)"
   [ -n "$T3" ] || die "o T3 Code foi instalado, mas não achei o comando t3 em $T3_BIN_DIR."

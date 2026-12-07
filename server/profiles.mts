@@ -12,6 +12,7 @@ import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
+import { forwardedFromThisMachine, localName } from "./fork-local-names.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -652,10 +653,11 @@ export function isLocalProfileRequest(req: IncomingMessage, id: string, port: nu
   const host = req.headers.host;
   const address = req.socket.remoteAddress;
   const loopbackHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  // fork: forwarding headers that only name this machine (a portless proxy's, issue #88) don't make the request remote.
   return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "")
-    && !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers)
+    && forwardedFromThisMachine(req.headers)
     && (id === primary.id
-      ? loopbackHosts.includes(host ?? "")
+      ? loopbackHosts.includes(host ?? "") || localName(host)
       : host === `${profileHost(id)}:${port}` || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
 }
 

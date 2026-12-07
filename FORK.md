@@ -18,11 +18,31 @@ bun run setup       # install web, server and tools dependencies, build the web 
 bun run check       # the full gate: tests, type checks, lint, format
 bun run check:bun   # only the Bun pass: the server and fixture tests under `bun test` (check runs it too)
 bun run dev         # web app on :5180, proxies to a gateway on :3780
+bun run dev:named   # the same, at https://kinbot.localhost (portless; see "Named URLs with portless")
+bun run fixture:named [label] [--scenario X]   # a fixture at https://[<branch>.][<label>.]kinbot.localhost
 bun run lint        # oxlint on Kinbot's own code
 bun run fmt         # bun fmt on Kinbot's own code (fmt:check in CI)
 ```
 
-Lockfiles are `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's `package-lock.json` files are not kept.
+Lockfiles are `bun.lock` (the root: only `portless`), `web/bun.lock`, `server/bun.lock` and `tools/bun.lock`. Threebot's `package-lock.json` files are not kept.
+
+## Named URLs with portless
+
+[portless](https://portless.sh) serves an app at `https://<name>.localhost` instead of a port number, with real HTTPS, so a fixture can test the PWA (service worker, Web Push) and agents stop juggling ports. It is pinned to **0.19.0** as a root devDependency (pre-1.0: bump it on purpose) and configured in `portless.json`. Install it with `bun install` at the repo root (`bun run setup` doesn't: the gate and users don't need it). It needs Node 24+ on `PATH`; the proxy daemon is separate, runs once per machine on 443 and is shared with every portless project.
+
+```sh
+bun install                                   # once: the root devDependency
+bun run dev:named                             # https://kinbot.localhost            (web app; BOT_GATEWAY picks the gateway, as in `bun run dev`)
+bun run fixture:named --scenario home         # https://kinbot.localhost            (real gateway, fake T3)
+bun run fixture:named r6 --scenario home      # https://r6.kinbot.localhost         (a label: more than one fixture at once)
+```
+
+- **Prefer a named fixture to a port number.** `node scripts/fixture.mts --named [label]` (what `fixture:named` runs) re-runs the fixture under `portless run` and prints `Named URL: https://…`. Open that URL; the interactive commands (`restart`, `reset`, `quit`) work as before. A label is lower-case letters, digits and `-`.
+- **Worktrees get their own subdomain.** In a linked git worktree portless puts the branch in front: on `feat/portless-dev` the URL is `https://feat-portless-dev.kinbot.localhost`, and with a label `https://feat-portless-dev.r6.kinbot.localhost`. `portless.json` sets `worktree.prefix` to `branch` (the whole branch, `/` becoming `-`) and not `last-segment`: Kinbot's branches are `feat/x` and `fix/x`, and the last segment alone would give both the same name. Two apps with the same name fail to start, they don't take each other's route. In the main checkout the URL has no branch. `dev:named` and a label-less fixture share the name `kinbot`: run one, or give the fixture a label.
+- **`PORT` and `HOST`.** portless runs the command with `PORT`, `HOST` and `PORTLESS_URL` set. The gateway always read `PORT` and `HOST`. The fixture listens on `PORT` when `--port` isn't given (`--port` wins, `THREEBOT_*` names are unchanged) and refuses a non-loopback `HOST`. The Vite dev server takes `PORT` and `HOST` too and points its HMR socket at the proxy's port.
+- **What the gateway accepts.** A request that reaches the gateway from the loopback with a Host of `<name>.localhost` is this device, like `127.0.0.1:<port>`, and its `X-Forwarded-*` headers are believed only when every `X-Forwarded-For` hop is a loopback address and no tunnel (Cloudflare, Tailscale, RFC 7239) header is present. A page at `https://<name>.localhost` passes the Origin check on its own name, also through the Vite proxy, which rewrites `Host`. Another `*.localhost` page does not. Peers that aren't the loopback are treated as before. The code is `server/fork-local-names.mts`; its tests are `server/fork-local-names.test.mts`.
+- **Never** stop, restart, `trust` or `clean` the portless proxy from this repo: other projects share it. `portless list` shows the routes; `portless list --json` and `portless get <name> --json` are for scripts. Stop a named run with Ctrl-C (or `quit` in a fixture): the route goes with it.
+- Not covered yet: the installer and users (issue #88, part 2). The gateway as an installed service stays at `http://127.0.0.1:3780`.
 
 ## Type check, lint and format
 

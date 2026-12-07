@@ -12,28 +12,19 @@
 // One task per provider at a time: asking again for the one that runs returns it, asking for the other kind is 409 `busy`.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Providers } from "./fork-providers.mts";
+import { forwardedFromThisMachine, localHost } from "./fork-local-names.mts";
 
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
-const LOOPBACK_HOST = new Set(["127.0.0.1", "localhost", "[::1]"]);
-// What a proxy in front of the gateway adds: cloudflared, `tailscale serve`, any reverse proxy.
-const PROXY_HEADERS = [
-  "x-forwarded-for",
-  "x-forwarded-host",
-  "forwarded",
-  "cf-ray",
-  "cf-connecting-ip",
-  "tailscale-user-login",
-];
-
 /**
  * Whether the request didn't come from this machine's own browser: a peer that isn't the loopback, a proxy's header (a
  * proxy on this machine connects from the loopback), or a host that isn't the loopback's. Anything in doubt is remote.
+ * A portless proxy on this machine (issue #88) is not a remote one: see server/fork-local-names.mts.
  */
 export function requestIsRemote(req: IncomingMessage): boolean {
   if (!LOOPBACK.test(req.socket.remoteAddress ?? "")) return true;
-  if (PROXY_HEADERS.some((name) => req.headers[name] !== undefined)) return true;
-  const host = String(req.headers.host ?? "").replace(/:\d+$/, "");
-  return !LOOPBACK_HOST.has(host.toLowerCase());
+  // A tunnel's or another proxy's headers say remote; a portless proxy on this machine only names the machine.
+  if (!forwardedFromThisMachine(req.headers)) return true;
+  return !localHost(req.headers.host);
 }
 
 const ROUTE = /^\/api\/providers(?:\/(events)|\/([^/]+)\/(install|sign-in|sign-in\/code))?$/;

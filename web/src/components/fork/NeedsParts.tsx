@@ -2,10 +2,11 @@
 // reply box, the key hints). NeedsYou.tsx keeps the page's state and keys. Frames: g9JD5T, Uu6TU, Mb3DK, PVCls.
 import { clsx } from "clsx";
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   ArrowUpRight,
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
   CircleHelp,
   Hand,
   MessageSquare,
@@ -119,6 +120,8 @@ export function NeedsRow({
         onClick={onPick}
         className={clsx(
           "kin-needs-row flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-focus",
+          // A failed run is red, apart from the amber of approvals and questions.
+          item.kind === "failed" && "border border-danger/60",
           selected ? "bg-active" : "hover:bg-hover",
         )}
       >
@@ -206,7 +209,7 @@ export function DetailBar({
         disabled={position <= 1}
         onClick={() => onStep("previous")}
       >
-        <ArrowUp size={16} aria-hidden="true" />
+        <ChevronUp size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -215,7 +218,7 @@ export function DetailBar({
         disabled={position >= total}
         onClick={() => onStep("next")}
       >
-        <ArrowDown size={16} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
     </>
   );
@@ -227,7 +230,7 @@ export function DetailBar({
           aria-label="Back to the list"
           onClick={onBack}
         >
-          <ArrowLeft size={20} aria-hidden="true" />
+          <ChevronLeft size={22} aria-hidden="true" />
         </button>
         <HandTile size={32} />
         <div className="min-w-0 flex-1 leading-tight">
@@ -292,7 +295,17 @@ export function ContextBar({
 }
 
 /** The bot's last message in the thread, from what the thread has loaded. */
-export function LastMessage({ item, text }: { item: NeedsItem; text: string }) {
+export function LastMessage({ item, text, narrow = false }: { item: NeedsItem; text: string; narrow?: boolean }) {
+  // On a phone the words take the full width: no face column (frame PVCls).
+  if (narrow)
+    return (
+      <p
+        aria-label={`${item.bot.name}'s last message`}
+        className="line-clamp-6 text-[15px] leading-[23px] break-words whitespace-pre-wrap"
+      >
+        {text}
+      </p>
+    );
   return (
     <div className="flex gap-3" style={botTokens(item.bot.color)}>
       <StatusFace bot={item.bot} status="idle" size={32} badge={false} />
@@ -382,7 +395,7 @@ export function ReplyBox({
               : `↵ sends it to ${item.bot.name}.`;
   return (
     <div className="kin-reply shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
-      <div className="mx-auto max-w-[640px]">
+      <div className="mx-auto max-w-[720px]">
         <div className="kin-reply-box flex items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3.5">
           <MessageSquare size={16} aria-hidden="true" className="shrink-0 text-muted" />
           <textarea
@@ -393,7 +406,7 @@ export function ReplyBox({
             aria-busy={state === "sending" || undefined}
             aria-label={`Reply to ${item.bot.name} instead`}
             aria-describedby={note ? `reply-note-${item.id}` : undefined}
-            placeholder={`Reply to ${item.bot.name} instead…`}
+            placeholder={`Reply to ${item.bot.name} instead · e.g. “first show me the diff”`}
             onChange={(event) => edit(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {

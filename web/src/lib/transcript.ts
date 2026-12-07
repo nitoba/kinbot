@@ -3,7 +3,7 @@ import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
 import type { Bot, ModelSelection, Run, RuntimeRequest, ScheduledTask, TurnItem } from "./types";
 import { botDelivery, shortToolName } from "./botMessages";
 import { findRequest, questionAnswerMessageId, requestStatus } from "./runtimeRequests";
-import { parseReply } from "./reply";
+import { parseReply, type ReplyQuote } from "./reply";
 import { parseChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
@@ -13,13 +13,13 @@ import type { McpSignInNotice } from "./mcp";
 
 export type Entry =
   | { kind: "date"; id: string; at: string }
-  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: string | null; chatRefs?: ChatRef[]; runId: string | null }
-  | { kind: "peer"; id: string; text: string; at: string; fromBot: Bot | null; fromName: string }
+  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: ReplyQuote | null; chatRefs?: ChatRef[]; runId: string | null }
+  | { kind: "thread-report"; id: string; at: string; title: string; summary: string; text: string; sender: ReportSender | null }
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }
   | { kind: "event"; id: string; at?: string; icon?: "routine" | "memory" | "rename" | "send" | "task" | "stop" | "file" | "vault"; text: string; strong?: string; bot?: Bot | null }
-  | { kind: "routine-report"; id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }
-  | { kind: "bot-event"; id: string; at?: string; direction: "sent" | "received"; bots: Bot[]; runId: string | null }
+  | { kind: "routine-report"; id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }
+  | { kind: "bot-event"; id: string; at?: string; direction: "sent" | "received"; bots: Bot[]; runId: string | null; count: number }
   | { kind: "approval"; id: string; item: TurnItem; request?: RuntimeRequest }
   | { kind: "question"; id: string; item: TurnItem; request?: RuntimeRequest }
   | { kind: "secret"; id: string; item: TurnItem }
@@ -28,10 +28,13 @@ export type Entry =
   | { kind: "plan"; id: string; item: TurnItem }
   | { kind: "file"; id: string; path: string; item: TurnItem }
   | { kind: "image"; id: string; item: TurnItem; index: number }
-  | { kind: "page"; id: string; attachmentId: string; title: string; heights: [number, number][]; height: number }
+  | { kind: "page"; id: string; attachmentId: string; artifactPath?: string; title: string; heights: [number, number][]; height: number }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "automated"; id: string; at: string; fromBot: Bot | null; message: AutomatedMessage };
+
+/** The thread a report came from: `environmentId` is set when it ran on another machine. */
+export type ReportSender = { threadId: string; environmentId: string | null };
 
 type Ctx = {
   bot: Bot;
@@ -44,8 +47,25 @@ type Ctx = {
   /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
-  routineReports?: { id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }[];
+  routineReports?: { id: string; at: string; title: string; summary: string; threadId: string | null; state: "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable"; bot: string }[];
+  /** A local thread's title, for reports from threads that aren't Bots. */
+  threadTitle?: (threadId: string) => string | undefined;
 };
+
+const SENDER_PREFIX = /^From ([^:\n]{1,60}):\s*/;
+
+/** T3 marks a message sent from a thread on another machine with `linkedSender`. */
+function linkedSender(item: TurnItem): { threadId: string; environmentId: string; title: string | null } | null {
+  const value = item.linkedSender;
+  if (!value || typeof value !== "object" || typeof value.threadId !== "string" || !value.threadId || typeof value.environmentId !== "string" || !value.environmentId) return null;
+  return { threadId: value.threadId, environmentId: value.environmentId, title: typeof value.title === "string" && value.title.trim() ? value.title.trim() : null };
+}
+
+/** The report's first line, without markdown marks, short enough for one line. */
+export function reportSummary(text: string) {
+  const line = text.split("\n").map((part) => part.replace(/^\s*(?:#{1,6}\s+|>\s*)+/, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+}
 
 const toolName = (i: TurnItem) => String(i.toolName ?? "");
 const shortTool = shortToolName;
@@ -125,9 +145,24 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     return id ? [id] : [];
   }));
   const out: Entry[] = [];
+  // Runs that showed a page inline, even when a later render of the same file replaced its card.
+  const pageRuns = new Set<string>();
   const memoryRuns = new Set<string>();
   const filesSeen = new Set<string>();
   const fillsSeen = new Set<string>();
+  let peerIds = new Set<string>();
+
+  function addPeer(peer: Bot, id: string, messageId: string, direction: "sent" | "received", runId: string | null, at?: string) {
+    const prev = out[out.length - 1];
+    // Adjacent rows merge even when hidden items (tool calls) sit between them in the projection.
+    if (prev?.kind === "bot-event" && prev.bots[0].slug === peer.slug && (!at || !startsDay(at, prev.at))) {
+      peerIds.add(messageId);
+      prev.count = peerIds.size;
+    } else {
+      peerIds = new Set([messageId]);
+      out.push({ kind: "bot-event", id, at, direction, bots: [peer], runId, count: 1 });
+    }
+  }
 
   for (const i of sorted) {
     switch (i.type) {
@@ -150,20 +185,24 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           break;
         }
         const peer = i.senderThreadId ? ctx.botsByThread.get(i.senderThreadId) ?? null : null;
-        const fromAgent = i.createdBy === "agent" || i.senderThreadId;
+        const linked = linkedSender(i);
+        const fromAgent = i.createdBy === "agent" || i.senderThreadId || linked;
         if (fromAgent) {
-          const m = /^From ([^:\n]{1,60}):\s*/.exec(i.text ?? "");
-          const fromName = peer?.name ?? m?.[1] ?? "another Bot";
           if (peer) {
-            const prev = out[out.length - 1];
-            if (prev?.kind === "bot-event" && prev.direction === "received" && prev.runId === i.runId && !startsDay(at, prev.at)) {
-              if (!prev.bots.some((b) => b.slug === peer.slug)) prev.bots.push(peer);
-            } else out.push({ kind: "bot-event", id: `peer-h-${i.id}`, at, direction: "received", bots: [peer], runId: i.runId });
+            addPeer(peer, `peer-h-${i.id}`, i.messageId || i.id, "received", i.runId, at);
             break;
           }
-          const prev = out[out.length - 1];
-          if (!(prev?.kind === "peer" && prev.fromName === fromName && !startsDay(at, prev.at))) out.push({ kind: "event", id: `peer-h-${i.id}`, at, icon: "send", text: "Message from", strong: fromName, bot: peer });
-          out.push({ kind: "peer", id: i.id, text: m ? (i.text ?? "").slice(m[0].length) : i.text ?? "", at, fromBot: peer, fromName });
+          // Launched threads, delegated tasks and threads on other machines report back as one line that opens.
+          const raw = i.text ?? "";
+          const sender: ReportSender | null = linked ? { threadId: linked.threadId, environmentId: linked.environmentId }
+            : typeof i.senderThreadId === "string" && i.senderThreadId ? { threadId: i.senderThreadId, environmentId: null } : null;
+          const known = linked?.title ?? (sender && !sender.environmentId ? ctx.threadTitle?.(sender.threadId) : undefined);
+          // A known title wins; only its own "From <title>:" or "From <title>." lead is cut from the summary.
+          // Otherwise "From <name>:" names the sender.
+          const lead = known ? new RegExp(`^From ${known.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[:.]\\s*`, "i").exec(raw) : SENDER_PREFIX.exec(raw);
+          const title = known || lead?.[1]?.trim() || "Another thread";
+          const body = lead ? raw.slice(lead[0].length) : raw;
+          out.push({ kind: "thread-report", id: i.id, at, title, summary: reportSummary(body), text: raw, sender });
           break;
         }
         // T3 inlines attachment references as markdown images; the attachments render on their own.
@@ -267,14 +306,15 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           const delivery = botDelivery(i);
           const target = delivery && ctx.botsByThread.get(delivery.recipientThreadId);
           if (target) {
-            const prev = out[out.length - 1];
-            if (prev?.kind === "bot-event" && prev.direction === "sent" && prev.runId === i.runId) {
-              if (!prev.bots.some((b) => b.slug === target.slug)) prev.bots.push(target);
-            } else out.push({ kind: "bot-event", id: i.id, direction: "sent", bots: [target], runId: i.runId });
+            addPeer(target, i.id, delivery.id, "sent", i.runId, delivery.at);
           }
         } else if (name.endsWith("html_render") && i.status === "completed" && pageOf(i)) {
           const page = pageOf(i)!;
-          out.push({ kind: "page", id: i.id, attachmentId: page.attachmentId, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 });
+          if (i.runId) pageRuns.add(i.runId);
+          const path = typeof input?.path === "string" && input.path.startsWith("/") ? input.path : undefined;
+          const previous = path ? out.findIndex((entry) => entry.kind === "page" && entry.artifactPath === path) : -1;
+          const card: Extract<Entry, { kind: "page" }> = { kind: "page", id: previous >= 0 ? out[previous].id : i.id, attachmentId: page.attachmentId, artifactPath: path, title: page.title ?? "", heights: page.heights ?? [], height: page.height ?? 480 };
+          if (previous >= 0) out[previous] = card; else out.push(card);
         } else if (/^preview_(snapshot|screenshot)/.test(name) && i.status === "completed" && hasImage(i)) {
           out.push({ kind: "image", id: i.id, item: i, index: 0 });
         }
@@ -285,8 +325,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     }
   }
   // A run that showed a page inline doesn't also need a card for the copy it saved to the Library.
-  const pageRuns = new Set(out.flatMap((e) => (e.kind === "page" ? [items.find((i) => i.id === e.id)?.runId] : [])).filter(Boolean));
-  const entries = out.filter((e) => !(e.kind === "file" && e.path.endsWith(".html") && pageRuns.has(e.item.runId)));
+  const entries = out.filter((e) => !(e.kind === "file" && e.path.endsWith(".html") && !!e.item.runId && pageRuns.has(e.item.runId)));
   // Keep T3's ordinal order and merge the separately recorded events by instant.
   const events: Extract<Entry, { kind: "voice-call" | "routine-report" }>[] = [
     ...(ctx.voiceCalls ?? []).map((call) => ({ kind: "voice-call" as const, id: `voice-${call.at}`, ...call })),

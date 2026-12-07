@@ -277,6 +277,17 @@ beforeEach(() => {
             runId: "r0",
             source: "execution",
           },
+          {
+            // A run that ended with "(pass)": the gateway classifies it, the page says it was quiet.
+            id: "e3",
+            taskId: "brief",
+            at: ago(2 * DAY + 4 * HOUR),
+            status: "passed",
+            trigger: "scheduled",
+            threadId: "atlas-main",
+            runId: "r-1",
+            source: "execution",
+          },
         ],
       });
     return Response.json([]);
@@ -895,9 +906,11 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   });
   assert.ok(fetched.some((call) => call.url.startsWith("/api/routine-history?task=brief")));
   const runs = [...editor().querySelectorAll("[data-run]")];
-  assert.equal(runs.length, 2);
+  assert.equal(runs.length, 3);
   assert.match(runs[0].textContent, /completed.*7:30 AM · On schedule/);
   assert.match(runs[1].textContent, /failed.*Yesterday 8:00 AM · Run now/);
+  assert.match(runs[2].textContent, /Quiet · nothing to report.*On schedule/, "a quiet pass says so, not 'passed'");
+  assert.doesNotMatch(runs[2].textContent, /passed/i);
   assert.match(editor().textContent, /42 runs/);
   assert.match(editor().textContent, /Some history may be missing/);
   await click(byText("Open the run", runs[0]));

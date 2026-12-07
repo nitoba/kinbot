@@ -9,7 +9,7 @@ export type ApprovalHandle = {
   /** The first option, the one that says yes. Does nothing while an answer is already on its way. */
   approve: () => void;
   /**
-   * The option that says no, with the card's word for it ("Deny"); null when the request has none. `send` goes through
+   * The option that says no, with the card's word for it ("Decline"); null when the request has none. `send` goes through
    * the card (its buttons wait meanwhile) and resolves true once the answer went out.
    */
   decline: { label: string; send: () => Promise<boolean> } | null;
@@ -20,3 +20,9 @@ export const ApprovalKeys = createContext<((handle: ApprovalHandle | null) => vo
 
 /** True inside a conversation's transcript (WorkLogProvider): ↵ approves the one approval waiting there (useEnterApproves). */
 export const EnterApproves = createContext(false);
+
+/**
+ * Where a card's decisions go instead of the card: the Needs you page on a phone hands over a bar at the screen's
+ * bottom (frame PVCls), so Approve stays under the thumb. Without it the decisions stay in the card.
+ */
+export const ApprovalSlot = createContext<HTMLElement | null>(null);

@@ -497,7 +497,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           subs.set(id, { tag, omitIdleSubagents: payload.omitIdleSubagents === true });
           return chunk(ws, id, { kind: 'snapshot', snapshot: shellSnapshot(payload.omitIdleSubagents) });
         }
-        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? home?.tasks ?? routines?.tasks ?? [], timeZone: SERVER_ZONE }); }
+        if (tag === 'scheduledTasks.subscribe') { subs.set(id, { tag }); return chunk(ws, id, { tasks: landing?.tasks ?? latest?.tasks ?? work?.tasks ?? needsYou?.tasks ?? home?.tasks ?? routines?.tasks ?? [], timeZone: SERVER_ZONE }); }
         if (tag === 'orchestration.getThreadProjection') {
           // fork: T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId)) return fail(ws, id, 'Unknown fixture thread', 'ProjectionStoreThreadNotFoundError');
@@ -579,6 +579,13 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'projects.searchEntries') return exit(ws, id, { entries: 'sample-notes.txt'.includes(payload.query.toLowerCase()) ? [{ path: 'sample-notes.txt', kind: 'file' }] : [], truncated: false });
         if (tag === 'projects.listEntries') return exit(ws, id, { entries: payload.directoryPath === 'library' && projects.some(p => p.workspaceRoot === payload.cwd) ? [...library.keys()].map(path => ({ path, kind: 'file' })) : [], truncated: false });
         if (tag === 'projects.readFile') return exit(ws, id, { contents: null });
+        // fork: a project made on this machine by another one's gateway (a Bot made on a paired machine)
+        if (tag === 'projects.mutate' && payload.type === 'project.create') {
+          if (projects.some((p) => p.id === payload.projectId)) return exit(ws, id, { sequence: sequence });
+          projects.push({ id: payload.projectId, title: payload.title, workspaceRoot: payload.workspaceRoot, defaultModelSelection: payload.defaultModelSelection ?? MODEL, createdAt: STAMP, updatedAt: STAMP });
+          publish();
+          return exit(ws, id, { sequence: ++sequence });
+        }
         if (tag === 'projects.mutate' && payload.type === 'project.update') {
           const project = projects.find((p) => p.id === payload.projectId);
           if (!project) return fail(ws, id, 'Unknown fixture project');

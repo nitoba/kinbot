@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { roomMessageWords } from "./fork-room-preamble.mts"; // fork
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -46,6 +47,8 @@ export type Preview = {
   /** The routine that created the conversation, even after a manual follow-up. */
   routineOrigin?: { taskId: string; runId: string };
   remoteWork?: { kind: "active" } | { kind: "done"; at: string };
+  /** The full assistant reply was a quiet "(pass)"; `text` is shortened and flattened, so it can't tell. */
+  pass?: true;
 };
 export type NameFor = (threadId: string) => string | null | undefined;
 type VoiceCall = { at: string; seconds: number };
@@ -63,7 +66,7 @@ export function previewText(value: unknown): string {
   return String(value ?? "")
     .replace(/^Ultrathink:\s*/i, "")
     .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // fork: @conversation chips
-    .replace(/^<reply-context>[\s\S]*?<\/reply-context>\s*/, "")
+    .replace(/^<reply-context(?:\s[^>]*)?>[\s\S]*?<\/reply-context>\s*/, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\s*<t3-thread:[^>]*>/g, "")
     .replace(/^From [^:\n]{1,80}:\s*/, "")
@@ -113,7 +116,7 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
       const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text); // fork
-      if (text) return withRoutine({ kind: "text", role, text, at });
+      if (text) return withRoutine({ kind: "text", role, text, at, ...(role === "assistant" && typeof item.text === "string" && isSilentRoutinePass(item.text) ? { pass: true as const } : {}) });
       if (item.attachments?.length) return withRoutine({ kind: "attachment", role, text: "Attachment", at });
     } else if (item.type === "user_input_request") {
       const text = previewText(parsed(item.questions)?.[0]?.question);

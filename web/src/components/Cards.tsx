@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { Check, Clock, ExternalLink, Eye, EyeOff, FileText, KeyRound, Lock, Maximize2, Monitor, Pencil, Send, Square, Sparkles, X } from "lucide-react";
@@ -16,9 +16,13 @@ import type { Entry } from "../lib/transcript";
 import type { Bot } from "../lib/types";
 import { approvalDecision, approvalOptions, customQuestionAnswer, questionAnswers, requestQuestions, requestStatus, secretInputs, secretLink, secretStatus, type ApprovalDecision, type SecretInput, type QuestionAnswers } from "../lib/runtimeRequests";
 import { finishQuestionDraft, questionDraft } from "../lib/questionDrafts";
+import { canFollowUpExpired, expiredQuestionMessage } from "../lib/questionFollowUp";
+import { messageCommand, useWorkCommand } from "../lib/runtimeApi";
+import { useVisualViewport } from "../lib/useVisualViewport";
 import "./RequestCards.css";
 import "./AutomatedCard.css";
 import "./PageCard.css";
+import { ResourceComposer } from "./WorkspaceResource";
 
 export function DateSep({ at }: { at: string }) {
   const date = new Date(at);
@@ -60,6 +64,7 @@ export function EventLine({ entry }: { entry: Extract<Entry, { kind: "event" }> 
 
 const ROUTINE_STATE_LABEL = {
   finished: "Completed",
+  passed: "Passed quietly",
   failed: "Failed",
   waiting: "Needs attention",
   running: "Running…",
@@ -76,8 +81,8 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} />
       <span className="sr-only">{bot.name}</span>
       <span className="break-words text-fg">{entry.title}</span>
-      <span className={clsx("shrink-0", entry.state === "failed" ? "text-danger" : entry.state === "waiting" ? "text-attention" : entry.state === "running" ? "text-muted" : "text-fg")}>{state}</span>
-      <span className={clsx("line-clamp-2 min-w-0 flex-1 sm:line-clamp-1 sm:flex-none", entry.state === "failed" ? "text-danger" : "text-fg")}>{entry.summary}</span>
+      <span className={clsx("shrink-0", entry.state === "failed" ? "text-danger" : entry.state === "waiting" ? "text-attention" : entry.state === "running" || entry.state === "passed" ? "text-muted" : "text-fg")}>{state}</span>
+      <span className={clsx("line-clamp-2 min-w-0 flex-1 sm:line-clamp-1 sm:flex-none", entry.state === "failed" ? "text-danger" : entry.state === "passed" ? "text-muted" : "text-fg")}>{entry.summary}</span>
       <time dateTime={entry.at} className="shrink-0 text-[12px]">{timeAgo(entry.at)}</time>
       {entry.threadId && <button type="button" aria-label={`Open the ${entry.title} conversation`} className="inline-flex min-h-6 min-w-6 shrink-0 items-center px-1 underline underline-offset-2 hover:text-fg max-sm:min-h-11" onClick={() => selectThread(bot, entry.threadId!)}>Open</button>}
     </div>
@@ -166,6 +171,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const status = requestStatus(item, request);
   const pending = status === "pending";
   const response = useRequestResponse(pending);
+  const offline = useApp((state) => state.offline); // fork: an approval is never queued, so it can't be answered while T3 can't be reached
   const decided = approvalDecision(item, request);
   const options = approvalOptions(item.options);
   const kindLabel: Record<string, string> = { command: "Run a command", "file-change": "Change files", "file-read": "Read files", permission: "Use a tool", "mcp-elicitation": "Use a connected app" };
@@ -182,9 +188,10 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
       pending={pending}
       statusLabel={statusLabel}
       options={options}
-      disabled={response.disabled}
+      disabled={response.disabled || offline}
+      offline={offline}
       onAct={act}
-      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled} />}
+      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled || offline} />}
       feedback={<ResponseFeedback pending={pending} state={response.state} />}
       expiresAt={typeof item.expiresAt === "string" ? item.expiresAt : undefined} /* fork: "expires in 28 min" when T3 sends a time */
     />
@@ -193,8 +200,94 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
 
 // ---------- question ----------
 type QuestionProps = { entry: Extract<Entry, { kind: "question" }>; threadId: string };
-export function QuestionCard(props: QuestionProps) {
-  return <QuestionRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />;
+export function QuestionCard({ readOnly, ...props }: QuestionProps & { readOnly?: boolean }) {
+  const { item, request } = props.entry;
+  const key = `${props.threadId}:${item.id}:${item.requestId}`;
+  // Only a genuinely expired card in a writable conversation keeps its options: each one becomes a new, quoted message.
+  return !readOnly && canFollowUpExpired(item, request)
+    ? <ExpiredQuestionCard key={key} {...props} />
+    : <QuestionRequestCard key={key} {...props} />;
+}
+
+function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
+  const { item } = entry;
+  const all = useMemo(() => requestQuestions(item.questions), [item.questions]);
+  // Free-text questions have nothing to pick here; they are still quoted in the follow-up.
+  const questions = useMemo(() => all.filter((question) => question.options.length > 0), [all]);
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<QuestionAnswers>({});
+  // Sending a follow-up never touches the composer draft; useWorkCommand keeps its own in-flight state.
+  const followUp = useWorkCommand(item.id);
+  const noteId = useId();
+  const active = useApp((s) => {
+    const shell = s.threads[threadId];
+    return !!shell?.activeRunId || ["preparing", "starting", "running", "waiting"].includes((shell?.activityRunStatus ?? shell?.status) ?? "");
+  });
+  const activeStep = Math.min(step, questions.length - 1);
+  const q = questions[activeStep];
+  if (!q) return null;
+  const multiple = questions.length > 1;
+  const last = activeStep === questions.length - 1;
+  const selection = answers[q.id];
+  const picked = Array.isArray(selection) ? selection : typeof selection === "string" ? [selection] : [];
+  const row = q.options.length <= 3 && q.options.every((option) => option.label.length <= 24);
+  const notes = q.options.map((option) => option.description).filter(Boolean).join(" · ");
+  // After a failed send only Retry stays: useWorkCommand would resend the first answer.
+  const locked = followUp.disabled || followUp.state === "error";
+  const send = (next: QuestionAnswers) => {
+    const text = expiredQuestionMessage(all, next);
+    if (text) void followUp.send(messageCommand(threadId, text, active));
+  };
+  const choose = (value: string) => {
+    if (locked) return;
+    if (!q.multiSelect) {
+      const next = { ...answers, [q.id]: value };
+      setAnswers(next);
+      if (last) send(next);
+      else setStep(activeStep + 1);
+      return;
+    }
+    const values = picked.includes(value) ? picked.filter((pickedValue) => pickedValue !== value) : [...picked, value];
+    setAnswers({ ...answers, [q.id]: values });
+  };
+  const confirmStep = () => {
+    if (locked || !picked.length) return;
+    if (last) send(answers);
+    else setStep(activeStep + 1);
+  };
+  return (
+    <section className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
+      <div className="question-card-header">
+        <h3 className="question-card-title">{q.question}</h3>
+      </div>
+      <p className="question-terminal-status">Expired</p>
+      <p id={noteId} className="question-expired-note">This request expired. Your answer will be sent as a new message.</p>
+      {q.multiSelect && <p className="question-hint">Choose all that apply</p>}
+      <div className="question-options" data-layout={row ? "row" : "stack"} data-checklist={q.multiSelect || undefined}>
+        {q.options.map((option, index) => {
+          const value = option.value ?? option.label;
+          const chosen = picked.includes(value);
+          return <button type="button" key={value} disabled={locked} aria-pressed={chosen} aria-describedby={noteId} onClick={() => choose(value)} className="question-option">
+            <span className="question-option-badge">{q.multiSelect ? chosen && <Check size={14} strokeWidth={3} aria-hidden="true" /> : String.fromCharCode(65 + index)}</span>
+            <span className="question-option-copy"><span className="question-option-label">{option.label}</span>{!row && option.description && <span className="question-option-description">{option.description}</span>}</span>
+          </button>;
+        })}
+      </div>
+      {row && notes && <p className="question-option-notes">{notes}</p>}
+      {(multiple || q.multiSelect) && <div className="question-card-footer">
+        {multiple && <div role="status" className="question-progress" aria-label={`Question ${activeStep + 1} of ${questions.length}`}><span className="question-step-label">Step {activeStep + 1} of {questions.length}</span>{questions.map((question, index) => <span key={question.id} aria-hidden="true" className="question-progress-dot" data-active={index === activeStep} />)}</div>}
+        <div className="question-navigation-actions">
+          {activeStep > 0 && <Pill variant="soft" className="question-navigation" aria-describedby={noteId} disabled={locked} onClick={() => setStep(activeStep - 1)}>Back</Pill>}
+          {q.multiSelect && <Pill className="question-navigation" aria-describedby={noteId} disabled={locked || !picked.length} onClick={confirmStep}>{last ? "Send answer" : "Next"}</Pill>}
+        </div>
+      </div>}
+      {followUp.state !== "idle" && <p role={followUp.state === "error" ? "alert" : "status"} className={clsx("question-followup-status", followUp.state === "error" && "text-danger")}>
+        {followUp.state === "error"
+          ? <>Couldn't send your answer. <button type="button" className="underline" onClick={followUp.retry}>Retry</button></>
+          : followUp.state === "sending" ? "Sending your answer…" : "Sent as a new message."}
+      </p>}
+    </section>
+  );
 }
 
 function QuestionRequestCard({ entry, threadId }: QuestionProps) {
@@ -511,15 +604,22 @@ function subscribePageTheme(changed: () => void) {
   return () => observer.disconnect();
 }
 
-export function PageCard({ entry }: { entry: PageEntry }) {
-  return <PagePreview key={entry.attachmentId} entry={entry} />;
+export function PageCard({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: string; onAsk?: (text: string) => Promise<void> }) {
+  return <PagePreview entry={entry} threadId={threadId} onAsk={onAsk} />;
 }
 
-function PagePreview({ entry }: { entry: PageEntry }) {
+function PagePreview({ entry, threadId, onAsk }: { entry: PageEntry; threadId?: string; onAsk?: (text: string) => Promise<void> }) {
   const [load, setLoad] = useState<PageLoad>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [updateError, setUpdateError] = useState(false);
+  const [updated, setUpdated] = useState(false);
+  const [viewerLoad, setViewerLoad] = useState<{ html: string; url: string } | null>(null);
+  const [pending, setPending] = useState<{ html: string; url: string } | null>(null);
+  const current = useRef<{ html: string; url: string } | null>(null);
+  const isOpen = useRef(false);
   const [height, setHeight] = useState(() => pageHeight(entry.height));
   const [full, setFull] = useState(false);
+  const viewport = useVisualViewport(full);
   const frame = useRef<HTMLIFrameElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -530,7 +630,8 @@ function PagePreview({ entry }: { entry: PageEntry }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoad({ kind: "loading" });
+    setUpdateError(false);
+    if (!current.current) setLoad({ kind: "loading" });
     const read = async () => {
       try {
         const url = await assetUrl({ _tag: "attachment", attachmentId: entry.attachmentId, disposition: "inline" });
@@ -538,14 +639,30 @@ function PagePreview({ entry }: { entry: PageEntry }) {
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) throw new Error("Page unavailable");
         const html = await response.text();
-        if (!controller.signal.aborted) setLoad({ kind: "ready", html, url });
+        if (!controller.signal.aborted) {
+          const next = { html, url };
+          const hadPage = !!current.current;
+          current.current = next;
+          setLoad({ kind: "ready", ...next });
+          if (hadPage) {
+            setUpdated(true);
+            // The parent can't see input inside the sandboxed frame, so an open viewer always asks before reloading.
+            if (isOpen.current) setPending(next);
+          }
+        }
       } catch {
-        if (!controller.signal.aborted) setLoad({ kind: "error" });
+        if (!controller.signal.aborted) { if (current.current) setUpdateError(true); else setLoad({ kind: "error" }); }
       }
     };
     void read();
     return () => controller.abort();
   }, [entry.attachmentId, attempt]);
+
+  useEffect(() => {
+    if (!updated) return;
+    const timer = window.setTimeout(() => setUpdated(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [updated, entry.attachmentId]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<unknown>) => {
@@ -577,19 +694,23 @@ function PagePreview({ entry }: { entry: PageEntry }) {
         <div className="page-card-preview">
           <iframe ref={frame} srcDoc={doc} title={title} sandbox="allow-scripts" style={{ height }} />
         </div>
-        <button ref={opener} type="button" onClick={() => setFull(true)} className="page-card-expand" aria-label={`Open page, ${title}`} title="Open full screen"><Maximize2 size={16} aria-hidden="true" /></button>
+        <button ref={opener} type="button" onClick={() => { isOpen.current = true; setPending(null); setViewerLoad(current.current); setFull(true); }} className="page-card-expand" aria-label={`Open page, ${title}`} title="Open full screen"><Maximize2 size={16} aria-hidden="true" /></button>
       </> : <div className="page-card-placeholder">
         {load.kind === "error" ? <div role="alert"><p>Couldn't load this page.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></div> : <span role="status" aria-label="Loading page"><Spinner /></span>}
       </div>}
-      {full && doc && load.kind === "ready" && <dialog ref={dialog} className="page-viewer" aria-label={title} onCancel={event => { event.preventDefault(); setFull(false); }} onClose={() => setFull(false)}>
+      <span role="status" className="page-card-update">{updated ? "Updated" : null}</span>
+      {updateError && <div role="alert" className="page-card-update-error">Couldn't update this page. <button onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+      {full && viewerLoad && <dialog ref={dialog} className="page-viewer" style={viewport ? { height: viewport.height, top: viewport.top, bottom: "auto" } : undefined} aria-label={title} onCancel={event => { event.preventDefault(); isOpen.current = false; setFull(false); }} onClose={() => { isOpen.current = false; setFull(false); }}>
         <div className="page-viewer-header">
-          <button ref={close} type="button" onClick={() => setFull(false)} className="page-viewer-action" aria-label="Close page"><X size={22} /></button>
+          <button ref={close} type="button" onClick={() => { isOpen.current = false; setFull(false); }} className="page-viewer-action" aria-label="Close page"><X size={22} /></button>
           <span className="page-viewer-title">{title}</span>
-          <a href={load.url} target="_blank" rel="noreferrer" className="page-viewer-action" aria-label="Open in new tab"><ExternalLink size={20} /></a>
+          <a href={viewerLoad.url} target="_blank" rel="noreferrer" className="page-viewer-action" aria-label="Open in new tab"><ExternalLink size={20} /></a>
         </div>
+        <div className="page-viewer-update" role="status">{pending && <>Update available · <button type="button" onClick={() => { setViewerLoad(pending); setPending(null); }}>Reload</button> <span>Reloading resets interactive state.</span></>}</div>
         <div className="page-viewer-content">
-          <iframe srcDoc={doc} title={title} sandbox="allow-scripts allow-popups" />
+          <iframe srcDoc={themedPage(viewerLoad.html, dark)} title={title} sandbox="allow-scripts allow-popups" />
         </div>
+        {onAsk && threadId && <ResourceComposer title={title} draftKey={JSON.stringify([threadId, entry.artifactPath ?? entry.attachmentId])} onAsk={onAsk} />}
       </dialog>}
     </div>
   );

@@ -171,13 +171,24 @@ export function Setting({
 }
 
 /** A row that is one button across the card (make a bot, open Skills). */
-export function ActionRow({ id, icon, onClick }: { id: string; icon: ReactNode; onClick: () => void }) {
+export function ActionRow({
+  id,
+  icon,
+  onClick,
+  "aria-label": ariaLabel,
+}: {
+  id: string;
+  icon: ReactNode;
+  onClick: () => void;
+  "aria-label"?: string;
+}) {
   const { entry, query, hit } = useRow(id);
   return (
     <button
       type="button"
       data-setting={id}
       data-match={hit || undefined}
+      aria-label={ariaLabel}
       onClick={onClick}
       className={clsx(
         "flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0 hover:bg-hover",

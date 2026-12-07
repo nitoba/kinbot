@@ -1,11 +1,12 @@
 import clsx from "clsx";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import "../mobile-settings.css";
 import { modalShape } from "../lib/fork/modalShape"; // fork: a phone shows most modals as a bottom sheet
 import { modalPanels } from "../lib/fork/overlayExit"; // fork: a dialog fading out is not the top dialog
 import { usePillLoading } from "../lib/fork/pillLoading"; // fork: Pill's `loading`
+import { openingFocus } from "../lib/fork/modalFocus"; // fork: where a dialog puts focus when it opens
 
 export function IconButton({ className, children, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return (
@@ -47,7 +48,7 @@ export function Pill({ variant = "primary", className, children, loading, onClic
       {...busy}
       data-pill={variant}
       className={clsx(
-        "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40",
+        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40", // fork: 36 px, radius 8 as on the boards (was 32 px round)
         variant === "primary" && "bg-pill text-pill-fg",
         variant === "soft" && "bg-pill-soft text-fg",
         variant === "ghost" && "text-fg",
@@ -85,7 +86,7 @@ export function Switch({ checked, onChange, label, labelledBy, describedBy, busy
   );
 }
 
-export function Modal({ onClose, onDismiss, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName }: { onClose: () => void; /** fork: the click outside and Esc, when they must not do what × does (default: onClose) */ onDismiss?: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string }) {
+export function Modal({ onClose, onDismiss, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName, bare, initialFocus }: { onClose: () => void; /** fork: the caller draws its own head (title and ×), so the dialog adds none: a phone sheet showed both */ bare?: boolean; /** fork: the click outside and Esc, when they must not do what × does (default: onClose) */ onDismiss?: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string; initialFocus?: RefObject<HTMLElement | null> }) {
   const panel = useRef<HTMLDivElement>(null);
   const previousFocus = useRef(document.activeElement);
   const close = useRef(onDismiss ?? onClose); // fork: onDismiss
@@ -93,7 +94,8 @@ export function Modal({ onClose, onDismiss, onBack, children, className, title, 
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
-    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (elements()[0] ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
+    // fork: a dialog opens on a field its caller names, else its first text field, else the panel: never on × or "Got it", which would draw a focus ring on open (lib/fork/modalFocus.ts)
+    if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement)) (initialFocus?.current ?? openingFocus(elements()) ?? panel.current)?.focus(); // fork: modalPanels() skips a ghost
     const onKey = (e: KeyboardEvent) => {
       if (modalPanels().at(-1) !== panel.current) return; // fork: modalPanels() skips a ghost
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close.current(); }
@@ -105,7 +107,12 @@ export function Modal({ onClose, onDismiss, onBack, children, className, title, 
       else if (!e.shiftKey && (document.activeElement === last || !panel.current?.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); if (previousFocus.current instanceof HTMLElement && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true }); };
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      // A remembered control restores focus; the page itself was never a trigger, and focusing it would steal
+      // the focus a closing dialog's caller set deliberately.
+      if (previousFocus.current instanceof HTMLElement && previousFocus.current !== document.body && previousFocus.current.isConnected) previousFocus.current.focus({ preventScroll: true });
+    };
   }, []);
   // fork: `kin-modal-backdrop`, `kin-modal` and `kin-modal-sheet|page` carry Kinbot's shell (fork.css, "Modal shell")
   return createPortal(
@@ -121,7 +128,7 @@ export function Modal({ onClose, onDismiss, onBack, children, className, title, 
             {headerActions}
           </div>
         )}
-        {title === undefined && <div className="bot-mobile-only-header bot-modal-header"><IconButton onClick={onClose} className="bot-modal-dismiss" aria-label="Close"><X size={16} /></IconButton><span className="bot-modal-title">{label === "Dialog" ? "" : label}</span></div>}
+        {title === undefined && !bare && <div className="bot-mobile-only-header bot-modal-header"><IconButton onClick={onClose} className="bot-modal-dismiss" aria-label="Close"><X size={16} /></IconButton><span className="bot-modal-title">{label === "Dialog" ? "" : label}</span></div>}
         {children}
       </div>
     </div>, document.body,

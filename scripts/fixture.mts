@@ -101,6 +101,8 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'),
       TMPDIR: path.join(root, 'tmp'), TMP: path.join(root, 'tmp'), TEMP: path.join(root, 'tmp'),
       OPENSSL_CONF: path.join(root, 'tmp', 'openssl.cnf'),
+      // fork: the name portless gave this run (issue #88), so the gateway knows the page's own name. It checks the value itself.
+      ...(/^https?:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(process.env.PORTLESS_URL ?? '') ? { PORTLESS_URL: process.env.PORTLESS_URL } : {}),
       HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: path.join(root, 'bots'), STATIC_DIR: staticDir,
       T3_URL: `http://127.0.0.1:${t3Port}`, T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '',
       ...(existsSync(path.join(root, 'environments.json')) ? { T3_ENVIRONMENTS_FILE: path.join(root, 'environments.json') } : {}),
@@ -179,7 +181,7 @@ async function seed(root: string, scenario = 'basic') {
   if (scenario === 'adopt') await seedRepo(root);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
-    from: fixtureReleases(packageVersion).previous, url: `https://github.com/RokaSwK/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
+    from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
   // fork: the notice and last run of an automatic update the guard undid (docs/self-hosting.md, "Updates that undo themselves"): the app shows
   // "Update undone: <why>. You're on v…" once, and Settings → Updates keeps the card.
   if (scenario === 'update-undone') {
@@ -369,21 +371,76 @@ export async function smokeFixture(fixture: Fixture) {
   assert.equal((await fixture.request('/api/settings')).body.userName, 'Sample User');
 }
 
+// fork: portless (issue #88) runs `portless <name> <command>`, sets PORT, HOST and PORTLESS_URL in the command and serves
+// https://<name>.localhost (with the branch in front, in a worktree) to the app's port. The fixture is that command.
+const NAMED_LABEL = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/** fork: where the fixture listens. An explicit --port wins; without one, PORT (portless sets it, with HOST); then any free
+ * port. The gateway of a fixture only ever listens on the loopback, so a PORT that comes with another HOST is refused. */
+export function listenFrom(explicitPort: number | undefined, env: NodeJS.ProcessEnv = process.env): { port: number } {
+  if (explicitPort !== undefined) return { port: explicitPort };
+  const fromEnv = env.PORT?.trim();
+  if (fromEnv === undefined || fromEnv === '') return { port: 0 };
+  const host = env.HOST?.trim();
+  if (host && !LOOPBACK_HOSTS.has(host.toLowerCase())) throw new Error(`PORT=${fromEnv} came with HOST=${host}: the fixture only listens on the loopback (127.0.0.1).`);
+  const port = Number(fromEnv);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT=${fromEnv}: the port must be an integer between 0 and 65535.`);
+  return { port };
+}
+
+/** fork: `--named [label]` re-runs this script under portless: https://[<branch>.][<label>.]kinbot.localhost. */
+export function namedInvocation(label: string | undefined, argv: string[], { portlessCli = path.join(repo, 'node_modules', 'portless', 'dist', 'cli.js') } = {}) {
+  if (label !== undefined && !NAMED_LABEL.test(label)) throw new Error(`--named: "${label}" is not a name. Use lower-case letters, digits and "-", for example r6.`);
+  if (!existsSync(portlessCli)) throw new Error('portless is not installed. Run bun install at the repository root.');
+  // `portless run` is the form that puts the branch in front of the name in a worktree (`portless <name> <cmd>` does not).
+  // Without a label the name comes from portless.json ("kinbot"); with one it is <label>.kinbot.
+  const name = label ? `${label}.kinbot` : 'kinbot';
+  // portless needs Node 24+; under Bun the shebang's `node` is the one on PATH.
+  const runtime = 'bun' in process.versions ? 'node' : process.execPath;
+  return { command: runtime, name, args: [portlessCli, 'run', ...(label ? ['--name', name] : []), runtime, path.join(repo, 'scripts', 'fixture.mts'), ...argv] };
+}
+
+/** fork: `--named` and its optional label, taken out of the arguments. */
+export function namedFlag(args: string[]): { on: boolean; label?: string; rest: string[] } {
+  const rest: string[] = [];
+  let on = false;
+  let label: string | undefined;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] !== '--named') { rest.push(args[index]); continue; }
+    on = true;
+    if (args[index + 1] !== undefined && !args[index + 1].startsWith('--')) label = args[++index];
+  }
+  return { on, label, rest };
+}
+
+async function runNamed(label: string | undefined, argv: string[]) {
+  const invocation = namedInvocation(label, argv);
+  const child = spawn(invocation.command, invocation.args, { stdio: 'inherit', cwd: repo }); // cwd: portless reads portless.json and the git worktree from it
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => child.kill(signal));
+  const [code, signal] = await once(child, 'exit') as [number | null, NodeJS.Signals | null];
+  process.exitCode = code ?? (signal ? 1 : 0);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
-  let port = 0;
+  let explicitPort: number | undefined;
   let check = false;
   let scenario = 'basic';
-  for (let index = 0; index < args.length; index++) {
-    if (args[index] === '--check') check = true;
-    else if (args[index] === '--port') port = Number(args[++index]);
-    else if (args[index] === '--scenario') scenario = args[++index];
-    else throw new Error(`Unknown argument: ${args[index]}`);
+  const named = namedFlag(args); // fork
+  for (let index = 0; index < named.rest.length; index++) {
+    if (named.rest[index] === '--check') check = true;
+    else if (named.rest[index] === '--port') explicitPort = Number(named.rest[++index]);
+    else if (named.rest[index] === '--scenario') scenario = named.rest[++index];
+    else throw new Error(`Unknown argument: ${named.rest[index]}`);
   }
+  // fork: already behind portless (PORTLESS_URL is set): serve there. Otherwise start portless around this script.
+  if (named.on && !process.env.PORTLESS_URL) return runNamed(named.label, named.rest);
+  const { port } = listenFrom(explicitPort);
   const fixture = await createFixture({ port, scenario });
   let queue = Promise.resolve();
   let quitting = false;
@@ -399,6 +456,7 @@ async function main() {
   let input: Interface | undefined;
   process.once('SIGINT', () => void quit().catch(fatal));
   process.once('SIGTERM', () => void quit().catch(fatal));
+  if (process.env.PORTLESS_URL) console.log(`Named URL: ${process.env.PORTLESS_URL}`); // fork
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');

@@ -208,6 +208,11 @@ export const CLAUDE_FILE = "CLAUDE.local.md";
 export const CODEX_FILE = "AGENTS.override.md";
 /** The provider config files the gateway writes for every Bot (its tool server), with the adopted names. */
 export const CONFIG_FILES = { mcp: ".mcp.json", claude: ".claude/settings.local.json", codex: ".codex/config.toml", pi: ".pi/mcp.json" } as const;
+/**
+ * The Bot's own tool servers, for the stdio bridge (Antigravity). Always written, because `.bot/` is never
+ * tracked, so the bridge finds them even when the repo tracks `.mcp.json` and adoption skipped it.
+ */
+export const BRIDGE_CONFIG = `${ADOPTED_DATA}/mcp.json`;
 
 /**
  * Decides, before anything is written, what adoption may do to each file. Instruction files the
@@ -339,6 +344,8 @@ export async function undoAdoptionFiles(entry: AdoptedBot) {
       } else if (file.keys?.length || file.originals) await unmergeJsonFile(entry.path, full, file.keys ?? [], file.originals);
     }
   }
+  // It holds the Bot's bearer, which must not end up in the archive.
+  for (const file of [BRIDGE_CONFIG, `${BRIDGE_CONFIG}.tmp`]) await removeInside(entry.path, path.join(entry.path, file)); // fork: never through a link
   for (const folder of entry.createdDirs) await removeInside(entry.path, path.join(entry.path, folder), "empty folder"); // fork
   if (entry.git) await removeExcludeBlock(entry.path, entry.slug, entry.git.exclude); // fork
 }

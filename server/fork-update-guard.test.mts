@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { guardDeps } from "./fork-update-deps.mts";
-import { backupsDir } from "./fork-update-paths.mts";
+import { backupsDir, runFile } from "./fork-update-paths.mts";
 import { resumeUpdate, updateTo, type GuardDeps, type Probe } from "./fork-update-guard.mts";
 import { advance, canMove, readRun, writeRun, type UpdateRun } from "./fork-update-run.mts";
 import { activate, installRelease, readLink, runtimePaths, type FetchBytes } from "./release.mts";
@@ -320,7 +320,7 @@ test("a crash before the switch ends as deferred: nothing changed", async () => 
 
 test("the machine has only the moves it lists", () => {
   const at = new Date().toISOString();
-  const base = { from: "1.0.0", to: "1.1.0", startedAt: at, at, pid: 1 };
+  const base = { from: "1.0.0", to: "1.1.0", startedAt: at, at, pid: 1, boot: "b" };
   const done: UpdateRun = { ...base, phase: "done" };
   assert.throws(() => advance(done, { ...base, phase: "downloading" }), /can't go from done to downloading/);
   assert.ok(canMove("verifying", "rollingBack"));
@@ -330,4 +330,34 @@ test("the machine has only the moves it lists", () => {
   assert.equal(readRun(dir), null);
   writeRun(dir, done);
   assert.deepEqual(readRun(dir), done);
+});
+
+test("a run file a bot forged is never acted on: no restart, no restore, `current` stays where it was", async () => {
+  const w = await world();
+  const evil = path.join(w.home, "bots", "evil");
+  mkdirSync(evil, { recursive: true });
+  writeFileSync(path.join(evil, "threebot.db"), "a bot's database");
+  const old = "2026-01-01T00:00:00.000Z";
+  const forged = {
+    phase: "rollingBack",
+    from: "../../bots/evil/x",
+    to: "1.1.0",
+    startedAt: old,
+    at: old,
+    pid: 1,
+    boot: "b",
+    backup: path.join(evil, "threebot.db"),
+    previousDir: evil,
+    t3: null,
+    reason: "forged",
+    restored: false,
+  };
+  const before = await w.running();
+  for (const variant of [forged, { ...forged, from: "1.0.0" }, { ...forged, from: "1.0.0", previousDir: null }]) {
+    writeFileSync(runFile(w.home), JSON.stringify(variant));
+    assert.equal(await resumeUpdate(w.deps, { now: () => Date.now() + 10 * 60_000, alive: () => false }), null);
+  }
+  assert.deepEqual(w.service.calls, [], "nothing was stopped, started, restarted or probed");
+  assert.equal(await w.running(), before);
+  assert.deepEqual(w.notes(), ["before the update"], "the database is the one the update found");
 });

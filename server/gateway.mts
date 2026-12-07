@@ -525,12 +525,15 @@ const t3Version = async (): Promise<string | null> => {
 };
 const readiness = () => checkReadiness({ version, t3Config, threads: () => withTimeout(shellThreads(), 12_000, "T3 timed out"), bots: listBots });
 const updateLog = updateLogger(dataRoot, { print: null });
+/** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
+const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
+const lastRun = () => readRun(dataRoot, ignoredRun);
 const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
   version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
-  outcome: () => readRun(dataRoot), t3Version, // fork: why an update didn't stay, and when a release held back for T3 Code is worth another look
+  outcome: lastRun, t3Version, // fork: why an update didn't stay, and when a release held back for T3 Code is worth another look
   install: async (target) => {
     await startSelfUpdate({ target, onExit: (v, code) => void autoUpdate.failed(v, new Error(`the updater exited (${code}) without switching`)) });
   },
@@ -541,7 +544,7 @@ const autoUpdate = createAutoUpdater({
  */
 let resumingUpdate = false;
 function resumeStuckUpdate() {
-  const run = readRun(dataRoot);
+  const run = lastRun();
   if (!selfUpdating || resumingUpdate || !abandoned(run)) return;
   resumingUpdate = true;
   const older = path.join(runtimePaths(dataRoot).versions, run.from, "server", "cli.mjs");
@@ -1990,7 +1993,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(readRun(dataRoot)) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
+      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(lastRun()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);

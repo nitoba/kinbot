@@ -10,6 +10,7 @@ import type { Readiness } from "./fork-readiness.mts";
 import {
   abandoned,
   advance,
+  bootId,
   isActive,
   readRun,
   writeRun,
@@ -57,6 +58,8 @@ export type GuardDeps = {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   pid?: number;
+  /** Which boot of the machine this runs in (default: this one's); written with the pid. */
+  boot?: string;
   verifyMs?: number;
   backMs?: number;
   pollMs?: number;
@@ -69,6 +72,7 @@ const seconds = (ms: number) => Math.round(ms / 1000);
 function machine(d: GuardDeps, first: UpdateRun) {
   const now = d.now ?? (() => new Date());
   const pid = d.pid ?? process.pid;
+  const boot = d.boot ?? bootId();
   let run = first;
   const save = (next: UpdateRun) => {
     run = next;
@@ -79,13 +83,13 @@ function machine(d: GuardDeps, first: UpdateRun) {
     get run() {
       return run;
     },
-    /** Move to `next`, stamped with the time and this process. Throws on a move the machine doesn't have. */
-    move<Next extends UpdateRun>(next: Omit<Next, "at" | "pid">): Next {
-      return save(advance(run, { ...next, at: now().toISOString(), pid } as Next)) as Next;
+    /** Move to `next`, stamped with the time, this process and this boot. Throws on a move the machine doesn't have. */
+    move<Next extends UpdateRun>(next: Omit<Next, "at" | "pid" | "boot">): Next {
+      return save(advance(run, { ...next, at: now().toISOString(), pid, boot } as Next)) as Next;
     },
     /** The heartbeat: the same phase, written again, so a reader can see the updater is alive. */
     beat() {
-      save({ ...run, at: now().toISOString(), pid });
+      save({ ...run, at: now().toISOString(), pid, boot });
     },
   };
 }
@@ -131,6 +135,7 @@ export async function updateTo(
     startedAt: stamp,
     at: stamp,
     pid: d.pid ?? process.pid,
+    boot: d.boot ?? bootId(),
   };
   const m = machine(d, first);
   writeRun(d.home, first);
@@ -170,7 +175,7 @@ export async function updateTo(
   }
 
   const previousDir = await d.currentDir();
-  m.move<RunIn<"switching">>({ ...link, phase: "switching", backup, previousDir });
+  m.move<RunIn<"switching">>({ ...link, phase: "switching", backup, previousDir, t3 });
   await d.activate(dir);
   d.log(`Switched to ${to}`);
   if (!d.managed)
@@ -195,6 +200,7 @@ async function verifyOrRollBack(d: GuardDeps, m: Machine, ms: number): Promise<F
           phase: "verifying",
           backup: cur.backup,
           previousDir: cur.previousDir,
+          t3: cur.t3,
           deadline: new Date(now().getTime() + ms).toISOString(),
         });
   const verdict = await waitFor(d, cur.to, ms, () => m.beat());
@@ -205,7 +211,7 @@ async function verifyOrRollBack(d: GuardDeps, m: Machine, ms: number): Promise<F
   }
   const reason = `v${cur.to} ${verdict.why}`;
   d.log(`${cur.to} failed its check (${verdict.why}); rolling back`);
-  return rollBack(d, m, reason, verifying.backup, verifying.previousDir, false);
+  return rollBack(d, m, reason, verifying.backup, verifying.previousDir, verifying.t3, false);
 }
 
 async function rollBack(
@@ -214,12 +220,13 @@ async function rollBack(
   reason: string,
   backup: string | null,
   previousDir: string | null,
+  t3: string | null,
   restoredAlready: boolean,
 ): Promise<Finished> {
   const link = { from: m.run.from, to: m.run.to, startedAt: m.run.startedAt };
   let restored = restoredAlready;
   if (m.run.phase !== "rollingBack")
-    m.move<RunIn<"rollingBack">>({ ...link, phase: "rollingBack", backup, previousDir, reason, restored });
+    m.move<RunIn<"rollingBack">>({ ...link, phase: "rollingBack", backup, previousDir, t3, reason, restored });
   if (previousDir) await d.returnTo(previousDir);
   else d.log("ERROR: there is no earlier version to go back to");
   if (backup && !restored && d.managed) {
@@ -228,7 +235,7 @@ async function rollBack(
       d.restore(backup);
       restored = true;
       d.log("Put the database back as it was before the update");
-      m.move<RunIn<"rollingBack">>({ ...link, phase: "rollingBack", backup, previousDir, reason, restored });
+      m.move<RunIn<"rollingBack">>({ ...link, phase: "rollingBack", backup, previousDir, t3, reason, restored });
     } catch (error) {
       d.log(`ERROR: couldn't put the database back: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -236,7 +243,7 @@ async function rollBack(
   } else await d.restart();
   const back = await waitFor(d, m.run.from, d.backMs ?? BACK_MS, () => m.beat());
   if (!back.ok) d.log(`ERROR: ${m.run.from} isn't answering either: ${back.why}`);
-  return m.move<RunIn<"rolledBack">>({ ...link, phase: "rolledBack", reason, restored, answering: back.ok });
+  return m.move<RunIn<"rolledBack">>({ ...link, phase: "rolledBack", t3, reason, restored, answering: back.ok });
 }
 
 /**
@@ -286,6 +293,6 @@ export async function resumeUpdate(
       return verifyOrRollBack(d, m, Math.max(left, MIN_GRACE_MS));
     }
     case "rollingBack":
-      return rollBack(d, m, found.reason, found.backup, found.previousDir, found.restored);
+      return rollBack(d, m, found.reason, found.backup, found.previousDir, found.t3, found.restored);
   }
 }

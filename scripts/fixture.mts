@@ -171,8 +171,8 @@ async function seed(root: string, scenario = 'basic') {
     const next = fixtureReleases(packageVersion).next, at = new Date().toISOString();
     const reason = `v${next} started, but it can't reach T3 Code (T3 timed out)`;
     await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, skip: [next], notice: { kind: 'rolledBack', version: next, from: packageVersion, reason, url: `https://github.com/nitoba/kinbot/releases/tag/v${next}`, at } }) + '\n');
-    await mkdir(path.join(root, 'home', '.threebot'), { recursive: true });
-    await writeFile(path.join(root, 'home', '.threebot', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, reason, restored: true, answering: true }) + '\n');
+    await mkdir(path.join(root, 'home', '.threebot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
+    await writeFile(path.join(root, 'home', '.threebot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
   }
 }
 

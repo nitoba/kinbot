@@ -99,5 +99,9 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-07 — Na tela Work, uma rotina que falhou fica na coluna **Needs you**, não em Done: ela não terminou o trabalho e precisa de uma decisão. Ganha um estado próprio vermelho (borda e ícone de falha, tom `danger`), distinto do âmbar de aprovações e perguntas, vem primeiro na coluna e traz "Try again" e "Open" no cartão. Decisão do dono do produto depois da auditoria de design (o board mostrava em Done com borda vermelha; o app, em Needs you com âmbar).
 
+- 2026-12-07 — Landing page (página "Landing" no `.pen`: `Landing · Desktop · Default`, `Landing · Phone · Default`, `Landing · Motion storyboard`, `Landing · State sheet`, `Landing · Asset spec and copy`, `Landing · References`): herói "Crew stage" (a turma num palco, cada bot com um estado real, olhos que seguem o cursor, cutucar um bot) com o comando de instalação e Copy na primeira tela; a seção "What Kinbot does" é "um dia com a turma" (08:00 → 23:00), fixada e conduzida pela rolagem, com a aprovação jogável às 11:20; depois a turma com o seletor de humor, o app real, open source e privacidade, instalação em 3 passos, FAQ e rodapé com a turma dormindo. No celular, o CTA vira "Copy link for my computer". Escolha do dono do produto entre três direções (A palco da turma, B app jogável, C Porcelana conversando): A com o dia de C. As referências (agentes.chat, OpenBot, Grok Bot, Poke, Raycast) mostram personagens como enfeite; no Kinbot o personagem mostra o trabalho.
+
 ## Perguntas em aberto
+- Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
+- Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.
 - O fork vai ter uma biblioteca de componentes no código (por exemplo, Radix ou shadcn) ou manter os componentes próprios?

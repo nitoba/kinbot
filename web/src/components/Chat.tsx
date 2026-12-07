@@ -12,7 +12,7 @@ import { allT3Clients } from "../lib/t3"; // fork: Retry now
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { BotExchange } from "./BotExchange";
-import { WatchdogNotice } from "./WatchdogNotice";
+import { StuckNotice } from "./fork/StuckNotice"; // fork: the watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import { ApprovalCard, AutomatedCard, DateSep, ErrorLine, EventLine, FileCard, MessageTime, PageCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard, ToolImage, useBotsByThread } from "./Cards";
 import { McpSignInCard } from "./McpServers";
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
@@ -349,7 +349,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           ))}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} queueDrawn={frame.frame} loadDrawn={frame.loadFailed && frame.frame} />}{/* fork */}
-          {threadId && <WatchdogNotice bot={bot} threadId={threadId} currentThreadId={threadId} active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)} />}
+          {threadId && <StuckNotice bot={bot} threadId={threadId} currentThreadId={threadId} active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)} />}
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
           {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}

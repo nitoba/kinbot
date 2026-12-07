@@ -105,7 +105,7 @@ test("a mark that follows moves its eyes once a frame, and lets go when it leave
     assert.ok(Number(svg().style.getPropertyValue("--gaze-y").replace("px", "")) === 0);
     await env.unmount();
     pointerAt(1, 1);
-    assert.ok(frames.length === 0, "gone: a move asks for nothing");
+    assert.ok(frames.splice(0).length === 0, "gone: a move asks for nothing");
   } finally {
     restore();
   }

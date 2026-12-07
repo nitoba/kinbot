@@ -65,8 +65,8 @@ beforeEach(() => {
     if (url === "/api/onboarding" && method === "POST") {
       posted.push(JSON.parse(String(init.body)));
       if (failPosts) return json(500, { error: "The gateway is busy." });
-      const action = parseAction(JSON.parse(String(init.body)));
-      if (!action.ok) return json(400, { error: action.error });
+      const action = parseAction(JSON.parse(String(init.body))) as ReturnType<typeof parseAction> & { value: any };
+      if ("error" in action) return json(400, { error: action.error });
       server = applyOnboarding(server, action.value, (clock += 10));
       return json(200, { state: server });
     }
@@ -152,7 +152,7 @@ test("a guide finished on another device while this one shows it is remembered, 
 });
 
 test("a gateway with no guide leaves the page loaded with no state", async () => {
-  globals.fetch = (async () => json(404, { error: "Not found" })) as typeof fetch;
+  globals.fetch = (async () => json(404, { error: "Not found" })) as unknown as typeof fetch;
   await env.act(async () => void (await loadOnboarding()));
   assert.equal(useOnboardingStore.getState().loaded, true);
   assert.equal(useOnboardingStore.getState().state, null);

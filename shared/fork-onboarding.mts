@@ -149,7 +149,7 @@ export function parseState(input: unknown): Parsed<OnboardingState> {
     if (!isStep(key) || (value !== "done" && value !== "skipped")) return { ok: false, error: "Bad outcome." };
     kept[key] = value;
   }
-  if (botSlug !== undefined && (typeof botSlug !== "string" || !BOT_SLUG.test(botSlug)))
-    return { ok: false, error: "Bad bot." };
-  return { ok: true, value: { status, at, outcomes: kept, ...(botSlug ? { botSlug } : {}), updatedAt } };
+  if (botSlug === undefined) return { ok: true, value: { status, at, outcomes: kept, updatedAt } };
+  if (typeof botSlug !== "string" || !BOT_SLUG.test(botSlug)) return { ok: false, error: "Bad bot." };
+  return { ok: true, value: { status, at, outcomes: kept, botSlug, updatedAt } };
 }

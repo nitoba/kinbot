@@ -6,8 +6,8 @@
 // home or config folder, and signing in with the default one would sign in the wrong account.
 // This file holds the pieces that don't need T3: the table, the process (its own group, killed as a group, a minimal
 // environment) and the reading of what the CLI prints. `fork-providers.mts` runs them.
-import { spawn } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { botsIsolated, findBinary, mayRun } from "./fork-binaries.mts";
 
@@ -105,8 +105,8 @@ export function cliEnv(source: NodeJS.ProcessEnv = process.env): Record<string, 
 /** What a registry file holds for each flow that is running: its group leader and what it was started as. */
 type Flow = { pid: number; command: string };
 
-/** Whether `pid` is still the leader of its group, running `command`. Only `/proc` can say; elsewhere, no. */
-const leaderOf = ({ pid, command }: Flow) => {
+/** Whether `pid` is still the leader of its group, running `command`, read from `/proc` (Linux). */
+const leaderViaProc = ({ pid, command }: Flow) => {
   try {
     const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
     // `/proc/<pid>/stat` is "pid (comm) state ppid pgrp ...": the fields after the last ")" start at the state.
@@ -119,11 +119,36 @@ const leaderOf = ({ pid, command }: Flow) => {
 };
 
 /**
- * The flows the gateway has running, in a file. A group the gateway started outlives it when it is SIGKILLed or crashes,
- * so the next start stops what is left (`sweep`). Only where `/proc` can say the pid is still that group's leader running
- * that program: a pid that was reused since is never touched.
+ * The same question for a system without `/proc` (macOS): `ps -o pgid=,command= -p <pid>` prints the group and the
+ * command line of one process, and nothing (an error) when there is none. The command is looked for as a whole word of
+ * that line, so a program with the same start (`claude` and `claude-code`) is another program. `/bin/ps` is where both
+ * macOS and Linux have it, and not a name a bot's own folder on PATH could take over.
  */
-export function flowRegistry(file: string) {
+const leaderViaPs = ({ pid, command }: Flow) => {
+  try {
+    const line = execFileSync("/bin/ps", ["-o", "pgid=,command=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const match = /^\s*(\d+)\s+(.*)$/m.exec(line);
+    return match !== null && Number(match[1]) === pid && ` ${match[2]} `.includes(` ${command} `);
+  } catch {
+    return false;
+  }
+};
+
+/** Whether `/proc` can answer (Linux); elsewhere `ps` does. */
+const hasProc = () => existsSync("/proc/self/stat");
+
+/**
+ * The flows the gateway has running, in a file. A group the gateway started outlives it when it is SIGKILLed or crashes,
+ * so the next start stops what is left (`sweep`). Only when the pid is still that group's leader running that program
+ * (read from `/proc`, or from `ps` where there is none): a pid that was reused since is never touched.
+ * `procfs: false` makes it ask `ps` even where `/proc` exists (the test of the macOS path, on Linux).
+ */
+export function flowRegistry(file: string, { procfs = hasProc() }: { procfs?: boolean } = {}) {
+  const leaderOf = procfs ? leaderViaProc : leaderViaPs;
   const read = (): Flow[] => {
     try {
       const flows = JSON.parse(readFileSync(file, "utf8"));

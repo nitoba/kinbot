@@ -32,7 +32,7 @@ export type RoomRun = {
   status?: "replied" | "passed" | "no-reply" | "failed" | "timeout" | "stopped";
   error?: string;
   at?: string;
-  /** fork: brought in by another bot, or by a turn a bot opened: nobody waited for it. */
+  /** fork: brought in by another bot (a cross-mention wave): nobody waited for it. */
   viaBot?: boolean;
   /** fork: a reply that still reaches the person: it @mentions them, or it closes a turn they asked for. */
   toUser?: boolean;
@@ -48,8 +48,6 @@ export type RoomTurn = {
   status: RoomTurnStatus;
   runs: RoomRun[];
   attachments?: RoomAttachment[];
-  /** fork: "bot" when a bot opened the turn (a discussion's first message). */
-  origin?: "bot";
 };
 
 export type RoomMode = "panel" | "roundtable";

@@ -190,11 +190,8 @@ export function createRoomDiscussionFlow({
         },
         async (room) => {
           const launched = await launchMembers(room, roster);
-          if (text)
-            await engine.send(launched.id, {
-              text,
-              ...(input.opener.kind === "bot" ? { origin: "bot" as const } : {}),
-            }); // a bot's opening message is nobody's to answer
+          // The person's own message, carried into the discussion by the bot that opened it: they still wait for its answer.
+          if (text) await engine.send(launched.id, { text });
           return launched;
         },
       );

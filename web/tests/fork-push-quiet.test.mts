@@ -110,13 +110,36 @@ function page({ visible = true, focused = true, device = "desktop" as "desktop" 
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test("a desktop tab in front tells the gateway it is active, with push off and with no subscription at all", async () => {
+const nothingOpen = () => ({ bot: null, room: null });
+
+test("opening the page is not input: it starts idle, and the first real touch makes it active at once", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const { calls, win } = page();
+  startPushPresence(nothingOpen, () => {});
+  await settle();
+  assert.equal(calls.length, 0, "nothing to say yet: not looking at a bot, and nobody has touched it");
+  win.fire("pointerdown");
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.body.client.active, true, "sitting down is said straight away");
+});
+
+test("a page that has had no input says it is not active, even in front and focused", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
   const { calls } = page();
   startPushPresence(
-    () => ({ bot: null, room: null }),
+    () => ({ bot: "atlas", room: null }),
     () => {},
   );
+  await settle();
+  assert.equal(calls[0]!.body.client.active, false, "loaded, visible, focused, untouched: the phone may buzz");
+});
+
+test("a desktop tab in front tells the gateway it is active, with push off and with no subscription at all", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const { calls, win } = page();
+  startPushPresence(nothingOpen, () => {});
+  win.fire("keydown");
   await settle();
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.url, "/api/push/presence");
@@ -133,6 +156,7 @@ test("a tab that is hidden, or not focused, says it is not active; a phone says 
     () => ({ bot: "atlas", room: null }),
     () => {},
   );
+  hidden.win.fire("keydown");
   await settle();
   assert.equal(hidden.calls[0]!.body.client.active, false, "it still says which bot it shows, as before");
   assert.equal(hidden.calls[0]!.body.bot, "atlas");
@@ -141,6 +165,7 @@ test("a tab that is hidden, or not focused, says it is not active; a phone says 
     () => ({ bot: null, room: "r1" }),
     () => {},
   );
+  away.win.fire("keydown");
   await settle();
   assert.equal(away.calls[0]!.body.client.active, false);
   assert.equal(away.calls[0]!.body.client.device, "phone");
@@ -148,16 +173,37 @@ test("a tab that is hidden, or not focused, says it is not active; a phone says 
 
 test("after two minutes without input the heartbeat turns idle by itself", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
-  const { calls } = page();
-  startPushPresence(
-    () => ({ bot: null, room: null }),
-    () => {},
-  );
+  const { calls, win } = page();
+  startPushPresence(nothingOpen, () => {});
+  win.fire("keydown");
   await settle();
   assert.equal(calls.at(-1)!.body.client.active, true);
   mock.timers.tick(IDLE_MS + 13_000);
   await settle();
   assert.equal(calls.at(-1)!.body.client.active, false, "nobody has touched it: the phone may buzz again");
+});
+
+test("a duplicated tab has its own id: it must not copy the one of the tab it came from", async () => {
+  const storage = new Map<string, string>([["kinbot.client", "desktop-original-tab-0001"]]);
+  define("sessionStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+  });
+  define("matchMedia", () => ({ matches: false }));
+  define("navigator", { userAgent: "Mozilla/5.0 (X11; Linux)" });
+  // Each import with its own query is a fresh module: one per tab.
+  const tab = (name: string) =>
+    import(`../src/lib/fork/activity.ts?tab=${name}`) as Promise<typeof import("../src/lib/fork/activity.ts")>;
+  const first = await tab("1");
+  const second = await tab("2");
+  assert.notEqual(first.clientId(), "desktop-original-tab-0001");
+  assert.notEqual(
+    first.clientId(),
+    second.clientId(),
+    "two pages, two ids: the one behind can't cancel the one in front",
+  );
+  assert.match(first.clientId(), /^[A-Za-z0-9_-]{8,64}$/u);
+  assert.equal(first.clientId(), first.clientId(), "and one page keeps its id");
 });
 
 test("a room's dot follows what is for the person: a conversation between bots leaves it alone", () => {
@@ -199,6 +245,7 @@ test("every way a test can fail has plain words and something to do, and never a
     "service",
     "network",
     "rate-limited",
+    "too-large",
     "rejected",
     "gateway",
   ] as const) {
@@ -222,9 +269,13 @@ test("the gateway's answer becomes success or the first reason it gave", () => {
   });
   assert.equal(explainTest({ sent: 0, registered: false }).cause, "no-subscription");
   assert.equal(explainTest({ sent: 0, registered: true, failures: [{ reason: "vapid", status: 403 }] }).cause, "vapid");
-  assert.equal(
-    explainTest({ sent: 0, registered: true, failures: [{ reason: "too-large", status: 413 }] }).cause,
-    "rejected",
+  const big = explainTest({ sent: 0, registered: true, failures: [{ reason: "too-large", status: 413 }] });
+  assert.equal(big.cause, "too-large");
+  assert.match(big.text, /too big/u);
+  assert.doesNotMatch(
+    `${big.text} ${big.hint}`,
+    /off and on again/u,
+    "turning it off and on does not make the test smaller",
   );
   assert.equal(
     explainTest({ sent: 0, removed: 1 }).cause,

@@ -102,7 +102,7 @@ export type RoomRun = {
   error?: string;
   /** When the outcome was recorded. */
   at?: string;
-  /** fork: it spoke because another bot brought it in, or a bot opened the turn: nobody waits for it (shared/fork-room-attention.mts). */
+  /** fork: it spoke because another bot brought it in (a cross-mention wave): nobody waits for it (shared/fork-room-attention.mts). */
   viaBot?: boolean;
   /** fork: a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
   toUser?: boolean;
@@ -117,8 +117,6 @@ export type RoomTurn = {
   runs: RoomRun[];
   /** The files sent with this message; `id` is the pending upload until a member claims its copy. */
   attachments?: RoomAttachment[];
-  /** fork: "bot" when a bot opened it (a discussion's first message); absent when the person wrote it. */
-  origin?: "bot";
 };
 
 export type Room = {

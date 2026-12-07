@@ -108,6 +108,7 @@ export type TestCause =
   | "service"
   | "network"
   | "rate-limited"
+  | "too-large"
   | "rejected"
   | "gateway"
   | "unknown";
@@ -157,6 +158,11 @@ export function testCauseCopy(cause: TestCause, status = 0): { text: string; hin
       };
     case "rate-limited":
       return { text: "The push service asked Kinbot to slow down.", hint: "Wait a minute, then send the test again." };
+    case "too-large":
+      return {
+        text: "The test was too big for the push service.",
+        hint: "This shouldn't happen. Update Kinbot and try again.",
+      };
     case "rejected":
       return {
         text: `The push service refused the test${status ? ` (error ${status})` : ""}.`,
@@ -183,9 +189,7 @@ export function explainTest(answer: TestAnswer, ms?: number): TestOutcome {
     answer.registered === false
       ? "no-subscription"
       : failure
-        ? failure.reason === "too-large"
-          ? "rejected"
-          : (failure.reason as TestCause)
+        ? (failure.reason as TestCause)
         : typeof answer.removed === "number" && answer.removed > 0
           ? "expired"
           : "unknown";

@@ -5,6 +5,9 @@ import { WebPushError } from "web-push";
 
 export type DeviceKind = "phone" | "desktop";
 
+/** Whether `device` is something a subscription may carry: the page's word for it, never trusted further than that. */
+export const isDeviceKind = (value: unknown): value is DeviceKind => value === "phone" || value === "desktop";
+
 /** What a page says about itself every few seconds. `active`: visible, focused and the person touched it recently. */
 export type ClientReport = { id: string; device: DeviceKind; active: boolean };
 
@@ -30,7 +33,15 @@ export function parseClientReport(value: unknown): ClientReport | null | undefin
  * that is active holds nothing back (its own page shows what it needs, and the desktop in the background is harmless).
  */
 export function createActivity({ now }: { now: () => number }) {
-  const clients = new Map<string, { device: DeviceKind; endpoint?: string; until: number }>();
+  const clients = new Map<
+    string,
+    {
+      device: DeviceKind;
+      endpoint?: string;
+      /** What the page has open, as `viewKey` writes it, or null. */ view: string | null;
+      until: number;
+    }
+  >();
   /** The kind of device behind each subscription, learned from its page. Unknown counts as a phone. */
   const kinds = new Map<string, DeviceKind>();
 
@@ -40,7 +51,7 @@ export function createActivity({ now }: { now: () => number }) {
 
   return {
     /** A heartbeat. `endpoint`: this page's own subscription, when the gateway holds it. */
-    report(client: ClientReport, endpoint?: string) {
+    report(client: ClientReport, endpoint?: string, view: string | null = null) {
       const time = now();
       prune(time);
       if (endpoint) kinds.set(endpoint, client.device);
@@ -49,7 +60,12 @@ export function createActivity({ now }: { now: () => number }) {
         return;
       }
       if (!clients.has(client.id) && clients.size >= MAX_CLIENTS) return;
-      clients.set(client.id, { device: client.device, ...(endpoint ? { endpoint } : {}), until: time + ACTIVE_MS });
+      clients.set(client.id, {
+        device: client.device,
+        ...(endpoint ? { endpoint } : {}),
+        view,
+        until: time + ACTIVE_MS,
+      });
     },
     learn(endpoint: string, device: DeviceKind) {
       kinds.set(endpoint, device);
@@ -57,6 +73,15 @@ export function createActivity({ now }: { now: () => number }) {
     forget(endpoint: string) {
       kinds.delete(endpoint);
       for (const client of clients.values()) if (client.endpoint === endpoint) delete client.endpoint;
+    },
+    kindOf(endpoint: string): DeviceKind | undefined {
+      return kinds.get(endpoint);
+    },
+    /** Whether an active desktop has exactly this open (`bot:<slug>`, `room:<id>`, `thread:<id>`): then it showed the person what it is. */
+    desktopViewing(target: string | null): boolean {
+      const time = now();
+      prune(time);
+      return !!target && [...clients.values()].some((client) => client.device === "desktop" && client.view === target);
     },
     /** Whether a desktop is active now. */
     desktopActive(): boolean {
@@ -102,4 +127,16 @@ export function classifyPushError(error: unknown): PushFailure {
   if (status > 0) return { reason: "rejected", status };
   // Thrown before the request left (web-push checks the keys and the contact itself), or never answered.
   return { reason: /vapid/iu.test(text) ? "vapid" : "network", status: 0 };
+}
+
+/**
+ * Who may say what a page is doing. A page's own fetch always carries an Origin; a script on this machine (a Bot that is
+ * not isolated) does not, and could keep every phone quiet by claiming a desktop is active. So a report with no Origin
+ * needs the signed-in session; one with an Origin must come from this app's own pages (the gateway checks that before).
+ */
+export function presenceAllowed(
+  req: { headers: { origin?: string | string[] | undefined } },
+  hasSession: boolean,
+): boolean {
+  return req.headers.origin !== undefined || hasSession;
 }

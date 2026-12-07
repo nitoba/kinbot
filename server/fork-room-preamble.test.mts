@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { roomMessageWords, roomSnippetWords, roomThreadIds, USER_MESSAGE } from "./fork-room-preamble.mts";
+import {
+  roomMessageWords,
+  roomSnippetWords,
+  roomThreadIds,
+  USER_ADDRESS,
+  USER_MESSAGE,
+} from "./fork-room-preamble.mts";
 import { promptFor } from "./room-turn.mts";
 import type { Room, RoomMember } from "./rooms.mts";
 
@@ -166,4 +172,9 @@ test("room threads are every member thread of every room, discussions and former
     "thread-delta",
     "thread-gamma",
   ]);
+});
+
+test("the line that teaches a bot to write @user is frame too: a snippet of it shows nothing", () => {
+  assert.equal(roomSnippetWords(USER_ADDRESS.slice(20, 120)), "");
+  assert.equal(roomSnippetWords(`…${USER_ADDRESS.slice(-50)} Servers and backups Teammates in this…`), "");
 });

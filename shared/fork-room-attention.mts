@@ -6,40 +6,38 @@ import { mentionsInText } from "../server/mention-rules.mts";
 
 /** What a run records about who it was for. Both flags are absent on a run saved before they existed: it counts. */
 export type AttentionRun = {
-  /** It spoke because another bot brought it in (a cross-mention), or the turn was opened by a bot. */
+  /** It spoke because another bot brought it in (a cross-mention wave). */
   viaBot?: boolean;
   /** Its reply @mentions the person. */
   toUser?: boolean;
   at?: string;
 };
 
-export type AttentionTurn = {
-  at: string;
-  /** Who started the turn. Absent: the person did. */
-  origin?: "user" | "bot";
-  runs: readonly AttentionRun[];
-};
+export type AttentionTurn = { at: string; runs: readonly AttentionRun[] };
 
 /** A reply is for the person when they were waiting for it, or when it speaks to them. */
 export const forUser = (run: AttentionRun): boolean => !run.viaBot || run.toUser === true;
 
-/** How a bot addresses the person: `@you`, `@user`, or their own name when they gave one. */
-export function mentionsUser(text: string, userName?: string | null): boolean {
-  const names = ["you", "user", ...(userName?.trim() ? [userName.trim()] : [])];
-  return mentionsInText(text, names, "anywhere").some((name) => name.toLowerCase() !== "all");
-}
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "");
 
 /**
- * The last moment a room had something for the person: their own message (it is theirs, as before), and every reply that
- * is for them. A turn a bot opened is not theirs, and neither is a reply bots gave each other.
+ * How a bot addresses the person: `@user` and `@you` always, and their name from Settings, in full or by its first word
+ * ("Bruno" for "Bruno Alves"), whatever the case and the accents (`@bruno`, `@João` for "Joao").
  */
+export function mentionsUser(text: string, userName?: string | null): boolean {
+  const name = plain(userName?.trim() ?? "");
+  const names = ["you", "user", ...(name ? [name, name.split(/\s+/u)[0]!] : [])];
+  return mentionsInText(plain(text), names, "anywhere").some((found) => found.toLowerCase() !== "all");
+}
+
+/** The last moment a room had something for the person: their own message (as before), and every reply that is for them. A reply bots gave each other is not. */
 export function lastAttentionAt(turns: readonly AttentionTurn[]): string | null {
   let latest: string | null = null;
   const note = (at: string | undefined) => {
     if (at && (latest === null || at > latest)) latest = at;
   };
   for (const turn of turns) {
-    if (turn.origin !== "bot") note(turn.at);
+    note(turn.at);
     for (const run of turn.runs) if (forUser(run)) note(run.at);
   }
   return latest;

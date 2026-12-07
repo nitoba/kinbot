@@ -30,7 +30,7 @@ const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as co
 const MOVE_EVERY_MS = 2_000;
 
 /**
- * Remembers when the person last touched the page. `onWake` fires when an input arrives after the person had been idle,
+ * Remembers when the person last touched the page (never, until they do). `onWake` fires when an input arrives after the person had been idle,
  * so the gateway hears "active" within a moment of someone sitting down, not at the next heartbeat.
  */
 export function watchInput(
@@ -38,7 +38,8 @@ export function watchInput(
   now: () => number = Date.now,
   onWake: () => void = () => {},
 ): { lastInputAt: () => number } {
-  let last = now();
+  // Not "now": opening the page is not the person touching it. Active starts at the first real input.
+  let last = 0;
   const touched = () => {
     const was = now() - last >= IDLE_MS;
     last = now();
@@ -58,16 +59,18 @@ export function watchInput(
   return { lastInputAt: () => last };
 }
 
-/** One id per tab, kept for the life of the tab, so the gateway can tell a heartbeat from a new tab. */
+let own: string | null = null;
+
+/**
+ * One id per page, made when the page starts and kept only in memory. Not in `sessionStorage`: a duplicated tab copies that,
+ * and two tabs with one id would let the one in the background cancel the one the person is using.
+ */
 export function clientId(): string {
-  const KEY = "kinbot.client";
+  if (own) return own;
   try {
-    const kept = sessionStorage.getItem(KEY);
-    if (kept && /^[A-Za-z0-9_-]{8,64}$/u.test(kept)) return kept;
-    const made = `${deviceKind()}-${crypto.randomUUID()}`;
-    sessionStorage.setItem(KEY, made);
-    return made;
+    own = `${deviceKind()}-${crypto.randomUUID()}`;
   } catch {
-    return `tab-${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+    own = `tab-${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
   }
+  return own;
 }

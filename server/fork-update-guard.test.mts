@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { guardDeps } from "./fork-update-deps.mts";
+import { backupsDir } from "./fork-update-paths.mts";
 import { resumeUpdate, updateTo, type GuardDeps, type Probe } from "./fork-update-guard.mts";
 import { advance, canMove, readRun, writeRun, type UpdateRun } from "./fork-update-run.mts";
 import { activate, installRelease, readLink, runtimePaths, type FetchBytes } from "./release.mts";
@@ -161,7 +162,7 @@ test("a good update backs up the database before it switches, then verifies and 
   assert.equal(done.phase, "done");
   assert.equal(await w.running(), "1.1.0");
   assert.deepEqual(w.seen, ["switching", "verifying"], "the service restarts in switching and is checked in verifying");
-  const backups = readdirSync(path.join(w.home, "backups", "update"));
+  const backups = readdirSync(backupsDir(w.home));
   assert.equal(backups.length, 1);
   assert.match(backups[0], /^threebot-1\.0\.0-/);
   assert.deepEqual(
@@ -229,7 +230,7 @@ test("an update that needs another T3 Code is deferred, with nothing switched or
     w.service.calls.filter((c) => c !== "probe"),
     [],
   );
-  assert.equal(existsSync(path.join(w.home, "backups")), false, "no backup for an update that never starts");
+  assert.equal(existsSync(backupsDir(w.home)), false, "no backup for an update that never starts");
 });
 
 test("a T3 Code newer than the release was built for also defers it", async () => {

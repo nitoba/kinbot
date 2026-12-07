@@ -23,6 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { startUpdater, updateLogFile } from "./release.mts";
 import { readRun } from "./fork-update-run.mts";
+import { backupsDir } from "./fork-update-paths.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -188,7 +189,7 @@ test(
       readdirSync(path.dirname(w.dbFile)).some((name) => name.includes("rolled-back")),
       "what the broken version wrote is kept aside",
     );
-    assert.equal(readdirSync(path.join(w.home, "backups", "update")).length, 1, "the backup was taken");
+    assert.equal(readdirSync(backupsDir(w.home)).length, 1, "the backup was taken");
     const run = readRun(w.home);
     assert.ok(
       run?.phase === "rolledBack" &&
@@ -213,7 +214,7 @@ test(
     assert.equal(await w.update("0.2.0"), 1);
     assert.equal(w.current(), "0.1.0");
     assert.deepEqual(w.systemctl(), []);
-    assert.equal(existsSync(path.join(w.home, "backups")), false);
+    assert.equal(existsSync(backupsDir(w.home)), false);
     const run = readRun(w.home);
     assert.ok(
       run?.phase === "deferred" && run.code === "t3-incompatible" && /T3 Code 0\.2\.0 or newer/.test(run.reason),
@@ -232,5 +233,5 @@ test("a good release switches, passes its check and is kept", { skip: process.pl
     w.systemctl().map((line) => line.replace(/ threebot\.service$/, "")),
     ["--user restart"],
   );
-  assert.equal(readdirSync(path.join(w.home, "backups", "update")).length, 1, "the backup stays for a rollback later");
+  assert.equal(readdirSync(backupsDir(w.home)).length, 1, "the backup stays for a rollback later");
 });

@@ -1,6 +1,7 @@
 // fork: the hooks that tell a surface whether the budget has paused the bot it shows (issue #56). A face, a chat and the
 // Needs you count all ask the same question of the same view, so none of them keeps its own copy of the answer.
-import { botCapKey, budgetNeeds, type BudgetNeed, type CapView } from "./spend";
+import { pauseReason } from "../../../../shared/spend-cap.mts";
+import { botCapKey, budgetNeeds, isCapPaused, type BudgetNeed, type CapView } from "./spend";
 import { useSpend } from "./spendStore";
 import { useApp } from "../../store";
 import { CHAT_TAG } from "../../../../shared/bot-chat.mts";
@@ -31,6 +32,15 @@ export function useBudgetPausedThread(threadId: string | null | undefined): CapV
   // The thread's owner changes rarely; reading it inside the selector keeps a face from re-rendering on every item.
   const slug = useApp(() => botOfThread(threadId) ?? "");
   return useBudgetPausedBot(slug);
+}
+
+/**
+ * What a face wears while the budget has stopped its bot, or null when it isn't stopped: the resting pose is the same, the
+ * badge says why in words (a budget limit, a run that made no progress, a run that read a lot and wrote nothing).
+ */
+export function usePausedFace(threadId: string | null | undefined): { label: string } | null {
+  const cap = useBudgetPausedThread(threadId);
+  return isCapPaused(cap) ? { label: pauseReason(cap.state.cause) } : null;
 }
 
 const NO_NEEDS: BudgetNeed[] = [];

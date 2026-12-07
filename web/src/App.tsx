@@ -114,7 +114,7 @@ export default function App() {
 
 /** fork: the one place that watches spend for the whole app; faces, chats and Needs you read what it keeps. */
 function SpendWatch() {
-  useWatchSpend();
+  useWatchSpend({ passive: true });
   return null;
 }
 

@@ -48,11 +48,19 @@ export function spendLine(spend: Spend): string {
 export const botCapKey = (slug: string) => capKey({ kind: "bot", bot: slug });
 export const routineCapKey = (task: string) => capKey({ kind: "routine", task });
 
+/**
+ * A limit in dollars over usage that has no price counts nothing: "$0 of $20" is then not good news, it is a cap that
+ * isn't working. True when the period has tokens, none of them priced.
+ */
+export const capNotCounting = (cap: CapView): boolean => cap.spentUsd === 0 && cap.unpricedTokens > 0;
+
 /** The cap's standing in words, for its row. */
 export function capStanding(cap: CapView): { percent: number; tone: "ok" | "warn" | "paused"; text: string } {
   const percent = capPercent(cap.spentUsd, cap.limitUsd);
   const of = `${formatUsd(cap.spentUsd)} of ${formatUsd(cap.limitUsd)}`;
   const { state } = cap;
+  if (state.phase === "ok" && capNotCounting(cap))
+    return { percent, tone: "warn", text: `Not counting: this usage has no price · ${of}` };
   if (state.phase === "paused") return { percent, tone: "paused", text: `${pauseReason(state.cause)} · ${of}` };
   if (state.phase === "continued") return { percent, tone: "warn", text: `Continuing past the limit · ${of}` };
   if (state.phase === "warned") return { percent, tone: "warn", text: `${percent}% used · ${of}` };
@@ -71,17 +79,32 @@ export function pausedBots(view: SpendView | null): Map<string, CapView> {
   return paused;
 }
 
-/** One thing in the Needs you list that the budget put there: a paused bot or routine. */
-export type BudgetNeed = { key: string; kind: "bot" | "routine"; subject: string; cap: PausedCap; at: string };
+/**
+ * One thing in the Needs you list that the budget put there. `paused`: a bot or routine its cap has stopped. `warning`:
+ * a cap at 80% of its limit that the person hasn't seen (once per period; "Dismiss" marks it seen).
+ */
+export type BudgetNeed = {
+  key: string;
+  kind: "paused" | "warning";
+  scope: "bot" | "routine";
+  subject: string;
+  cap: CapView;
+  at: string;
+};
 
 export function budgetNeeds(view: SpendView | null): BudgetNeed[] {
   const needs: BudgetNeed[] = [];
   for (const cap of Object.values(view?.caps ?? {})) {
-    if (!isCapPaused(cap)) continue;
-    const kind = cap.key.startsWith("bot:") ? "bot" : "routine";
-    needs.push({ key: cap.key, kind, subject: cap.key.slice(kind === "bot" ? 4 : 8), cap, at: cap.state.at });
+    const { state } = cap;
+    const kind = state.phase === "paused" ? "paused" : state.phase === "warned" && !cap.warnSeenAt ? "warning" : null;
+    if (!kind || (state.phase !== "paused" && state.phase !== "warned")) continue;
+    const scope = cap.key.startsWith("bot:") ? "bot" : "routine";
+    needs.push({ key: cap.key, kind, scope, subject: cap.key.slice(scope === "bot" ? 4 : 8), cap, at: state.at });
   }
-  return needs.toSorted((a, b) => b.at.localeCompare(a.at));
+  // What has stopped work comes before what is only close, then the newest.
+  return needs.toSorted(
+    (a, b) => Number(b.kind === "paused") - Number(a.kind === "paused") || b.at.localeCompare(a.at),
+  );
 }
 
 /** What a person types for a limit: dollars, with or without a sign. null is "no limit"; undefined is not a number. */

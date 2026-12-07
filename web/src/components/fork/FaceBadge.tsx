@@ -37,12 +37,15 @@ export function FaceBadge({
   surface = "chat",
   ready = true,
   silent = false,
+  label,
 }: {
   kind: FaceBadgeKind | null;
   size: number;
   surface?: FaceSurface;
   ready?: boolean;
   silent?: boolean;
+  /** Says why a "paused" chip is paused; any other kind keeps its own label. */
+  label?: string;
 }) {
   const diameter = badgeDiameter(size);
   // What the chip shows is kept apart from `kind`, so it can outlive a null while it leaves. It follows `kind` during
@@ -69,7 +72,9 @@ export function FaceBadge({
   return (
     <span
       key={view.kind}
-      {...(silent ? { "aria-hidden": true } : { role: "img", "aria-label": FACE_BADGE_LABEL[view.kind] })}
+      {...(silent
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": (view.kind === "paused" && label) || FACE_BADGE_LABEL[view.kind] })}
       className="kin-face-badge"
       data-kind={view.kind}
       data-surface={surface}

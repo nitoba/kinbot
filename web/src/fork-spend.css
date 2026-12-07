@@ -151,6 +151,13 @@
   }
 }
 
+/* A limit that counts nothing, because T3 has no price for the usage: a warning, not a footnote. */
+.kin-cap-warning {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
 /* The card a paused bot's chat shows. It arrives with a small rise and the pause glyph settles. */
 .kin-paused-card {
   border-radius: 16px;

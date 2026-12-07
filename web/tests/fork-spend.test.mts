@@ -28,6 +28,7 @@ const {
   capStanding,
   pausedBots,
   budgetNeeds,
+  capNotCounting,
   parseLimit,
   quotaRows,
   parseProviderUsage,
@@ -85,7 +86,7 @@ test("a cap says where it stands in each state", () => {
   );
 });
 
-test("the budget's pauses are listed for the face, the chat and Needs you, newest first", () => {
+test("the budget's pauses are listed for the face and the chat; Needs you adds the 80% warnings, pauses first", () => {
   const view = {
     caps: {
       "bot:scout": cap("bot:scout", { phase: "paused", at: "2026-12-07T10:00:00Z", cause: { kind: "budget" } }),
@@ -99,10 +100,15 @@ test("the budget's pauses are listed for the face, the chat and Needs you, newes
   };
   assert.deepEqual([...pausedBots(view).keys()], ["scout"]);
   assert.deepEqual(
-    budgetNeeds(view).map((need: { key: string; kind: string; subject: string }) => [need.kind, need.subject]),
+    budgetNeeds(view).map((need: { kind: string; scope: string; subject: string }) => [
+      need.kind,
+      need.scope,
+      need.subject,
+    ]),
     [
-      ["routine", "daily"],
-      ["bot", "scout"],
+      ["paused", "routine", "daily"],
+      ["paused", "bot", "scout"],
+      ["warning", "bot", "other"],
     ],
   );
   assert.deepEqual(budgetNeeds(null), []);
@@ -191,4 +197,34 @@ test("a provider that reports empty windows says no data, and Claude carries the
   assert.equal(rows[0].note, CLAUDE_VIA_T3_NOTE);
   assert.match(CLAUDE_VIA_T3_NOTE, /1\.6 to 1\.7 times/);
   assert.equal(quotaRows(parseProviderUsage({ providers: [provider("codex", [])] }), {}, 0).rows[0].note, null);
+});
+
+test("a warning the person has seen is not a Needs you item; one that hasn't is, once per cap", () => {
+  const unseen = cap("bot:a", { phase: "warned", at: "t" });
+  const seen = cap("bot:b", { phase: "warned", at: "t" }, { warnSeenAt: "t2" });
+  const needs = budgetNeeds({ caps: { "bot:a": unseen, "bot:b": seen, "bot:c": cap("bot:c", { phase: "ok" }) } });
+  assert.deepEqual(
+    needs.map((need: { key: string }) => need.key),
+    ["bot:a"],
+  );
+  assert.equal(needs[0].kind, "warning");
+});
+
+test("a limit over usage with no price says it isn't counting; priced or partly priced usage doesn't", () => {
+  const stuck = cap("bot:a", { phase: "ok" }, { spentUsd: 0, unpricedTokens: 900_000, limitUsd: 20 });
+  assert.equal(capNotCounting(stuck), true);
+  const standing = capStanding(stuck);
+  assert.equal(standing.tone, "warn");
+  assert.match(standing.text, /^Not counting/);
+  assert.equal(
+    capNotCounting(cap("bot:a", { phase: "ok" }, { spentUsd: 0, unpricedTokens: 0 })),
+    false,
+    "nothing spent",
+  );
+  assert.equal(
+    capNotCounting(cap("bot:a", { phase: "ok" }, { spentUsd: 2, unpricedTokens: 900_000 })),
+    false,
+    "partly priced",
+  );
+  assert.equal(capStanding(cap("bot:a", { phase: "ok" }, { spentUsd: 2, unpricedTokens: 900_000 })).tone, "ok");
 });

@@ -6,9 +6,11 @@ import { useBudgetPausedBot } from "../../lib/fork/spendHooks";
 import { continueAnyway } from "../../lib/fork/spendStore";
 import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { Pill } from "../ui";
+import { useBudgetAction } from "./useBudgetAction";
 
 export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
   const cap = useBudgetPausedBot(slug);
+  const action = useBudgetAction();
   if (!isCapPaused(cap)) return null;
   const standing = capStanding(cap);
   const budget = cap.state.cause.kind === "budget";
@@ -26,9 +28,14 @@ export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
             ? `It reached its limit this month (${standing.text.split(" · ")[1] ?? ""}). It won't start new work, and its routines are off, until you continue or raise the limit.`
             : "Its run was stopped so it doesn't keep spending. Its routines are off until you continue."}
         </p>
+        {action.error && (
+          <p role="alert" className="mt-1 text-danger-text">
+            {action.error}
+          </p>
+        )}
       </div>
-      <Pill onClick={() => continueAnyway(cap.key)} className="shrink-0">
-        Continue anyway
+      <Pill loading={action.pending} onClick={() => action.run(() => continueAnyway(cap.key))} className="shrink-0">
+        {action.pending ? "Continuing…" : "Continue anyway"}
       </Pill>
     </div>
   );

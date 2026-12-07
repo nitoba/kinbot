@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import {
   type CapView,
   botCapKey,
+  capNotCounting,
   capStanding,
   parseLimit,
   routineCapKey,
@@ -16,6 +17,7 @@ import {
 import { CLAUDE_VIA_T3_NOTE } from "../../lib/fork/quota";
 import { continueAnyway, setCapLimit, useSpend, useWatchSpend } from "../../lib/fork/spendStore";
 import { Pill } from "../ui";
+import { useBudgetAction } from "./useBudgetAction";
 
 const WINDOWS = [
   ["today", "Today"],
@@ -91,6 +93,7 @@ export function CapEditor({
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const resume = useBudgetAction();
   const saved = cap ? String(cap.limitUsd) : "";
   const text = draft ?? saved;
   const parsed = parseLimit(text);
@@ -148,13 +151,39 @@ export function CapEditor({
       {cap && <CapMeter cap={cap} name={name} />}
       {cap?.state.phase === "paused" && (
         <div className="flex flex-wrap items-center gap-2">
-          <Pill onClick={() => continueAnyway(capKey)}>Continue anyway</Pill>
+          <Pill loading={resume.pending} onClick={() => resume.run(() => continueAnyway(capKey))}>
+            {resume.pending ? "Continuing…" : "Continue anyway"}
+          </Pill>
           <span className="text-[12.5px] text-muted">Works again until the period ends.</span>
+          {resume.error && (
+            <p role="alert" className="basis-full text-[12.5px] text-danger-text">
+              {resume.error}
+            </p>
+          )}
         </div>
       )}
-      {cap && cap.unpricedTokens > 0 && (
+      {cap && capNotCounting(cap) && (
+        <p
+          role="status"
+          data-warning="not-counting"
+          className="kin-cap-warning rounded-xl px-3 py-2 text-[12.5px] leading-5"
+        >
+          This limit isn't counting anything yet. T3 has no price for the model this has been using, so $0.00 here means
+          unpriced, not free. Set its price in T3 Code under Settings › Usage and the limit starts to count.
+        </p>
+      )}
+      {cap && cap.unpricedTokens > 0 && !capNotCounting(cap) && (
         <p className="text-[12.5px] text-muted">
           Some use has no price from T3 (cost unknown), so the limit can't count it.
+        </p>
+      )}
+      {cap && unit === "a run" && (
+        <p data-note="cap-timing" className="text-[12.5px] text-muted">
+          {cap.live === "reported"
+            ? "While a run goes its usage is checked about every 15 seconds, and the limit stops the run that passes it."
+            : cap.live === "none"
+              ? "This provider doesn't report usage while a run goes, so the limit applies from the next run."
+              : "Checked while a run goes when the provider reports usage; otherwise the limit applies from the next run."}
         </p>
       )}
       {!cap && priced === 0 && (

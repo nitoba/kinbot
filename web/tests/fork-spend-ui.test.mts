@@ -3,7 +3,7 @@
 // per-run limit. The gateway is answered by the test's `fetch`. No assertion compares a DOM element itself; they read text,
 // attributes and counts.
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, mock, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
 
 const env = await forkEnv("spend-ui", (path) =>
@@ -17,7 +17,7 @@ const env = await forkEnv("spend-ui", (path) =>
     `export { quotaRows } from ${path("lib/fork/quota.ts")};`,
     `export { parseProviderUsage } from ${path("lib/usageApi.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
-    `export { useSpend } from ${path("lib/fork/spendStore.ts")};`,
+    `export { useSpend, useWatchSpend } from ${path("lib/fork/spendStore.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
@@ -33,6 +33,7 @@ const {
   parseProviderUsage,
   useApp,
   useSpend,
+  useWatchSpend,
 } = mod as any;
 after(() => env.close());
 
@@ -59,6 +60,9 @@ const capOf = (key: string, state: object, over = {}) => ({
 let view: any;
 let requests: { method: string; path: string; body: any }[];
 let refuse: string | null;
+/** The next "Continue anyway" or "Dismiss" waits for this, then fails with `breakWith` when that is set. */
+let hold: Promise<void> | null;
+let breakWith: string | null;
 const realFetch = globalThis.fetch;
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -78,16 +82,23 @@ beforeEach(() => {
   view = baseView();
   requests = [];
   refuse = null;
+  hold = null;
+  breakWith = null;
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ method, path: String(url), body });
-    if (url === "/api/spend") return json(200, view);
-    const cap = /^\/api\/spend\/caps\/([^/]+)(\/continue)?$/.exec(String(url));
+    if (String(url).split("?")[0] === "/api/spend") return json(200, view);
+    const cap = /^\/api\/spend\/caps\/([^/]+)(\/continue|\/seen)?$/.exec(String(url));
     if (cap) {
       if (refuse) return json(400, { error: refuse });
       const key = decodeURIComponent(cap[1]!);
-      if (cap[2]) view.caps[key] = { ...view.caps[key], state: { phase: "continued", at: NOW } };
+      if (cap[2]) {
+        await hold;
+        if (breakWith) return json(500, { error: breakWith });
+      }
+      if (cap[2] === "/seen") view.caps[key] = { ...view.caps[key], warnSeenAt: NOW };
+      else if (cap[2]) view.caps[key] = { ...view.caps[key], state: { phase: "continued", at: NOW, after: "budget" } };
       else if (body.limitUsd === null) delete view.caps[key];
       else
         view.caps[key] = capOf(
@@ -374,4 +385,196 @@ test("a saved routine has a limit per run; an unsaved one asks to be saved first
   await env.render(h(RoutineSpend, { taskId: null, title: "New", provider: "codex" }));
   assert.match(text(document.body), /Save the routine first/);
   assert.equal(q('[data-note="claude-weight"]'), null);
+});
+
+const MIN_20 = 20_000;
+/** The app's own watch: it only needs to know what is paused. */
+const Watcher = () => (useWatchSpend({ passive: true }), null);
+const visibility = (state: "visible" | "hidden") =>
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+
+test("the app's own spend watch reads nothing while the tab is hidden, and never asks for a fresh ledger", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    await env.mount(h(Watcher));
+    await env.act(async () => flush());
+    assert.deepEqual(
+      requests.map((request) => request.path),
+      ["/api/spend"],
+    );
+    visibility("hidden");
+    await env.act(async () => {
+      mock.timers.tick(MIN_20 * 6);
+      await flush();
+    });
+    assert.equal(requests.length, 1, "six polls came and went with nobody looking");
+    visibility("visible");
+    await env.act(async () => {
+      mock.timers.tick(MIN_20);
+      await flush();
+    });
+    assert.equal(requests.length, 2);
+    await env.unmount();
+  } finally {
+    visibility("visible");
+    mock.timers.reset();
+  }
+});
+
+test("a screen that shows money asks the gateway for a current ledger", async () => {
+  await env.mount(h(BotSpendCard, { slug: "scout", name: "Scout" }));
+  await env.act(async () => flush());
+  assert.equal(requests[0]!.path, "/api/spend?fresh=1");
+});
+
+test("'Continue anyway' says it is working, and a refusal says why and lets the person try again", async () => {
+  useApp.setState({ bots: { scout } });
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.mount(h(BudgetBanner, { slug: "scout", name: "Scout" }));
+  breakWith = "T3 is away.";
+  let release!: () => void;
+  hold = new Promise<void>((resolve) => (release = resolve));
+  await env.act(async () => {
+    buttonNamed("Continue anyway")!.click();
+    await flush();
+  });
+  const pending = buttonNamed(/Continuing/);
+  assert.ok(pending, "the button names the verb in progress");
+  assert.equal(pending.getAttribute("aria-busy"), "true");
+  await env.act(async () => {
+    release();
+    await flush();
+  });
+  assert.match(text(q('[role="alert"]')), /T3 is away\./);
+  assert.ok(buttonNamed("Continue anyway"), "back to the idle label, ready to try again");
+  assert.equal(q('[role="status"]') !== null, true, "the bot is still shown paused: nothing changed");
+  breakWith = null;
+  hold = null;
+  await click(buttonNamed("Continue anyway"));
+  assert.equal(q('[role="status"]'), null);
+});
+
+test("Needs you's 'Continue anyway' has the same pending and refusal states", async () => {
+  useApp.setState({ bots: { scout } });
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.mount(h(BudgetNeeds));
+  breakWith = "T3 is away.";
+  await click(buttonNamed("Continue anyway"));
+  assert.match(text(q('[data-need="bot:scout"] [role="alert"]')), /T3 is away\./);
+  assert.ok(buttonNamed("Continue anyway"));
+});
+
+test("a limit over usage with no price says in so many words that it isn't counting", async () => {
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "ok" }, { spentUsd: 0, unpricedTokens: 500_000 });
+  useSpend.setState({ view });
+  await env.mount(h(BotSpendCard, { slug: "scout", name: "Scout" }));
+  await env.act(async () => flush());
+  const warning = q('[data-warning="not-counting"]');
+  assert.ok(warning, "a warning, not a footnote");
+  assert.match(text(warning), /isn't counting/);
+  assert.equal(q(".kin-cap")!.getAttribute("data-tone"), "warn", "the meter doesn't look healthy either");
+  assert.doesNotMatch(text(q(".kin-cap")), /\$0\.00 of \$20\.00 · 0%/, "no calm '$0 of $20'");
+});
+
+test("a limit with some priced spend keeps its quiet note, and one with nothing unpriced has none", async () => {
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "ok" }, { spentUsd: 3, unpricedTokens: 500_000 });
+  useSpend.setState({ view });
+  await env.mount(h(BotSpendCard, { slug: "scout", name: "Scout" }));
+  await env.act(async () => flush());
+  assert.equal(q('[data-warning="not-counting"]'), null);
+  assert.match(text(q(".kin-cap-editor")), /cost unknown/);
+});
+
+test("a face rests with the badge worded by why the bot is paused", async () => {
+  useApp.setState({ bots: { scout }, threads: { "scout-main": { id: "scout-main", projectId: "p-scout" } } });
+  const face = () => h(StatusFace, { bot: scout, status: "working", size: 48, threadId: "scout-main" });
+  view.caps["bot:scout"] = capOf("bot:scout", {
+    phase: "paused",
+    at: NOW,
+    cause: { kind: "anomaly", why: "stalled" },
+  });
+  useSpend.setState({ view });
+  await env.mount(face());
+  await env.act(async () => flush());
+  assert.equal(q('[aria-label="Paused by budget"]'), null, "it is not a budget pause");
+  assert.equal(q('[aria-label="Paused: a run made no progress"]')!.getAttribute("data-kind"), "paused");
+  view.caps["bot:scout"] = capOf("bot:scout", {
+    phase: "paused",
+    at: NOW,
+    cause: { kind: "anomaly", why: "heavy-context" },
+  });
+  useSpend.setState({ view });
+  await env.render(face());
+  assert.ok(q('[aria-label="Paused: a run read a lot and wrote almost nothing"]'));
+});
+
+test("a routine's limit says when it applies: while the run goes, or from the next run", async () => {
+  view.caps["routine:daily"] = capOf("routine:daily", { phase: "ok" }, { limitUsd: 2, spentUsd: 0.4, period: "run-1" });
+  useSpend.setState({ view });
+  await env.mount(h(RoutineSpend, { taskId: "daily", title: "Daily digest", provider: "codex" }));
+  await env.act(async () => flush());
+  assert.match(text(q('[data-note="cap-timing"]')), /while a run goes/);
+  view.caps["routine:daily"] = capOf(
+    "routine:daily",
+    { phase: "ok" },
+    { limitUsd: 2, spentUsd: 0.4, period: "run-1", live: "none" },
+  );
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  assert.match(text(q('[data-note="cap-timing"]')), /applies from the next run/);
+  view.caps["routine:daily"] = capOf(
+    "routine:daily",
+    { phase: "ok" },
+    { limitUsd: 2, spentUsd: 0.4, period: "run-1", live: "reported" },
+  );
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  assert.match(text(q('[data-note="cap-timing"]')), /stops the run that passes it/);
+});
+
+test("an 80% warning is a Needs you item with Raise limit and Dismiss; Dismiss removes it for the period", async () => {
+  useApp.setState({ bots: { scout } });
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "warned", at: NOW }, { spentUsd: 17 });
+  useSpend.setState({ view });
+  await env.mount(h(BudgetNeeds));
+  const item = q('[data-need="bot:scout"]')!;
+  assert.equal(item.getAttribute("data-kind"), "warning");
+  assert.match(text(item), /Scout · 85% of its limit/);
+  assert.match(text(item), /\$17\.00 of \$20\.00/);
+  assert.ok(buttonNamed("Raise limit", item) && buttonNamed("Dismiss", item));
+  await click(buttonNamed("Dismiss", item));
+  assert.equal(q("[data-need]"), null, "seen: gone");
+  assert.deepEqual(
+    requests.filter((r) => r.method === "POST").map((r) => r.path),
+    ["/api/spend/caps/bot%3Ascout/seen"],
+  );
+});
+
+test("Raise limit opens the limit field in the item itself", async () => {
+  useApp.setState({ bots: { scout } });
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "warned", at: NOW }, { spentUsd: 17 });
+  useSpend.setState({ view });
+  await env.mount(h(BudgetNeeds));
+  assert.equal(limitField(), null);
+  await click(buttonNamed("Raise limit"));
+  const field = limitField()!;
+  assert.ok(field, "the field is there");
+  await typeInto(field, "40");
+  await click(buttonNamed("Save limit"));
+  assert.equal(view.caps["bot:scout"].limitUsd, 40);
+});
+
+test("a warning already seen is not listed; a paused bot is listed above warnings", async () => {
+  useApp.setState({ bots: { scout, atlas: { ...scout, slug: "atlas", name: "Atlas" } } });
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "warned", at: NOW }, { spentUsd: 17, warnSeenAt: NOW });
+  view.caps["bot:atlas"] = capOf("bot:atlas", { phase: "warned", at: NOW }, { spentUsd: 17 });
+  view.caps["routine:daily"] = capOf("routine:daily", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.mount(h(BudgetNeeds));
+  assert.deepEqual(
+    [...document.querySelectorAll("[data-need]")].map((el) => el.getAttribute("data-need")),
+    ["routine:daily", "bot:atlas"],
+  );
 });

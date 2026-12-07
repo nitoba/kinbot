@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { needsItems } from "../../lib/fork/needsYou";
 import { useDismissed } from "../../lib/fork/needsDismissed";
+import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useWorkRows } from "../useWorkOverview";
 
@@ -24,5 +25,6 @@ export function useNeedsItems() {
   const rows = useWorkRows();
   const now = useNow();
   const dismissed = useDismissed((state) => state.dismissed); // fork: a dismissed failure leaves the list at once
+  useEffect(() => void loadDismissed(), []); // fork: what was dismissed on the gateway, on this device or another
   return useMemo(() => needsItems(rows, now, dismissed), [rows, now, dismissed]);
 }

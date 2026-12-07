@@ -18,23 +18,34 @@ export const useSpend = create<Store>(() => ({ view: null, error: null }));
 
 const POLL_MS = 20_000;
 let loading: Promise<void> | null = null;
+/** Whether the read on its way asked for a current ledger (prices included). */
+let loadingFresh = false;
 /** How many mounted watchers show money, and so want the gateway's ledger current. */
 let showingMoney = 0;
 
-/** `GET /api/spend`. Callers that ask while it is on its way share the answer. */
+/**
+ * `GET /api/spend`. Callers that ask while it is on its way share the answer, unless a screen that shows money opened
+ * after a background read began: that read has no prices, so a current one follows it.
+ */
 export function loadSpend(): Promise<void> {
-  loading ??= apiRequest<SpendView>(showingMoney > 0 ? "/api/spend?fresh=1" : "/api/spend")
-    .then(
+  const fresh = showingMoney > 0;
+  if (loading && (loadingFresh || !fresh)) return loading;
+  const read = () => {
+    return apiRequest<SpendView>(fresh ? "/api/spend?fresh=1" : "/api/spend").then(
       (view) =>
         readable(view)
           ? useSpend.setState({ view, error: null })
           : useSpend.setState({ error: "Couldn't read spending." }),
       (cause) => useSpend.setState({ error: cause instanceof Error ? cause.message : "Couldn't read spending." }),
-    )
-    .finally(() => {
-      loading = null;
-    });
-  return loading;
+    );
+  };
+  const next: Promise<void> = (loading ? loading.then(read) : read()).finally(() => {
+    if (loading === next) loading = null;
+  });
+  // The latest read scheduled is the one a caller asking now would share.
+  loadingFresh = fresh;
+  loading = next;
+  return next;
 }
 
 /** A gateway that is older than this feature, or a proxy's page, answers with something that is not a view. */

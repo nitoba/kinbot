@@ -14,6 +14,8 @@ const env = await forkEnv("spend-ui", (path) =>
     `export { BudgetNeeds } from ${path("components/fork/BudgetNeeds.tsx")};`,
     `export { StatusFace } from ${path("components/fork/StatusFace.tsx")};`,
     `export { RoutineRuns } from ${path("components/fork/RoutineRuns.tsx")};`,
+    `export { SidebarBotRow } from ${path("components/fork/SidebarBots.tsx")};`,
+    `export { ChatListHeader } from ${path("components/fork/ChatListHeader.tsx")};`,
     `export { quotaRows } from ${path("lib/fork/quota.ts")};`,
     `export { parseProviderUsage } from ${path("lib/usageApi.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
@@ -29,6 +31,8 @@ const {
   BudgetNeeds,
   StatusFace,
   RoutineRuns,
+  SidebarBotRow,
+  ChatListHeader,
   quotaRows,
   parseProviderUsage,
   useApp,
@@ -63,6 +67,8 @@ let refuse: string | null;
 /** The next "Continue anyway" or "Dismiss" waits for this, then fails with `breakWith` when that is set. */
 let hold: Promise<void> | null;
 let breakWith: string | null;
+/** The next reads of /api/spend wait for this, as a slow gateway would. */
+let holdRead: Promise<void> | null;
 const realFetch = globalThis.fetch;
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -84,11 +90,15 @@ beforeEach(() => {
   refuse = null;
   hold = null;
   breakWith = null;
+  holdRead = null;
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ method, path: String(url), body });
-    if (String(url).split("?")[0] === "/api/spend") return json(200, view);
+    if (String(url).split("?")[0] === "/api/spend") {
+      await holdRead;
+      return json(200, view);
+    }
     const cap = /^\/api\/spend\/caps\/([^/]+)(\/continue|\/seen)?$/.exec(String(url));
     if (cap) {
       if (refuse) return json(400, { error: refuse });
@@ -576,5 +586,101 @@ test("a warning already seen is not listed; a paused bot is listed above warning
   assert.deepEqual(
     [...document.querySelectorAll("[data-need]")].map((el) => el.getAttribute("data-need")),
     ["routine:daily", "bot:atlas"],
+  );
+});
+
+const roster = {
+  chats: 1,
+  waiting: 0,
+  waitingKind: null,
+  working: 0,
+  only: null,
+  failed: false,
+  sleeping: true,
+  unread: 0,
+  fresh: false,
+};
+
+test("a paused bot says so under its name in the sidebar, instead of 'Asleep'", async () => {
+  useApp.setState({ bots: { scout }, threads: {} });
+  await env.mount(h(SidebarBotRow, { bot: scout, roster, selected: false, onMenu() {} }));
+  assert.match(text(q(".kin-bot-line")), /Asleep/);
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  assert.equal(text(q(".kin-bot-line")), "Paused by budget");
+  view.caps["bot:scout"] = capOf("bot:scout", {
+    phase: "paused",
+    at: NOW,
+    cause: { kind: "anomaly", why: "stalled" },
+  });
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  assert.equal(text(q(".kin-bot-line")), "Paused: a run made no progress");
+});
+
+test("a paused bot's chat header says so, instead of 'Ready when you are'", async () => {
+  useApp.setState({ bots: { scout }, threads: {} });
+  const chats = { lives: {}, selected: null, startChat: async () => {}, creating: false, canCreate: true };
+  await env.mount(h(ChatListHeader, { bot: scout, chats }));
+  assert.match(text(q('header [role="status"]')), /Ready when you are/);
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  assert.equal(text(q('header [role="status"]')), "Paused by budget");
+});
+
+test("a budget pause in Needs you offers Raise limit, as the chat's card promises; an anomaly pause doesn't", async () => {
+  useApp.setState({ bots: { scout }, tasks: [{ id: "daily", title: "Daily digest" }] });
+  view.caps["bot:scout"] = capOf(
+    "bot:scout",
+    { phase: "paused", at: "2026-12-07T10:00:00Z", cause: { kind: "budget" } },
+    { spentUsd: 20.4 },
+  );
+  view.caps["routine:daily"] = capOf(
+    "routine:daily",
+    { phase: "paused", at: "2026-12-07T11:00:00Z", cause: { kind: "anomaly", why: "stalled" } },
+    { limitUsd: 2, spentUsd: 0.5, period: "run-1" },
+  );
+  useSpend.setState({ view });
+  await env.mount(h(BudgetNeeds));
+  assert.equal(buttonNamed("Raise limit", q('[data-need="routine:daily"]')!), undefined);
+  assert.ok(buttonNamed("Continue anyway", q('[data-need="routine:daily"]')!));
+  const budget = q('[data-need="bot:scout"]')!;
+  assert.ok(buttonNamed("Continue anyway", budget), "it keeps Continue anyway");
+  await click(buttonNamed("Raise limit", budget));
+  await typeInto(limitField(), "40");
+  await click(buttonNamed("Save limit"));
+  assert.equal(view.caps["bot:scout"].limitUsd, 40);
+  assert.equal(q('[data-need="bot:scout"]'), null, "raised above the spend: the pause is lifted and the item goes");
+});
+
+test("the limit editor says what Continue anyway does, by why the bot is paused", async () => {
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } });
+  useSpend.setState({ view });
+  await env.mount(h(BotSpendCard, { slug: "scout", name: "Scout" }));
+  await env.act(async () => flush());
+  assert.match(text(q(".kin-cap-editor")), /Works again until the period ends\. A stuck run is still stopped\./);
+  view.caps["bot:scout"] = capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "anomaly", why: "stalled" } });
+  useSpend.setState({ view });
+  await env.act(async () => flush());
+  const words = text(q(".kin-cap-editor"));
+  assert.match(words, /Works again\. The limit still stops it when it is reached\./);
+  assert.doesNotMatch(words, /until the period ends/);
+});
+
+test("a money screen that opens while the background read is on its way still gets the prices", async () => {
+  let release!: () => void;
+  holdRead = new Promise<void>((resolve) => (release = resolve));
+  await env.mount(h("div", null, h(Watcher), h(BotSpendCard, { slug: "scout", name: "Scout" })));
+  await env.act(async () => {
+    release();
+    await flush();
+    await flush();
+  });
+  assert.deepEqual(
+    requests.map((request) => request.path),
+    ["/api/spend", "/api/spend?fresh=1"],
+    "the unpriced answer is not what the screen is left with",
   );
 });

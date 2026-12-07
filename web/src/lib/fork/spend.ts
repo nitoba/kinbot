@@ -57,7 +57,9 @@ export const capNotCounting = (cap: CapView): boolean => cap.spentUsd === 0 && c
 /** The cap's standing in words, for its row. */
 export function capStanding(cap: CapView): { percent: number; tone: "ok" | "warn" | "paused"; text: string } {
   const percent = capPercent(cap.spentUsd, cap.limitUsd);
-  const of = `${formatUsd(cap.spentUsd)} of ${formatUsd(cap.limitUsd)}`;
+  // Some of the period has no price, so the spend is at least what is shown: the plus a mixed cost carries everywhere else.
+  const atLeast = cap.unpricedTokens > 0 && cap.spentUsd > 0 ? "+" : "";
+  const of = `${formatUsd(cap.spentUsd)}${atLeast} of ${formatUsd(cap.limitUsd)}`;
   const { state } = cap;
   if (state.phase === "ok" && capNotCounting(cap))
     return { percent, tone: "warn", text: `Not counting: this usage has no price · ${of}` };
@@ -68,6 +70,14 @@ export function capStanding(cap: CapView): { percent: number; tone: "ok" | "warn
 }
 
 export type PausedCap = CapView & { state: Extract<CapState, { phase: "paused" }> };
+
+/**
+ * What a bot's status line says while its cap holds it ("Paused by budget"), in place of "Asleep" or "Ready when you are";
+ * null when it isn't paused. Amber, like the card that explains it.
+ */
+export function pausedLine(cap: CapView | null | undefined): { text: string; tone: "waiting" } | null {
+  return isCapPaused(cap) ? { text: pauseReason(cap.state.cause), tone: "waiting" } : null;
+}
 export const isCapPaused = (cap: CapView | null | undefined): cap is PausedCap => cap?.state.phase === "paused";
 
 /** The bots whose own cap has stopped them, with the cap that did. */

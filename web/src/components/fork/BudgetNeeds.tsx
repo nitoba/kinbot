@@ -54,9 +54,17 @@ function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string }) {
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {paused ? (
-            <Pill loading={action.pending} onClick={() => action.run(() => continueAnyway(need.key))}>
-              {action.pending ? "Continuing…" : "Continue anyway"}
-            </Pill>
+            <>
+              <Pill loading={action.pending} onClick={() => action.run(() => continueAnyway(need.key))}>
+                {action.pending ? "Continuing…" : "Continue anyway"}
+              </Pill>
+              {/* The chat's card says "until you continue or raise the limit": a money limit lifts a budget pause, not a stuck run. */}
+              {state.cause.kind === "budget" && (
+                <Pill variant="soft" onClick={() => setRaising((open) => !open)} aria-expanded={raising}>
+                  Raise limit
+                </Pill>
+              )}
+            </>
           ) : (
             <>
               <Pill variant="soft" onClick={() => setRaising((open) => !open)} aria-expanded={raising}>
@@ -72,7 +80,7 @@ function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string }) {
             </>
           )}
         </div>
-        {raising && !paused && (
+        {raising && (need.kind === "warning" || (paused && state.cause.kind === "budget")) && (
           <div className="mt-2">
             <CapEditor capKey={need.key} name={name} unit={need.scope === "bot" ? "a month" : "a run"} autoFocus />
           </div>

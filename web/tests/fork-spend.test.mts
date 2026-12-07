@@ -29,6 +29,7 @@ const {
   pausedBots,
   budgetNeeds,
   capNotCounting,
+  pausedLine,
   parseLimit,
   quotaRows,
   parseProviderUsage,
@@ -227,4 +228,25 @@ test("a limit over usage with no price says it isn't counting; priced or partly 
     "partly priced",
   );
   assert.equal(capStanding(cap("bot:a", { phase: "ok" }, { spentUsd: 2, unpricedTokens: 900_000 })).tone, "ok");
+});
+
+test("a limit over partly priced usage shows the plus: the spend is at least what it says", () => {
+  const partial = capStanding(cap("bot:a", { phase: "ok" }, { spentUsd: 4, unpricedTokens: 500_000 }));
+  assert.equal(partial.text, "$4.00+ of $10.00 · 40%");
+  const warned = capStanding(cap("bot:a", { phase: "warned", at: "t" }, { spentUsd: 8.5, unpricedTokens: 5 }));
+  assert.equal(warned.text, "85% used · $8.50+ of $10.00");
+  assert.equal(capStanding(cap("bot:a", { phase: "ok" }, { spentUsd: 4 })).text, "$4.00 of $10.00 · 40%");
+});
+
+test("a paused bot's line says why it is paused, and only a paused one has it", () => {
+  assert.deepEqual(pausedLine(cap("bot:a", { phase: "paused", at: "t", cause: { kind: "budget" } })), {
+    text: "Paused by budget",
+    tone: "waiting",
+  });
+  assert.equal(
+    pausedLine(cap("bot:a", { phase: "paused", at: "t", cause: { kind: "anomaly", why: "stalled" } }))?.text,
+    "Paused: a run made no progress",
+  );
+  assert.equal(pausedLine(cap("bot:a", { phase: "warned", at: "t" })), null);
+  assert.equal(pausedLine(null), null);
 });

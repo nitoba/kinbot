@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1986,6 +1986,25 @@ test('a T3 project whose folder is a link is never offered or adopted', { timeou
     assert.match(adopted.body.error, /link/);
     assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
   } finally { await fixture.close(); }
+});
+
+// fork: a project whose folder can't be read (macOS answers EPERM for Documents and the like without Full Disk Access;
+// here a folder with no permissions) is refused on its own: the list and the other projects keep working.
+test('a T3 project whose folder can\'t be read is refused alone, and the others are still offered', { timeout: 30000, skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  const locked = path.join(fixture.root, 'links');
+  try {
+    chmodSync(locked, 0);
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id), ['project-app']);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Locked Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /can't read this project's folder \(E(ACCES|PERM)\)/);
+  } finally {
+    chmodSync(locked, 0o755);
+    await fixture.close();
+  }
 });
 
 // fork: the adoption guard compares real paths, so a link above a project's folder can't hide that the folder

@@ -1212,8 +1212,15 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
 // key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
 // Real paths are compared, so a link above the folder can't hide what it holds.
 async function adoptionRefusal(dir: string) {
-  if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
-  if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot))) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  try {
+    if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
+    if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot))) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  } catch (error) {
+    // fork: a folder whose real path can't be read can't be judged, so it is refused, alone: macOS answers EPERM for
+    // Documents, Desktop or Downloads until Kinbot's runtime has Full Disk Access, and one such project must not fail the list.
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+    return `${PRODUCT_NAME} can't read this project's folder (${code}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
+  }
   if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink()) return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
   return null;
 }

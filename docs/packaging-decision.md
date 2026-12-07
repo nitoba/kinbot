@@ -1,5 +1,7 @@
 # Packaging decision: standalone companion app
 
+> This record comes from [Threebot](https://github.com/swk-tools/threebot), the project Kinbot is built on, and is kept as Threebot wrote it. Where it applies, it still describes how Kinbot works.
+
 Threebot stays a **standalone companion application**, not a T3 Code plugin or
 extension.
 

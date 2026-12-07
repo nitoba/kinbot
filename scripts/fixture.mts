@@ -101,6 +101,8 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'),
       TMPDIR: path.join(root, 'tmp'), TMP: path.join(root, 'tmp'), TEMP: path.join(root, 'tmp'),
       OPENSSL_CONF: path.join(root, 'tmp', 'openssl.cnf'),
+      // fork: the name portless gave this run (issue #88), so the gateway knows the page's own name. It checks the value itself.
+      ...(/^https?:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(process.env.PORTLESS_URL ?? '') ? { PORTLESS_URL: process.env.PORTLESS_URL } : {}),
       HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: path.join(root, 'bots'), STATIC_DIR: staticDir,
       T3_URL: `http://127.0.0.1:${t3Port}`, T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '',
       ...(existsSync(path.join(root, 'environments.json')) ? { T3_ENVIRONMENTS_FILE: path.join(root, 'environments.json') } : {}),

@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
-import { forwardedFromThisMachine, localName, loopbackPeer } from "./fork-local-names.mts"; // fork
+import { localName, loopbackPeer, viaLocalProxy } from "./fork-local-names.mts"; // fork
 
 // A signed-in browser attaches its Access cookie to requests that other websites start, and
 // browsers don't apply the same-origin policy to WebSockets. So being authenticated isn't enough:
@@ -17,11 +17,12 @@ export function sameOriginRequest(req: { headers: IncomingHttpHeaders; socket?: 
   try { parsed = new URL(origin); } catch { return false; }
   if (allowLoopback && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) return true;
   // fork: the page's name reached us through a portless proxy on this machine (issue #88). The dev server behind it
-  // rewrites `Host`, so the name the proxy saw is in X-Forwarded-Host (server/fork-local-names.mts). A bare .localhost
-  // Origin is not enough: any other local page could send one.
-  if (allowLoopback && loopbackPeer(req.socket?.remoteAddress) && forwardedFromThisMachine(req.headers)) {
-    const via = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim().toLowerCase();
-    if (via && localName(via) && parsed.host.toLowerCase() === via) return true;
+  // rewrites `Host`, so the name the proxy saw is in X-Forwarded-Host. The client can write that header too (portless
+  // keeps it), so it counts only when it is this process's own name (PORTLESS_URL) and the Origin is that same name:
+  // another *.localhost page can't get past it (server/fork-local-names.mts).
+  if (allowLoopback && loopbackPeer(req.socket?.remoteAddress) && viaLocalProxy(req.headers)) {
+    const via = String(req.headers["x-forwarded-host"]).split(",")[0].trim();
+    if (localName(via) && parsed.host.toLowerCase() === via.toLowerCase()) return true;
   }
   return parsed.host === req.headers.host;
 }

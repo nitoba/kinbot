@@ -63,3 +63,23 @@ test("after `kinbot rollback` the automatic update never installs the version th
   await gateway.consider(check("0.3.0"));
   assert.deepEqual(installs, ["0.3.0"]);
 });
+
+test("`kinbot rollback` still finishes when the skip can't be written: it warns, and the version is switched back", (t) => {
+  if (process.platform === "win32") return t.skip("symlinked versions");
+  const home = mkdtempSync(path.join(tmpdir(), "kb-rollback-"));
+  const before = installed(home, "0.1.0");
+  const left = installed(home, "0.2.0");
+  symlinkSync(before, path.join(home, "runtime", "previous"));
+  symlinkSync(left, path.join(home, "runtime", "current"));
+  // A folder (not empty) where auto-update.json goes: the file can't be written over it.
+  mkdirSync(path.join(home, "bots", ".botapp", "auto-update.json", "in-the-way"), { recursive: true });
+
+  const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
+    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Switched back to 0\.1\.0\./);
+  assert.match(result.stderr, /Could not mark 0\.2\.0 as skipped/);
+  assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
+});

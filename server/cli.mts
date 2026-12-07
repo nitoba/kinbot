@@ -518,10 +518,15 @@ async function rollbackCommand(flags: Flags) {
 
 /**
  * fork: a rollback skips the version it left, or the automatic update installs it again at its next check. It runs under the update
- * lock: skipping clears the pending update the guarded update settles.
+ * lock: skipping clears the pending update the guarded update settles. A failure only warns, so the service still starts.
  */
 async function skipLeft(left: string | null) {
-  if (left) await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left));
+  if (!left) return;
+  try {
+    await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left));
+  } catch (error) {
+    console.error(`Could not mark ${path.basename(left)} as skipped, so the automatic update may install it again:`, error instanceof Error ? error.message : error);
+  }
 }
 
 async function serviceCommand([action = "status"]: string[]) {

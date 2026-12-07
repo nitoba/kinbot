@@ -562,7 +562,12 @@ test(
 test(
   "`service install` from an fnm shell writes the real node, and no per-shell folder anywhere in the unit",
   {
-    skip: !symlinks.skip && process.platform !== "linux" ? "writes a systemd unit" : symlinks.skip,
+    // Under `bun test` the running binary is Bun, not a Node an fnm shell would put on PATH.
+    skip: process.versions.bun
+      ? "needs to run under Node"
+      : !symlinks.skip && process.platform !== "linux"
+        ? "writes a systemd unit"
+        : symlinks.skip,
   },
   async () => {
     const m = machine();

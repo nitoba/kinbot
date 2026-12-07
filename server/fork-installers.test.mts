@@ -262,7 +262,16 @@ function machine({
   };
   const wrapper = (name = "kinbot") => readFileSync(path.join(bin, name), "utf8");
   /** What the fakes were asked to do, one line each, in order. */
-  const log = () => readFileSync(calls, "utf8").split("\n").filter(Boolean);
+  const lines = () => readFileSync(calls, "utf8").split("\n").filter(Boolean);
+  const log = () => {
+    // The installer starts the browser in the background (`xdg-open … &`) and may exit first: wait a little for it.
+    if (browser) {
+      const until = Date.now() + 2000;
+      while (!lines().some((line) => line.startsWith("xdg-open")) && Date.now() < until)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+    return lines();
+  };
   /** The addresses curl was asked for. */
   const fetched = () => readFileSync(curlLog, "utf8").split("\n").filter(Boolean);
   return {

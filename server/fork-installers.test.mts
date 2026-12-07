@@ -59,7 +59,6 @@ const TOOLS = [
   "grep",
   "bash",
   "sh",
-  "sleep",
   "id",
   "uname",
   "dirname",
@@ -132,6 +131,10 @@ type Machine = {
   t3Running?: boolean;
   /** A `t3` command is on PATH. Default: yes. */
   t3Cli?: boolean;
+  /** T3 Code's desktop app is installed on this machine (whether or not it is open): its data folder, or the `t3` it writes. Default: no. */
+  t3Desktop?: false | "userdata" | "launcher";
+  /** The T3 Code desktop app is opened by the user while the installer waits (the installer's first `sleep`). Default: no. */
+  t3Opens?: boolean;
   /** A T3 token was saved by an earlier `kinbot up` (this makes the data folder). Default: no. */
   token?: boolean;
   /** `loginctl` is on PATH, and says whether lingering is already on. Default: not there. */
@@ -148,6 +151,8 @@ function machine({
   bunInstaller = true,
   t3Running = true,
   t3Cli = true,
+  t3Desktop = false,
+  t3Opens = false,
   token = false,
   loginctl = false,
   browser = false,
@@ -194,6 +199,17 @@ function machine({
     `#!/bin/sh\necho "t3 $*" >> "${calls}"\n[ "$*" = "service install" ] && : > "${t3Up}"\nexit 0\n`,
   );
   if (t3Cli) script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"));
+  // `sleep` never sleeps; it is where "the user opens T3 Code" happens, and what the waiting loops are counted by.
+  script("sleep", `#!/bin/sh\necho "sleep $*" >> "${calls}"\n${t3Opens ? `: > "${t3Up}"\n` : ""}exit 0\n`);
+  if (t3Desktop === "userdata") mkdirSync(path.join(home, ".t3", "userdata"), { recursive: true });
+  if (t3Desktop === "launcher") {
+    mkdirSync(path.join(home, ".t3", "bin"), { recursive: true });
+    script(
+      "t3",
+      `#!/bin/sh\n# Written by T3 Code: runs the desktop app's bundled t3 CLI.\napp='${home}/Apps/T3-Code-x86_64.AppImage'\necho "t3 $*" >> "${calls}"\n`,
+      path.join(home, ".t3", "bin"),
+    );
+  }
   // The two helper installers: they only write what the real ones leave on disk.
   writeFileSync(
     path.join(root, "bun-installer.sh"),
@@ -207,7 +223,7 @@ function machine({
     writeFileSync(lingerFile, `Linger=${loginctl === "on" ? "yes" : "no"}\n`);
     script(
       "loginctl",
-      `#!/bin/sh\ncase "$1" in show-user) cat "${lingerFile}" ;; enable-linger) echo "loginctl $*" >> "${calls}"; echo Linger=yes > "${lingerFile}" ;; esac\n`,
+      `#!/bin/sh\nall="$*"\n[ "$1" = --no-ask-password ] && shift\ncase "$1" in show-user) cat "${lingerFile}" ;; enable-linger) echo "loginctl $all" >> "${calls}"; echo Linger=yes > "${lingerFile}" ;; esac\n`,
     );
   }
   if (browser) script("xdg-open", `#!/bin/sh\necho "xdg-open $*" >> "${calls}"\n`);
@@ -229,6 +245,7 @@ function machine({
         KINBOT_BUN_INSTALL_URL: "https://bun.invalid/bun-install",
         KINBOT_T3_INSTALL_URL: "https://t3.invalid/t3-install.sh",
         KINBOT_T3_URL: "http://t3.invalid:3773",
+        KINBOT_T3_WAIT: "3",
         CURL_LOG: curlLog,
         CALLS_FILE: calls,
         T3_UP_FILE: t3Up,
@@ -617,7 +634,8 @@ test("running it again redoes nothing and downloads nothing", posix, (t) => {
   assert.deepEqual(callsAfterFirst, [
     "bun-installer BUN_INSTALL=unset",
     "t3-installer channel=stable",
-    "loginctl enable-linger " + (process.env.USER ?? spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim()),
+    "loginctl --no-ask-password enable-linger " +
+      (process.env.USER ?? spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim()),
     "t3 service install",
     "kinbot up",
     "xdg-open http://127.0.0.1:3780/?welcome=1",
@@ -668,7 +686,7 @@ test(
     assert.equal(result.status, 0, result.stderr);
     const who = spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim();
     assert.deepEqual(m.log(), [
-      `loginctl enable-linger ${who}`,
+      `loginctl --no-ask-password enable-linger ${who}`,
       "kinbot up",
       "xdg-open http://127.0.0.1:3780/?welcome=1",
     ]);
@@ -782,6 +800,173 @@ test(
     }
   },
 );
+
+// A Node the way fnm hands it out: a per-shell folder (wiped at reboot) whose `node` links to the version's real binary.
+// The binaries are small scripts that run the real node, so each path can be told apart.
+function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
+  const make = (...parts: string[]) => {
+    const file = path.join(m.root, ...parts);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `#!/bin/sh\nexec "${nodeBinary}" "$@"\n`);
+    chmodSync(file, 0o755);
+    return file;
+  };
+  const stable = make("fnm", "node-versions", "v24.22.1", "installation", "bin", "node");
+  const shell = path.join(m.root, "run", "fnm_multishells", "123_456", "bin");
+  mkdirSync(shell, { recursive: true });
+  symlinkSync(stable, path.join(shell, "node"));
+  return { stable, shell, other: make("other", "bin", "node") };
+}
+
+test("fnm: the launcher never names the per-shell node, only the real one behind it", posix, (t) => {
+  const m = machine({ node: false });
+  const nodeBinary = stableRuntime("node");
+  if (!m.hasBun) return t.skip("needs bun on PATH");
+  const fnm = fnmNode(m, nodeBinary);
+  const env = { PATH: `${fnm.shell}${path.delimiter}${m.tools}` };
+  const result = m.run(["--runtime", "node"], env);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ["kinbot", "threebot"]) {
+    const text = m.wrapper(name);
+    assert.doesNotMatch(text, /fnm_multishells/, name);
+    assert.ok(text.includes(`exec "${fnm.stable}" `), `${name}: ${text}`);
+  }
+  // An older launcher that already holds the per-shell path (written before this fix) is repaired by running it again.
+  writeFileSync(path.join(m.bin, "kinbot"), wrapperText(m, "node").replace(`${m.tools}/node`, `${fnm.shell}/node`));
+  assert.equal(m.run(["--runtime", "node"], env).status, 0);
+  assert.doesNotMatch(m.wrapper("kinbot"), /fnm_multishells/);
+});
+
+test("a stable Node an earlier launcher names is kept, whatever `node` is first on PATH today", posix, (t) => {
+  const m = machine({ node: false });
+  const nodeBinary = stableRuntime("node");
+  if (!m.hasBun) return t.skip("needs bun on PATH");
+  const fnm = fnmNode(m, nodeBinary);
+  assert.equal(
+    m.run(["--runtime", "node"], { PATH: `${path.dirname(fnm.other)}${path.delimiter}${m.tools}` }).status,
+    0,
+  );
+  assert.ok(m.wrapper().includes(`exec "${fnm.other}" `));
+  // The next run starts from an fnm shell, and keeps the one already written.
+  assert.equal(m.run(["--runtime", "node"], { PATH: `${fnm.shell}${path.delimiter}${m.tools}` }).status, 0);
+  assert.ok(m.wrapper().includes(`exec "${fnm.other}" `), m.wrapper());
+  // One that is gone is not kept: the PATH one's real binary replaces it.
+  rmSync(fnm.other);
+  assert.equal(m.run(["--runtime", "node"], { PATH: `${fnm.shell}${path.delimiter}${m.tools}` }).status, 0);
+  assert.ok(m.wrapper().includes(`exec "${fnm.stable}" `), m.wrapper());
+});
+
+test(
+  "T3 Code's desktop app is installed but closed: no second T3 as a service, the user is asked to open it",
+  posix,
+  (t) => {
+    for (const t3Desktop of ["userdata", "launcher"] as const) {
+      const m = machine({ t3Running: false, t3Cli: t3Desktop === "userdata", t3Desktop });
+      if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+      const result = m.run();
+      assert.equal(result.status, 1, `${t3Desktop}: ${result.stdout}`);
+      assert.match(
+        result.stderr,
+        /o T3 Code está instalado, mas fechado\. Abra o T3 Code e rode este comando de novo\./,
+      );
+      assert.ok(
+        said(result.stdout).includes("O T3 Code está instalado, mas fechado. Abra o T3 Code; vou esperar um pouco..."),
+      );
+      assert.equal(m.log().filter((line) => line.startsWith("t3 ")).length, 0, `${t3Desktop}: ${m.log()}`);
+      assert.equal(m.log().filter((line) => line === "sleep 1").length, 3, "waits a little, as asked");
+      assert.equal(existsSync(path.join(m.home, ".threebot", "runtime")), false, "nothing of Kinbot is installed yet");
+    }
+  },
+);
+
+test("the closed desktop app is opened while the installer waits: it is used as it is, no service", posix, (t) => {
+  const m = machine({ t3Running: false, t3Desktop: "userdata", t3Opens: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    said(result.stdout).includes("O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer."),
+  );
+  assert.deepEqual(m.log(), ["sleep 1", "kinbot up"]);
+});
+
+test("the desktop app is closed but its token is saved: Kinbot is installed without a T3 service", posix, (t) => {
+  const m = machine({ t3Running: false, t3Desktop: "userdata", token: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    said(result.stdout).includes(
+      "O T3 Code continua fechado. Sigo sem ele: o Kinbot conecta quando você abrir o T3 Code.",
+    ),
+  );
+  assert.deepEqual(
+    m.log().filter((line) => !line.startsWith("sleep")),
+    ["kinbot up"],
+  );
+});
+
+test("T3_URL in THREEBOT_HOME/.env is where T3 Code is looked for; KINBOT_T3_URL still wins", posix, (t) => {
+  const m = machine({ token: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  writeFileSync(path.join(m.home, ".threebot", ".env"), 'PORT=3780\nT3_URL="http://t3-elsewhere.invalid:4000"\n');
+  const result = m.run([], { KINBOT_T3_URL: "" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    m.fetched().includes("http://t3-elsewhere.invalid:4000/.well-known/t3/environment"),
+    m.fetched().join("\n"),
+  );
+  assert.ok(
+    said(result.stdout).includes(
+      "O T3 Code já está rodando em http://t3-elsewhere.invalid:4000. Vou usar ele, sem mexer.",
+    ),
+  );
+  assert.equal(m.run().status, 0);
+  assert.equal(m.fetched().at(-2), "http://t3.invalid:3773/.well-known/t3/environment");
+});
+
+test(
+  "T3_TOKEN_FILE in THREEBOT_HOME/.env is the token file: a token there means no `t3` command is needed",
+  posix,
+  (t) => {
+    const m = machine({ t3Cli: false });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    mkdirSync(path.join(m.home, ".threebot"), { recursive: true });
+    writeFileSync(path.join(m.home, "my-token"), "token\n");
+    writeFileSync(path.join(m.home, ".threebot", ".env"), `T3_TOKEN_FILE=${path.join(m.home, "my-token")}\n`);
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up"]);
+    assert.equal(existsSync(path.join(m.bin, "t3")), false);
+    // The same .env pointing at a file with nothing in it is no token.
+    writeFileSync(path.join(m.home, "my-token"), "");
+    assert.equal(m.run().status, 0);
+    assert.ok(m.log().includes("t3-installer channel=stable"));
+  },
+);
+
+test("lingering is asked for without a password prompt and without a terminal", posix, () => {
+  const m = machine({ loginctl: "off" });
+  assert.equal(m.run().status, 0);
+  const who = spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim();
+  assert.ok(m.log().includes(`loginctl --no-ask-password enable-linger ${who}`), m.log().join("\n"));
+  assert.match(readFileSync(installSh, "utf8"), /--no-ask-password enable-linger "\$who" <\/dev\/null/);
+});
+
+test("a download cut short anywhere runs nothing", posix, () => {
+  const lines = readFileSync(installSh, "utf8").split("\n");
+  const cuts = [20, 40, 70, 100, 140, 180, 220, lines.length - 3, lines.length - 2].filter((n) => n < lines.length);
+  for (const cut of cuts) {
+    const m = machine({ browser: true });
+    const result = m.run([], {}, lines.slice(0, cut).join("\n"));
+    assert.equal(result.stdout, "", `cut at line ${cut}: ${result.stdout}`);
+    assert.deepEqual(m.fetched(), [], `cut at line ${cut}`);
+    assert.deepEqual(m.log(), [], `cut at line ${cut}`);
+    nothingWritten(m);
+  }
+  // Whole, it runs: the last line is the call.
+  assert.equal(lines.filter(Boolean).at(-1), 'main "$@"');
+});
 
 test("install.sh stays valid POSIX sh", posix, () => {
   for (const shell of ["/bin/sh", onPath("dash"), onPath("bash")].filter((s): s is string => !!s)) {

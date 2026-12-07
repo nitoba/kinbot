@@ -151,7 +151,7 @@ export const api = {
   logout: () => req("/api/logout"),
   config: (signal?: AbortSignal) => req<{ botsRoot: string; accessLogout?: boolean; executorUrl?: string | null }>("/api/config", { signal }),
   settings: (signal?: AbortSignal) => req<Settings>("/api/settings", { signal }),
-  saveSettings: (patch: Partial<Settings>) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  saveSettings: (patch: Partial<Settings>) => req<Settings & { remoteAccessWarning?: string }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }), // fork: remoteAccessWarning, see server/fork-remote-access.mts
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
   saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
   bots: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bots", { signal }).then((r) => r.bots),

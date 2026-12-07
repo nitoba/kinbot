@@ -84,7 +84,7 @@ test("dropping a ZIP hands it over and clears the drag-over state", async () => 
   const drop = await drag("drop", zone(), { files: [file] });
   assert.equal(drop.defaultPrevented, true, "the browser doesn't open the file");
   assert.equal(taken.length, 1);
-  assert.equal(taken[0], file);
+  assert.ok(taken[0] === file, "the very file that was dropped");
   assert.equal(zone().hasAttribute("data-over"), false);
 });
 
@@ -96,7 +96,7 @@ test("dropping something that isn't a ZIP says so, doesn't hand it over, and cle
   assert.match(document.querySelector("[role=alert]")?.textContent ?? "", /isn.t a ZIP/);
   await drag("drop", zone(), { files: [zipFile()] });
   assert.equal(taken.length, 1);
-  assert.equal(document.querySelector("[role=alert]"), null, "the message goes with the next good file");
+  assert.ok(document.querySelector("[role=alert]") === null, "the message goes with the next good file");
 });
 
 test("a file picked from the system's picker is handed over too", async () => {
@@ -133,7 +133,7 @@ test("the file field stays mounted from nothing chosen to a chosen file, so a se
   const before = input();
   assert.ok(before);
   await env.render(h(ZipDrop, { file: zipFile(), onFile, onRemove: () => {} }));
-  assert.equal(input(), before, "the same <input>: a change event on it still reaches the dialog");
+  assert.ok(input() === before, "the same <input>: a change event on it still reaches the dialog");
   const again = zipFile("again.zip");
   Object.defineProperty(before, "files", { configurable: true, value: [again] });
   await act(async () => {
@@ -158,6 +158,21 @@ test("while the file is being checked, nothing can be dropped, picked or removed
   assert.equal(input()?.disabled, true);
   await click(remove);
   assert.equal(removed, 0);
+});
+
+test("while the dialog is busy, a file dropped on the zone is still kept in the page, not opened by the browser", async () => {
+  const taken: File[] = [];
+  await mount(h(ZipDrop, { file: zipFile(), disabled: true, onFile: (f: File) => taken.push(f), onRemove: () => {} }));
+  const over = await drag("dragover", zone());
+  assert.equal(over.defaultPrevented, true, "the browser doesn't take the drag over for a download");
+  const drop = await drag("drop", zone(), { files: [zipFile("late.zip")] });
+  assert.equal(drop.defaultPrevented, true, "or the drop");
+  assert.deepEqual(taken, [], "and the zone does nothing with it");
+  assert.equal(zone().hasAttribute("data-over"), false);
+  // Free again: the same drop lands.
+  await env.render(h(ZipDrop, { file: null, onFile: (f: File) => taken.push(f), onRemove: () => {} }));
+  await drag("drop", zone(), { files: [zipFile("now.zip")] });
+  assert.equal(taken.length, 1);
 });
 
 test("a file dropped beside the zone isn't opened by the browser, and a drag of text is left alone", async () => {

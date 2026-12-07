@@ -2,24 +2,24 @@
 // shared/access-level.mts. Setting a thread's mode is the gateway's job (it changes the level, creates and reopens
 // chats and sends to threads at the bot's mode), so the app only decides what to show and when to ask.
 import {
-  ACCESS_RUNTIME_MODE,
-  globalRuntimeMode,
+  ACCESS_LABEL,
+  levelBlocksRemote,
   parseAccessLevel,
   type AccessLevel,
 } from "../../../../shared/access-level.mts";
 import type { Bot } from "../types.ts";
 
-/**
- * Whether the bot has a level of its own that the default wouldn't give it. An access level only reaches this machine's
- * T3 for now (server/fork-remote-access.mts), so such a bot isn't offered a move to another machine: the gateway refuses
- * it with a 409 as well.
- */
-export function levelBlocksRemote(
-  bot: Pick<Bot, "accessLevel">,
+// One rule for the server and the app: shared/access-level.mts.
+export { levelBlocksRemote };
+
+/** The line Details gives where a move to another machine isn't offered because of the bot's level; null when nothing is held back. */
+export function remoteMoveNote(
+  bot: Pick<Bot, "accessLevel" | "name">,
   settings: { autoReview?: boolean } | null | undefined,
-) {
-  const level = parseAccessLevel(bot.accessLevel);
-  return !!level && ACCESS_RUNTIME_MODE[level] !== globalRuntimeMode(settings);
+): string | null {
+  if (!levelBlocksRemote(bot, settings)) return null;
+  const level = ACCESS_LABEL[parseAccessLevel(bot.accessLevel)!];
+  return `${bot.name} is set to ${level}, which only works on this machine for now. Set it to the default to move it.`;
 }
 
 export const botsOf = (bots: Record<string, Bot>) => Object.values(bots);

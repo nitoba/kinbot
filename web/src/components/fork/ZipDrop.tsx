@@ -31,12 +31,12 @@ export function ZipDrop({
   const [over, setOver] = useState(false);
   const [rejected, setRejected] = useState(0); // how many files were turned away; the count restarts the message's entrance
   const depth = useRef(0); // dragenter and dragleave fire for every child the pointer crosses
-  const zone = useRef<HTMLDivElement>(null);
 
-  // A ZIP dropped beside the zone would be opened (downloaded) by the browser and the dialog lost; keep it in the page.
+  // A file dropped anywhere on the page, the zone included while it is busy, would be opened by the browser and the dialog
+  // lost; the page always takes the drop, and only a free zone does something with it.
   useEffect(() => {
     const keep = (event: globalThis.DragEvent) => {
-      if (carriesFiles(event) && !zone.current?.contains(event.target as Node)) event.preventDefault();
+      if (carriesFiles(event)) event.preventDefault();
     };
     window.addEventListener("dragover", keep);
     window.addEventListener("drop", keep);
@@ -73,13 +73,14 @@ export function ZipDrop({
 
   return (
     <div
-      ref={zone}
       className="kin-zip"
       data-over={over || undefined}
       data-has-file={file ? "" : undefined}
       onDragEnter={enter}
       onDragOver={(event) => {
-        if (!disabled && carriesFiles(event)) event.preventDefault();
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = disabled ? "none" : "copy"; // the cursor says whether it lands
       }}
       onDragLeave={leave}
       onDrop={drop}

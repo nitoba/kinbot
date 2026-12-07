@@ -117,8 +117,8 @@ test('a ZIP dropped on the import dialog is previewed, and removing it starts ov
     assert.equal(button('Import Bot').disabled, false);
     await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Remove dropped.zip"]')!.click());
     assert.ok(dropZone(), 'the zone is back');
-    assert.equal(document.querySelector('.kin-zip-chip'), null);
-    assert.equal(document.querySelector('input:not([type=file])'), null, 'the preview goes with the file');
+    assert.ok(document.querySelector('.kin-zip-chip') === null);
+    assert.ok(document.querySelector('input:not([type=file])') === null, 'the preview goes with the file');
     assert.equal(button('Import Bot').disabled, true);
     // Cancel and Import sit at the end of the footer, like the fork's other dialogs.
     const foot = button('Cancel').parentElement!;

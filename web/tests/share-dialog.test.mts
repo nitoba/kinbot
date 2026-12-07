@@ -436,7 +436,7 @@ test("each Bot is listed once: a recent Bot isn't offered again below, and a mat
   assert.equal([...recent.querySelectorAll("button[aria-pressed]")].length + [...more.querySelectorAll("button[aria-pressed]")].length, 4);
   await typeInto(labeled<HTMLInputElement>("Search Bots")!, "a");
   assert.equal(new Set(names()).size, names().length, "searching lists each match once");
-  assert.equal(labeled("Recent Bots"), null, "the shortcuts step aside while searching");
+  assert.ok(labeled("Recent Bots") === null, "the shortcuts step aside while searching");
   assert.ok(labeled("All Bots"), "and the list is the whole roster again");
 });
 
@@ -446,8 +446,8 @@ test("with no more Bots than the shortcuts, the sheet doesn't list them a second
   await seed(payload());
   await open();
   assert.equal(rows().length, 2, "each of the two Bots once");
-  assert.equal(labeled("Search Bots"), null, "nothing left to search");
-  assert.equal(document.querySelector("[aria-label='More Bots']"), null);
+  assert.ok(labeled("Search Bots") === null, "nothing left to search");
+  assert.ok(document.querySelector("[aria-label='More Bots']") === null);
   assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Recent|Bots/.test(text ?? "")), ["Recent"]);
   assert.ok(button("Send to Alpha"), "the action still works");
 });

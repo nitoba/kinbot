@@ -61,7 +61,7 @@ test("a bot on a sleeping machine is offered a continue on another one", async (
 test("a bot with a level the default wouldn't give it is not offered one: it would run at the default there", async () => {
   await show(bot({ accessLevel: "ask-first" }));
   assert.doesNotMatch(banner(), /Continue talking/);
-  assert.equal(env.buttonNamed(/Continue on/), undefined);
+  assert.ok(env.buttonNamed(/Continue on/) === undefined);
 });
 
 test("a level the default does give doesn't block it, and the default itself decides", async () => {

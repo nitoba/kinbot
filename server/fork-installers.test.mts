@@ -1014,15 +1014,15 @@ test(
       log.join("\n"),
     );
     // The Mac keeps Kinbot on while the user is logged in: the installer says so, in place of the linger line.
-    const said_ = said(result.stdout);
+    const lines = said(result.stdout);
     assert.ok(
-      said_.includes(
+      lines.includes(
         "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia).",
       ),
       result.stdout,
     );
     assert.equal(
-      said_.some((line) => /linger|Mantendo o Kinbot ligado/.test(line)),
+      lines.some((line) => /linger|Mantendo o Kinbot ligado/.test(line)),
       false,
     );
   },

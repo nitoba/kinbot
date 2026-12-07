@@ -1,7 +1,7 @@
 // fork: the CLI side of the providers API with fake programs: what is read from a login's output, the minimal environment,
 // and a process that is stopped as a group. Nothing here runs a real `claude`, `codex` or installer.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn as startProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -344,9 +344,9 @@ test("without /proc, a pid that now belongs to another command, or leads no grou
   const file = path.join(root, "flows.json");
   const registry = flowRegistry(file, { procfs: false });
   // A real group leader (a `sleep` of its own group) that the file says was some other program: a reused pid.
-  const other = spawn("sleep", ["300"], { detached: true, stdio: "ignore" });
+  const other = startProcess("sleep", ["300"], { detached: true, stdio: "ignore" });
   // A real `sleep` in our own group: right command, but not the leader of a group, and it must not die for it.
-  const member = spawn("sleep", ["300"], { stdio: "ignore" });
+  const member = startProcess("sleep", ["300"], { stdio: "ignore" });
   t.after(() => {
     for (const child of [other, member]) child.kill("SIGKILL");
   });

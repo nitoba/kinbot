@@ -1,6 +1,6 @@
 import { answerQuestion, sendMessage, toast, uploadAttachment, useApp, type Attachment } from "../store";
 import { T3RpcError, uuid } from "./t3";
-import { parseReply, withReply } from "./reply";
+import { parseReply, readReplyQuote, withReply, type ReplyQuote } from "./reply";
 import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { nameNewChat } from "./fork/chatActions"; // fork
 import { questionDraft } from "./questionDrafts";
@@ -11,7 +11,7 @@ import type { Bot } from "./types";
 type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment };
 type UnsentMessage = { id: string; text: string; attachments: Attachment[]; fresh?: boolean };
 /** `fresh`: the next message starts a fresh session in this thread. */
-type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: string | null; fresh: boolean; refs: ChatRef[] }; // fork: refs = conversations the message points at
+type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: ReplyQuote | null; fresh: boolean; refs: ChatRef[] }; // fork: refs = conversations the message points at
 
 function readText(key: string) {
   try { return localStorage.getItem(key) ?? ""; }
@@ -44,7 +44,7 @@ function readMetadata(key: string): Pick<DraftSnapshot, "attachments" | "failed"
       // A reload cannot establish delivery. Retain the payload without resending.
       if (inFlight && !failed.some((item) => item.id === inFlight.id)) failed.push(inFlight);
       const retryMessageId = "retryMessageId" in value && typeof value.retryMessageId === "string" ? value.retryMessageId : null;
-      const replyTo = "replyTo" in value && typeof value.replyTo === "string" ? value.replyTo : null;
+      const replyTo = "replyTo" in value ? readReplyQuote(value.replyTo) : null;
       const refs = "refs" in value && Array.isArray(value.refs) ? cleanRefs(value.refs.flatMap((item: unknown) => item && typeof item === "object" && "threadId" in item && "title" in item && typeof item.threadId === "string" && typeof item.title === "string" ? [{ threadId: item.threadId, title: item.title }] : [])) : []; // fork
       return { attachments, failed, retryMessageId, replyTo, refs, fresh: "fresh" in value && value.fresh === true };
     }
@@ -104,7 +104,7 @@ class ChatDraft {
 
   setText = (text: string) => { this.retryMessageId = null; this.update({ text }, true); };
 
-  setReply = (replyTo: string | null) => { this.retryMessageId = null; this.update({ replyTo }, true); };
+  setReply = (replyTo: ReplyQuote | null) => { this.retryMessageId = null; this.update({ replyTo }, true); };
 
   // fork: the @conversation chips of the draft; a message sent with them carries one block per chip (lib/fork/chatRefs.ts)
   addRef = (ref: ChatRef) => { this.retryMessageId = null; this.update({ refs: cleanRefs([...this.snapshot.refs, ref]) }, true); };

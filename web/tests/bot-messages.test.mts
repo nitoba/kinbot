@@ -5,7 +5,7 @@ import { buildOnce, entryChunk } from './support.mts';
 const modules = ['botMessages','transcript','remarkBotLinks','navigation'].map(name=>fileURLToPath(new URL(`../src/lib/${name}.ts`,import.meta.url)));
 const bundle=await buildOnce({configFile:false,logLevel:'silent',plugins:[{name:'messages-test',resolveId:id=>id.endsWith('virtual:messages-test')?'\0messages-test':undefined,load:id=>id==='\0messages-test'?modules.map(path=>`export * from ${JSON.stringify(path)};`).join('\n'):undefined}],build:{ssr:'virtual:messages-test',write:false},ssr:{noExternal:true}});
 const entry=entryChunk(bundle);assert.ok(entry);
-const {shortToolName,botDelivery,botExchange,parseThreadLink,buildEntries,workingPhrases,remarkBotLinks,navigationFor,navigationUrl,readNavigation,restoreNavigation}=await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
+const {shortToolName,botDelivery,botExchange,observedPeerStreak,parseThreadLink,buildEntries,workingPhrases,remarkBotLinks,navigationFor,navigationUrl,readNavigation,restoreNavigation}=await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
 const at='2026-10-30T01:00:00Z';
 const bot={slug:'alpha',name:'Alpha',mainThreadId:'a',color:'teal',shape:'blob',workspaceRoot:'/alpha'};
 const other={...bot,slug:'beta',name:'Beta',mainThreadId:'b'};
@@ -24,10 +24,13 @@ test('send event requires a successful result for the exact recipient',()=>{
  assert.equal(botDelivery(sent({status:'running'})),null);
  assert.equal(botDelivery(sent({output:{content:[{type:'text',text:JSON.stringify({threadId:'b',messageId:'message-1'})}]}})).id,'message-1');
 });
-test('consecutive sends show a centred multi-recipient event without duplicates',()=>{
+test('consecutive peer messages group only with the same peer',()=>{
  const items=[sent(),sent({id:'item-2',ordinal:2,input:{threadId:'c',message:'Hi Gamma'},output:{threadId:'c',messageId:'message-2'}}),sent({id:'item-3',ordinal:3})];
  const events=buildEntries(items,ctx).filter(e=>e.kind==='bot-event');
- assert.equal(events.length,1);assert.equal(events[0].direction,'sent');assert.deepEqual(events[0].bots.map(b=>b.name),['Beta','Gamma']);
+ assert.deepEqual(events.map(e=>[e.bots[0].name,e.count]),[['Beta',1],['Gamma',1],['Beta',1]]);
+ const repeated=buildEntries([sent(),sent({id:'two',ordinal:2,output:{threadId:'b',messageId:'two'}}),item({id:'human',type:'user_message',text:'Hello',ordinal:3}),sent({id:'three',ordinal:4,output:{threadId:'b',messageId:'three'}})],ctx);
+ assert.deepEqual(repeated.filter(e=>e.kind==='bot-event').map(e=>e.count),[2,1]);
+ assert.equal(repeated.filter(e=>e.kind==='user').length,1);
 });
 test('incoming Bot messages are exchange events, not user bubbles',()=>{
  const incoming=item({type:'user_message',id:'incoming',threadId:'a',senderThreadId:'b',messageId:'peer-1',text:'From Beta: Ready',createdBy:'agent'});
@@ -83,10 +86,28 @@ test('exchange includes actual messages in both directions and excludes summarie
  assert.deepEqual(entries.map(e=>e.text),['Hello Beta','All good']);
  assert.deepEqual(entries.map(e=>e.senderThreadId),['a','b']);
 });
+test('observed peer streak stops at human messages and deduplicates deliveries',()=>{
+ const messages=Array.from({length:8},(_,n)=>sent({id:`send-${n}`,ordinal:n,output:{threadId:'b',messageId:`m-${n}`}}));
+ assert.equal(observedPeerStreak(messages,'a','b'),8);
+ const human=item({id:'human',type:'user_message',ordinal:8,text:'Hello',createdBy:'user'});
+ assert.equal(observedPeerStreak([...messages,human],'a','b'),0);
+ assert.equal(observedPeerStreak([...messages,messages[7]],'a','b'),8);
+ // A Bot's own summary after each send doesn't break the chain.
+ const summarized=messages.flatMap((m,n)=>[m,item({id:`summary-${n}`,type:'assistant_message',ordinal:n,text:'Sent.',startedAt:at})]);
+ assert.equal(observedPeerStreak(summarized,'a','b'),8);
+});
+test('peer rows merge across hidden tool calls between them',()=>{
+ const items=[sent(),item({id:'tool',ordinal:2,toolName:'search',input:{},output:'x'}),sent({id:'two',ordinal:3,output:{threadId:'b',messageId:'two'}})];
+ assert.deepEqual(buildEntries(items,ctx).filter(e=>e.kind==='bot-event').map(e=>e.count),[2]);
+});
 test('thread references preserve environment and colon-containing IDs',()=>{
  assert.deepEqual(parseThreadLink('t3-thread://v2/mac/mcp:launch:child'),{environmentId:'mac',threadId:'mcp:launch:child'});
  assert.deepEqual(parseThreadLink('t3-thread://v1/root'),{environmentId:null,threadId:'root'});
- assert.equal(parseThreadLink('https://example.com'),null);assert.equal(parseThreadLink('t3-thread://v2/mac/%broken'),null);
+ assert.equal(parseThreadLink('https://example.com'),null);assert.equal(parseThreadLink('t3-thread://v2/%broken/thread'),null);
+ // T3 writes ids into links as they are; a delegated task's id already holds %3A and must not be decoded again.
+ const delegated='thread:delegated-task:command%3Amcp%3A0f07eb9d%3Adelegate-task%3A5d71cd8e';
+ assert.deepEqual(parseThreadLink(`t3-thread://v2/91701ca3-c702-41c4-a0f9-c032387b509b/${delegated}`),{environmentId:'91701ca3-c702-41c4-a0f9-c032387b509b',threadId:delegated});
+ assert.deepEqual(parseThreadLink(`t3-thread://v1/${delegated}`),{environmentId:null,threadId:delegated});
 });
 test('rich reference transformation preserves code, links, surrounding text and email addresses',()=>{
  const tree={type:'root',children:[{type:'paragraph',children:[{type:'text',value:'Sent to t3-thread://v2/nas/b. Ask @Beta and mail me@Beta.test'},{type:'inlineCode',value:'@Beta'},{type:'link',url:'https://example.com',children:[{type:'text',value:'@Beta'}]}]}]};
@@ -137,4 +158,18 @@ test('phone history can restore Work independently of the selected Bot', () => {
  assert.equal(navigationUrl(route,'/'),'/?page=work');
  assert.deepEqual(readNavigation(route),{view:'work'});
  assert.equal(restoreNavigation(route,bots).page,'work');
+});
+
+
+test('file-backed page revisions share the first card identity, while inline pages remain distinct', () => {
+ const page = (id, ordinal, path, attachmentId) => item({ id, ordinal, toolName: 'html_render', input: path ? { path } : { html: '<p>inline</p>' }, output: { htmlRender: { attachmentId, title: 'Same title', height: 480 } } });
+ const entries = buildEntries([page('first', 1, '/report.html', 'v1'), page('inline', 2, null, 'i1'), page('other', 3, '/other.html', 'o1'), page('second', 4, '/report.html', 'v2')], ctx).filter(e => e.kind === 'page');
+ assert.deepEqual(entries.map(e => [e.id, e.attachmentId]), [['first', 'v2'], ['inline', 'i1'], ['other', 'o1']]);
+});
+
+test('a later render of the same page file still hides that run\'s Library copy', () => {
+ const page = (id, ordinal, runId, attachmentId) => item({ id, ordinal, runId, toolName: 'html_render', input: { path: '/report.html' }, output: { htmlRender: { attachmentId, title: 'Report', height: 480 } } });
+ const saved = (id, ordinal, runId) => item({ id, ordinal, runId, type: 'file_change', fileName: `${bot.workspaceRoot}/library/report.html` });
+ const entries = buildEntries([page('first', 1, 'run-1', 'v1'), saved('copy-1', 2, 'run-1'), page('second', 3, 'run-2', 'v2'), saved('copy-2', 4, 'run-2')], ctx);
+ assert.deepEqual(entries.filter(e => e.kind === 'page' || e.kind === 'file').map(e => e.id), ['first']);
 });

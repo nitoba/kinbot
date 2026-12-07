@@ -13,6 +13,8 @@ export type GatewayEventHandlers = {
   onReconnect: () => void;
   /** fork: the first-run guide changed (on this device or another): its whole state. */
   onOnboarding?: (state: unknown) => void;
+  /** fork: a failure was dismissed from Needs you on this device or another: the whole list. */
+  onNeedsDismissed?: (dismissed: unknown) => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -35,6 +37,9 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("mcp", () => handlers.onMcp());
     es.addEventListener("onboarding", (event) => { // fork
       try { handlers.onOnboarding?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
+    });
+    es.addEventListener("needs-dismissed", (event) => { // fork
+      try { handlers.onNeedsDismissed?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
     });
     es.onerror = () => {
       if (source !== es) return;

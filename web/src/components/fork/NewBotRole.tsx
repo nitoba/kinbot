@@ -3,6 +3,7 @@
 // picker, the access level is the fork's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
 import { clsx } from "clsx";
+import { BookOpen, Code, House, NotebookText, Pencil, Wallet, type LucideIcon } from "lucide-react";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
 import { ModelPicker } from "../ModelPicker";
 import { ProviderNeeds } from "./ProviderNeeds";
@@ -33,6 +34,16 @@ export function RolePreview({ draft }: { draft: NewBotDraft }) {
 }
 
 const field = "flex flex-col gap-2";
+
+/** The icon each role tile carries on the board ("07 · Modal · New bot · 2"). */
+export const ROLE_ICON: Record<string, LucideIcon> = {
+  home: House,
+  assistant: NotebookText,
+  code: Code,
+  research: BookOpen,
+  money: Wallet,
+  [CUSTOM_ROLE]: Pencil,
+};
 
 /** The three (or six) things a bot needs to start. Enter creates it, from any of the choices. */
 export function RoleStep({
@@ -143,25 +154,29 @@ export function RoleChips({
         {label}
       </div>
       <div role="group" aria-labelledby="kin-new-bot-role" className="grid grid-cols-2 gap-2" data-roles>
-        {choices.map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            disabled={disabled}
-            data-role={choice.id}
-            data-first={choice.id === firstId ? "" : undefined}
-            aria-pressed={draft.role === choice.id}
-            onClick={() => setDraft({ role: draft.role === choice.id ? null : choice.id })}
-            className={clsx(
-              "min-h-10 rounded-xl border px-3 text-left text-[13px]",
-              draft.role === choice.id
-                ? "border-bot-ring bg-bot-bg text-fg"
-                : "border-line bg-card text-muted hover:bg-hover",
-            )}
-          >
-            {choice.label}
-          </button>
-        ))}
+        {choices.map((choice) => {
+          const Icon = ROLE_ICON[choice.id];
+          return (
+            <button
+              key={choice.id}
+              type="button"
+              disabled={disabled}
+              data-role={choice.id}
+              data-first={choice.id === firstId ? "" : undefined}
+              aria-pressed={draft.role === choice.id}
+              onClick={() => setDraft({ role: draft.role === choice.id ? null : choice.id })}
+              className={clsx(
+                "flex min-h-10 items-center gap-2 rounded-xl border px-3 text-left text-[13px]",
+                draft.role === choice.id
+                  ? "border-bot-ring bg-bot-bg text-fg"
+                  : "border-line bg-card text-muted hover:bg-hover",
+              )}
+            >
+              {Icon && <Icon size={14} aria-hidden="true" className="shrink-0" />}
+              {choice.label}
+            </button>
+          );
+        })}
       </div>
       {draft.role === CUSTOM_ROLE && (
         <input

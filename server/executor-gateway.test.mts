@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
-import net, { type AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -52,7 +52,7 @@ async function gateway(t: TestContext, executorEnv: Record<string, string> = {},
     await writeFile(path.join(dir, '.codex/config.toml'), '[mcp_servers.executor]\nurl="https://old-backup.invalid/mcp"\n');
   }
   const fakeT3 = await startFakeT3(root);
-  const socket = net.createServer(); socket.listen(0, '127.0.0.1'); await once(socket, 'listening'); const port = (socket.address() as AddressInfo).port; await new Promise((resolve) => socket.close(resolve));
+  let port = 0;
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined, stdout = '', stderr = '';
   t.after(async () => {
     if (child?.exitCode === null) { const exit = once(child, 'exit'); child.kill(); await exit; }
@@ -67,18 +67,26 @@ async function gateway(t: TestContext, executorEnv: Record<string, string> = {},
     }
     return original(input, init);
   };`);
+  // PORT=0: the gateway binds a free port itself and prints it, so no other test can take it between a
+  // choice and the bind (a port picked here and released first could be, and the gateway then exited 1).
   child = spawn(process.execPath, [preloadFlag(currentRuntime()) /* fork: --import on Node, --preload on Bun */, pathToFileURL(networkGuard).href, fileURLToPath(new URL('./gateway.mts', import.meta.url))], {
-    env: { PATH: path.dirname(process.execPath), HOME: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'), HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: botsRoot,
+    env: { PATH: path.dirname(process.execPath), HOME: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'), HOST: '127.0.0.1', PORT: '0', BOTS_ROOT: botsRoot,
       T3_URL: `http://127.0.0.1:${fakeT3.port}`, T3_TOKEN: 'fixture-t3-token', BOT_MCP_TOKEN: 'fixture-bot-token', BOT_PASSWORD: PASSWORD,
       VAULT_FILE: path.join(root, 'vault.enc'), VAULT_KEY_FILE: path.join(root, 'vault-key'), T3_SECRETS_DIR: path.join(root, 'secrets'), ...executorEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  child.stderr.on('data', (chunk) => { stderr += chunk; });
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Disposable gateway failed to start')), 5000);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Disposable gateway exited ${code}`)); });
-    child.stdout.on('data', (chunk) => { stdout += chunk; if (stdout.includes('bot gateway on')) { clearTimeout(timer); resolve(); } });
+  const started = child;
+  started.stderr.on('data', (chunk) => { stderr += chunk; });
+  port = await new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Disposable gateway failed to start\n${stderr}`)), 5000);
+    started.once('error', (error) => { clearTimeout(timer); reject(error); });
+    // 'close', not 'exit': only then has all of its stderr been read, so a failure says why.
+    started.once('close', (code) => { clearTimeout(timer); reject(new Error(`Disposable gateway exited ${code}\n${stderr}`)); });
+    started.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      const listening = /bot gateway on http:\/\/[^:]+:(\d+) /.exec(stdout);
+      if (listening) { clearTimeout(timer); resolve(Number(listening[1])); }
+    });
   });
   const base = `http://127.0.0.1:${port}`;
   let cookie: string | undefined;

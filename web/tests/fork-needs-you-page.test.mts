@@ -2,8 +2,14 @@
 // person does it: the page mounted in happy-dom with the Work overview's rows handed in and T3 answered by the test.
 // No assertion compares a DOM element itself (a failing one once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, test } from "node:test";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before as beforeAll, beforeEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
+import { createDismissedRoutes, createDismissedStore } from "../../server/fork-needs-dismissed.mts";
 
 type Mod = {
   NeedsYouPage: unknown;
@@ -14,6 +20,8 @@ type Mod = {
   ) => { setText: (text: string) => void; getSnapshot: () => { text: string } };
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { page: string } };
+  useDismissed: { setState: (patch: object) => void };
+  receiveDismissed: (list: unknown) => void;
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
 const env = await forkEnv<Mod>(
@@ -22,6 +30,8 @@ const env = await forkEnv<Mod>(
              export { APPROVAL_ARM_MS } from ${path("lib/fork/needsYou.ts")};
              export { chatDraft } from ${path("lib/chatDrafts.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
+             export { useDismissed } from ${path("lib/fork/needsDismissed.ts")};
+             export { receiveDismissed } from ${path("lib/fork/needsDismissedSync.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -143,10 +153,58 @@ function stubT3() {
   t3.stream = () => ({ cancel() {}, done: new Promise(() => {}) });
 }
 
+// The dismissed failures live on the gateway: the page talks to the gateway's own store and routes over real HTTP, so what one
+// client dismisses is what the next client that loads finds. `gatewayDown` makes it refuse, like a gateway that can't save.
+const folder = mkdtempSync(join(tmpdir(), "needs-page-"));
+let gatewayStore = createDismissedStore({ file: join(folder, "a", "needs-dismissed.json") });
+let gatewayDown = false;
+let gatewayBase = "";
+const sendJson = (response: http.ServerResponse, status: number, body: unknown) => {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+};
+const readJson = async (request: http.IncomingMessage) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+};
+const gateway = http.createServer((req, res) => {
+  if (gatewayDown) return sendJson(res, 500, { error: "disk full" });
+  const routes = createDismissedRoutes({
+    store: gatewayStore,
+    send: sendJson,
+    readBody: readJson,
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  void routes
+    .handle(req, res, new URL(req.url ?? "/", "http://x"))
+    .then((handled) => handled || sendJson(res, 404, {}));
+});
+beforeAll(async () => {
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  gatewayBase = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
+});
+after(() => {
+  gateway.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
 const realFetch = globalThis.fetch;
+let gatewayCalls: string[] = [];
 beforeEach(() => {
   stubT3();
-  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  gatewayDown = false;
+  gatewayCalls = [];
+  gatewayStore = createDismissedStore({ file: join(folder, String(Math.random()), "needs-dismissed.json") });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("/api/needs/dismissed")) {
+      gatewayCalls.push(`${init?.method ?? "GET"} ${url}`);
+      return realFetch(gatewayBase + url, init);
+    }
+    return Response.json([]);
+  }) as typeof fetch;
   mod.useApp.setState({
     bots: { atlas, dev },
     threads: {
@@ -158,7 +216,10 @@ beforeEach(() => {
     archivedThreads: {},
     rooms: [],
     toast: null,
+    offline: false,
   });
+  mod.useDismissed.setState({ dismissed: {}, loaded: false });
+  mod.receiveDismissed({});
 });
 afterEach(async () => {
   globalThis.fetch = realFetch;
@@ -597,4 +658,117 @@ test("all clear: what was resolved today comes first, with how each ended", asyn
   assert.match(resolved.textContent!, /Run a command on prod\s*Declined/);
   assert.ok(!document.body.textContent!.includes("Nothing needs you."), "the plain line gives way to the list");
   assert.equal(document.querySelector("footer"), null, "no key hints when nothing is left to move through");
+});
+
+/** Lets a request to the gateway and the page's answer to it finish. */
+const settleGateway = () =>
+  env.mod.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  });
+const detail = () => document.querySelector('section[aria-label="Selected request"]')!;
+
+test("a Failed item has Dismiss; dismissing it empties the list, and the chat's other actions stay", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  assert.match(detail().textContent!, /Atlas's run failed/);
+  assert.ok(env.buttonNamed("Open chat", detail()), "Open chat is still there");
+  const dismiss = env.buttonNamed("Dismiss", detail());
+  assert.ok(dismiss, "a failure can be dismissed");
+  await env.click(dismiss);
+  await settleGateway();
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+  assert.deepEqual(
+    tabs().map((tab) => tab.textContent),
+    ["All0", "Approvals0", "Questions0", "Failed0"],
+  );
+});
+
+test("an approval has no Dismiss: it leaves by being answered", async () => {
+  await mountPage();
+  assert.ok(!env.buttonNamed("Dismiss", detail()), "the first item is the approval");
+});
+
+test("Dismiss goes to the gateway, keyed by the chat and the time it failed", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(gatewayCalls.includes("POST /api/needs/dismissed"), `the gateway was told: ${gatewayCalls.join(", ")}`);
+  assert.deepEqual(await gatewayStore.get(), { backups: run.at });
+});
+
+test("the item leaves on another client after it reloads: a phone's dismiss empties the desktop's list", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  await env.unmount();
+  // Another device: nothing in memory, the same work rows, the page loads and asks the gateway.
+  mod.useDismissed.setState({ dismissed: {}, loaded: false });
+  mod.receiveDismissed({});
+  await mountPage(false, [run]);
+  await settleGateway();
+  assert.ok(!document.getElementById("needs-backups"), "it is not listed on the other client");
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+});
+
+test("a dismissal from another device that arrives while the page is open takes the item off at once", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  assert.ok(document.getElementById("needs-backups"));
+  await env.mod.act(async () => {
+    mod.receiveDismissed({ backups: run.at });
+    await env.flush();
+  });
+  assert.ok(!document.getElementById("needs-backups"));
+});
+
+test("a gateway that can't save puts the item back and says so", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  gatewayDown = true;
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(document.getElementById("needs-backups"), "still listed: nothing was saved");
+  assert.match(
+    String((mod.useApp as unknown as { getState: () => { toast: string } }).getState().toast),
+    /Couldn't dismiss/,
+  );
+});
+
+test("a failure that was dismissed comes back when the chat fails again", async () => {
+  const first = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [first]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(!document.getElementById("needs-backups"), "dismissed");
+  await env.unmount();
+  await mountPage(false, [{ ...first, at: ago(1) }]);
+  await settleGateway();
+  assert.ok(document.getElementById("needs-backups"), "a newer failure is a new item");
+});
+
+test("offline, the approval can't be answered: Approve and Decline are off, with the reason, and ↵ does nothing", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  const approval = detail().querySelector(".kin-approval")!;
+  const approve = env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement;
+  assert.ok(approve.disabled, "Approve is off");
+  const decide = [...approval.querySelectorAll<HTMLButtonElement>("button[data-decision]")];
+  assert.ok(decide.length >= 2 && decide.every((button) => button.disabled), "every decision is off");
+  assert.match(approval.textContent!, /Can't reach T3 Code\. Approve when it's back/, "and it says why");
+  await armed();
+  await press("Enter", document.getElementById("needs-prod")!);
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "nothing is sent, and nothing is queued");
+});
+
+test("back online, the same approval answers again and the reason goes", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  await env.mod.act(async () => {
+    mod.useApp.setState({ offline: false });
+    await env.flush();
+  });
+  const approval = detail().querySelector(".kin-approval")!;
+  assert.ok(!(env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement).disabled);
+  assert.ok(!approval.textContent!.includes("Can't reach T3 Code"));
 });

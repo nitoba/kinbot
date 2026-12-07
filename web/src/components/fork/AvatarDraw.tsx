@@ -13,6 +13,7 @@ import { optionCards, pickedOption, readyCount, type DrawCard } from "../../lib/
 import { botTokens } from "../../lib/fork/botTokens";
 import { objectShape } from "../../lib/objectAvatars";
 import { ShimmerText, Skeleton } from "./Shimmer";
+import { ModalFooter } from "./ModalFooter";
 
 const isWorking = (option: DrawingOption) =>
   option.status === "drawing" || option.status === "checking" || option.status === "fixing";
@@ -178,7 +179,7 @@ export function DrawView({
           ))}
         </div>
       )}
-      <div className="kin-modal-foot kin-draw-foot" style={botTokens(color)}>
+      <ModalFooter className="kin-draw-foot" style={botTokens(color)}>
         <p className={clsx("avatar-draw-model", "kin-draw-model")}>
           {draw.model && (
             <>
@@ -211,7 +212,7 @@ export function DrawView({
         <button type="button" className="kin-draw-use" disabled={disabled || !picked} onClick={() => void use()}>
           Use this face
         </button>
-      </div>
+      </ModalFooter>
     </>
   );
 }

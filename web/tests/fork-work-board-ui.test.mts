@@ -514,6 +514,29 @@ test("a failed routine stays in Needs you with its own red state, first, and Try
   assert.match(red.textContent, /Running again/);
 });
 
+test("Dismiss on a failed card tells the gateway, and the card moves to Done, still red", async () => {
+  const at = ago(HOUR);
+  const sent: { url: string; body: unknown }[] = [];
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === "POST") {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return Response.json({ dismissed: { backups: at } });
+    }
+    return Response.json(url.includes("/api/needs/dismissed") ? { dismissed: {} } : []);
+  };
+  await render([failedRun("backups", "Check backups", "routine", { taskId: "task-backups" })]);
+  assert.deepEqual(ids(column("needs")), ["backups"]);
+  await click(byText("Dismiss", card("backups")));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  assert.deepEqual(sent, [{ url: "/api/needs/dismissed", body: { id: "backups", at } }]);
+  assert.deepEqual(ids(column("needs")), [], "it no longer waits on anyone");
+  assert.deepEqual(ids(column("done")), ["backups"], "it is in Done, so it isn't dead-ended");
+  assert.ok(card("backups").className.includes("border-danger"), "with its red border");
+});
+
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {
   let back = 0;
   await render(frame(), { onBack: () => (back += 1) });

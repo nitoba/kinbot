@@ -50,8 +50,9 @@ import {
   PageHeader,
   ReplyBox,
 } from "./NeedsParts";
-import { RetryRoutine } from "./RetryRoutine";
+import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { Segmented } from "./Segmented";
+import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useNeedsItems, useNow } from "./useNeedsYou";
@@ -396,7 +397,8 @@ function ItemBody({ item }: { item: NeedsItem }) {
             </p>
           </div>
         </div>
-        <div className="mt-3 flex items-center gap-2 pl-[30px]">
+        {/* A failure waits until the person has seen it: Dismiss is how the list empties (it stays in the chat). */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
           {item.taskId && (
             <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="h-8 px-3 text-[13px]" />
           )}
@@ -407,6 +409,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
           >
             Open <ArrowUpRight size={13} aria-hidden="true" />
           </button>
+          <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
       </div>
     );
@@ -508,6 +511,7 @@ function AllClear() {
                   <StatusFace bot={row.bot} status="working" size={24} />
                   <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
                       {durationText(now - Date.parse(factsOf(row).startedAt!))}

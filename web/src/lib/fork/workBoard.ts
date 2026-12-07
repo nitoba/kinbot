@@ -5,6 +5,7 @@
 // the store or the clock; the page hands both in.
 import type { ModelSelection, Bot, Machine, Subagent, ThreadShell } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
+import type { Dismissed } from "./needsDismissed.ts";
 import { needsItems, needsKindOf, type NeedsKind, type RequestInfo } from "./needsYou.ts";
 
 const MIN = 60_000;
@@ -172,9 +173,9 @@ export const factsOf = (row: WorkRow): RowFacts => row.facts ?? emptyFacts;
  * is never in Needs you and Done at once. Chats and room replies that merely finished are the user's own conversation,
  * not work: they are on no column.
  */
-export function columnOf(row: WorkRow, now: number): BoardColumn | null {
+export function columnOf(row: WorkRow, now: number, dismissed?: Dismissed): BoardColumn | null {
   const { kind } = factsOf(row);
-  if (needsKindOf(row, now)) return "needs";
+  if (needsKindOf(row, now, dismissed)) return "needs";
   if (row.group === "working") return kind === "chat" ? null : "working";
   return kind === "chat" && row.status !== "Failed" ? null : "done";
 }
@@ -355,13 +356,15 @@ export type BoardInput = {
   range: BoardRange;
   /** The title a request's own thread items give ("Revert pool on prod"), when they are loaded. */
   requestInfo?: (row: WorkRow) => RequestInfo | undefined;
+  /** The failures dismissed from Needs you: they are Done, with their red badge (the gateway keeps the list). */
+  dismissed?: Dismissed;
 };
 
 /**
  * The board for one range. Needs you and Working are what is live, so the range doesn't hide them: a request that has
  * waited since yesterday still needs you. Done is bounded by when each item finished.
  */
-export function buildBoard({ rows, machines, now, range, requestInfo }: BoardInput): Board {
+export function buildBoard({ rows, machines, now, range, requestInfo, dismissed }: BoardInput): Board {
   const machineOf = (facts: RowFacts): BoardMachine | null => {
     if (!facts.machine) return null;
     const known = machines.find((machine) => machine.environmentId === facts.machine?.id);
@@ -372,11 +375,11 @@ export function buildBoard({ rows, machines, now, range, requestInfo }: BoardInp
     };
   };
   // Needs you is exactly the Needs you page's list.
-  const asks = new Map(needsItems(rows, now).map((item) => [item.id, item]));
+  const asks = new Map(needsItems(rows, now, dismissed).map((item) => [item.id, item]));
   const since = rangeStart(range, now);
   const board: Board = { needs: [], working: [], done: [] };
   for (const row of rows) {
-    if (!columnOf(row, now)) continue;
+    if (!columnOf(row, now, dismissed)) continue;
     const facts = factsOf(row);
     const base = { id: row.id, bot: row.bot, kind: facts.kind, inApp: row.inApp, machine: machineOf(facts) };
     const ask = asks.get(row.id);

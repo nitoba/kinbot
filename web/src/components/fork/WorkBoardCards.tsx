@@ -22,8 +22,9 @@ import { botTokens } from "../../lib/fork/botTokens";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
 import { enterOnce } from "../../lib/fork/enter";
-import { RetryRoutine } from "./RetryRoutine";
+import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { ShimmerText, Skeleton } from "./Shimmer";
+import { StuckChip } from "./StuckNotice";
 
 function href(item: BoardItem, handoff = false) {
   const target = threadTarget(item.id);
@@ -152,6 +153,8 @@ function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
           Open
           <ArrowUpRight size={12} aria-hidden="true" />
         </a>
+        {/* Dismissed, the run leaves Needs you and shows in Done with its red badge. */}
+        <DismissFailure id={item.id} at={item.at} className="h-7 px-2 text-[12px]" />
       </span>
     </div>
   );
@@ -250,6 +253,9 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
           {!machine && <OpenMark />}
         </span>
         {progress?.fraction != null && <Bar fraction={progress.fraction} label={progress.text} />}
+      </span>
+      <span className="empty:hidden mt-2.5 flex">
+        <StuckChip threadId={item.id} />
       </span>
       {machine && (
         <span className="mt-2.5 flex items-center gap-1.5">

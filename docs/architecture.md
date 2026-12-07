@@ -116,10 +116,15 @@ A Room is a named conversation between the user and several Bots (2–8). The us
 
 Settings → Machines lists the machines the local T3 Code links, with status, last seen, T3 and Kinbot versions, and how the gateway reaches each one (`server/machines.mts`).
 
-- **Discovery**: T3 keeps its links (Settings → Connections → Linked environments, T3 0.1.9+). The gateway reads them with the WS RPC `peerLinks.list` when the descriptor at `/.well-known/t3/environment` has `capabilities.peerLinks`; the default `t3 auth session issue` token has the `access:read` scope it needs. T3 only reports `reachable`, `unreachable` or `expired`; a machine whose own descriptor says `platform.machine: "laptop"` and stops answering is shown as asleep. Versions come from each machine's unauthenticated descriptor, and Kinbot's version from `GET http://<host>:3780/api/health` when it answers there. An older T3 leaves only the direct routes below.
-- **Two routes**. T3 forwards only MCP tool calls between machines, server to server; there is no HTTP or WebSocket proxy, and a linked machine's credential never leaves T3.
-  - *Linked* (no setup): the gateway signs itself in to the local T3's MCP server with T3's own OAuth flow, approved by its own bearer (`access:write`), at `auto` access (`server/t3-mcp.mts`; the credential is kept in `.botapp/machines/t3-mcp.json`, mode `0600`). It then reads and messages remote threads with `t3_thread_read` and `t3_thread_send` and an `environmentId`. The app shows such a thread read-only plus a composer (`web/src/components/RemoteThread.tsx`), polling `GET /api/machines/:env/threads/:thread` and sending with `POST …/messages`. Files can't cross this route: T3 doesn't forward file reads or attachments.
-  - *Direct*: a session on the other machine. **Pair** in Settings → Machines swaps a one-time pairing code from that machine (`t3 auth pairing create`, or T3's Connections settings) for a bearer through its `/oauth/token` token exchange, over HTTPS or loopback only, and writes `{baseUrl, tokenFile}` to `.botapp/machines/environments.json` (mode `0600`). `T3_ENVIRONMENTS_FILE` keeps working in the same form and wins over paired entries. A direct machine's threads open as normal live chats through `/t3/environments/:id/…`, with workspace files and images.
+- **Discovery**: T3 keeps its links (Settings → Connections → Linked environments, T3 0.1.9+). The gateway reads them with `peerLinks.list` when the descriptor at `/.well-known/t3/environment` has `capabilities.peerLinks`, and also reads online Tailscale peers from `tailscale status --json` (`server/remote-access.mts`) to auto-discover tailnet T3 and Kinbot hosts. T3's `alwaysOn: false` (or `platform.machine: "laptop"`) marks unreachable machines as asleep.
+- **Multi-environment pool & zero-code direct pairing** (`server/environment-pool.mts`, `server/machines.mts`): Every directly paired machine gets its own lazy reconnecting `T3Client` and `T3Adapter` on the server, and its own live `orchestration.subscribeShell` in the web store (`web/src/store/threadsSlice.ts`).
+  - *Auto-pair*: When local T3 advertises `capabilities.linkClientPairing`, Kinbot calls T3's `peerLinks.pairClient` to mint a one-time 3-minute credential for full-access links and upgrades them to `direct` routes automatically (or in 1 click via `POST /api/machines/:env/auto-pair`), with zero manual pairing codes.
+  - *Linked* (no direct session): When local T3 advertises `capabilities.linkThreadStream`, `GET /api/machines/:env/threads/:thread/stream` relays T3's native `peerLinks.subscribeThread` stream as SSE (`web/src/components/RemoteThread.tsx`), falling back to `t3_thread_read` polling on older T3s.
+  - *Direct*: Direct machines carry full live chats, workspace files, Rooms, Vault browser fills, native handoffs, and writable MCP management (including T3's Labs MCP Gateway via `mcpGateway.*` and fleet MCP sync via `POST /api/mcp/sync`).
+- **Portable Bots, native T3 Thread Handoff & unplanned failover** (`server/bot-git.mts`, `server/handoff.mts`, `server/bot-placement.mts`, `server/node-sync.mts`):
+  - Non-adopted Bot folders are initialized as Git repositories (`ensureBotGitRepo`) so T3 Code's native `threadHandoff.options` / `threadHandoff.start` / `threadHandoff.adopt` can move a Bot's main thread (conversation + workspace edits) across linked machines (`/api/handoff/*`).
+  - Kinbot nodes can join a peer-to-peer failover cluster over HTTPS (`/api/cluster/join-code`, `/api/cluster/join`, `/api/cluster/sync`), bootstrapping `.vault-key` and `session-secret` once and replicating `.botapp/`, `vault.enc`, Bot folders, and periodic portable context snapshots (`.bot/last-context.md`) with `placementEpoch`-based conflict resolution.
+  - If a Bot's active machine goes offline unexpectedly (e.g., NAS down), another online Kinbot node (e.g., Air M5) offers 1-click **Continue on [machine]** (`POST /api/bots/:slug/failover`), waking the Bot from its synced workspace + `.bot/last-context.md` with a bumped `placementEpoch`, and the PWA (`web/src/lib/nodeFailover.ts`) remembers peer Kinbot URLs to switch hosts when the current gateway stops answering.
 - **Thread links** (`/api/thread-link`) open in the app for any linked or direct machine and hand off to T3 otherwise. A small machine badge marks remote threads in the chat header, task rows and message links.
 - **Where coding work runs**: `settings.codingWork` (and a Bot's own `codingWork` in `bot.json`, which wins) holds a preferred machine and a fallback, by environment id (`"local"` is this machine). AGENTS.md then gets a "Where coding work runs" section telling the Bot to check `t3_environment_links` and start coding work there with `delegate_task`, and to drop any memory rule about it.
 - **Offline alerts** (`server/machine-alerts.mts`): once a minute the gateway looks at the machines. A machine that has been quiet for two looks in a row, while a Bot's main thread has `delegate_task` work running there (`subagents[].remoteChild` in its projection), gets one message per Bot in that Bot's main thread, "From Kinbot: <machine> went offline/to sleep with these threads running…", and one more when it's back. Outages are kept in `.botapp/machines/outages.json`, so a restart doesn't repeat them. Work a Bot started with `t3_thread_launch` isn't tracked, since T3 records no owner for it.
@@ -128,9 +133,15 @@ Settings → Machines lists the machines the local T3 Code links, with status, l
 
 A routine that runs outside the Bot's chat leaves one line in that chat: the last run's report, read
 from the conversation it ran in (`web/src/lib/routineReports.ts`). The line shows the Bot's avatar
-and the routine's name, a textual state (`Completed`, `Failed`, `Needs attention`, `Running…`,
-`Stopped`, `Result unavailable`), a short summary and an `Open` button that deep-links to the exact
-thread. A routine in the Bot's chat is the chat: it leaves no second line.
+and the routine's name, a textual state (`Completed`, `Passed quietly`, `Failed`, `Needs attention`,
+`Running…`, `Stopped`, `Result unavailable`), a short summary and an `Open` button that deep-links to
+the exact thread. A routine in the Bot's chat is the chat: it leaves no second line.
+
+A run outside the chat whose reply is a silent pass (`(pass)` alone, or at the end of its last line
+after a sentence; `shared/routine-pass.mts`) leaves a `Passed quietly` line with nothing to report;
+a pass in the chat leaves no second line, as usual. Its history row reads `passed`, and no push or
+in-app notice is raised. A status line that merely contains the word, such as `- lint (pass)`, is a
+report and keeps the normal path.
 
 The summary is only text T3 attributes to that routine: the newest message carrying
 `scheduledTaskId`, its `runId`, and the assistant item of that same run. If the chain is missing,
@@ -157,6 +168,15 @@ An adopted project is the user's own work even when this install has one Bot in 
 on a user thread, a room, or a new thread there stays unowned until linked. An ambiguous routine is
 shown in each candidate Bot's Details with `Bot association unavailable` and a link action, and is
 never reported as anybody's result.
+
+A routine that works in parts keeps one progress note in its Bot's folder,
+`.bot/routines/<safe-id>.md` (`server/routine-progress.mts`). The id is a readable slug plus a hash
+of T3's exact routine id, so it never reaches the filesystem as a path; the note is replaced whole,
+trimmed, capped at 8 KB (about 2,000 tokens), and refused when it carries control characters or a
+password, key or token. The `routine_progress_read`/`routine_progress_save` tools on the `bot` MCP
+server are scoped by the Bot's own `threadId`, so another Bot's folder is never named. T3 remains
+the scheduler and the source of each run; the note is only the memory a fresh run would otherwise
+lack.
 
 ## Web Push
 

@@ -23,6 +23,7 @@ export function ApprovalFrame({
   statusLabel,
   options,
   disabled,
+  offline,
   onAct,
   always,
   feedback,
@@ -39,6 +40,8 @@ export function ApprovalFrame({
   statusLabel: string;
   options: ApprovalOption[];
   disabled: boolean;
+  /** T3 can't be reached. Answers are never queued (DESIGN.md, 2026-12-04), so `disabled` is already true: this says why. */
+  offline?: boolean;
   onAct: (decision: ApprovalDecision) => Promise<boolean>;
   /** The "Always for <bot>" control. */
   always: ReactNode;
@@ -144,6 +147,11 @@ export function ApprovalFrame({
           {requestKind === "command" && <span className="text-muted">$ </span>}
           {command}
         </pre>
+      )}
+      {pending && offline && (
+        <p role="status" className="kin-approval-offline px-3.5 pt-2.5 text-[12.5px] text-warn-text">
+          Can't reach T3 Code. Approve when it's back: answers aren't queued.
+        </p>
       )}
       {bar}
       {pending && !slot && (

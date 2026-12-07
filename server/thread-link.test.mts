@@ -46,3 +46,36 @@ test('the Work handoff opens the machine’s T3 thread even when it can open in 
   assert.equal(handoff.headers.get('location'), 'https://mac.example.test/mac/child');
  } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });
+
+test('a delegated thread whose id holds %3A reaches the linked-thread routes as it is, however the page encodes it', async () => {
+ const delegated = 'thread:delegated-task:command%3Amcp%3Aparent%3Adelegate-task%3Achild';
+ const seen: string[] = [];
+ const machine = { environmentId: 'mac', label: 'Mac', local: false, status: 'online', route: 'linked' } as never;
+ const routes = createMachineRoutes({
+  machines: { list: async () => ({ machines: [], linksSupported: true }), pair: async () => ({ baseUrl: '' }), unpair: async () => {} },
+  machineFor: async () => machine,
+  readLinkedThread: async (_environment: string, threadId: string) => { seen.push(threadId); return { ok: true } as never; },
+  t3McpCall: async (_tool: string, args: Record<string, unknown>) => { seen.push(String(args.threadId)); return { sent: true }; },
+  resolveEnvironment: async () => ({ baseUrl: 'https://mac.example.test', token: 'fixture' }),
+  resolveThreadLink: async () => '', events: createEventStream(),
+  send: (res: import('node:http').ServerResponse, status: number, body: unknown) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); },
+  readBody: async () => ({ text: 'hello' }), requireJson: () => {},
+ } as never);
+ const server = createServer((req, res) => void routes.handle(req, res, new URL(req.url ?? '/', 'http://localhost')).then((handled) => { if (!handled) { res.statusCode = 404; res.end(); } }));
+ server.listen(0, '127.0.0.1');
+ await once(server, 'listening');
+ try {
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}/api/machines/mac/threads`;
+  // The page encodes the id once, so the % of %3A becomes %25 on the wire: the route must not read that as the id.
+  assert.equal((await fetch(`${base}/${encodeURIComponent(delegated)}`)).status, 200);
+  assert.equal((await fetch(`${base}/${encodeURIComponent(delegated)}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"text":"hello"}' })).status, 200);
+  assert.deepEqual(seen, [delegated, delegated], 'the id reaches T3 decoded once, exactly as T3 wrote it');
+  // A plain id with a colon is encoded as %3A on the wire and decoded back to the colon.
+  assert.equal((await fetch(`${base}/${encodeURIComponent('mcp:launch:child')}`)).status, 200);
+  assert.equal(seen.at(-1), 'mcp:launch:child');
+  assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400, 'a malformed encoding is refused, not thrown');
+  assert.equal((await fetch(`${base}/${'a'.repeat(301)}`)).status, 400, 'and so is a longer one');
+ } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+});

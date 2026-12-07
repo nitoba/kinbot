@@ -25,7 +25,7 @@ export interface UpdateEnv {
     controller: unknown;
     addEventListener(type: "controllerchange", listener: () => void): void;
     removeEventListener(type: "controllerchange", listener: () => void): void;
-    getRegistration(): Promise<{ update(): Promise<unknown> } | undefined>;
+    getRegistration(): Promise<{ update(): Promise<unknown>; active?: unknown } | undefined>;
   };
   document: {
     visibilityState: string;
@@ -33,8 +33,8 @@ export interface UpdateEnv {
     removeEventListener(type: "visibilitychange", listener: () => void): void;
   };
   window: {
-    addEventListener(type: "online", listener: () => void): void;
-    removeEventListener(type: "online", listener: () => void): void;
+    addEventListener(type: "online" | "vite:preloadError", listener: () => void): void;
+    removeEventListener(type: "online" | "vite:preloadError", listener: () => void): void;
     setInterval(listener: () => void, ms: number): number;
     clearInterval(id: number): void;
   };
@@ -54,9 +54,19 @@ export function createUpdateWatcher(env: UpdateEnv) {
   // A worker that takes over from another one means a newer build is installed. The first worker of a first visit
   // claims a page that had none: that is the app arriving, not an update.
   let controller = env.serviceWorker.controller;
+  // A hard reload (Shift+Reload) loads the page with no controller although a worker is installed: the next one to
+  // claim it is still a newer build, not the app arriving.
+  let installed = Boolean(controller);
+  void env.serviceWorker
+    .getRegistration()
+    .then((registration) => {
+      if (registration?.active) installed = true;
+    })
+    .catch(() => {});
   const onController = () => {
     const next = env.serviceWorker.controller;
-    const replaced = Boolean(controller && next && controller !== next);
+    const replaced = Boolean(installed && next && controller !== next);
+    installed = installed || Boolean(next);
     controller = next;
     if (replaced) set({ ready: true, dismissed: false });
   };
@@ -74,6 +84,10 @@ export function createUpdateWatcher(env: UpdateEnv) {
   };
   env.document.addEventListener("visibilitychange", onVisible);
   env.window.addEventListener("online", check);
+  // A page still on the old build asks for one of its lazy chunks (a PDF, a diagram) after the new build replaced it:
+  // the import fails. Say so again, even after "Later": the reload is what brings the chunk back.
+  const onStale = () => set({ ready: true, dismissed: false });
+  env.window.addEventListener("vite:preloadError", onStale);
   const stopReconnect = env.onReconnect?.(check);
   const timer = env.window.setInterval(onVisible, CHECK_MS);
 
@@ -93,6 +107,7 @@ export function createUpdateWatcher(env: UpdateEnv) {
       env.serviceWorker.removeEventListener("controllerchange", onController);
       env.document.removeEventListener("visibilitychange", onVisible);
       env.window.removeEventListener("online", check);
+      env.window.removeEventListener("vite:preloadError", onStale);
       stopReconnect?.();
       env.window.clearInterval(timer);
       listeners.clear();

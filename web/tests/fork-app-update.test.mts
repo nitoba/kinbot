@@ -23,6 +23,7 @@ function page(controller: unknown = "worker-1") {
     updates: 0,
     updateFails: false,
     registered: true,
+    activeWorker: undefined as unknown,
   });
   const doc = Object.assign(new env.window.EventTarget(), { visibilityState: "visible" });
   const win = new env.window.EventTarget();
@@ -47,6 +48,7 @@ function page(controller: unknown = "worker-1") {
                   sw.updates++;
                   if (sw.updateFails) throw new Error("offline");
                 },
+                active: sw.activeWorker,
               }
             : undefined,
       }),
@@ -181,4 +183,25 @@ test("the service worker no longer navigates the open windows when it activates"
     !/\.navigate\(/.test(activate),
     "the page tells the person (New version · Reload) instead of being reloaded",
   );
+});
+
+test("after a hard reload (no controller, a worker installed) the next worker to claim the page is a new version", async () => {
+  const p = page(null);
+  p.sw.activeWorker = "worker-1";
+  const watcher = createUpdateWatcher(p.env);
+  await settle();
+  p.takeOver("worker-2");
+  assert.ok(watcher.get().ready, "Shift+Reload left the page on the old build: still say so");
+  watcher.stop();
+});
+
+test("a lazy chunk of the old build that fails to load brings the notice back, even after Later", () => {
+  const p = page();
+  const watcher = createUpdateWatcher(p.env);
+  p.takeOver("worker-2");
+  watcher.dismiss();
+  assert.ok(watcher.get().dismissed);
+  p.win.dispatchEvent(new env.window.Event("vite:preloadError"));
+  assert.ok(watcher.get().ready && !watcher.get().dismissed, "the reload is what brings the chunk back");
+  watcher.stop();
 });

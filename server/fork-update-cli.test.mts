@@ -22,6 +22,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { currentRuntime, runtimeArgs } from "./fork-runtime.mts";
 import { startUpdater, updateLogFile } from "./release.mts";
 import { bootId, readRun } from "./fork-update-run.mts";
 import { latestBackup } from "./fork-update-backup.mts";
@@ -172,7 +173,11 @@ async function install(
   /** `kinbot <args>` as a person types it (the releases the tests install have no CLI of their own, so it is 0.1.0's). Async: the gateway above answers from this process. */
   const cli = (...args: string[]) =>
     new Promise<{ status: number | null; said: string }>((resolve) => {
-      const child = spawn(process.execPath, [path.join(installed, "server", "cli.mjs"), ...args], { env });
+      const child = spawn(
+        process.execPath,
+        [...runtimeArgs(currentRuntime()), path.join(installed, "server", "cli.mjs"), ...args],
+        { env },
+      );
       let said = "";
       child.stdout.on("data", (chunk) => (said += chunk));
       child.stderr.on("data", (chunk) => (said += chunk));

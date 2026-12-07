@@ -62,19 +62,21 @@ test("letting go never removes a lock another updater took over", () => {
 test("updaters that start at the same moment: exactly one gets the lock", async () => {
   const h = home();
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const script = `
-    import { acquireUpdateLock } from ${JSON.stringify(path.join(here, "fork-update-lock.mts"))};
-    try { acquireUpdateLock(process.argv[1]); console.log("won"); setTimeout(() => {}, 1500); }
-    catch (error) { console.log(error.name); }
-  `;
+  // A real process each: written to a file, since `-e` and its flags differ between Node and Bun.
+  const script = path.join(home(), "contender.mjs");
+  writeFileSync(
+    script,
+    `import { acquireUpdateLock } from ${JSON.stringify(path.join(here, "fork-update-lock.mts"))};
+try { acquireUpdateLock(process.argv[2]); console.log("won"); setTimeout(() => {}, 1500); }
+catch (error) { console.log(error.name); }
+`,
+  );
   const results = await Promise.all(
     Array.from(
       { length: 8 },
       () =>
         new Promise<string>((resolve) => {
-          const child = spawn(process.execPath, ["--input-type=module", "-e", script, h], {
-            stdio: ["ignore", "pipe", "inherit"],
-          });
+          const child = spawn(process.execPath, [script, h], { stdio: ["ignore", "pipe", "inherit"] });
           let out = "";
           child.stdout.on("data", (chunk) => (out += chunk));
           // The winner keeps the lock for the whole test; the others answer at once.

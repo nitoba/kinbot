@@ -1,6 +1,7 @@
 // install.sh run for real in a temp dir: a fake HOME, a PATH of only the tools it needs, a fake `curl` that serves a
-// fake release, and a `bun` that skips `bun install`. Nothing touches the machine's home or the network
-// (docs/design/BUN.md, slice 5). install.ps1 can't run here; its text is pinned instead.
+// fake release, Bun's and T3 Code's installers, T3 Code's address and the gateway's health, and a `bun` that skips
+// `bun install`. Nothing touches the machine's home, its ports or the network (docs/design/BUN.md, slice 5;
+// docs/design/ROUND-APP.md, R1). install.ps1 can't run here; its text is pinned instead.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -56,17 +57,32 @@ const TOOLS = [
   "cat",
   "tr",
   "grep",
+  "bash",
+  "sh",
+  "sleep",
+  "id",
+  "uname",
+  "dirname",
+  "cp",
+  "tail",
 ];
 
 const FAKE_CURL = `#!/bin/sh
-# Serves the fake release; any other address fails like an HTTP 404.
+# Serves the fake release, the two helper installers, T3 Code's address and the gateway's health; any other address
+# fails like an HTTP 404 (22), and an address nothing listens on like a refused connection (7). Every address is logged.
 out=""; url=""
 while [ $# -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift 2 ;; --retry) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
+  case "$1" in -o) out="$2"; shift 2 ;; --retry|--max-time) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
 done
+echo "$url" >> "$CURL_LOG"
+emit() { if [ -n "$out" ]; then cat > "$out"; else cat; fi; }
 case "$url" in
-  */threebot-*.tar.gz) cat "$RELEASE_DIR/archive.tar.gz" > "$out" ;;
-  */SHA256SUMS) cat "$RELEASE_DIR/SHA256SUMS" > "$out" ;;
+  */threebot-*.tar.gz) emit < "$RELEASE_DIR/archive.tar.gz" ;;
+  */SHA256SUMS) emit < "$RELEASE_DIR/SHA256SUMS" ;;
+  */bun-install) if [ -f "$BUN_INSTALLER" ]; then emit < "$BUN_INSTALLER"; else exit 22; fi ;;
+  */t3-install.sh) if [ -f "$T3_INSTALLER" ]; then emit < "$T3_INSTALLER"; else exit 22; fi ;;
+  */.well-known/t3/environment) if [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
+  */api/health) if [ -f "$HEALTH_FILE" ]; then emit < "$HEALTH_FILE"; else exit 7; fi ;;
   *) echo "fake curl: no such address $url" >&2; exit 22 ;;
 esac
 `;
@@ -82,7 +98,13 @@ const real = (name: "node" | "bun") => {
 
 const VERSION = "0.2.0";
 // The CLI of the fake release says what ran it and with what, so a wrapper is proven by running it.
-const FAKE_CLI = `console.log(JSON.stringify({ runtime: process.versions.bun ? "bun" : "node", runtimeEnv: process.env.KINBOT_RUNTIME ?? null, home: process.env.THREEBOT_HOME, argv: process.argv.slice(2) }));\n`;
+// `up` and `service restart` also write what the real ones leave behind: a log line, and a gateway answering with the version.
+const FAKE_CLI = `import { appendFileSync, writeFileSync } from "node:fs";
+const argv = process.argv.slice(2);
+if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + argv.join(" ") + "\\n");
+if (process.env.HEALTH_FILE && (argv[0] === "up" || argv.join(" ") === "service restart")) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}" }));
+console.log(JSON.stringify({ runtime: process.versions.bun ? "bun" : "node", runtimeEnv: process.env.KINBOT_RUNTIME ?? null, home: process.env.THREEBOT_HOME, argv }));
+`;
 
 function releaseDir(root: string) {
   const dir = path.join(root, "release");
@@ -102,11 +124,35 @@ function releaseDir(root: string) {
 type Machine = {
   /** A `node` that is the real one. Default: yes. */
   node?: boolean;
-  /** A `bun` that is the real one (`bun install` is skipped). Default: yes. */
+  /** A `bun` that is the real one (`bun install` is skipped). "old" is a 1.3.0 that fails the version check. Default: yes. */
   bun?: boolean | "old";
+  /** Bun's installer is served (it drops a working bun in ~/.bun/bin). Default: yes. */
+  bunInstaller?: boolean;
+  /** A T3 Code already answers at its address (the desktop app, say). Default: yes. */
+  t3Running?: boolean;
+  /** A `t3` command is on PATH. Default: yes. */
+  t3Cli?: boolean;
+  /** A T3 token was saved by an earlier `kinbot up` (this makes the data folder). Default: no. */
+  token?: boolean;
+  /** `loginctl` is on PATH, and says whether lingering is already on. Default: not there. */
+  loginctl?: false | "off" | "on";
+  /** A screen exists and `xdg-open` is on PATH. Default: no. */
+  browser?: boolean;
+  /** A gateway of this version (or `version`) already answers on its port. Default: no. */
+  gateway?: string | false;
 };
 
-function machine({ node = true, bun = true }: Machine = {}) {
+function machine({
+  node = true,
+  bun = true,
+  bunInstaller = true,
+  t3Running = true,
+  t3Cli = true,
+  token = false,
+  loginctl = false,
+  browser = false,
+  gateway = false,
+}: Machine = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "kb-installers-"));
   const tools = path.join(root, "tools");
   const home = path.join(root, "home");
@@ -117,21 +163,57 @@ function machine({ node = true, bun = true }: Machine = {}) {
     const file = onPath(name);
     if (file) symlinkSync(file, path.join(tools, name));
   }
-  const script = (name: string, text: string) => {
-    writeFileSync(path.join(tools, name), text);
-    chmodSync(path.join(tools, name), 0o755);
+  const script = (name: string, text: string, dir = tools) => {
+    writeFileSync(path.join(dir, name), text);
+    chmodSync(path.join(dir, name), 0o755);
   };
   script("curl", FAKE_CURL);
   const realNode = real("node");
   if (node && realNode) symlinkSync(realNode, path.join(tools, "node"));
   const realBun = real("bun");
+  // A bun that skips `bun install` and otherwise is the real one: the one on PATH, and the one Bun's installer drops.
+  const bunScript = `#!/bin/sh\n[ "$1" = install ] && { echo "$@" >> "${root}/bun-install.log"; exit 0; }\nexec "${realBun}" "$@"\n`;
+  writeFileSync(path.join(root, "fake-bun"), bunScript);
   if (bun === "old") {
     script("bun", `#!/bin/sh\ncase "$1" in --version) echo 1.3.0 ;; -e) exit 1 ;; *) exit 0 ;; esac\n`);
   } else if (bun && realBun) {
+    script("bun", bunScript);
+  }
+  const calls = path.join(root, "calls.log");
+  writeFileSync(calls, "");
+  const curlLog = path.join(root, "curl.log");
+  writeFileSync(curlLog, "");
+  const t3Up = path.join(root, "t3-up");
+  const healthFile = path.join(root, "health");
+  const lingerFile = path.join(root, "linger");
+  if (t3Running) writeFileSync(t3Up, "");
+  if (gateway !== false) writeFileSync(healthFile, JSON.stringify({ ok: true, version: gateway || VERSION }));
+  // T3 Code's `t3`: `service install` is what makes it answer.
+  writeFileSync(
+    path.join(root, "fake-t3"),
+    `#!/bin/sh\necho "t3 $*" >> "${calls}"\n[ "$*" = "service install" ] && : > "${t3Up}"\nexit 0\n`,
+  );
+  if (t3Cli) script("t3", readFileSync(path.join(root, "fake-t3"), "utf8"));
+  // The two helper installers: they only write what the real ones leave on disk.
+  writeFileSync(
+    path.join(root, "bun-installer.sh"),
+    `#!/bin/bash\necho "bun-installer BUN_INSTALL=\${BUN_INSTALL:-unset}" >> "${calls}"\nd="\${BUN_INSTALL:-$HOME/.bun}/bin"\nmkdir -p "$d"\ncp "${root}/fake-bun" "$d/bun"\nchmod 755 "$d/bun"\n`,
+  );
+  writeFileSync(
+    path.join(root, "t3-installer.sh"),
+    `#!/bin/sh\necho "t3-installer channel=\${T3CODE_CHANNEL:-unset}" >> "${calls}"\nd="\${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"\nmkdir -p "$d"\ncp "${root}/fake-t3" "$d/t3"\nchmod 755 "$d/t3"\n`,
+  );
+  if (loginctl) {
+    writeFileSync(lingerFile, `Linger=${loginctl === "on" ? "yes" : "no"}\n`);
     script(
-      "bun",
-      `#!/bin/sh\n[ "$1" = install ] && { echo "$@" >> "${root}/bun-install.log"; exit 0; }\nexec "${realBun}" "$@"\n`,
+      "loginctl",
+      `#!/bin/sh\ncase "$1" in show-user) cat "${lingerFile}" ;; enable-linger) echo "loginctl $*" >> "${calls}"; echo Linger=yes > "${lingerFile}" ;; esac\n`,
     );
+  }
+  if (browser) script("xdg-open", `#!/bin/sh\necho "xdg-open $*" >> "${calls}"\n`);
+  if (token) {
+    mkdirSync(path.join(home, ".threebot"), { recursive: true });
+    writeFileSync(path.join(home, ".threebot", "t3-token"), "token\n");
   }
   const release = releaseDir(root);
   const bin = path.join(home, ".local", "bin");
@@ -144,6 +226,16 @@ function machine({ node = true, bun = true }: Machine = {}) {
         RELEASE_DIR: release,
         THREEBOT_VERSION: VERSION,
         THREEBOT_RELEASE_BASE_URL: "https://releases.invalid/dl",
+        KINBOT_BUN_INSTALL_URL: "https://bun.invalid/bun-install",
+        KINBOT_T3_INSTALL_URL: "https://t3.invalid/t3-install.sh",
+        KINBOT_T3_URL: "http://t3.invalid:3773",
+        CURL_LOG: curlLog,
+        CALLS_FILE: calls,
+        T3_UP_FILE: t3Up,
+        HEALTH_FILE: healthFile,
+        BUN_INSTALLER: bunInstaller ? path.join(root, "bun-installer.sh") : path.join(root, "none"),
+        T3_INSTALLER: path.join(root, "t3-installer.sh"),
+        ...(browser ? { DISPLAY: ":0" } : {}),
         ...env,
       },
       input,
@@ -152,7 +244,23 @@ function machine({ node = true, bun = true }: Machine = {}) {
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   };
   const wrapper = (name = "kinbot") => readFileSync(path.join(bin, name), "utf8");
-  return { root, tools, home, bin, run, wrapper, hasNode: node && !!realNode, hasBun: !!bun && !!realBun };
+  /** What the fakes were asked to do, one line each, in order. */
+  const log = () => readFileSync(calls, "utf8").split("\n").filter(Boolean);
+  /** The addresses curl was asked for. */
+  const fetched = () => readFileSync(curlLog, "utf8").split("\n").filter(Boolean);
+  return {
+    root,
+    tools,
+    home,
+    bin,
+    run,
+    wrapper,
+    log,
+    fetched,
+    hasNode: node && !!realNode,
+    hasBun: !!bun && !!realBun,
+    freshBun: path.join(home, ".bun", "bin", "bun"),
+  };
 }
 
 const wrapperText = (m: ReturnType<typeof machine>, runtime: "node" | "bun") => {
@@ -172,18 +280,11 @@ const nothingWritten = (m: ReturnType<typeof machine>) => {
   assert.equal(existsSync(path.join(m.home, ".local")), false, "wrote the bin folder");
 };
 
-const installedLines = (extra: string[] = []) => [
-  `Downloading Kinbot ${VERSION}`,
-  "Installing server dependencies",
-  "",
-  `Kinbot ${VERSION} is installed.`,
-  ...extra,
-];
-const nextSteps = (m: ReturnType<typeof machine>) => [
-  `Add ${m.bin} to your PATH, or run ${m.bin}/kinbot directly.`,
-  "Next: run `kinbot up` to connect it to T3 Code and start it in the background.",
-  "",
-];
+/** The lines the installer says, in order, with the fake CLI's own output left out. */
+const said = (stdout: string) => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("{"));
+const savedLine = () => `Pronto! O Kinbot ${VERSION} está em http://127.0.0.1:3780`;
+const pathHint = (m: ReturnType<typeof machine>) =>
+  `Para usar o comando kinbot no terminal, ponha ${m.bin} no seu PATH (ou rode ${m.bin}/kinbot).`;
 
 test("with nothing chosen, the installer installs for Bun, needs no Node, and records no choice", posix, (t) => {
   const m = machine({ node: false });
@@ -191,7 +292,18 @@ test("with nothing chosen, the installer installs for Bun, needs no Node, and re
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
-  assert.equal(result.stdout, [...installedLines(), ...nextSteps(m)].join("\n"));
+  assert.deepEqual(said(result.stdout), [
+    "Conferindo o Bun...",
+    `Bun ${spawnSync(path.join(m.tools, "bun"), ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
+    "Conferindo o T3 Code...",
+    "O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer.",
+    `Baixando o Kinbot ${VERSION}...`,
+    "Preparando o Kinbot...",
+    "Ligando o Kinbot...",
+    savedLine(),
+    pathHint(m),
+    "Abra o endereço acima no navegador para começar.",
+  ]);
   for (const name of ["kinbot", "threebot"]) {
     assert.equal(m.wrapper(name), wrapperText(m, "bun"), name);
     assert.equal(statSync(path.join(m.bin, name)).mode & 0o777, 0o755);
@@ -207,7 +319,7 @@ test(
     if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
     const result = m.run(["--runtime", "node"]);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, [...installedLines(), ...nextSteps(m)].join("\n"));
+    assert.ok(said(result.stdout).includes(savedLine()), result.stdout);
     for (const name of ["kinbot", "threebot"]) {
       assert.equal(m.wrapper(name), wrapperText(m, "node"), name);
       assert.equal(statSync(path.join(m.bin, name)).mode & 0o777, 0o755);
@@ -298,13 +410,13 @@ test("an unknown runtime or argument is refused before anything is written", pos
   const m = machine();
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   for (const [args, env, message] of [
-    [["--runtime", "deno"], {}, /Unknown runtime "deno" in --runtime\. Use node or bun\./],
-    [["--runtime=deno"], {}, /Unknown runtime "deno" in --runtime/],
-    [[], { KINBOT_RUNTIME: "nodejs" }, /Unknown runtime "nodejs" in KINBOT_RUNTIME\. Use node or bun\./],
-    [["--runtime"], {}, /--runtime needs a value: node or bun/],
-    [["--runtime", ""], {}, /Unknown runtime ""/],
-    [["--runtime", "--other"], {}, /Unknown runtime "--other"/],
-    [["--bun"], {}, /Unknown argument "--bun"/],
+    [["--runtime", "deno"], {}, /Runtime desconhecido "deno" em --runtime\. Use node ou bun\./],
+    [["--runtime=deno"], {}, /Runtime desconhecido "deno" em --runtime/],
+    [[], { KINBOT_RUNTIME: "nodejs" }, /Runtime desconhecido "nodejs" em KINBOT_RUNTIME\. Use node ou bun\./],
+    [["--runtime"], {}, /--runtime precisa de um valor: node ou bun/],
+    [["--runtime", ""], {}, /Runtime desconhecido ""/],
+    [["--runtime", "--other"], {}, /Runtime desconhecido "--other"/],
+    [["--bun"], {}, /Argumento desconhecido "--bun"/],
   ] as const) {
     const result = m.run([...args], { ...env });
     assert.equal(result.status, 1, `${args.join(" ")} ${JSON.stringify(env)}`);
@@ -316,33 +428,268 @@ test("an unknown runtime or argument is refused before anything is written", pos
 
 test("the runtime asked for must be installed, and Node only when it is the runtime", posix, (t) => {
   const noNode = machine({ node: false });
-  const noBun = machine({ bun: false });
-  const oldBun = machine({ bun: "old" });
+  const noBun = machine({ bun: false, bunInstaller: false });
+  const oldBun = machine({ bun: "old", bunInstaller: false });
   if (!real("node") || !real("bun")) return t.skip("needs node and bun on PATH");
 
   // Nothing chosen is Bun, and Bun is all it needs: Node being gone is no reason to refuse.
   let result = noNode.run();
   assert.equal(result.status, 0, result.stderr);
+  // A Bun that is missing or too old, with Bun's installer out of reach, stops before anything is written.
   result = noBun.run();
   assert.equal(result.status, 1);
-  assert.equal(result.stderr, "kinbot install: Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh\n");
+  assert.equal(
+    result.stderr,
+    "kinbot install: não consegui baixar o instalador do Bun: https://bun.invalid/bun-install\n",
+  );
   nothingWritten(noBun);
   result = oldBun.run();
   assert.equal(result.status, 1);
-  assert.equal(result.stderr, "kinbot install: Bun 1.4.4 or newer is required to run Kinbot; this is 1.3.0\n");
+  assert.equal(
+    result.stderr,
+    "kinbot install: não consegui baixar o instalador do Bun: https://bun.invalid/bun-install\n",
+  );
   nothingWritten(oldBun);
 
-  // Node chosen (the way back): the old refusals, word for word.
+  // Node chosen (the way back): Node has to be there. It is the one thing the installer doesn't install.
   const noNodeAgain = machine({ node: false });
   result = noNodeAgain.run(["--runtime", "node"]);
   assert.equal(result.status, 1);
-  assert.equal(result.stderr, "kinbot install: Node.js 22.18 or newer is required: https://nodejs.org\n");
+  assert.equal(result.stderr, "kinbot install: Precisa do Node.js 22.18 ou mais novo: https://nodejs.org\n");
   nothingWritten(noNodeAgain);
-  // Bun installs the server dependencies for both runtimes, so Node without Bun stops with the old message.
-  const noBunAgain = machine({ bun: false });
+  // Bun installs the server dependencies for both runtimes, so Node without Bun gets Bun too.
+  const noBunAgain = machine({ bun: false, bunInstaller: false });
   result = noBunAgain.run(["--runtime", "node"]);
-  assert.equal(result.stderr, "kinbot install: Bun is required to install the server dependencies: https://bun.sh\n");
+  assert.match(result.stderr, /não consegui baixar o instalador do Bun/);
   nothingWritten(noBunAgain);
+});
+
+test("no Bun: Bun's official installer runs once, into ~/.bun, and the launcher uses that fixed path", posix, (t) => {
+  const m = machine({ bun: false });
+  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    m.log().filter((line) => line.startsWith("bun-installer")),
+    ["bun-installer BUN_INSTALL=unset"],
+  );
+  assert.deepEqual(said(result.stdout).slice(0, 3), [
+    "Conferindo o Bun...",
+    "Instalando o Bun (leva cerca de um minuto)...",
+    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
+  ]);
+  for (const name of ["kinbot", "threebot"]) {
+    assert.equal(
+      m.wrapper(name),
+      wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun),
+      `${name} runs Bun by its fixed path`,
+    );
+  }
+  assert.ok(
+    m.fetched().includes("https://bun.invalid/bun-install"),
+    "the installer is fetched from the address in KINBOT_BUN_INSTALL_URL",
+  );
+  // The server dependencies were installed with that Bun.
+  assert.equal(
+    readFileSync(path.join(m.root, "bun-install.log"), "utf8"),
+    "install --frozen-lockfile --production --silent\n",
+  );
+});
+
+test("a Bun older than 1.4.4 is replaced by the one Bun's installer puts in BUN_INSTALL, not touched", posix, (t) => {
+  const m = machine({ bun: "old" });
+  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+  const custom = path.join(m.root, "bunhome");
+  const result = m.run([], { BUN_INSTALL: custom });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    m.log().filter((line) => line.startsWith("bun-installer")),
+    [`bun-installer BUN_INSTALL=${custom}`],
+  );
+  assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, path.join(custom, "bin", "bun")));
+  assert.equal(
+    readFileSync(path.join(m.tools, "bun"), "utf8").includes("1.3.0"),
+    true,
+    "the old Bun is left as it was",
+  );
+});
+
+test("a Bun that is new enough is used as it is: Bun's installer is never fetched", posix, (t) => {
+  const m = machine();
+  if (!m.hasBun) return t.skip("needs bun on PATH");
+  assert.equal(m.run().status, 0);
+  assert.deepEqual(
+    m.fetched().filter((url) => url.includes("bun.invalid")),
+    [],
+  );
+  assert.equal(
+    m.log().some((line) => line.startsWith("bun-installer")),
+    false,
+  );
+  assert.equal(existsSync(path.join(m.home, ".bun")), false);
+});
+
+test(
+  "no t3 and no T3 Code answering: T3's installer (stable channel), then `t3 service install`, then Kinbot",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: false, t3Cli: false });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["t3-installer channel=stable", "t3 service install", "kinbot up"]);
+    assert.deepEqual(
+      said(result.stdout).filter((line) => /T3|serviço/.test(line)),
+      [
+        "Conferindo o T3 Code...",
+        "Instalando o T3 Code (pode levar alguns minutos)...",
+        "Ligando o T3 Code como serviço...",
+        "T3 Code no ar.",
+      ],
+    );
+    // `kinbot up` found the freshly installed t3: its folder is on the PATH it runs with.
+    assert.equal(statSync(path.join(m.bin, "t3")).mode & 0o111, 0o111);
+  },
+);
+
+test("T3 Code already answers (the desktop app): no service is installed and nothing of T3 is touched", posix, (t) => {
+  const m = machine({ t3Running: true, t3Cli: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(m.log(), ["kinbot up"]);
+  assert.ok(
+    said(result.stdout).includes("O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer."),
+  );
+  assert.equal(
+    m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
+    false,
+  );
+});
+
+test(
+  "T3 Code answers and a token is saved: the `t3` command is not even installed, because nothing needs it",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: true, t3Cli: false, token: true });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up"]);
+    assert.equal(existsSync(path.join(m.bin, "t3")), false);
+  },
+);
+
+test(
+  "T3 Code answers but there is no token and no `t3`: only the command is installed, to ask for the token, no service",
+  posix,
+  (t) => {
+    const m = machine({ t3Running: true, t3Cli: false, token: false });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["t3-installer channel=stable", "kinbot up"]);
+  },
+);
+
+test("a `t3 service install` that fails stops the installer before Kinbot is put on the machine", posix, (t) => {
+  const m = machine({ t3Running: false, t3Cli: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  // `t3 service install` that doesn't make T3 answer: the installer waits, then says what to look at. (Shortened: no sleep.)
+  writeFileSync(path.join(m.tools, "t3"), `#!/bin/sh\necho "t3 $*" >> "${m.root}/calls.log"\nexit 3\n`);
+  chmodSync(path.join(m.tools, "t3"), 0o755);
+  const result = m.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /kinbot install: não consegui ligar o T3 Code como serviço\./);
+  assert.equal(
+    existsSync(path.join(m.home, ".threebot", "runtime")),
+    false,
+    "Kinbot is not installed on top of a T3 that failed",
+  );
+});
+
+test("running it again redoes nothing and downloads nothing", posix, (t) => {
+  const m = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off", browser: true });
+  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+  const first = m.run();
+  assert.equal(first.status, 0, first.stderr);
+  const callsAfterFirst = m.log();
+  assert.deepEqual(callsAfterFirst, [
+    "bun-installer BUN_INSTALL=unset",
+    "t3-installer channel=stable",
+    "loginctl enable-linger " + (process.env.USER ?? spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim()),
+    "t3 service install",
+    "kinbot up",
+    "xdg-open http://127.0.0.1:3780/?welcome=1",
+  ]);
+  const fetchedAfterFirst = m.fetched().length;
+  const linkAfterFirst = readlinkSync(path.join(m.home, ".threebot", "runtime", "current"));
+  const second = m.run();
+  assert.equal(second.status, 0, second.stderr);
+  assert.deepEqual(m.log(), callsAfterFirst, "no installer, service, linger, `up` or browser the second time");
+  // Only the two quick questions (T3 Code's address, the gateway's health): no archive, no installer, no checksums.
+  assert.deepEqual(m.fetched().slice(fetchedAfterFirst), [
+    "http://t3.invalid:3773/.well-known/t3/environment",
+    "http://127.0.0.1:3780/api/health",
+  ]);
+  assert.equal(readlinkSync(path.join(m.home, ".threebot", "runtime", "current")), linkAfterFirst);
+  assert.deepEqual(said(second.stdout), [
+    "Conferindo o Bun...",
+    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
+    "Conferindo o T3 Code...",
+    "O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer.",
+    `O Kinbot ${VERSION} já está baixado.`,
+    `O Kinbot ${VERSION} já está rodando.`,
+    savedLine(),
+    pathHint(m),
+  ]);
+});
+
+test(
+  "an older Kinbot already running is switched to the new version with `service restart`, and the browser is left alone",
+  posix,
+  (t) => {
+    const m = machine({ gateway: "0.1.9", browser: true });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
+    assert.ok(said(result.stdout).includes(`Trocando o Kinbot 0.1.9 pelo ${VERSION}...`), result.stdout);
+  },
+);
+
+test(
+  "the browser opens at the welcome page on a first install, and lingering is switched on where allowed",
+  posix,
+  (t) => {
+    const m = machine({ loginctl: "off", browser: true });
+    if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.equal(result.status, 0, result.stderr);
+    const who = spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim();
+    assert.deepEqual(m.log(), [
+      `loginctl enable-linger ${who}`,
+      "kinbot up",
+      "xdg-open http://127.0.0.1:3780/?welcome=1",
+    ]);
+    // Already on: nothing to switch.
+    const on = machine({ loginctl: "on" });
+    assert.equal(on.run().status, 0);
+    assert.deepEqual(on.log(), ["kinbot up"]);
+    // No screen (a server over ssh): the address is printed instead.
+    const headless = machine({ browser: false });
+    assert.match(headless.run().stdout, /Abra o endereço acima no navegador/);
+  },
+);
+
+test("a PORT in THREEBOT_HOME/.env is the one the address, the health check and the browser use", posix, (t) => {
+  const m = machine({ browser: true, token: true });
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  writeFileSync(path.join(m.home, ".threebot", ".env"), "T3_URL=x\nPORT=4001\n");
+  const result = m.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(said(result.stdout).includes(`Pronto! O Kinbot ${VERSION} está em http://127.0.0.1:4001`), result.stdout);
+  assert.ok(m.log().includes("xdg-open http://127.0.0.1:4001/?welcome=1"));
 });
 
 test(
@@ -384,23 +731,20 @@ test(
     const result = m.run();
     assert.equal(result.status, 0, result.stderr);
     assert.equal(m.wrapper(), wrapperText(m, "bun"));
-    assert.equal(
+    assert.ok(
+      said(result.stdout).includes(
+        "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node.",
+      ),
       result.stdout,
-      [
-        ...installedLines([
-          "It ran on Node.js before and runs on Bun now. To stay on Node.js: install.sh --runtime node.",
-        ]),
-        ...nextSteps(m),
-      ].join("\n"),
     );
     assert.equal(existsSync(path.join(m.home, ".threebot", "runtime-choice")), false);
     // Once it is on Bun there is nothing to say, and a Node install that chose Node on purpose is never moved.
-    assert.doesNotMatch(m.run().stdout, /ran on Node\.js before/);
+    assert.doesNotMatch(m.run().stdout, /rodava no Node\.js/);
     const chosen = machine();
     assert.equal(chosen.run(["--runtime", "node"]).status, 0);
     const again = chosen.run();
     assert.equal(chosen.wrapper(), wrapperText(chosen, "node"));
-    assert.doesNotMatch(again.stdout, /ran on Node\.js before/);
+    assert.doesNotMatch(again.stdout, /rodava no Node\.js/);
   },
 );
 
@@ -481,4 +825,11 @@ test("install.ps1 mirrors install.sh: Bun by default, KINBOT_RUNTIME and runtime
   // A runtime asked for on purpose is written down: node always, bun only over an earlier choice.
   assert.ok(text.includes('if ($RuntimeAsked -and ($Runtime -eq "node" -or (Test-Path $ChoiceFile)))'));
   assert.ok(text.includes("Set-Content -Path $ChoiceFile -Value $Runtime"));
+});
+
+test("the README sends people to Kinbot's own releases and installer, not Threebot's", () => {
+  const readme = readFileSync(path.join(here, "..", "README.md"), "utf8");
+  assert.doesNotMatch(readme, /swk-tools\/threebot\/releases/);
+  assert.match(readme, /github\.com\/nitoba\/kinbot\/releases/);
+  assert.match(readme, /raw\.githubusercontent\.com\/nitoba\/kinbot\/main\/install\.sh/);
 });

@@ -23,9 +23,20 @@ export const PRICE_OVERRIDES = {
 
 const DAY = 86_400_000;
 
+const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+const days = (n: number) => new Date(Date.now() - n * DAY + 9 * 3_600_000 - (Date.now() % DAY)).toISOString();
+
+const windows = (five: number, week: number) => [
+  {
+    id: "five-hour",
+    label: "Session",
+    usedPercent: five,
+    resetsAt: new Date(Date.now() + 2 * 3_600_000 + 15 * 60_000).toISOString(),
+  },
+  { id: "weekly", label: "Weekly", usedPercent: week, resetsAt: new Date(Date.now() + 3 * DAY).toISOString() },
+];
+
 export function seedSpend({ base, threads, runs }: { base: Raw; threads: Raw[]; runs: Map<string, Raw[]> }) {
-  const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
-  const days = (n: number) => new Date(Date.now() - n * DAY + 9 * 3_600_000 - (Date.now() % DAY)).toISOString();
   const usage = new Map<string, { providerTurns: Raw[]; attempts: Raw[] }>();
   const turn = (threadId: string, id: string, at: string, tokens: Raw, model: string, runId?: string) => {
     const entry = usage.get(threadId) ?? { providerTurns: [], attempts: [] };
@@ -74,15 +85,6 @@ export function seedSpend({ base, threads, runs }: { base: Raw; threads: Raw[]; 
     if (thread && (Date.parse(thread.updatedAt ?? "") || 0) < Date.now() - DAY) thread.updatedAt = hours(1);
   }
 
-  const windows = (five: number, week: number) => [
-    {
-      id: "five-hour",
-      label: "Session",
-      usedPercent: five,
-      resetsAt: new Date(Date.now() + 2 * 3_600_000 + 15 * 60_000).toISOString(),
-    },
-    { id: "weekly", label: "Weekly", usedPercent: week, resetsAt: new Date(Date.now() + 3 * DAY).toISOString() },
-  ];
   const checkedAt = new Date().toISOString();
   const interrupted: { threadId: string; runId: string }[] = [];
   return {

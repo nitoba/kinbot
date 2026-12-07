@@ -78,6 +78,16 @@ export function executableInServiceFile(text: string): string | undefined {
   return exec?.replace(/^"|"$/g, "") || undefined;
 }
 
+/**
+ * The Node an installed service file already runs, when it is still there and is a stable path: a reinstall keeps it
+ * instead of following whichever `node` PATH shows first today (an fnm shell shows another one every time). Undefined
+ * for Bun, for a file that runs something else, and for a path that is per-shell or gone.
+ */
+export function keptNode(text: string, exists: (file: string) => boolean = existsSync): string | undefined {
+  const exec = executableInServiceFile(text);
+  return exec && runtimeInServiceFile(text) === "node" && !isShimPath(exec) && exists(exec) ? exec : undefined;
+}
+
 /** The runtime this process runs on. */
 export const currentRuntime = (versions: Record<string, string | undefined> = process.versions): RuntimeName =>
   versions.bun ? "bun" : "node";
@@ -103,6 +113,23 @@ const real = (p: string) => {
   }
 };
 
+/**
+ * A path that only means something in one shell, or that a version manager points somewhere else: never written to a
+ * launcher, a service file or a config. fnm's per-shell folder is wiped at reboot, the others are links or shims that
+ * follow the project or the active version. What they resolve to is the real binary.
+ */
+const SHIM_DIRS = [
+  /fnm_multishells[\\/]/,
+  /[\\/]\.nvm[\\/]current[\\/]/,
+  /[\\/]\.volta[\\/]bin[\\/]/,
+  /[\\/]\.asdf[\\/]shims[\\/]/,
+  /[\\/]mise[\\/]shims[\\/]/,
+  /[\\/]\.nodenv[\\/]shims[\\/]/,
+];
+export const isShimPath = (file: string): boolean => SHIM_DIRS.some((re) => re.test(file));
+/** A folder that disappears at reboot (fnm's per-shell one): it is left out of a service's PATH too. */
+export const isVanishingDir = (dir: string): boolean => /fnm_multishells([\\/]|$)/.test(dir);
+
 export type StableRuntimeOptions = {
   /** The running binary. Default: process.execPath. */
   execPath?: string;
@@ -120,6 +147,8 @@ export type StableRuntimeOptions = {
  * When `name` is the runtime running now, that is the PATH entry for this same binary. Otherwise it
  * is the first `name` on PATH that is not this process's own binary (Bun puts a `node` link to
  * itself in a temporary folder of PATH while it runs scripts), then Bun's own install folder.
+ * A per-shell entry (fnm's fnm_multishells, nvm's `current`, a Volta, asdf, mise or nodenv shim) is never the answer:
+ * it is replaced by what it resolves to, or by this process's own binary, which is already the real one.
  * Throws when there is none; it never hands back a different runtime.
  */
 export function stableRuntime(name: RuntimeName, options: StableRuntimeOptions = {}): string {
@@ -128,15 +157,19 @@ export function stableRuntime(name: RuntimeName, options: StableRuntimeOptions =
   const own = real(execPath);
   const sameRuntime = name === (options.current ?? currentRuntime());
   const dirs = (options.pathEnv ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  let resolved: string | undefined; // a per-shell entry's real binary, used when no stable entry exists
   for (const dir of dirs) {
     for (const binary of binaryNames(name, platform)) {
       const candidate = path.join(dir, binary);
       if (!existsSync(candidate)) continue;
       const target = real(candidate);
-      if (sameRuntime ? target === own : target !== own) return candidate;
+      if (!(sameRuntime ? target === own : target !== own)) continue;
+      if (!isShimPath(candidate)) return candidate;
+      if (target && !isShimPath(target)) resolved ??= target;
     }
   }
   if (sameRuntime) return execPath;
+  if (resolved) return resolved;
   if (name === "bun") {
     const root = options.bunInstall ?? process.env.BUN_INSTALL ?? path.join(homedir(), ".bun");
     const installed = path.join(root, "bin", platform === "win32" ? "bun.exe" : "bun");

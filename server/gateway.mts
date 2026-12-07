@@ -67,6 +67,7 @@ import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // fork: routineOwner, for spend caps
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
+import { presenceAllowed } from "./fork-push-quiet.mts"; // fork
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -474,13 +475,14 @@ const roomEngine = createRoomEngine({
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
       ...payload,
-      tag: payload.url,
+      tag: payload.tag ?? payload.url, // fork: a room's request has its own tag, so its "resolved" can close it
       ...await roomIdentity(bot),
       timestamp: Date.now(),
     });
   }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // fork: a bot that @mentions the person speaks to them even in a chat between bots
 });
 // fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
 const roomDiscussionFlow = createRoomDiscussionFlow({
@@ -2356,6 +2358,9 @@ const server = http.createServer(async (req, res) => {
       requireJson(req);
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
+      // fork: a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
+      const registered = await pushStore.has(endpoint);
+      if (!registered) return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
         body: "Notifications work. This is a test.", // fork
@@ -2364,21 +2369,23 @@ const server = http.createServer(async (req, res) => {
         icon: "/icon-192.png",
         timestamp: Date.now(),
       }, { endpoint });
-      return send(res, 200, result, { "cache-control": "no-store" });
+      return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
       requireJson(req);
       const body = await readBody(req);
       // The worker renewing a rotated subscription names the one it replaces: if that device turned
       // push off (the gateway forgot it), the renewal is refused instead of quietly turning it back on.
-      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined);
+      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined, body?.device); // fork: phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/presence" && req.method === "POST") {
+      // fork: a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
+      if (!presenceAllowed(req, validSession(cookies(req)[COOKIE]))) return send(res, 403, { error: "presence comes from the app's own pages" });
       requireJson(req);
       const body = await readBody(req);
-      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread);
+      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // fork: the heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
@@ -2738,9 +2745,11 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
+  answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
   onShell: (event) => { accessReconciler.noticeShell(event); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 if (!remoteOnly) pushNotifier.start();
+void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // fork: what a stopped gateway left held is sent when no desktop is active
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");

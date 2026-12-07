@@ -102,6 +102,10 @@ export type RoomRun = {
   error?: string;
   /** When the outcome was recorded. */
   at?: string;
+  /** fork: it spoke because another bot brought it in (a cross-mention wave): nobody waits for it (shared/fork-room-attention.mts). */
+  viaBot?: boolean;
+  /** fork: a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
+  toUser?: boolean;
 };
 export type RoomTurn = {
   id: string;

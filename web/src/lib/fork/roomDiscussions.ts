@@ -41,6 +41,7 @@ export type DiscussionSummary = {
   members: { slug: string; threadId: string | null }[];
   replies: number;
   lastActivityAt: string | null;
+  lastAttentionAt?: string | null;
   running: boolean;
 };
 

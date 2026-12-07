@@ -116,7 +116,7 @@ test("the test goes to this device only and says whether the push service took i
   define("fetch", async () => Response.json({ sent: 0, removed: 1, watching: 0 }));
   const refused = await sendTestNotification("https://push.example/device-1");
   assert.equal(refused.ok, false);
-  assert.match(refused.text, /off and on again/u);
+  assert.match(`${refused.text} ${refused.hint}`, /off and on again/u);
   define("fetch", async () => new Response("no", { status: 500 }));
   assert.match((await sendTestNotification("https://push.example/device-1")).text, /500/u);
   define("fetch", async () => {

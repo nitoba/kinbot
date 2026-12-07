@@ -8,6 +8,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
 import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
+import { PROVIDERS_SCENARIO, createProviderFixture } from './fork-fixture-providers.mts'; // fork: the providers scenario's states and RPCs
 import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, seedHome, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, ROUTINES_SAMPLES, seedRoutines, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
@@ -118,6 +119,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
 } = {}) {
   validateScenario(scenario);
   const roomsLike = scenario === 'rooms' || scenario === 'room-discussions'; // fork
+  const providerFx = scenario === PROVIDERS_SCENARIO ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,
@@ -278,7 +280,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: task.startedAt ?? STAMP, startedAt: task.startedAt ?? STAMP, completedAt: null, ...(task.progress ? { progress: task.progress } : {}),
     remoteChild: { environmentId: link.environmentId, threadId: task.threadId, label: link.label, title: task.title },
   })));
-  const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
+  const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : []), ...(providerFx?.config() ?? [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: {}, snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
@@ -443,18 +445,24 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   });
   const wss = new WebSocketServer({ server, path: '/ws' });
   wss.on('connection', (ws: FixtureSocket) => {
-    const subs = new Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>();
+    const subs = new Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean; close?: () => void }>(); // fork: close, for a stream the fake pushes to itself
     subscriptions.set(ws, subs);
-    ws.on('close', () => subscriptions.delete(ws));
+    ws.on('close', () => { for (const sub of subs.values()) sub.close?.(); subscriptions.delete(ws); }); // fork
     ws.on('message', (raw) => {
       try {
         const message = JSON.parse(String(raw));
         if (message._tag === 'Ping') return ws.send(JSON.stringify({ _tag: 'Pong' }));
-        if (message._tag === 'Interrupt') { subs.delete(message.requestId); return exit(ws, message.requestId, null); }
+        if (message._tag === 'Interrupt') { subs.get(message.requestId)?.close?.(); subs.delete(message.requestId); return exit(ws, message.requestId, null); } // fork: close
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
+        if (providerFx?.handle(tag, payload, { // fork: provider sign-in, install and refresh
+          exit: (value) => exit(ws, id, value),
+          fail: (error) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error }] } })),
+          chunk: (value) => chunk(ws, id, value),
+          watch: (key, send) => { const close = providerFx.watch(key, send); subs.set(id, { tag, close }); return close; },
+        })) return;
         if (roomsLike && tag === 'orchestration.dispatchCommand' && payload.type === 'runtime-request.respond') { // fork: answering that approval ends the scripted run
           const thread = threads.find((entry) => entry.id === payload.threadId);
           const request = discussionRequests.get(payload.threadId)?.find((entry) => entry.id === payload.requestId && entry.status === 'pending');
@@ -693,6 +701,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   return {
     port: (server.address() as AddressInfo).port,
+    providers: providerFx, // fork: what a test uses to finish a sign-in or step an install
     async close() {
       stopActivity?.();
       for (const ws of wss.clients) ws.terminate();

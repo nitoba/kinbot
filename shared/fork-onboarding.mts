@@ -50,7 +50,7 @@ const sameState = (a: OnboardingState, b: OnboardingState) =>
   a.status === b.status &&
   a.at === b.at &&
   a.botSlug === b.botSlug &&
-  STEPS.every((step) => a.outcomes[step] === b.outcomes[step]);
+  STEPS.every((id) => a.outcomes[id] === b.outcomes[id]);
 
 /**
  * The state after one action. Step actions (go, complete, skip) only move an active guide and pause only pauses one, so a
@@ -58,11 +58,11 @@ const sameState = (a: OnboardingState, b: OnboardingState) =>
  * same state, `updatedAt` included, so applying it twice is the same as once.
  */
 export function applyOnboarding(state: OnboardingState, action: OnboardingAction, now: number): OnboardingState {
-  const next = step(state, action);
+  const next = reduce(state, action);
   return sameState(state, next) ? state : { ...next, updatedAt: now };
 }
 
-function step(state: OnboardingState, action: OnboardingAction): OnboardingState {
+function reduce(state: OnboardingState, action: OnboardingAction): OnboardingState {
   const active = state.status === "active";
   switch (action.op) {
     case "go":
@@ -97,7 +97,7 @@ function step(state: OnboardingState, action: OnboardingAction): OnboardingState
 }
 
 /** How many steps are not settled (done or skipped) yet: Home's "4 steps left". The last step counts until finish. */
-export const stepsLeft = (state: OnboardingState) => STEPS.filter((step) => !state.outcomes[step]).length;
+export const stepsLeft = (state: OnboardingState) => STEPS.filter((id) => !state.outcomes[id]).length;
 
 // ---------- the boundary ----------
 

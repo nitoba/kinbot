@@ -83,7 +83,7 @@ export function StuckChip({ threadId }: { threadId: string }) {
     <span
       data-signal={signal.signal}
       title={stuckSentence(signal.detail)}
-      className="kin-chip tabular inline-flex max-w-full items-center gap-1 truncate rounded-md bg-warn-bg px-2 py-0.5 text-[11.5px] font-medium text-warn-text"
+      className="fade-up tabular inline-flex max-w-full items-center gap-1 truncate rounded-md bg-warn-bg px-2 py-0.5 text-[11.5px] font-medium text-warn-text"
     >
       {signal.signal === "card" ? "Waiting a long time" : "May be stuck"}
       <span className="truncate font-normal opacity-80">· {signal.detail}</span>

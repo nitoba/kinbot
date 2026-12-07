@@ -11,7 +11,7 @@ import { MANAGED_START, splitManaged } from "./bot-template.mts";
 import { sanitizeInstructions } from "./instructions.mts";
 import type { Bot } from "./main-bot.mts";
 import { objectAvatarPatch } from "./object-avatars.mts";
-import { parseArchivedRoutines, ROUTINES_FILE, routinesFile, type ArchivedRoutine } from "./bot-archive-routines.mts"; // fork: a Bot's routines travel too
+import { parseArchivedRoutines, ROUTINES_FILE, routinesFile, type ArchivedRoutine } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel too
 
 export const ARCHIVE_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const ARCHIVE_MAX_ENTRIES = 5000;

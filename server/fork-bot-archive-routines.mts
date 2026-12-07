@@ -40,15 +40,27 @@ export function archivedSchedule(value: unknown): ArchivedSchedule | null {
   const schedule = object(value);
   if (!schedule) return null;
   if (schedule.type === "interval")
-    return Number.isSafeInteger(schedule.everyMs) && (schedule.everyMs as number) >= 1 ? { type: "interval", everyMs: schedule.everyMs as number } : null;
+    return Number.isSafeInteger(schedule.everyMs) && (schedule.everyMs as number) >= 1
+      ? { type: "interval", everyMs: schedule.everyMs as number }
+      : null;
   if (schedule.type === "fixed_time") {
     if (typeof schedule.timeOfDay !== "string" || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(schedule.timeOfDay)) return null;
     if (schedule.weekdays === undefined) return { type: "fixed_time", timeOfDay: schedule.timeOfDay };
-    if (!Array.isArray(schedule.weekdays) || schedule.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return null;
-    return { type: "fixed_time", timeOfDay: schedule.timeOfDay, weekdays: [...new Set(schedule.weekdays as number[])].sort() };
+    if (
+      !Array.isArray(schedule.weekdays) ||
+      schedule.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)
+    )
+      return null;
+    return {
+      type: "fixed_time",
+      timeOfDay: schedule.timeOfDay,
+      weekdays: [...new Set(schedule.weekdays as number[])].toSorted((a, b) => a - b),
+    };
   }
   if (schedule.type === "once")
-    return typeof schedule.runAt === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(schedule.runAt) && !Number.isNaN(Date.parse(schedule.runAt))
+    return typeof schedule.runAt === "string" &&
+      /(Z|[+-]\d{2}:\d{2})$/.test(schedule.runAt) &&
+      !Number.isNaN(Date.parse(schedule.runAt))
       ? { type: "once", runAt: schedule.runAt }
       : null;
   return null;
@@ -85,7 +97,11 @@ export function portableRoutines(
     }
     const mode = task.threadMode;
     const threadMode: ArchivedThreadMode =
-      mode === "new_thread" || mode === "continue" || mode === "fresh_session" ? mode : task.threadId === null ? "new_thread" : "continue";
+      mode === "new_thread" || mode === "continue" || mode === "fresh_session"
+        ? mode
+        : task.threadId === null
+          ? "new_thread"
+          : "continue";
     routines.push({
       title,
       prompt,
@@ -107,7 +123,8 @@ export function parseArchivedRoutines(text: string): ArchivedRoutine[] {
   }
   const file = object(parsed);
   if (!file || file.version !== 1 || !Array.isArray(file.routines)) throw bad(`Unsupported ${ROUTINES_FILE}.`);
-  if (file.routines.length > MAX_ARCHIVE_ROUTINES) throw bad(`A Bot archive carries at most ${MAX_ARCHIVE_ROUTINES} routines.`);
+  if (file.routines.length > MAX_ARCHIVE_ROUTINES)
+    throw bad(`A Bot archive carries at most ${MAX_ARCHIVE_ROUTINES} routines.`);
   return file.routines.map((raw, index) => {
     const routine = object(raw);
     const schedule = archivedSchedule(routine?.schedule);
@@ -116,7 +133,8 @@ export function parseArchivedRoutines(text: string): ArchivedRoutine[] {
     const mode = routine?.threadMode;
     if (!routine || !title || title.length > MAX_TITLE || !prompt.trim() || prompt.length > MAX_PROMPT || !schedule)
       throw bad(`Invalid routine ${index + 1} in ${ROUTINES_FILE}.`);
-    if (mode !== "continue" && mode !== "fresh_session" && mode !== "new_thread") throw bad(`Invalid routine ${index + 1} in ${ROUTINES_FILE}.`);
+    if (mode !== "continue" && mode !== "fresh_session" && mode !== "new_thread")
+      throw bad(`Invalid routine ${index + 1} in ${ROUTINES_FILE}.`);
     return { title, prompt, schedule, threadMode: mode, ownThread: routine.ownThread === true };
   });
 }

@@ -3,7 +3,7 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
-import { importRoutines, portableRoutines } from "./bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
+import { importRoutines, portableRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";

@@ -200,7 +200,7 @@ test("a routine's cap counts one run: the run that passes it is stopped and the 
   }
 });
 
-test("a long turn with no output pauses the bot and stops the run (the anomaly kill switch)", async () => {
+test("a run stuck for twenty minutes is stopped; a second one within the hour pauses the bot (the anomaly kill switch)", async () => {
   const h = await harness();
   try {
     await h.guard.setCap({ kind: "bot", bot: "scout" }, 100);
@@ -212,13 +212,24 @@ test("a long turn with no output pauses the bot and stops the run (the anomaly k
     h.world.clock += 2 * 60_000;
     await h.guard.watchAnomalies();
     await h.guard.watchAnomalies();
-    assert.deepEqual(h.world.interrupts, ["main:stuck"]);
+    assert.deepEqual(h.world.interrupts, ["main:stuck"], "only that run, once");
     assert.deepEqual(
       h.world.notices.map((n) => n.kind),
-      ["paused"],
+      ["stopped"],
     );
-    const notice = h.world.notices[0]!;
-    assert.deepEqual(notice.kind === "paused" && notice.cause, { kind: "anomaly", why: "stalled" });
+    assert.deepEqual(
+      h.world.tasks.map((t) => t.enabled),
+      [true, true, false],
+      "the bot and its routines go on",
+    );
+    // Another run of the same bot goes quiet inside the hour: now the bot is paused.
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main-2", "stuck-2") });
+    await settleLoop();
+    h.world.clock += 21 * 60_000;
+    await h.guard.watchAnomalies();
+    assert.deepEqual(h.world.interrupts, ["main:stuck", "main-2:stuck-2"]);
+    const paused = h.world.notices.at(-1)!;
+    assert.deepEqual(paused.kind === "paused" && paused.cause, { kind: "anomaly", why: "stalled" });
     assert.deepEqual(
       h.world.tasks.map((t) => t.enabled),
       [false, false, false],
@@ -227,7 +238,6 @@ test("a long turn with no output pauses the bot and stops the run (the anomaly k
     await h.cleanup();
   }
 });
-
 test("progress resets the stall clock, and the minutes are the person's to set", async () => {
   const h = await harness();
   try {

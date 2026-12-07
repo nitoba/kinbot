@@ -115,6 +115,7 @@ import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSec
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
+import { liveRunFromProjection, recently, type LiveProjection } from "./fork-spend-live.mts"; // fork
 import { createSpendRoutes } from "./fork-spend-routes.mts"; // fork
 import { spendPush } from "./fork-spend-notice.mts"; // fork
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork
@@ -1545,16 +1546,22 @@ const spendToday = async () => {
   const timeZone = (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
   return { zone: timeZone, day: dayIn(timeZone, Date.now()) };
 };
+// One read of a thread's projection serves both the ledger refresh and the live look at its running turn (the same snapshot, so no turn is counted twice).
+// It is kept for less than the settle delay (1.5 s), so the settle that follows a finished turn never reads a snapshot from before it.
+const spendProjection = recently(async (threadId: string) => {
+  const client = await withTimeout(t3rpc(), 10000, "T3 timed out");
+  return withTimeout(client.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out");
+}, 1000);
 const spendGuard = createSpendGuard({
   file: path.join(appDir, "spend-caps.json"),
   ledger: usageLedger,
   refresh: async (threadId, bot) => {
     const { zone } = await spendToday();
-    const client = await withTimeout(t3rpc(), 10000, "T3 timed out");
-    const projection = await withTimeout(client.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out");
+    const projection = await spendProjection(threadId);
     const entries = turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], { bot, timeZone: zone });
     if (entries.length) { await usageLedger.add(entries); await usageLedger.save(); }
   },
+  live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
   prices: createPriceSource({
     call: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
     today: spendToday,

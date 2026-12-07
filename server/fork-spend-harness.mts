@@ -6,6 +6,7 @@ import path from "node:path";
 import type { PriceBook } from "../shared/spend.mts";
 import type { UsageEntry } from "./bot-usage.mts";
 import { createSpendGuard, type GuardTask, type GuardThread, type SpendNotice } from "./fork-spend.mts";
+import type { LiveRun } from "./fork-spend-live.mts";
 
 export const DAY = "2026-12-07";
 export const NOW = Date.parse(`${DAY}T12:00:00Z`);
@@ -31,8 +32,23 @@ export type HarnessOptions = {
   tasks?: GuardTask[];
   prices?: PriceBook;
   ownerOf?: (thread: GuardThread) => string | null;
+  /** What T3 says a run has used so far. Without it the guard has no live reading, as for a gateway without the probe. */
+  live?: (threadId: string, runId: string | null) => LiveRun | null | Promise<LiveRun | null>;
   settleDelayMs?: number;
+  liveEveryMs?: number;
 };
+
+/** A run that reports usage: `dollars` is what its running turn has cost so far, at the harness prices. */
+export const liveRun = (dollars: number, over: Partial<LiveRun> = {}, key = "live-turn"): LiveRun => ({
+  task: null,
+  turns: dollars
+    ? [{ key, model: "priced", tokens: { input: dollars * 1_000_000, cached: 0, cacheWrite: 0, output: 0 } }]
+    : [],
+  reported: true,
+  mark: dollars * 1_000_000,
+  pendingBackground: false,
+  ...over,
+});
 
 export async function harness(opts: HarnessOptions = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-spend-"));
@@ -61,6 +77,9 @@ export async function harness(opts: HarnessOptions = {}) {
     /** Runs just before T3 would switch a routine: a test reads the guard's file here, to see what was written ahead. */
     beforeSwitch: null as null | ((id: string, enabled: boolean) => Promise<void>),
     reads: 0,
+    /** How many times the guard asked T3 about a running thread, and who owns a thread. */
+    probes: 0,
+    ownerCalls: 0,
     /** Price reads, for a test that counts how often the guard asks T3 for them. */
     priceReads: 0,
   };
@@ -80,7 +99,18 @@ export async function harness(opts: HarnessOptions = {}) {
         return world.tasks.map((task) => ({ ...task }));
       },
       tasksOfBot: async (slug, tasks) => (slug === "scout" ? tasks.map((task) => task.id) : []),
-      ownerOf: async (thread) => (opts.ownerOf ? opts.ownerOf(thread) : thread.id.startsWith("main") ? "scout" : null),
+      ownerOf: async (thread) => {
+        world.ownerCalls += 1;
+        return opts.ownerOf ? opts.ownerOf(thread) : thread.id.startsWith("main") ? "scout" : null;
+      },
+      ...(opts.live
+        ? {
+            live: async (threadId: string, runId: string | null) => {
+              world.probes += 1;
+              return opts.live!(threadId, runId);
+            },
+          }
+        : {}),
       t3: {
         setTaskEnabled: async (id, enabled) => {
           await world.beforeSwitch?.(id, enabled);
@@ -100,6 +130,7 @@ export async function harness(opts: HarnessOptions = {}) {
       zone: async () => "UTC",
       now: () => world.clock,
       settleDelayMs: opts.settleDelayMs ?? 0,
+      ...(opts.liveEveryMs !== undefined ? { liveEveryMs: opts.liveEveryMs } : {}),
       log: () => {},
     });
   return { world, file, guard: make(), reopen: make, cleanup: () => rm(dir, { recursive: true, force: true }) };

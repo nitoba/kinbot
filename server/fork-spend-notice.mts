@@ -24,6 +24,13 @@ export async function spendPush(
   const url = "/?page=needs";
   const common = { tag, url, ...(bot ? { bot: bot.slug } : {}) };
   if (notice.kind === "warned") return { title: `${who} is close to its limit`, body: notice.reason, ...common };
+  if (notice.kind === "stopped")
+    return {
+      title: `${who}: a run was stopped`,
+      body: `${notice.reason}. The bot keeps working.`,
+      kind: "failed",
+      ...common,
+    };
   if (notice.kind === "paused") {
     return {
       title: `${who} is paused`,

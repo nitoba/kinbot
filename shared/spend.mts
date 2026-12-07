@@ -79,6 +79,11 @@ export type CapView = {
   spentUsd: number;
   /** Tokens of the period that have no price: the cap cannot count them. */
   unpricedTokens: number;
+  /**
+   * A routine's cap only: whether its provider reports usage while a run goes (`reported`: the cap can stop the run that
+   * passes it) or only when a turn ends (`none`: it applies from the next run). Absent until a run has been looked at.
+   */
+  live?: "reported" | "none";
 };
 
 export type SpendView = {

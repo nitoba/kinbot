@@ -27,6 +27,7 @@ import {
 } from "../shared/spend.mts";
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
 import { replaceFile } from "./fork-safe-write.mts";
+import type { LiveRun, LiveTurn } from "./fork-spend-live.mts";
 import {
   DEFAULT_ANOMALY_LIMITS,
   detectAnomaly,
@@ -133,6 +134,7 @@ export function buildSpendView({
   zone,
   caps,
   stallMinutes,
+  live = {},
 }: {
   entries: readonly SpendEntry[];
   prices: PriceBook;
@@ -140,6 +142,8 @@ export function buildSpendView({
   zone: string;
   caps: Record<string, CapRecord>;
   stallMinutes: number;
+  /** By routine: whether its provider reports usage while a run goes. */
+  live?: Record<string, "reported" | "none">;
 }): SpendView {
   const byBot = new Map<string, SpendEntry[]>();
   const byChat = new Map<string, SpendEntry[]>();
@@ -167,6 +171,7 @@ export function buildSpendView({
       state: record.state,
       spentUsd: spend.usd,
       unpricedTokens: spend.unpricedTokens,
+      ...(scope.kind === "routine" && live[scope.task] ? { live: live[scope.task] } : {}),
     };
   }
   return {
@@ -185,8 +190,12 @@ export function buildSpendView({
 
 // ---- The guard ----
 
+export type { LiveRun };
+
 export type SpendNotice =
   | { kind: "warned"; key: string; reason: string }
+  /** A run was stopped for making no progress; the bot itself is not paused. */
+  | { kind: "stopped"; key: string; reason: string }
   | { kind: "paused"; key: string; cause: PauseCause; reason: string }
   | { kind: "resumed"; key: string };
 
@@ -206,6 +215,8 @@ export type GuardThread = {
   activeRunId?: string | null;
   latestRunId?: string | null;
   archivedAt?: string | null;
+  /** The run waits on another thread: it is not stuck. */
+  blockedOnThreadWait?: boolean;
 };
 
 export type ShellEvent = {
@@ -223,6 +234,10 @@ type GuardState = { version: 1; stallMinutes: number; caps: Record<string, CapRe
 const ACTIVE = new Set(["preparing", "queued", "starting", "running"]);
 const MAX_LIMIT_USD = 1_000_000;
 const SETTLE_DELAY_MS = 1_500;
+/** A run that is going is looked at again no sooner than this, not on every item it writes. */
+const LIVE_EVERY_MS = 15_000;
+/** A second stalled run of one bot within this long pauses the bot; the first only stops its own run. */
+const STALL_WINDOW_MS = 60 * 60_000;
 
 export type SpendGuardDeps = {
   file: string;
@@ -240,6 +255,13 @@ export type SpendGuardDeps = {
     setTaskEnabled: (id: string, enabled: boolean) => Promise<unknown>;
     interrupt: (threadId: string, runId: string) => Promise<unknown>;
   };
+  /**
+   * What T3 says one run has used so far, who started it, and whether it moved (see fork-spend-live.mts). Without it a
+   * run is judged only when a turn finishes.
+   */
+  live?: (threadId: string, runId: string | null) => Promise<LiveRun | null>;
+  /** How often a running thread may be looked at (default 15 s). */
+  liveEveryMs?: number;
   notify: (notice: SpendNotice) => Promise<void>;
   zone: () => Promise<string>;
   /** Called before the view is read, so the ledger is not older than a pass can make it (the gateway refreshes a stale one). */
@@ -288,14 +310,55 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   };
 
   const today = async () => ({ zone: await deps.zone(), day: dayIn(await deps.zone(), now()) });
-  const entriesNow = async () => (await deps.ledger.entries()).map(spendEntry);
+  const liveEvery = deps.liveEveryMs ?? LIVE_EVERY_MS;
 
   // The shell: which threads are running, for whom, and since when.
-  const watching = new Map<
-    string,
-    { owner: string; runId: string | null; startedAt: number; lastProgressAt: number }
-  >();
+  type Watched = {
+    owner: string;
+    runId: string | null;
+    startedAt: number;
+    lastProgressAt: number;
+    /** T3 has the run waiting its turn, or waiting on another thread: that is not being stuck. */
+    waiting: boolean;
+    /** The routine whose message started the run, once T3 has said. */
+    task: string | null;
+    /** What the run's unfinished turns have used so far (the last live look). */
+    turns: LiveTurn[];
+    /** The last "tokens used so far" reading; a change is progress. */
+    mark: number | null;
+    /** T3 still tracks background work for the run's thread. */
+    background: boolean;
+    liveAt: number;
+  };
+  const watching = new Map<string, Watched>();
+  /** Per routine: whether its provider reports usage while a run goes (so a cap can stop that run) or only when a turn ends. */
+  const reporting = new Map<string, "reported" | "none">();
+  /** Per bot: when one of its runs last stalled. */
+  const stalls = new Map<string, number>();
   const interrupted = new Set<string>();
+
+  /** The ledger's turns, plus the running turns T3 reports that the ledger doesn't have yet. */
+  async function entriesNow(): Promise<SpendEntry[]> {
+    const ledger = await deps.ledger.entries();
+    const entries = ledger.map(spendEntry);
+    if (![...watching.values()].some((run) => run.turns.length)) return entries;
+    const known = new Set(ledger.map((entry) => entry.key));
+    const { day } = await today();
+    for (const [threadId, run] of watching)
+      for (const turn of run.turns) {
+        if (known.has(turn.key)) continue;
+        entries.push({
+          bot: run.owner,
+          day,
+          model: turn.model,
+          tokens: turn.tokens,
+          thread: threadId,
+          ...(run.task ? { task: run.task } : {}),
+          ...(run.runId ? { run: run.runId } : {}),
+        });
+      }
+    return entries;
+  }
   let lastTasks: GuardTask[] = [];
 
   /** What T3 answered, and whether it answered at all: a failed read keeps the last list, which is empty after a restart. */
@@ -341,7 +404,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     // T3 will not switch off must not leave its run spending. What starts later is stopped by `observe`.
     for (const [threadId, run] of watching) {
       try {
-        if (await heldBy(threadId, run.owner)) await interruptRun(threadId, run.runId);
+        if (await heldBy(threadId, run)) await interruptRun(threadId, run.runId);
       } catch (error) {
         log(`spend: couldn't stop a run: ${(error as Error).message}`);
       }
@@ -400,10 +463,14 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     return true;
   }
 
-  /** Whether a paused cap holds this thread: its bot's cap, or the cap of the routine bound to it. */
-  async function heldBy(threadId: string, owner: string): Promise<boolean> {
+  /**
+   * Whether a paused cap holds this run: its bot's cap, the cap of the routine whose message started it (a routine in
+   * `new_thread` mode has no thread of its own to match), or the cap of the routine bound to its thread.
+   */
+  async function heldBy(threadId: string, run: { owner: string; task: string | null }): Promise<boolean> {
     const s = await load();
-    if (await holds({ kind: "bot", bot: owner }, s.caps[`bot:${owner}`])) return true;
+    if (await holds({ kind: "bot", bot: run.owner }, s.caps[`bot:${run.owner}`])) return true;
+    if (run.task && (await holds({ kind: "routine", task: run.task }, s.caps[`routine:${run.task}`]))) return true;
     for (const task of lastTasks)
       if (task.threadId === threadId && (await holds({ kind: "routine", task: task.id }, s.caps[`routine:${task.id}`])))
         return true;
@@ -455,11 +522,35 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     for (const key of Object.keys(caps)) if (standing(caps[key])) await judge(key);
   }
 
-  /** Reads what a thread's finished turns cost, then judges every cap that thread's turns count toward. */
+  /** Asks T3 what a run has used so far, who started it and whether it moved. A failed look leaves what was known. */
+  async function probeRun(threadId: string, run: Watched) {
+    if (!deps.live || !run.runId) return;
+    let seen: LiveRun | null;
+    try {
+      seen = await deps.live(threadId, run.runId);
+    } catch (error) {
+      log(`spend: couldn't look at a run: ${(error as Error).message}`);
+      return;
+    }
+    if (!seen) return;
+    run.task = seen.task ?? run.task;
+    run.turns = seen.turns;
+    run.background = seen.pendingBackground;
+    // Tokens used so far is progress even when T3 writes nothing to the thread for a long while.
+    if (run.mark !== null && seen.mark !== run.mark) run.lastProgressAt = now();
+    run.mark = seen.mark;
+    if (run.task && seen.reported !== null) reporting.set(run.task, seen.reported ? "reported" : "none");
+  }
+
+  /** Reads what a thread's finished and running turns cost, then judges every cap that thread's turns count toward. */
   async function settle(threadId: string, owner: string) {
     await deps.refresh(threadId, owner).catch((error) => log(`spend: usage read failed: ${(error as Error).message}`));
+    const run = watching.get(threadId);
+    // After the refresh, never before: a turn that finished in between is in the ledger and must not also be counted live.
+    if (run) await probeRun(threadId, run);
     const s = await load();
     const keys = new Set<string>([`bot:${owner}`]);
+    if (run?.task) keys.add(`routine:${run.task}`);
     for (const entry of await deps.ledger.entries())
       if (entry.thread === threadId && entry.task) keys.add(`routine:${entry.task}`);
     for (const key of keys) if (standing(s.caps[key])) await judge(key);
@@ -484,30 +575,50 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       return;
     }
     const known = watching.get(thread.id);
-    const active = ACTIVE.has(thread.activityRunStatus ?? thread.status);
-    if (!active) {
+    const status = thread.activityRunStatus ?? thread.status;
+    if (!ACTIVE.has(status)) {
       if (known) {
         watching.delete(thread.id);
         settleSoon(thread.id, known.owner);
       }
       return;
     }
+    const s = await load();
+    // With no cap there is nothing to enforce: no owner lookup and no look at T3, so a person who never sets one pays nothing.
+    if (!Object.values(s.caps).some(standing)) {
+      watching.delete(thread.id);
+      return;
+    }
     const owner = known?.owner ?? (await deps.ownerOf(thread));
     if (!owner) return;
     const runId = thread.activeRunId ?? thread.latestRunId ?? null;
     const at = now();
-    watching.set(thread.id, {
+    const same = known !== undefined && known.runId === runId;
+    const run: Watched = {
       owner,
       runId,
-      startedAt: known && known.runId === runId ? known.startedAt : at,
+      startedAt: same ? known.startedAt : at,
       lastProgressAt: at,
-    });
-    if (await heldBy(thread.id, owner)) {
+      waiting: status === "queued" || thread.blockedOnThreadWait === true,
+      task: same ? known.task : null,
+      turns: same ? known.turns : [],
+      mark: same ? known.mark : null,
+      background: same ? known.background : false,
+      liveAt: same ? known.liveAt : 0,
+    };
+    watching.set(thread.id, run);
+    // A new run says which routine started it, so a routine's cap holds it even when the routine has no thread of its own.
+    if (!same) await probeRun(thread.id, run);
+    if (await heldBy(thread.id, run)) {
       await interruptRun(thread.id, runId);
       return;
     }
     // A run that is still going spends while it runs: look again now and then, not on every item it writes.
-    if (standing((await load()).caps[`bot:${owner}`])) settleSoon(thread.id, owner);
+    const wanted = standing(s.caps[`bot:${owner}`]) || (run.task && standing(s.caps[`routine:${run.task}`]));
+    if (wanted && at - run.liveAt >= liveEvery) {
+      run.liveAt = at;
+      settleSoon(thread.id, owner);
+    }
   }
 
   function noticeShell(event: ShellEvent) {
@@ -526,32 +637,61 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     }
   }
 
-  /** Looks at every active run for the two anomalies. Called every minute. */
-  const watchAnomalies = () =>
-    serial(async () => {
+  /**
+   * Looks at every active run for the two anomalies. Called every minute. A run that waits its turn, waits on another
+   * thread or on background work T3 tracks is not stuck, and tokens used so far count as progress. The first stalled run
+   * in an hour is stopped and nothing else; a second one pauses the bot.
+   */
+  const watchAnomalies = async () => {
+    // First look at each capped run: what it has used so far, and whether it moved. This talks to T3, so it stays outside the lock.
+    const s0 = await load();
+    for (const [threadId, run] of watching) {
+      const capped = standing(s0.caps[`bot:${run.owner}`]) || (run.task && standing(s0.caps[`routine:${run.task}`]));
+      if (capped) await settle(threadId, run.owner).catch((error) => log(`spend: ${(error as Error).message}`));
+    }
+    return serial(async () => {
       const s = await load();
       const limits = { ...DEFAULT_ANOMALY_LIMITS, stallMs: s.stallMinutes * 60_000 };
-      const ledger = await deps.ledger.entries();
+      const entries = await entriesNow();
       for (const [threadId, run] of watching) {
         const key = `bot:${run.owner}`;
         const record = standing(s.caps[key]);
-        if (!record || record.state.phase === "paused" || record.state.phase === "continued") continue;
-        const turns = run.runId ? ledger.filter((entry) => entry.run === run.runId) : [];
+        if (!record || record.state.phase === "paused") continue;
+        if (record.state.phase === "continued" && record.state.after === "budget") continue;
+        if (run.waiting || run.background) {
+          run.lastProgressAt = now();
+          continue;
+        }
+        const turns = run.runId ? entries.filter((entry) => entry.run === run.runId) : [];
         const why = detectAnomaly(
           {
             now: now(),
             startedAt: run.startedAt,
             lastProgressAt: run.lastProgressAt,
-            inputTokens: turns.reduce((sum, e) => sum + e.input + e.cached + e.cacheWrite, 0),
-            outputTokens: turns.reduce((sum, e) => sum + e.output, 0),
+            inputTokens: turns.reduce((sum, e) => sum + e.tokens.input + e.tokens.cached + e.tokens.cacheWrite, 0),
+            outputTokens: turns.reduce((sum, e) => sum + e.tokens.output, 0),
           },
           limits,
         );
         if (!why) continue;
+        if (why === "stalled" && run.runId) {
+          if (interrupted.has(run.runId)) continue;
+          const last = stalls.get(run.owner);
+          stalls.set(run.owner, now());
+          if (last === undefined || now() - last > STALL_WINDOW_MS) {
+            // A long task that went quiet may be fine: stop that run, and tell the person, without pausing the bot.
+            await interruptRun(threadId, run.runId);
+            await deps
+              .notify({ kind: "stopped", key, reason: `No progress for ${s.stallMinutes} minutes` })
+              .catch((error) => log(`spend: ${(error as Error).message}`));
+            continue;
+          }
+        }
         await step(key, () => ({ type: "anomaly", why, at: new Date(now()).toISOString() }));
         await interruptRun(threadId, run.runId);
       }
     });
+  };
 
   // ---- The state T3's scheduler must match ----
 
@@ -635,6 +775,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         zone,
         caps: s.caps,
         stallMinutes: s.stallMinutes,
+        live: Object.fromEntries(reporting),
       });
     },
     /** Sets, changes or removes (`null`) a cap. */

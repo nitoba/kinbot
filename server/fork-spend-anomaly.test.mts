@@ -2,7 +2,7 @@
 // count as stuck.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { harness, running, settleLoop, usd } from "./fork-spend-harness.mts";
+import { harness, liveRun, running, settleLoop, usd } from "./fork-spend-harness.mts";
 
 const BOT = { kind: "bot", bot: "scout" } as const;
 const enabled = (h: Awaited<ReturnType<typeof harness>>) => h.world.tasks.map((task) => task.enabled);
@@ -50,6 +50,99 @@ test("Continue anyway after an anomaly judges the spend at once: a bot already o
     await h.guard.continueAnyway("bot:scout");
     const cap = (await h.guard.view()).caps["bot:scout"]!;
     assert.deepEqual(cap.state.phase === "paused" && cap.state.cause, { kind: "budget" });
+  } finally {
+    await h.cleanup();
+  }
+});
+
+const MIN = 60_000;
+/** Lets `minutes` pass in one-minute ticks, the way the gateway's timer does. */
+async function tick(h: Awaited<ReturnType<typeof harness>>, minutes: number) {
+  for (let i = 0; i < minutes; i++) {
+    h.world.clock += MIN;
+    await h.guard.watchAnomalies();
+  }
+}
+
+test("a run that waits in T3's queue is not stuck, however long it waits", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 100);
+    h.guard.noticeShell({
+      kind: "thread.updated",
+      thread: running("main", "r", { status: "queued", activityRunStatus: "queued" }),
+    });
+    await settleLoop();
+    await tick(h, 45);
+    assert.deepEqual(h.world.interrupts, []);
+    assert.deepEqual(h.world.notices, []);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("a run that waits on another thread is not stuck", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 100);
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "r", { blockedOnThreadWait: true }) });
+    await settleLoop();
+    await tick(h, 45);
+    assert.deepEqual(h.world.interrupts, []);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("a run whose subagent or command T3 still tracks is not stuck", async () => {
+  const h = await harness({ live: () => liveRun(0, { pendingBackground: true, reported: null, mark: 5 }) });
+  try {
+    await h.guard.setCap(BOT, 100);
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "r") });
+    await settleLoop();
+    await tick(h, 45);
+    assert.deepEqual(h.world.interrupts, []);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("tokens used so far are progress even when T3 writes nothing to the thread", async () => {
+  let mark = 0;
+  const moving = await harness({ live: () => liveRun(0, { mark: (mark += 1000), reported: true }) });
+  const flat = await harness({ live: () => liveRun(0, { mark: 7, reported: true }) });
+  try {
+    for (const h of [moving, flat]) {
+      await h.guard.setCap(BOT, 100);
+      h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "r") });
+      await settleLoop();
+      await tick(h, 30);
+    }
+    assert.deepEqual(moving.world.interrupts, [], "it kept working for 30 minutes");
+    assert.deepEqual(flat.world.interrupts, ["main:r"], "the same silence with no tokens moving is a stall");
+  } finally {
+    await moving.cleanup();
+    await flat.cleanup();
+  }
+});
+
+test("a stall an hour after the last one is a first stall again", async () => {
+  const h = await harness();
+  try {
+    await h.guard.setCap(BOT, 100);
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main", "a") });
+    await settleLoop();
+    await tick(h, 21);
+    h.world.clock += 61 * MIN;
+    h.guard.noticeShell({ kind: "thread.updated", thread: running("main-2", "b") });
+    await settleLoop();
+    await tick(h, 21);
+    assert.deepEqual(h.world.interrupts, ["main:a", "main-2:b"]);
+    assert.equal((await h.guard.view()).caps["bot:scout"]!.state.phase, "ok");
+    assert.deepEqual(
+      h.world.notices.map((n) => n.kind),
+      ["stopped", "stopped"],
+    );
   } finally {
     await h.cleanup();
   }

@@ -190,6 +190,29 @@ test("a wrong code comes back on the same link; the right one ends in Connected,
   assert.equal(dialog(), null, "Done closes it");
 });
 
+test("the stream's newer word on a task isn't overwritten by the older reply to the request that was out", async () => {
+  answers["POST /api/providers/claudeAgent/sign-in"] = () => json(202, { task: task({ interaction: link }) });
+  // The CLI re-prompts (the code was refused) and the stream says so before the reply to the code arrives.
+  answers["POST /api/providers/claudeAgent/sign-in/code"] = () => {
+    receive({
+      type: "task",
+      id: "claudeAgent",
+      task: task({ interaction: link, message: "That code wasn't accepted again." }),
+    });
+    return json(200, { task: task({ phase: "running" }) });
+  };
+  await env.mount(h(ProvidersList));
+  await click(buttonNamed("Sign in", rowFor("claudeAgent")));
+  await typeInto(dialog()!.querySelector('input[aria-label="Sign-in code"]'), "nope");
+  await click(buttonNamed("Continue", dialog()!));
+  assert.match(
+    text(dialog()!.querySelector('[role="alert"]')),
+    /wasn't accepted again/,
+    "the dialog is back on the link, with the reason",
+  );
+  assert.ok(dialog()!.querySelector('input[aria-label="Sign-in code"]'), "ready for another code");
+});
+
 test("Cancel stops the sign-in at the gateway and closes", async () => {
   answers["POST /api/providers/claudeAgent/sign-in"] = () => json(202, { task: task({ interaction: link }) });
   answers["DELETE /api/providers/claudeAgent/sign-in"] = () => json(200, { task: task({ phase: "cancelled" }) });
@@ -268,6 +291,26 @@ test("a request the gateway refuses says what it said (not installed) and can be
   await click(buttonNamed("Sign in", rowFor("claudeAgent")));
   assert.match(text(dialog()!.querySelector('[role="alert"]')), /isn't installed on this machine/);
   assert.ok(buttonNamed("Try again", dialog()!));
+});
+
+test("a list that was read before the install started doesn't hide it", async () => {
+  answers["POST /api/providers/antigravity/install"] = () => {
+    // The page's first read of the list lands after the task began (its snapshot has no task).
+    setProviders(initial());
+    return json(202, {
+      task: task({
+        kind: "install",
+        via: "t3",
+        phase: "running",
+        step: "downloading",
+        progress: { downloadedBytes: 10, totalBytes: 100 },
+      }),
+    });
+  };
+  await env.mount(h(ProvidersList));
+  await click(buttonNamed("Install", rowFor("antigravity")));
+  assert.match(text(dialog()), /Downloading…/);
+  assert.match(text(rowFor("antigravity")), /Installing…/);
 });
 
 test("Install shows its progress, then offers the sign-in", async () => {

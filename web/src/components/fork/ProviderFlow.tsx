@@ -43,10 +43,13 @@ export function ProviderFlow({
   kind: first,
   onDone,
   onClose,
+  onKind,
   className,
 }: {
   providerId: string;
   kind: FlowKind;
+  /** The flow moved on to another kind (an install ends by offering the sign-in). */
+  onKind?: (kind: FlowKind) => void;
   /** The task succeeded (a sign-in ended, or an install that has nothing to sign in to). Called once. */
   onDone?: () => void;
   /** The person is finished with it: Done, Close or Cancel. */
@@ -110,6 +113,7 @@ export function ProviderFlow({
     done.current = false;
     setError("");
     setKind("sign-in");
+    onKind?.("sign-in");
     ask(providerId, "sign-in", setError);
   };
 
@@ -229,7 +233,7 @@ export function ProviderFlow({
 /** The flow in a dialog: a centred dialog on a desktop, a bottom sheet on a phone. Leaving it stops a sign-in that waits. */
 export function ProviderFlowDialog({
   providerId,
-  kind,
+  kind: first,
   onClose,
   onDone,
 }: {
@@ -239,6 +243,7 @@ export function ProviderFlowDialog({
   onDone?: () => void;
 }) {
   const provider = useProviders((state) => state.list?.find((entry) => entry.id === providerId));
+  const [kind, setKind] = useState<FlowKind>(first);
   const name = provider?.name ?? providerId;
   const leave = () => {
     const task = useProviders.getState().list?.find((entry) => entry.id === providerId)?.task;
@@ -267,7 +272,14 @@ export function ProviderFlowDialog({
           {kind === "install" ? `Kinbot installs ${name} for you.` : `Your bots use ${name} through your own account.`}
         </p>
       </div>
-      <ProviderFlow providerId={providerId} kind={kind} onDone={onDone} onClose={onClose} className="px-5 pt-3 pb-5" />
+      <ProviderFlow
+        providerId={providerId}
+        kind={first}
+        onKind={setKind}
+        onDone={onDone}
+        onClose={onClose}
+        className="px-5 pt-3 pb-5"
+      />
     </Modal>
   );
 }

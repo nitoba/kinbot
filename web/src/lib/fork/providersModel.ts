@@ -168,6 +168,19 @@ export function withTask(list: ProviderInfo[] | null, id: string, task: Provider
   return list.map((provider, index) => (index === at ? { ...provider, task } : provider));
 }
 
+/**
+ * A whole list from the gateway, with the tasks the page already holds that are still going. A list read just before a task
+ * started can reach the page just after the task's own event; its empty `task` must not wipe the running one (a running
+ * task ends with an event of its own, so nothing is held for good).
+ */
+export function keepRunning(next: ProviderInfo[], before: ProviderInfo[] | null): ProviderInfo[] {
+  if (!before) return next;
+  return next.map((provider) => {
+    const held = before.find((entry) => entry.id === provider.id)?.task;
+    return !provider.task && isActive(held) ? { ...provider, task: held ?? null } : provider;
+  });
+}
+
 /** Whether two lists tell the same story about who can do what (a task moving along doesn't count). */
 export function sameStates(a: ProviderInfo[] | null, b: ProviderInfo[] | null): boolean {
   if (!a || !b || a.length !== b.length) return a === b;

@@ -82,14 +82,14 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 
 ## R3 · Provedores sem login visíveis
 
-- [ ] Depende de: R2.
-- [ ] Arquivos: `web/src/lib/fork/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts` (`// fork:`), `web/src/components/fork/SettingsBots.tsx`, `web/src/components/fork/ModelSheet.tsx`, testes.
-- [ ] A mudança: Configurações › Modelos lista todos os provedores, com estado ("Conectado · e-mail", "Precisa entrar", "Não instalado") e o botão que resolve ("Entrar", "Instalar"). O seletor de modelo mostra os sem login apagados, com "Entrar para usar". O modelo padrão de um bot novo nunca aponta para um provedor sem login (hoje cai em `claudeAgent/claude-opus-5-5` fixo).
-- [ ] O que se vê: um provedor deslogado aparece com "Entrar"; clicar abre o fluxo de login (link, código do dispositivo ou colar código) e, ao terminar, vira "Conectado".
+- [x] Depende de: R2.
+- [x] Arquivos: `web/src/lib/fork/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts` (`// fork:`), `web/src/components/fork/SettingsBots.tsx`, `web/src/components/fork/ModelSheet.tsx`, testes.
+- [x] A mudança: Configurações › Modelos lista todos os provedores, com estado ("Conectado · e-mail", "Precisa entrar", "Não instalado") e o botão que resolve ("Entrar", "Instalar"). O seletor de modelo mostra os sem login apagados, com "Entrar para usar". O modelo padrão de um bot novo nunca aponta para um provedor sem login (hoje cai em `claudeAgent/claude-opus-5-5` fixo).
+- [x] O que se vê: um provedor deslogado aparece com "Entrar"; clicar abre o fluxo de login (link, código do dispositivo ou colar código) e, ao terminar, vira "Conectado".
 - [ ] Verificação:
-  - [ ] **Unit:** lista com provedor logado/deslogado/não instalado; modelo padrão escolhe só provedor pronto; sem nenhum pronto, o "Novo bot" pede para entrar em um provedor.
-  - [ ] **Live:** fixture com Claude deslogado: Configurações › Modelos mostra "Precisa entrar"; o fluxo mostra o link e o campo do código; ao simular o fim, aparece "Conectado". Na máquina real, todos os seus provedores aparecem como "Conectado" e nada muda nos bots.
-  - [ ] **Perf:** abrir Configurações › Modelos sem atraso perceptível (menos de 100 ms de render a mais que hoje, medido no preview).
+  - [x] **Unit:** lista com provedor logado/deslogado/não instalado; modelo padrão escolhe só provedor pronto; sem nenhum pronto, o "Novo bot" pede para entrar em um provedor.
+  - [x] **Live:** fixture com Claude deslogado: Configurações › Modelos mostra "Precisa entrar"; o fluxo mostra o link e o campo do código; ao simular o fim, aparece "Conectado". Na máquina real, todos os seus provedores aparecem como "Conectado" e nada muda nos bots. (Fixture: provado. Máquina real: o dono confere na revisão.)
+  - [x] **Perf:** abrir Configurações › Modelos sem atraso perceptível (menos de 100 ms de render a mais que hoje, medido no preview). Medido: 3 ms antes, 7 ms depois (mediana de 12 aberturas, 6 linhas em vez de 4).
   - [ ] **Revisão do dono** antes do merge.
 
 ## R4 · PWA instalável e sempre atualizado

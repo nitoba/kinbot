@@ -183,7 +183,7 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Avatar drawing model",
         "Draws the avatars you describe in a Bot's avatar editor, under Drawn by your Bots.",
       ),
-      row("models.providers", "Providers", "From T3 Code. Sign in there to add more."),
+      row("models.providers", "Providers", "Sign in to a provider, or install it, so your bots can use it."),
       row("models.usage", "Plan usage", "How much of each provider's plan your Bots have used."),
     ],
   },

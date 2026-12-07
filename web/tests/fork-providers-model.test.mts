@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canRun,
+  keepRunning,
   lockedLabel,
   lockedProviders,
   pickable,
@@ -315,4 +316,16 @@ test("only http and https links are put in a link", () => {
   assert.equal(safeUrl("https://claude.ai/oauth/authorize?a=1"), "https://claude.ai/oauth/authorize?a=1");
   assert.equal(safeUrl("javascript:alert(1)"), null);
   assert.equal(safeUrl("not a url"), null);
+});
+
+test("a list read before a task started doesn't wipe the task the page already holds", () => {
+  const running = task({ phase: "running", kind: "install" });
+  const held = [{ ...notInstalled, task: running }, signedOut];
+  const stale = [notInstalled, { ...signedOut, task: task({ phase: "waiting" }) }];
+  const merged = keepRunning(stale, held);
+  assert.equal(merged[0].task, running, "kept");
+  assert.equal(merged[1].task?.phase, "waiting", "the list's own task stays");
+  const finished = keepRunning([notInstalled], [{ ...notInstalled, task: task({ phase: "succeeded" }) }]);
+  assert.equal(finished[0].task, null, "a task that ended is not held on to");
+  assert.equal(keepRunning(stale, null), stale);
 });

@@ -6,7 +6,14 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { apiRequest } from "../api";
-import { sameStates, withTask, type ProviderEvent, type ProviderInfo, type ProviderTask } from "./providersModel";
+import {
+  keepRunning,
+  sameStates,
+  withTask,
+  type ProviderEvent,
+  type ProviderInfo,
+  type ProviderTask,
+} from "./providersModel";
 
 type Store = {
   /** Null until the gateway has answered once: nothing is hidden from a picker before that. */
@@ -30,15 +37,20 @@ export function onProvidersChanged(listener: (() => void) | null) {
 }
 
 /** Puts a whole list in the store. Returns whether it changed who can run. */
-export function setProviders(list: ProviderInfo[]) {
+export function setProviders(fresh: ProviderInfo[]) {
   const before = useProviders.getState().list;
+  const list = keepRunning(fresh, before);
   useProviders.setState({ list, error: null });
   if (before && !sameStates(before, list)) changed?.();
 }
 
+/** How many task events each provider has had: a request's own answer is older than any event that came while it was out. */
+const heard = new Map<string, number>();
+
 /** The gateway's answer to one task's change. */
 export function receive(event: ProviderEvent) {
   if (event.type === "providers") return setProviders(event.providers);
+  heard.set(event.id, (heard.get(event.id) ?? 0) + 1);
   useProviders.setState((state) => ({ list: withTask(state.list, event.id, event.task) }));
   // The list says what is true now: ask for it as soon as a task succeeded, in case the event for it is late.
   if (event.task?.phase === "succeeded") void loadProviderStates();
@@ -116,6 +128,19 @@ function keep(id: string, task: ProviderTask | null) {
   return task;
 }
 
+/**
+ * Runs a request that answers with the task and keeps that answer, unless the stream said something about the task while
+ * it was out: the CLI can re-prompt (a refused code) before the reply to the code reaches the page, and the reply would
+ * put the older state back over the newer one.
+ */
+async function act(id: string, request: () => Promise<{ task: ProviderTask | null }>) {
+  const before = heard.get(id) ?? 0;
+  const { task } = await request();
+  return (heard.get(id) ?? 0) === before
+    ? keep(id, task)
+    : (useProviders.getState().list?.find((p) => p.id === id)?.task ?? null);
+}
+
 function asking(id: string, kind: "install" | "sign-in" | undefined) {
   useProviders.setState((state) => ({ asking: { ...state.asking, [id]: kind } }));
 }
@@ -124,8 +149,7 @@ function asking(id: string, kind: "install" | "sign-in" | undefined) {
 export async function startInstall(id: string) {
   asking(id, "install");
   try {
-    const { task } = await apiRequest<{ task: ProviderTask }>(path(id, "install"), { method: "POST" });
-    return keep(id, task);
+    return await act(id, () => apiRequest<{ task: ProviderTask }>(path(id, "install"), { method: "POST" }));
   } finally {
     asking(id, undefined);
   }
@@ -135,11 +159,12 @@ export async function startInstall(id: string) {
 export async function startSignIn(id: string, method?: "browser" | "device") {
   asking(id, "sign-in");
   try {
-    const { task } = await apiRequest<{ task: ProviderTask }>(path(id, "sign-in"), {
-      method: "POST",
-      ...(method ? { body: JSON.stringify({ method }) } : {}),
-    });
-    return keep(id, task);
+    return await act(id, () =>
+      apiRequest<{ task: ProviderTask }>(path(id, "sign-in"), {
+        method: "POST",
+        ...(method ? { body: JSON.stringify({ method }) } : {}),
+      }),
+    );
   } finally {
     asking(id, undefined);
   }
@@ -150,11 +175,9 @@ export async function answerSignIn(
   id: string,
   answer: { code: string } | { values: Record<string, string> } | { action: "accept" | "decline" },
 ) {
-  const { task } = await apiRequest<{ task: ProviderTask }>(path(id, "sign-in/code"), {
-    method: "POST",
-    body: JSON.stringify(answer),
-  });
-  return keep(id, task);
+  return act(id, () =>
+    apiRequest<{ task: ProviderTask }>(path(id, "sign-in/code"), { method: "POST", body: JSON.stringify(answer) }),
+  );
 }
 
 /** Drops a finished task from this page (not from the gateway), so a new try doesn't open on the last one's ending. */
@@ -165,8 +188,7 @@ export function forgetFinished(id: string) {
 
 /** Stops the sign-in and the process behind it. */
 export async function cancelSignIn(id: string) {
-  const { task } = await apiRequest<{ task: ProviderTask | null }>(path(id, "sign-in"), { method: "DELETE" });
-  return keep(id, task);
+  return act(id, () => apiRequest<{ task: ProviderTask | null }>(path(id, "sign-in"), { method: "DELETE" }));
 }
 
 export function resetProvidersForTest() {
@@ -175,5 +197,6 @@ export function resetProvidersForTest() {
   watchers = 0;
   loading = null;
   changed = null;
+  heard.clear();
   useProviders.setState({ list: null, error: null, asking: {} });
 }

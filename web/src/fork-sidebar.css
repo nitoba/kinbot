@@ -149,7 +149,7 @@
 .kin-nav-row:focus-visible .kin-nav-icon {
   transform: scale(1.08);
 }
-.kin-nav-row:hover:not([data-current]) .kin-nav-icon {
+.kin-nav-row:hover:not([data-current], [data-tone="warn"]) .kin-nav-icon {
   color: var(--fg);
 }
 

@@ -1,6 +1,16 @@
+<p align="center"><img src="docs/assets/kinbot-banner.png" alt="Kinbot: a crew of friendly bot characters around the Kinbot mascot" width="100%"/></p>
+
+**Kinbot** runs your own AI bots on your computer, on the AI subscriptions you already pay for. Install it on Linux with one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
+```
+
+[Install Kinbot on Linux](docs/install.md) walks through it step by step, with screenshots. For AI agents: the [Kinbot agent skill](skills/kinbot/SKILL.md) has the commands to install, check, update and remove it.
+
 > **Kinbot** is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT).
 > It keeps Threebot's engine on T3 Code. The planned changes (many chats per bot, a redesigned interface with bot characters, access levels per bot) are described in [docs/design](docs/design) and land one release at a time.
-> Once the first release is out, install it on Linux with one command: `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh`.
+> The install command downloads the newest release from [Kinbot's GitHub Releases](https://github.com/nitoba/kinbot/releases), so it works once a release is published there.
 > Development uses [Bun](https://bun.sh): `bun run setup`, `bun run check`. How the fork is kept in sync with Threebot is in [FORK.md](FORK.md).
 
 <p align="center"><img src="docs/assets/threebot.png" width="128" alt="The Threebot ball" /></p>
@@ -9,7 +19,7 @@
 
 <p align="center"><b>Your Bot is a T3 thread.</b><br />Open-source, self-hosted personal AI agents on T3 Code, on your own subscriptions.</p>
 
-<p align="center"><a href="https://bot.swk.tools/"><b>Website</b></a> · <a href="https://bot.swk.tools/docs/">Docs</a> · <a href="https://bot.swk.tools/llms.txt">llms.txt</a> · <a href="https://t3.codes">T3 Code</a></p>
+<p align="center"><a href="https://bot.swk.tools/"><b>Threebot website</b></a> · <a href="https://bot.swk.tools/docs/">Threebot docs</a> · <a href="https://bot.swk.tools/llms.txt">Threebot llms.txt</a> · <a href="https://t3.codes">T3 Code</a></p>
 
 ![The ball looking over the Threebot desktop app](docs/assets/hero.webp)
 
@@ -37,7 +47,7 @@ The screens are real runs on sample data.
 
 ## Run it
 
-On Linux and macOS one command installs everything that is missing and opens Kinbot in your browser:
+On Linux and macOS one command installs everything that is missing and opens Kinbot in your browser. New to this? Follow [Install Kinbot on Linux](docs/install.md), written for people who don't use a terminal.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh

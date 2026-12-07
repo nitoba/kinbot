@@ -4,6 +4,8 @@ Threebot is one Bun process next to a T3 Code server (Node 22.18+ also runs it).
 
 ## Install, run and update
 
+For the plain-language walkthrough, from the command to the guided setup in the browser, read [Install Kinbot on Linux](install.md). This section has the details.
+
 One command installs everything that is missing, and opens Kinbot (on Linux and macOS):
 
 ```sh
@@ -13,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 Each step prints one short line, and a step that is already right is skipped, so running it again is safe (and updates Kinbot to the newest release):
 
 1. **Bun 1.4.4 or newer.** One that is missing or older is replaced by Bun's official installer, into `~/.bun` with no sudo (it needs `unzip`). The `kinbot` launcher runs Bun by its full path.
-2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
+2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers but the T3 Code desktop app is installed, the installer asks you to open it and waits 30 seconds (`KINBOT_T3_WAIT`); with no token saved yet it stops and asks you to open T3 Code and run the command again. If nothing answers and T3 Code isn't there, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
 3. **Kinbot**: the release is downloaded, checked against `SHA256SUMS` and unpacked in `~/.threebot/runtime/versions/<version>`; a version that is already there isn't downloaded again.
 4. **`kinbot up`**: the T3 token, the background service (systemd user unit on Linux) and the address. When an older Kinbot is already running, it is restarted onto the new version, the same as `kinbot update`. `loginctl enable-linger` runs where the system allows, so Kinbot and T3 Code keep running after you log out.
 5. **The browser** opens at `http://127.0.0.1:3780/?welcome=1` on a first install (nothing opens on a machine without a screen; the address is printed).

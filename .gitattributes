@@ -22,3 +22,5 @@ web/src/fork-inset.css text eol=lf
 web/tests/fork-*.mts text eol=lf
 server/fork-*.mts text eol=lf
 scripts/fork-*.mts text eol=lf
+docs/install.md text eol=lf
+skills/** text eol=lf

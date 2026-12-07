@@ -132,9 +132,9 @@ export function createT3Adapter({
     ]);
   }
 
-  async function dispatch(command: object, options?: { timeoutMs?: number }): Promise<unknown> { // fork: a deadline per call
+  async function dispatch(command: object): Promise<unknown> {
     const client = await connect();
-    return client.dispatch(command, options);
+    return client.dispatch(command);
   }
 
   async function getThreadProjection(threadId: string): Promise<T3ThreadProjection | null> {

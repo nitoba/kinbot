@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { get, type IncomingMessage } from "node:http";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { type AddressInfo, type Server } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
+import { canHoldPort, listenRefusing } from "./fork-port-hold.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -603,25 +604,26 @@ function releaseHeldListener(id: string) {
   held?.close();
 }
 
-/** Binds a free port for a new profile and returns the listener, still open. */
-async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>): Promise<Server> {
-  const bind = (port: number) => new Promise<Server | null>((resolve, reject) => {
-    // Nothing serves the port until the gateway takes it over: refuse early connections instead of leaving them hanging.
-    const listener = createServer(socket => socket.destroy());
-    listener.once("error", (error: NodeJS.ErrnoException) => {
-      if (port !== 0 && (error.code === "EADDRINUSE" || error.code === "EACCES")) resolve(null);
-      else reject(error);
-    });
-    // fork: reusePort, so the gateway can listen on the port beside this held socket (see `startOnce`); a process that
-    // asks for the port without it still gets EADDRINUSE, which is what the hold is for.
-    listener.listen({ port, host: "127.0.0.1", reusePort: true }, () => resolve(listener.unref()));
-  });
+/**
+ * Picks a free port for a new profile. On Linux the listener stays open and is held for the gateway (`fork-port-hold.mts`
+ * says how it is let go); elsewhere the port is only probed and let go at once (`held` is null).
+ */
+export async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>, platform: NodeJS.Platform = process.platform): Promise<{ port: number; held: Server | null }> {
+  const hold = canHoldPort(platform); // fork
+  const bind = async (port: number) => {
+    const listener = await listenRefusing(port, "127.0.0.1", hold);
+    if (!listener) return null;
+    const bound = (listener.address() as AddressInfo).port;
+    if (hold) return { port: bound, held: listener };
+    await new Promise<void>(resolve => listener.close(() => resolve()));
+    return { port: bound, held: null };
+  };
   let candidate = primaryPort + 1;
   for (let tried = 0; tried < 200; tried++, candidate++) {
     if (candidate > 65535) candidate = 3781;
     if (avoidPorts.has(candidate)) continue;
-    const listener = await bind(candidate);
-    if (listener) return listener;
+    const bound = await bind(candidate);
+    if (bound) return bound;
   }
   return (await bind(0))!;
 }
@@ -650,15 +652,14 @@ export async function addLocalProfile({ home, primaryPort, primaryT3Url, primary
       if (Number.isInteger(parsedPort) && parsedPort > 0) avoidPorts.add(parsedPort);
     } catch { /* ignore */ }
   }
-  const listener = await bindProfilePort(primaryPort, avoidPorts);
-  const port = (listener.address() as AddressInfo).port;
+  const { port, held } = await bindProfilePort(primaryPort, avoidPorts);
   try {
     const profile = await addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts, id, ...style, port, ...connection });
     releaseHeldListener(profile.id);
-    heldListeners.set(profile.id, listener);
+    if (held) heldListeners.set(profile.id, held);
     return profile;
   } catch (error) {
-    listener.close();
+    held?.close();
     throw error;
   }
 }
@@ -780,10 +781,9 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      // fork: a new profile's port is held here from the moment it was picked. Upstream hands that socket to the gateway
-      // over Node's "ipc" (a handle in flight); the fd-3 channel Bun can use carries JSON lines only. So the gateway opens
-      // its own listener on the same port (SO_REUSEPORT, `KINBOT_PROFILE_PORT_HELD`) and this side lets go of the held
-      // one once the gateway says it is listening (or ends, or after 30 s): the port is never free in between.
+      // fork: a new profile's port (Linux) is held here from the moment it was picked. The gateway binds beside it
+      // (`KINBOT_PROFILE_PORT_HELD`) and says `bound`; this side then lets go at once, so only the gateway listens, and
+      // also when it ends or after 30 s. fork-port-hold.mts has the whole sequence.
       const held = heldListeners.get(profile.id);
       const holding = !!held && (held.address() as AddressInfo | null)?.port === profile.port;
       if (held && !holding) releaseHeldListener(profile.id);
@@ -798,7 +798,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       entry.channel = openParentChannel(child); // fork
       if (holding) {
         const release = () => releaseHeldListener(profile.id);
-        entry.channel?.on("message", (message) => { if ((message as { type?: unknown } | null)?.type === "listening") release(); });
+        entry.channel?.on("message", (message) => { if ((message as { type?: unknown } | null)?.type === "bound") release(); });
         child.once("exit", release);
         child.once("error", release);
         setTimeout(release, 30_000).unref();

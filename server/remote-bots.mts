@@ -38,7 +38,8 @@ type ShellThread = {
   updatedAt?: string | null; latestUserMessageAt?: string | null; lineage?: { parentThreadId?: string | null; sideChat?: unknown } | null;
 };
 
-const ID = /^[\w:.-]{1,256}$/;
+// `%` too: a delegated task's thread id holds %3A as T3 wrote it.
+const ID = /^[\w:%.-]{1,300}$/;
 const LIST_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 30_000;
 const DEFAULT_MODEL = { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };

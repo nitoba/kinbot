@@ -16,6 +16,8 @@ export const ROUTINES_FILE = "routines.json";
 export const MAX_ARCHIVE_ROUTINES = 50;
 const MAX_TITLE = 200;
 const MAX_PROMPT = 20_000;
+/** The shortest interval a routine made in the app can have; a shorter one in a ZIP is refused. */
+export const MIN_INTERVAL_MS = 60_000;
 
 export type ArchivedSchedule =
   | { type: "interval"; everyMs: number }
@@ -40,7 +42,7 @@ export function archivedSchedule(value: unknown): ArchivedSchedule | null {
   const schedule = object(value);
   if (!schedule) return null;
   if (schedule.type === "interval")
-    return Number.isSafeInteger(schedule.everyMs) && (schedule.everyMs as number) >= 1
+    return Number.isSafeInteger(schedule.everyMs) && (schedule.everyMs as number) >= MIN_INTERVAL_MS
       ? { type: "interval", everyMs: schedule.everyMs as number }
       : null;
   if (schedule.type === "fixed_time") {
@@ -83,6 +85,11 @@ export function portableRoutines(
     if (task.title === MEMORY_TIDY_TITLE) continue;
     if (object(task.schedule)?.type === "webhook") {
       skipped.push(`Routine "${title || "untitled"}" (a webhook's private URL and signing secret stay here)`);
+      continue;
+    }
+    const everyMs = object(task.schedule)?.type === "interval" ? object(task.schedule)?.everyMs : undefined;
+    if (typeof everyMs === "number" && everyMs < MIN_INTERVAL_MS) {
+      skipped.push(`Routine "${title || "untitled"}" (an interval under a minute doesn't travel)`);
       continue;
     }
     const schedule = archivedSchedule(task.schedule);

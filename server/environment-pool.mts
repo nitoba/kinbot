@@ -113,8 +113,8 @@ export function createEnvironmentPool({
     return adapter(environmentId).call<T>(tag, payload, timeoutMs);
   }
 
-  async function dispatch(environmentId: string | null | undefined, command: object, options?: { timeoutMs?: number }): Promise<unknown> { // fork: a deadline per call
-    return adapter(environmentId).dispatch(command, options);
+  async function dispatch(environmentId: string | null | undefined, command: object): Promise<unknown> {
+    return adapter(environmentId).dispatch(command);
   }
 
   async function stream(environmentId: string | null | undefined, tag: string, payload: object, onItem: (item: unknown) => void): Promise<T3StreamHandle> {

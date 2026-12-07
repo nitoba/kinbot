@@ -183,6 +183,14 @@ test("adoptRemoteProject keeps an existing thread and registers a pinned Bot on 
   assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
 });
 
+test("adoptRemoteProject keeps a thread whose id holds %3A, as T3 wrote a delegated task's id", async () => {
+  const delegated = "thread:delegated-task:command%3Amcp%3Aparent%3Adelegate-task%3Achild";
+  const { pool } = fakePool({ "env-nas": { projects: [{ id: "p1", workspaceRoot: "/srv/media" }], threads: [{ id: delegated, projectId: "p1" }] } });
+  const adoption = await adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1", threadId: delegated }) as any;
+  assert.equal(adoption.mainThreadId, delegated);
+  assert.equal(adoption.launched, false);
+});
+
 test("adoptRemoteProject launches a main thread when none is kept", async () => {
   const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", title: "Media", workspaceRoot: "/srv/media", defaultModelSelection: { model: "m" } }], threads: [] } });
   const adoption = await adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1", name: "Librarian" }) as any;

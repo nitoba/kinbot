@@ -88,6 +88,11 @@ test("only this Bot's routines go, and what can't travel is named, never silentl
 
 test("only the three schedules T3 runs without a webhook are carried, each checked", () => {
   assert.deepEqual(archivedSchedule({ type: "interval", everyMs: 60_000 }), { type: "interval", everyMs: 60_000 });
+  assert.equal(
+    archivedSchedule({ type: "interval", everyMs: 59_999 }),
+    null,
+    "under a minute is refused, as the app's own form refuses it",
+  );
   assert.deepEqual(archivedSchedule({ type: "fixed_time", timeOfDay: "7:05", weekdays: [3, 1, 1] }), {
     type: "fixed_time",
     timeOfDay: "7:05",
@@ -271,3 +276,56 @@ test("a ZIP round trip keeps the routines, redacts a secret in a prompt, and the
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a routine whose interval is under a minute is left behind and named, not exported", () => {
+  const { routines, skipped } = portableRoutines(
+    [
+      task({ title: "Too often", schedule: { type: "interval", everyMs: 30_000 } }),
+      task({ title: "Hourly", schedule: { type: "interval", everyMs: 3_600_000 } }),
+    ],
+    bot,
+  );
+  assert.deepEqual(
+    routines.map((routine) => routine.title),
+    ["Hourly"],
+  );
+  assert.match(skipped.join("\n"), /Too often.*under a minute/);
+});
+
+// A routine's words are redacted one field at a time. Scanning the JSON text instead missed a quoted value (the quotes are
+// \" there, so `api_key="…"` slipped through) and ate a backslash of the escaping, which broke the file and the import.
+for (const [name, prompt, secret] of [
+  ["a quoted credential", 'Log in with api_key="supersecretvalue1" and report.', "supersecretvalue1"],
+  ["a quoted assignment inside a quote", 'The page says "password=abcdefgh" exactly.', "abcdefgh"],
+  ["a plain token and a key block", `Use ghp_${"b".repeat(36)} then stop.`, "b".repeat(36)],
+] as const)
+  test(`${name} in a routine is redacted and the ZIP still imports`, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "bot-archive-redact-"));
+    try {
+      await mkdir(path.join(dir, "memory"), { recursive: true });
+      await writeFile(path.join(dir, "AGENTS.md"), "Be kind.\n");
+      await writeFile(path.join(dir, "memory", "MEMORY.md"), "- likes tea\n");
+      const full = {
+        name: "Atlas",
+        label: "Helper",
+        shape: "sphere",
+        color: "teal",
+        slug: "atlas",
+        workspaceRoot: dir,
+        adopted: false,
+        ...bot,
+      } as never;
+      const portable = portableRoutines([task({ title: `Brief ${name}`, prompt })], bot);
+      const { bytes, report } = await exportBotArchive(full, portable);
+      const text = (await readBotArchive(bytes)).get(ROUTINES_FILE)!.toString();
+      assert.equal(text.includes(secret), false, "the secret is not in the file");
+      assert.ok(report.redacted.includes(ROUTINES_FILE), "and the report says the file was redacted");
+      JSON.parse(text); // still valid JSON: the escaping was not touched
+      const { preview } = await validateBotArchive(bytes); // the import does not fail with "Invalid routines.json"
+      assert.equal(preview.routines.length, 1);
+      assert.match(preview.routines[0].prompt, /\[REDACTED\]/);
+      assert.equal(preview.routines[0].prompt.includes(secret), false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });

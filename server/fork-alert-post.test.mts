@@ -62,3 +62,17 @@ test("a back-online alert whose answer was lost is retried under the same comman
   const back = posted.filter((text) => text.includes("is back online"));
   assert.equal(back.length, 1, "T3 posted the back-online alert once");
 });
+
+test("the alert goes to the machine that holds the bot's thread: the client is asked for that thread", async () => {
+  const asked: string[] = [];
+  const post = createAlertPost({
+    connect: async (mainThreadId) => {
+      asked.push(mainThreadId);
+      return { dispatch: async () => ({}) };
+    },
+    bots: async () => [{ slug: "coder", mainThreadId: "main-coder" }],
+    withThreadAccess: (_slug, _threadId, send) => send("auto"),
+  });
+  await post("main-coder", "Air M5 is offline");
+  assert.deepEqual(asked, ["main-coder"]);
+});

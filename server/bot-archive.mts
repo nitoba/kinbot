@@ -150,7 +150,18 @@ export async function exportBotArchive(bot: Bot, routines?: { routines: Archived
   if (memoryText.length > 1024 * 1024) throw bad("Memory exceeds the supported import limit.");
   addText("memory/MEMORY.md", memoryText);
   if (routines) {
-    if (routines.routines.length) addText(ROUTINES_FILE, routinesFile(routines.routines)); // fork: paused again on import
+    if (routines.routines.length) {
+      // fork: redacted field by field, then serialized: scanning the JSON text would miss a quoted value (the quotes are
+      // \" there) and could eat a backslash of the escaping, which breaks the file and the whole import.
+      let hit = false;
+      const safe = routines.routines.map((routine) => {
+        const title = redactArchiveText(routine.title), prompt = redactArchiveText(routine.prompt);
+        hit ||= title.redacted || prompt.redacted;
+        return { ...routine, title: title.text, prompt: prompt.text };
+      });
+      files.set(ROUTINES_FILE, Buffer.from(routinesFile(safe)));
+      if (hit) report.redacted.push(ROUTINES_FILE);
+    } // paused again on import
     for (const skipped of routines.skipped) exclude(skipped);
     if (routines.warning) report.warnings.push(routines.warning);
     else if (routines.routines.length) report.warnings.push("Routines come in paused; turn them on in Routines once you have read them.");

@@ -134,6 +134,8 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
+import { bindBesideParent } from "./fork-port-hold.mts"; // fork
+import { assertRemoteAllowed, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
 import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
@@ -168,13 +170,25 @@ const cfg: {
 // socket that could take it, and the HTTP server takes this listener over below. Nothing knows the port
 // until the startup line prints it, so no request arrives before then.
 // A new profile's gateway gets its port already bound: the default gateway held it since picking it.
-// fork: a new profile's port is also held by its parent (profiles.mts `startOnce`); this gateway listens beside that
-// socket (SO_REUSEPORT), on a plain `net` server that `listenOnHeld` gives to the HTTP server, since Bun's HTTP server
-// ignores reusePort. The parent lets go once `listening` reaches it.
+const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
+const secondaryProfile = profileId !== "personal";
+let onProfileDisconnect: () => void = () => process.exit(0);
+let parentChannel: ReturnType<typeof openChannelToParent>; // fork
+if (secondaryProfile) {
+  // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
+  const parent = openChannelToParent();
+  if (!parent) process.exit(0);
+  parent.once("disconnect", () => onProfileDisconnect());
+  parentChannel = parent;
+}
+// fork: a new profile's port (Linux) is also held by its parent (profiles.mts `startOnce`); this gateway binds beside that
+// socket (SO_REUSEPORT) at once, tells the parent (`bound`, and it lets go), and refuses connections on this `net` server
+// until `listenOnHeld` gives it to the HTTP server (Bun's HTTP server ignores reusePort). See fork-port-hold.mts.
 const portHeldByParent = process.env.KINBOT_PROFILE_PORT_HELD === "1";
 const anyPort = process.env.THREEBOT_LISTENER === "parent" ? await listenerFromParent()
-  : cfg.port === 0 || portHeldByParent ? createNetServer() : undefined;
-if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(portHeldByParent ? { port: cfg.port, host: cfg.host, reusePort: true } : { port: 0, host: cfg.host }, resolve); });
+  : portHeldByParent ? await bindBesideParent(cfg.port, cfg.host, () => parentChannel?.send({ type: "bound" }))
+  : cfg.port === 0 ? createNetServer() : undefined;
+if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
 if (anyPort) cfg.port = (anyPort.address() as AddressInfo).port;
 function listenerFromParent() {
   // The default gateway stopping first ends this profile's gateway, as it does later on.
@@ -196,17 +210,6 @@ function listenerFromParent() {
     process.once("disconnect", onGone);
     process.send!({ type: "threebot:listener?" });
   });
-}
-const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
-const secondaryProfile = profileId !== "personal";
-let onProfileDisconnect: () => void = () => process.exit(0);
-let parentChannel: ReturnType<typeof openChannelToParent>; // fork
-if (secondaryProfile) {
-  // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
-  const parent = openChannelToParent();
-  if (!parent) process.exit(0);
-  parent.once("disconnect", () => onProfileDisconnect());
-  parentChannel = parent;
 }
 const profileRoot = secondaryProfile ? process.env.THREEBOT_PROFILE_ROOT! : dataRoot;
 const profileRootPort = secondaryProfile ? Number(process.env.THREEBOT_PROFILE_ROOT_PORT) : cfg.port;
@@ -1306,7 +1309,7 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
     if (targetEnv && targetEnv !== "local" && targetEnv !== localId) {
       const { machines: list } = await machines.list({ maxAge: 5_000 });
       const settings = await settingsOrDefaults();
-      const runtimeMode = settings.autoReview === false ? "full-access" : "auto";
+      const runtimeMode = runtimeModeFor({}, settings); // fork: a new bot has no level yet: the default's mode
       const remote = await createRemoteBotOnEnvironment({
         pool: environmentPool,
         targetEnvironmentId: targetEnv,
@@ -1388,7 +1391,7 @@ async function adoptProject(input: AdoptRequest) {
     input = objectAvatarPatch(colorPatch(input));
     const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
     const [{ machines: list }, bots, settings] = await Promise.all([machines.list({ maxAge: 5_000 }), listBots(), settingsOrDefaults()]);
-    const runtimeMode = settings.autoReview === false ? "full-access" : "auto";
+    const runtimeMode = runtimeModeFor({}, settings); // fork
     return adoptRemoteProject({
       pool: environmentPool,
       environmentId: requestedEnv,
@@ -1646,6 +1649,7 @@ const accessReconciler = createAccessReconciler({
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
+  isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
 });
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
@@ -2417,7 +2421,9 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
   const modelSelection = bot.model ?? settings.defaultModel ?? { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
-  const runtimeMode = settings.autoReview === false ? "full-access" : "auto";
+  // fork: a move to another machine needs a bot whose level the default gives (409 otherwise); failing back here is fine
+  if (!target.local && target.environmentId !== localId) assertRemoteAllowed(bot, settings);
+  const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});
   const result = await executeBotFailover({
@@ -2479,10 +2485,8 @@ const outageAlerts = createOutageAlerts({
   // fork: the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
   // Upstream: the thread may live on another machine, so the dispatch goes to the environment that holds it.
   post: createAlertPost({
-    connect: async (mainThreadId) => {
-      const environmentId = await environmentForThread(mainThreadId);
-      return { dispatch: (command, options) => environmentPool.dispatch(environmentId, command, options) };
-    },
+    // The client of the machine that holds the thread, its connection bounded as before (10 s).
+    connect: async (mainThreadId) => withTimeout(environmentPool.connect(await environmentForThread(mainThreadId)), 10000, "T3 timed out"),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   }),
@@ -2612,7 +2616,6 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
-  parentChannel?.send({ type: "listening" }); // fork: the profiles' parent lets go of the port it held for this gateway
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`

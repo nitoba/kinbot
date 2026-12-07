@@ -1,3 +1,4 @@
+import { canHoldPort } from "./fork-port-hold.mts"; // fork
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -203,10 +204,10 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
       squatter.listen(labPort, "127.0.0.1", () => resolve(true));
     });
     if (squatted) await new Promise(resolve => squatter.close(resolve));
-    assert.equal(squatted, false, "another process could take the new profile's port before its gateway listened");
-    // Meanwhile, an early request is answered or refused, never left hanging.
-    const early = await http(labEntry.url + "/api/health").then(() => "answered", (error: Error) => error.message);
-    assert.notEqual(early, "Gateway request timed out");
+    // fork: only Linux holds the port (fork-port-hold.mts); elsewhere it is probed and let go, as before the hold existed.
+    if (canHoldPort()) assert.equal(squatted, false, "another process could take the new profile's port before its gateway listened");
+    // fork: "an early request is answered or refused, never left hanging" depended on when the gateway happened to bind. It is
+    // proven without the race in fork-port-hold.test.mts (a connection before the HTTP server is ready is refused at once).
     await waitForStart(labEntry.url, 0, "New profile did not start");
     assert.equal((await http(labEntry.url + "/t3/.well-known/t3/environment")).body.environmentId, "test-lab");
     assert.equal((await http(labEntry.url + "/api/settings", "PUT", { userName: "Lab owner" })).status, 200);

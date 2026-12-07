@@ -13,6 +13,21 @@ import type { NodeSync } from "../node-sync.mts";
 import type { T3StreamHandle } from "../t3-adapter.mts";
 import { T3ToolError } from "../t3-mcp.mts";
 
+/**
+ * A thread id, as thread-meta reads it: a delegated task's id holds `%3A` as T3 wrote it (never an encoding of ours), so
+ * `%` is part of the alphabet. A path carries the id encoded once by the page (`encodeURIComponent`).
+ */
+const THREAD_ID = /^[\w:%.-]{1,300}$/;
+/** The id a path segment carries, decoded once; null when it isn't a thread id. */
+export function threadIdFromPath(segment: string): string | null {
+  try {
+    const id = decodeURIComponent(segment);
+    return THREAD_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createMachineRoutes({
   machines,
   machineFor,
@@ -94,8 +109,10 @@ export function createMachineRoutes({
   });
 
   // Live SSE stream for a linked thread via T3's native `peerLinks.subscribeThread` (`linkThreadStream`).
-  router.get(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:.-]{1,256})\/stream$/, async ({ req, res, match }) => {
-    const [, environmentId, threadId] = match!;
+  router.get(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})\/stream$/, async ({ req, res, match }) => {
+    const [, environmentId, rawThreadId] = match!;
+    const threadId = threadIdFromPath(rawThreadId);
+    if (!threadId) return send(res, 400, { error: "Invalid thread id" });
     const machine = await machineFor(environmentId);
     if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
     if (!streamLinkedThread) return send(res, 409, { error: "Live linked thread streaming is not available on this T3 Code." });
@@ -123,8 +140,10 @@ export function createMachineRoutes({
       .catch((error) => { if (!closed) { res.write(`event: error\ndata: ${JSON.stringify({ error: (error as Error)?.message ?? "Stream ended" })}\n\n`); res.end(); cleanup(); } });
   });
 
-  router.any(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:.-]{1,256})(\/messages)?$/, async ({ req, res, url, match }) => {
-    const [, environmentId, threadId, messages] = match!;
+  router.any(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})(\/messages)?$/, async ({ req, res, url, match }) => {
+    const [, environmentId, rawThreadId, messages] = match!;
+    const threadId = threadIdFromPath(rawThreadId);
+    if (!threadId) return send(res, 400, { error: "Invalid thread id" });
     const machine = await machineFor(environmentId);
     if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
     try {
@@ -150,7 +169,7 @@ export function createMachineRoutes({
     if (!handoff) return send(res, 200, { supported: false, options: [] }, { "cache-control": "no-store" });
     const threadId = url.searchParams.get("threadId") ?? "";
     const environmentId = url.searchParams.get("environmentId") || undefined;
-    if (!/^[\w:.-]{1,256}$/.test(threadId)) return send(res, 400, { error: "Invalid threadId" });
+    if (!THREAD_ID.test(threadId)) return send(res, 400, { error: "Invalid threadId" });
     return send(res, 200, await handoff.options({ environmentId, threadId }), { "cache-control": "no-store" });
   });
 

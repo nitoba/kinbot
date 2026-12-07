@@ -176,6 +176,23 @@ for (const versions of [{}, { bun: "1.4.5" }] as const)
     },
   );
 
+for (const hold of [true, false])
+  test(
+    `the parent's ${hold ? "hold" : "probe"} refuses a connection instead of accepting it and leaving it open`,
+    hold ? linuxOnly : {},
+    async () => {
+      const listener = await listenRefusing(0, HOST, hold);
+      assert.ok(listener);
+      try {
+        // The kernel accepts it (the port is listening), then the listener hangs up: a connection nothing will answer must not hang.
+        assert.equal(await fate(portOf(listener), 2000), "closed");
+        assert.equal(listener.listenerCount("connection"), 1, "and that is the listener's only job");
+      } finally {
+        await closed(listener);
+      }
+    },
+  );
+
 test("a fixed port that is taken is skipped, not an error", async () => {
   const taken = net.createServer();
   await new Promise<void>((resolve) => taken.listen(0, HOST, resolve));

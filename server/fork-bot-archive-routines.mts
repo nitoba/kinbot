@@ -146,6 +146,25 @@ export function parseArchivedRoutines(text: string): ArchivedRoutine[] {
   });
 }
 
+/**
+ * A routine with its secrets hidden by `redact`, or null when it no longer fits what an import accepts: hiding a 6 to 9
+ * character value adds characters, so a prompt at the limit can end up over it. The export leaves such a routine out and
+ * says so, rather than write a ZIP that its own import refuses whole.
+ */
+export function redactedRoutine(
+  routine: ArchivedRoutine,
+  redact: (text: string) => { text: string; redacted: boolean },
+): { routine: ArchivedRoutine; redacted: boolean } | null {
+  const title = redact(routine.title),
+    prompt = redact(routine.prompt);
+  const name = title.text.trim();
+  if (!name || name.length > MAX_TITLE || !prompt.text.trim() || prompt.text.length > MAX_PROMPT) return null;
+  return {
+    routine: { ...routine, title: title.text, prompt: prompt.text },
+    redacted: title.redacted || prompt.redacted,
+  };
+}
+
 /** The file that goes in the ZIP. */
 export const routinesFile = (routines: readonly ArchivedRoutine[]) => JSON.stringify({ version: 1, routines }, null, 2);
 

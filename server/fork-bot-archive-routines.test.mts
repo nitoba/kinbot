@@ -329,3 +329,138 @@ for (const [name, prompt, secret] of [
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+// Hiding a 6 to 9 character value adds characters (`[REDACTED]` is 10), so text at an import limit can end up over it after
+// the export's redaction. An export must never write a ZIP its own import refuses.
+async function inBotDir<T>(
+  run: (full: never, dir: string) => Promise<T>,
+  files: { instructions?: string; memory?: string; label?: string; name?: string } = {},
+): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), "bot-archive-limit-"));
+  try {
+    await mkdir(path.join(dir, "memory"), { recursive: true });
+    await writeFile(path.join(dir, "AGENTS.md"), files.instructions ?? "Be kind.\n");
+    await writeFile(path.join(dir, "memory", "MEMORY.md"), files.memory ?? "- likes tea\n");
+    const full = {
+      name: files.name ?? "Atlas",
+      label: files.label ?? "Helper",
+      shape: "sphere",
+      color: "teal",
+      slug: "atlas",
+      workspaceRoot: dir,
+      adopted: false,
+      ...bot,
+    } as never;
+    return await run(full, dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+// 11 characters, with the space the pattern needs before a name; the 6-character value becomes the 10-character `[REDACTED]`: +4
+const SECRET_TAIL = " pwd=abcdef";
+
+test("a routine that no longer fits an import once its secret is hidden is left out and named; the rest still travel", async () => {
+  await inBotDir(async (full) => {
+    const fits = "x".repeat(19_996 - SECRET_TAIL.length) + SECRET_TAIL; // 19,996 -> exactly 20,000 after
+    const over = "x".repeat(19_997 - SECRET_TAIL.length) + SECRET_TAIL; // 19,997 -> 20,001 after
+    assert.equal(fits.length, 19_996);
+    assert.equal(over.length, 19_997);
+    const portable = portableRoutines(
+      [
+        task({ title: "Exactly fits", prompt: fits }),
+        task({ title: "One too long", prompt: over }),
+        task({ title: "Short" }),
+      ],
+      bot,
+    );
+    assert.equal(portable.routines.length, 3, "all three are within the limit before redaction");
+    const { bytes, report } = await exportBotArchive(full, portable);
+    const { preview } = await validateBotArchive(bytes); // the import takes what the export wrote
+    assert.deepEqual(
+      preview.routines.map((routine) => routine.title),
+      ["Exactly fits", "Short"],
+    );
+    assert.equal(preview.routines[0].prompt.length, 20_000);
+    assert.match(report.excluded.join("\n"), /Routine "One too long" \(too long once its secrets are hidden\)/);
+  });
+});
+
+test("a routine's title is held to the title limit after redaction too, and a lone routine left out leaves no routines file", async () => {
+  await inBotDir(async (full) => {
+    const wide = "t".repeat(200 - SECRET_TAIL.length) + SECRET_TAIL; // 200 here: the title limit; 204 after
+    const { routines } = portableRoutines([task({ title: wide })], bot);
+    assert.equal(routines.length, 1);
+    const { bytes, report } = await exportBotArchive(full, { routines, skipped: [] });
+    assert.equal(
+      (await readBotArchive(bytes)).has(ROUTINES_FILE),
+      false,
+      "no routines.json for a routine that was left out",
+    );
+    assert.equal((await validateBotArchive(bytes)).preview.routines.length, 0);
+    assert.match(report.excluded.join("\n"), /too long once its secrets are hidden/);
+  });
+});
+
+test("instructions or memory at the import limit are refused by the export, not written as a ZIP the import refuses", async () => {
+  await inBotDir(
+    async (full) => {
+      await assert.rejects(
+        exportBotArchive(full),
+        (error: Error & { status?: number }) =>
+          error.status === 400 &&
+          /Instructions exceed the supported import limit once secrets are hidden/.test(error.message),
+      );
+    },
+    { instructions: "x".repeat(12_000 - SECRET_TAIL.length) + SECRET_TAIL }, // 12,000: passes the check before redaction, 12,004 after
+  );
+  await inBotDir(
+    async (full) => {
+      await assert.rejects(
+        exportBotArchive(full),
+        (error: Error & { status?: number }) =>
+          error.status === 400 &&
+          /Memory exceeds the supported import limit once secrets are hidden/.test(error.message),
+      );
+    },
+    { memory: "m".repeat(1024 * 1024 - SECRET_TAIL.length) + SECRET_TAIL },
+  );
+  await inBotDir(
+    async (full) => {
+      const { bytes } = await exportBotArchive(full); // just under: it goes
+      assert.equal(
+        (await validateBotArchive(bytes)).preview.instructions.length,
+        12_000,
+        "exactly the limit, and the import takes it",
+      );
+    },
+    { instructions: "x".repeat(11_996 - SECRET_TAIL.length) + SECRET_TAIL }, // 11,996 -> 12,000 after
+  );
+});
+
+test("the Bot's own definition is redacted field by field: a quote in the label can't break bot.json or the import", async () => {
+  await inBotDir(
+    async (full) => {
+      const { bytes, report } = await exportBotArchive(full);
+      const text = (await readBotArchive(bytes)).get(".bot/bot.json")!.toString();
+      assert.equal(text.includes("abcdefgh"), false, "the secret is not in the file");
+      const parsed = JSON.parse(text); // still valid JSON: scanning the text turned this label into a broken file
+      assert.equal(parsed.label, 'my password=[REDACTED]"');
+      assert.ok(report.redacted.includes(".bot/bot.json"), "and the report says so");
+      const { preview } = await validateBotArchive(bytes); // the import doesn't fail with "Invalid .bot/bot.json"
+      assert.equal(preview.label, 'my password=[REDACTED]"');
+    },
+    { label: 'my password=abcdefgh"' },
+  );
+  await inBotDir(
+    async (full) => {
+      const { bytes } = await exportBotArchive(full);
+      const { preview } = await validateBotArchive(bytes);
+      assert.ok(preview.name.length <= 100, "a name that grows is cut to what an import takes");
+    },
+    { name: "n".repeat(100 - SECRET_TAIL.length) + SECRET_TAIL },
+  );
+  await inBotDir(async (full) => {
+    const { report } = await exportBotArchive(full);
+    assert.equal(report.redacted.includes(".bot/bot.json"), false, "nothing to hide, nothing reported");
+  });
+});

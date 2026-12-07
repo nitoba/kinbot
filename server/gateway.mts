@@ -51,7 +51,7 @@ import {
 } from "./remote-bots.mts";
 import { clearBotMcpViaT3, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import { createOutageAlerts } from "./machine-alerts.mts";
-import { createAlertPost } from "./fork-alert-post.mts"; // fork
+import { createAlertConnect, createAlertPost } from "./fork-alert-post.mts"; // fork
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
@@ -138,7 +138,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
-import { assertRemoteAllowed, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
+import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
 import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
@@ -299,18 +299,19 @@ function requireLocalT3() {
   if (remoteOnly) throw Object.assign(new Error("Local T3 is disabled in remote-only mode."), { status: 503 });
 }
 // The local T3's environment id, kept a minute: a thread ref may name this machine by its id.
-let localIdentity: { id: string | null; at: number } | null = null;
+// fork: and the last one it gave while T3 doesn't answer, so a local bot never looks like it is on another machine (fork-remote-access.mts)
+const readLocalEnvironmentId = createLocalEnvironmentId({
+  read: async () => {
+    const descriptor = await localDescriptor().catch(() => null);
+    return typeof descriptor?.environmentId === "string" ? descriptor.environmentId : null;
+  },
+});
 async function localEnvironmentId() {
-  if (localIdentity && Date.now() - localIdentity.at < 60_000) return localIdentity.id;
-  const descriptor = await localDescriptor().catch(() => null);
-  const id = typeof descriptor?.environmentId === "string" ? descriptor.environmentId : null;
-  // An unreachable T3 is asked again next time, not remembered as having no id.
-  if (id) localIdentity = { id, at: Date.now() };
-  return id;
+  return readLocalEnvironmentId();
 }
 const environmentRouter = createEnvironmentRouter({ local: { baseUrl: cfg.t3Url, token }, localId: localEnvironmentId, file: routeFiles });
 async function resolveEnvironment(environmentId: string | null | undefined) {
-  if (!environmentId || environmentId === localIdentity?.id) {
+  if (!environmentId || environmentId === readLocalEnvironmentId.last()) {
     requireLocalT3();
     if (checkProfileT3) await checkProfileT3();
   }
@@ -2212,11 +2213,14 @@ const server = http.createServer(async (req, res) => {
         // fork: every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
         // or not: a save is also the user's way to retry a reconcile that failed.
         void accessReconciler.reconcileAll();
+        // fork: the reconciler only reaches this machine's T3, so bots on other machines keep the old default; say so in the reply
+        const remoteAccessWarning = globalRuntimeMode(current) === globalRuntimeMode(next) ? null
+          : remoteDefaultWarning(await listBots().catch(() => []), await localEnvironmentId().catch(() => null), current, next);
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
         if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects) await refreshAllAgentsMd();
-        return send(res, 200, next);
+        return send(res, 200, remoteAccessWarning ? { ...next, remoteAccessWarning } : next);
       });
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
@@ -2413,6 +2417,7 @@ const handoffService = createHandoffService({
   getBot,
   saveBot,
   localEnvironmentId,
+  assertMove: async (bot) => assertRemoteAllowed(bot, await settingsOrDefaults()), // fork: a level stays on this machine
 });
 async function handleClusterApplied(rel: string, write: () => Promise<boolean>) {
   if (rel === ".botapp/projects.json") return projects.reload(write);
@@ -2522,7 +2527,7 @@ const outageAlerts = createOutageAlerts({
   // Upstream: the thread may live on another machine, so the dispatch goes to the environment that holds it.
   post: createAlertPost({
     // The client of the machine that holds the thread, its connection bounded as before (10 s).
-    connect: async (mainThreadId) => withTimeout(environmentPool.connect(await environmentForThread(mainThreadId)), 10000, "T3 timed out"),
+    connect: createAlertConnect({ environmentForThread, connect: (environmentId) => environmentPool.connect(environmentId) }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   }),

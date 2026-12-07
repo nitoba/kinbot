@@ -11,7 +11,7 @@ import { MANAGED_START, splitManaged } from "./bot-template.mts";
 import { sanitizeInstructions } from "./instructions.mts";
 import type { Bot } from "./main-bot.mts";
 import { objectAvatarPatch } from "./object-avatars.mts";
-import { parseArchivedRoutines, ROUTINES_FILE, routinesFile, type ArchivedRoutine } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel too
+import { parseArchivedRoutines, redactedRoutine, ROUTINES_FILE, routinesFile, type ArchivedRoutine } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel too
 
 export const ARCHIVE_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const ARCHIVE_MAX_ENTRIES = 5000;
@@ -102,6 +102,18 @@ const bad = (message: string) => Object.assign(new Error(message), { status: 400
 type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
 export type ArchivePreview = { name: string; label: string; shape: string; color: string; material?: unknown; avatarDefinition?: unknown; avatarImage?: string; instructions: string; memory: string; skills: string[]; routines: ArchivedRoutine[]; report: Report };
 
+/** Each string of `value`, at any depth, redacted on its own; the JSON is written after, so a hit can't break its syntax (fork). */
+function redactFields<T>(value: T): { value: T; redacted: boolean } {
+  let redacted = false;
+  const walk = (item: unknown): unknown => {
+    if (typeof item === "string") { const cleaned = redactArchiveText(item); redacted ||= cleaned.redacted; return cleaned.text; }
+    if (Array.isArray(item)) return item.map(walk);
+    if (item && typeof item === "object") return Object.fromEntries(Object.entries(item).map(([key, field]) => [key, walk(field)]));
+    return item;
+  };
+  return { value: walk(value) as T, redacted };
+}
+
 /** Only explicit, portable fields travel; arbitrary Bot metadata may contain credentials or IDs. */
 function portableBot(bot: Bot) {
   return { name: bot.name, label: bot.label, shape: bot.shape, color: bot.color, ...(bot.material ? { material: bot.material } : {}), ...(bot.avatarDefinition ? { avatarDefinition: bot.avatarDefinition } : {}) };
@@ -136,30 +148,38 @@ export async function exportBotArchive(bot: Bot, routines?: { routines: Archived
     const cleaned = redactArchiveText(value);
     files.set(name, Buffer.from(cleaned.text));
     if (cleaned.redacted) report.redacted.push(name);
+    return cleaned.text;
   };
-  addText(".bot/bot.json", JSON.stringify(portableBot(bot), null, 2));
+  // fork: redacted field by field, then serialized (a pass over the JSON text could break it). The name stays within what an import takes.
+  const definition = redactFields(portableBot(bot));
+  definition.value.name = definition.value.name.slice(0, 100);
+  files.set(".bot/bot.json", Buffer.from(JSON.stringify(definition.value, null, 2)));
+  if (definition.redacted) report.redacted.push(".bot/bot.json");
   const instructionPath = bot.adopted ? ".bot/INSTRUCTIONS.md" : "AGENTS.md";
   const sourceInstructions = (await readLocalFile(bot.workspaceRoot, instructionPath))?.toString("utf8") ?? "";
   const parts = splitManaged(sourceInstructions);
   const instructions = bot.adopted || !parts ? sourceInstructions : (sourceInstructions.slice(0, sourceInstructions.indexOf(MANAGED_START)) + parts.custom).replace(/^\n+/u, "");
   if (instructions.length > 12000) throw bad("Instructions exceed the supported import limit.");
-  addText("AGENTS.md", instructions);
+  // fork: the limits are checked again once secrets are hidden (a short value becomes `[REDACTED]`, which is longer), so an export never writes what its own import refuses
+  if (addText("AGENTS.md", instructions).length > 12000) throw bad("Instructions exceed the supported import limit once secrets are hidden.");
   const memoryPath = bot.adopted ? ".bot/memory/MEMORY.md" : "memory/MEMORY.md";
   const memory = await readLocalFile(bot.workspaceRoot, memoryPath);
   const memoryText = memory?.toString("utf8") ?? "";
   if (memoryText.length > 1024 * 1024) throw bad("Memory exceeds the supported import limit.");
-  addText("memory/MEMORY.md", memoryText);
+  if (addText("memory/MEMORY.md", memoryText).length > 1024 * 1024) throw bad("Memory exceeds the supported import limit once secrets are hidden.");
   if (routines) {
     if (routines.routines.length) {
       // fork: redacted field by field, then serialized: scanning the JSON text would miss a quoted value (the quotes are
       // \" there) and could eat a backslash of the escaping, which breaks the file and the whole import.
       let hit = false;
-      const safe = routines.routines.map((routine) => {
-        const title = redactArchiveText(routine.title), prompt = redactArchiveText(routine.prompt);
-        hit ||= title.redacted || prompt.redacted;
-        return { ...routine, title: title.text, prompt: prompt.text };
-      });
-      files.set(ROUTINES_FILE, Buffer.from(routinesFile(safe)));
+      const safe: ArchivedRoutine[] = [];
+      for (const routine of routines.routines) {
+        const cleaned = redactedRoutine(routine, redactArchiveText);
+        if (!cleaned) { exclude(`Routine "${routine.title}" (too long once its secrets are hidden)`); continue; }
+        hit ||= cleaned.redacted;
+        safe.push(cleaned.routine);
+      }
+      if (safe.length) files.set(ROUTINES_FILE, Buffer.from(routinesFile(safe)));
       if (hit) report.redacted.push(ROUTINES_FILE);
     } // paused again on import
     for (const skipped of routines.skipped) exclude(skipped);

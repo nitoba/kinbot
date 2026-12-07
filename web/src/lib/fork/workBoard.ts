@@ -311,7 +311,7 @@ type Base = {
 
 export type BoardItem = Base &
   (
-    | { column: "needs"; ask: NeedsKind; at: string; requestId: string | null }
+    | { column: "needs"; ask: NeedsKind; at: string; requestId: string | null; taskId: string | null }
     | { column: "working"; at: string | null; progress: BoardProgress | null }
     | { column: "done"; outcome: "completed" | "failed" | "cancelled"; at: string }
   );
@@ -387,6 +387,7 @@ export function buildBoard({ rows, machines, now, range, requestInfo }: BoardInp
         ask: ask.kind,
         at: ask.at,
         requestId: ask.requestId,
+        taskId: ask.taskId,
         title: requestInfo?.(row)?.title ?? ASK_TITLE[ask.kind],
         meta: row.title,
       });
@@ -410,7 +411,8 @@ export function buildBoard({ rows, machines, now, range, requestInfo }: BoardInp
       });
     }
   }
-  board.needs.sort(byNewest);
+  // A failed run is red and comes first in the column; approvals and questions follow, newest first.
+  board.needs.sort((a, b) => Number(b.ask === "failed") - Number(a.ask === "failed") || byNewest(a, b));
   board.working.sort(byNewest);
   board.done.sort(byNewest);
   return board;

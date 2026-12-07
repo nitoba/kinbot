@@ -4,7 +4,7 @@
 // threads' runtime modes never disagree.
 import { useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { Check, CheckCircle2, ChevronDown, Hand, ShieldCheck, ShieldOff, Zap } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Hand, ListChecks, ShieldCheck, ShieldOff, Zap } from "lucide-react";
 import {
   ACCESS_DESCRIPTION,
   ACCESS_LABEL,
@@ -20,7 +20,8 @@ import { needsConfirmation, setAccessLevel } from "../../lib/fork/accessActions"
 import { botOfProject, needsFullAccessConfirm } from "../../lib/fork/access";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
-import { Menu, Modal, Pill, type MenuItem } from "../ui";
+import { Modal, Pill } from "../ui";
+import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
 
 const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
 
@@ -309,44 +310,48 @@ export function AlwaysForBot({
 function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unknown; disabled?: boolean }) {
   // A raised level answers the request that prompted it, once the level has saved.
   const access = useBotAccess(bot, approve);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const above = levelsAbove(access.effective);
   if (!above.length) return null;
-  const items: MenuItem[] = [
-    { label: "Allow this once", detail: "Asks again next time", onSelect: () => void approve() },
-    ...above.map<MenuItem>((level) =>
+  const choices: AlwaysChoice[] = [
+    {
+      label: "Allow this once",
+      detail: "Same as Approve",
+      icon: <Check size={15} />,
+      onSelect: () => void approve(),
+    },
+    ...above.map<AlwaysChoice>((level) =>
       level === "full-access"
         ? {
             label: `Give ${bot.name} full access…`,
-            detail: "Stops asking for everything",
+            detail: `${bot.name} stops asking. Your Always Ask rules still apply.`,
+            icon: <ShieldOff size={15} />,
+            warn: true,
             onSelect: () => access.choose("full-access"),
           }
         : {
             label: `${ACCESS_LABEL[level]} for ${bot.name}`,
-            detail: "Safe actions go through",
+            detail: "Safe actions go through without asking.",
+            icon: <ListChecks size={15} />,
             onSelect: () => void access.apply(level),
           },
     ),
   ];
-  const open = () => {
-    const box = trigger.current?.getBoundingClientRect();
-    if (box) setMenu({ x: box.left, y: box.bottom + 4 });
-  };
   return (
     <>
       <button
         ref={trigger}
         type="button"
         aria-haspopup="menu"
-        aria-expanded={!!menu}
+        aria-expanded={!!anchor}
         disabled={disabled || access.busy}
-        onClick={open}
-        className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[13px] text-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
+        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
+        className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-12"
       >
-        Always for {bot.name} <ChevronDown size={13} aria-hidden="true" />
+        Always for {bot.name} <ChevronDown size={13} aria-hidden="true" className="text-muted" />
       </button>
-      {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {anchor && <AlwaysPopover choices={choices} anchor={anchor} onClose={() => setAnchor(null)} />}
       {access.dialog}
     </>
   );

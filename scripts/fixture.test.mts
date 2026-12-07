@@ -1586,6 +1586,25 @@ test('needs-you scenario: a message to the failed chat is the retry, so the all-
   } finally { rpc.close(); await fake.close(); }
 });
 
+test('needs-you scenario: a failed routine run is there to try again, and running the routine again finishes it', { timeout: 20000 }, async () => {
+  const fake = await startFakeT3('/unused', 0, { scenario: 'needs-you' });
+  const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: 'fixture-only' });
+  const status = async () => {
+    let snapshot: Json;
+    const stream = rpc.stream('orchestration.subscribeShell', {}, (event: Json) => { if (event.kind === 'snapshot') snapshot = event.snapshot; });
+    for (let i = 0; i < 40 && !snapshot; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return (snapshot.threads as Json[]).find((t) => t.id === 'thread-needs-routine').status;
+  };
+  try {
+    await bounded(rpc.connect());
+    assert.equal(await status(), 'failed');
+    await assert.rejects(rpc.call('scheduledTasks.runNow', { id: 'nope' }), /Unknown fixture routine/);
+    await bounded(rpc.call('scheduledTasks.runNow', { id: 'needs-brief' }));
+    assert.notEqual(await status(), 'failed', 'Try again ran the routine: its run is no longer a failure');
+  } finally { rpc.close(); await fake.close(); }
+});
+
 // fork: the All chats page and ⌘K search these threads. Chats of three bots in every state, threads that are not chats,
 // the words to look for, and the two things the page does to archived chats: reopen through the gateway, delete in T3.
 test('all-chats scenario: chats in every state, a search that finds them, and reopen and delete work on archived ones', { timeout: 60000 }, async () => {

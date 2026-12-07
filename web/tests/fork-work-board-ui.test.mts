@@ -476,6 +476,44 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   assert.deepEqual(kinds.toSorted(), ["approval", "failed", "failed", "question"], `Needs you faces say why: ${kinds}`);
 });
 
+const failedRun = (id: string, title: string, kind: BoardKind, over: Partial<RowFacts> = {}) =>
+  row(id, title, {
+    group: "done",
+    status: "Failed",
+    at: ago(HOUR),
+    facts: facts(kind, { error: "disk full", ...over }),
+  });
+
+test("a failed routine stays in Needs you with its own red state, first, and Try again runs the routine again", async () => {
+  const rows = [
+    needs("prod", "Production server", "approval"),
+    failedRun("backups", "Check backups", "routine", { taskId: "task-backups" }),
+    failedRun("export", "Export the inventory", "subagent"),
+  ];
+  const calls: [string, unknown][] = [];
+  t3.call = async (tag: string, payload: unknown) => {
+    calls.push([tag, payload]);
+    return {};
+  };
+  await render(rows);
+  assert.deepEqual(ids(column("needs")), ["backups", "export", "prod"], "failures first, then asks, newest first");
+  assert.deepEqual(ids(column("done")), [], "a failed routine is not in Done");
+  const red = card("backups");
+  assert.ok(red.className.includes("border-danger"), "a red border, not the approvals' amber");
+  assert.ok(!card("prod").className.includes("border-danger"));
+  assert.equal(red.querySelector("[data-ask]")?.getAttribute("data-ask"), "failed");
+  assert.ok(red.querySelector("svg.lucide-triangle-alert"), "the failure icon");
+  const open = [...red.querySelectorAll("a")].find((el) => el.textContent.trim() === "Open");
+  assert.ok(open, "Open is on the card");
+  assert.ok(byText("Try again", red), "Try again is on the card");
+  assert.equal(byText("Try again", card("export")), undefined, "only a routine run has a routine to run again");
+  assert.ok([...card("export").querySelectorAll("a")].some((el) => el.textContent.trim() === "Open"));
+
+  await click(byText("Try again", red));
+  assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-backups" }]], "the Routines page's Run now call");
+  assert.match(red.textContent, /Running again/);
+});
+
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {
   let back = 0;
   await render(frame(), { onBack: () => (back += 1) });

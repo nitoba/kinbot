@@ -1,6 +1,6 @@
 // fork: the Work board's cards and columns ("06 · Work" in docs/design). A card is a link: it opens where the work
 // lives today (its thread in the app, or T3 Code when it only exists on another machine), like Threebot's own Work list.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ArrowUpRight, Hand, TriangleAlert } from "lucide-react";
 import { botReferenceKey, selectThread, useApp } from "../../store";
@@ -22,6 +22,7 @@ import { botTokens } from "../../lib/fork/botTokens";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
 import { enterOnce } from "../../lib/fork/enter";
+import { RetryRoutine } from "./RetryRoutine";
 import { ShimmerText, Skeleton } from "./Shimmer";
 
 function href(item: BoardItem, handoff = false) {
@@ -35,13 +36,26 @@ function href(item: BoardItem, handoff = false) {
   return `/api/thread-link?${query}${handoff ? "&handoff=t3" : ""}`;
 }
 
-/** The card, as a link. A plain click opens it in the app; a modified click or one for another machine opens as a link. */
+/** How a card opens: a plain click goes to its thread in the app; a modified click or one for another machine opens as a link. */
+function openProps(item: BoardItem) {
+  return {
+    href: href(item),
+    target: item.inApp ? undefined : "_blank",
+    rel: item.inApp ? undefined : "noreferrer",
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+      if (item.inApp && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        selectThread(item.bot, item.id);
+      }
+    },
+  };
+}
+
+/** The card, as a link. */
 function CardLink({ item, className, children }: { item: BoardItem; className: string; children: ReactNode }) {
   return (
     <a
-      href={href(item)}
-      target={item.inApp ? undefined : "_blank"}
-      rel={item.inApp ? undefined : "noreferrer"}
+      {...openProps(item)}
       ref={enterOnce}
       data-board-card={item.id}
       data-column={item.column}
@@ -50,12 +64,6 @@ function CardLink({ item, className, children }: { item: BoardItem; className: s
         "group block min-w-0 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus",
         className,
       )}
-      onClick={(event) => {
-        if (item.inApp && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-          event.preventDefault();
-          selectThread(item.bot, item.id);
-        }
-      }}
     >
       {children}
     </a>
@@ -107,25 +115,56 @@ function OpenMark() {
 
 const chip = "tabular inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium";
 
+/**
+ * A failed run: its own red state, apart from the amber of approvals and questions (DESIGN 2026-12-07). The card's
+ * face is a link; "Try again" runs the routine that opened it again, and "Open" goes to the thread.
+ */
+function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
+  const button =
+    "kin-state-btn inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-focus";
+  return (
+    <div
+      ref={enterOnce}
+      data-board-card={item.id}
+      data-column="needs"
+      data-ask="failed"
+      style={botTokens(item.bot.color)}
+      className="min-w-0 rounded-xl border border-danger bg-card p-3 text-left"
+    >
+      <a {...openProps(item)} className="group block rounded-md focus-visible:outline-2 focus-visible:outline-focus">
+        <Top item={item} state="failed" metaClass="text-danger-text" />
+      </a>
+      <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span key="failed" data-ask="failed" className={clsx(chip, "kin-tag bg-danger-bg text-danger-text")}>
+          <TriangleAlert size={12} aria-hidden="true" />
+          {ASK_LABEL.failed}
+        </span>
+        <span className="flex-1" />
+        <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
+          {ageText(item.at, now)}
+        </time>
+      </span>
+      <span className="mt-2.5 flex items-center gap-1.5">
+        {item.taskId && (
+          <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="h-7 px-2.5 text-[12px]" />
+        )}
+        <a {...openProps(item)} className={clsx(button, "border-line-strong bg-fill-1 text-fg hover:bg-hover")}>
+          Open
+          <ArrowUpRight size={12} aria-hidden="true" />
+        </a>
+      </span>
+    </div>
+  );
+}
+
 export function NeedsCardView({ item, now }: { item: NeedsCard; now: number }) {
+  if (item.ask === "failed") return <FailedCardView item={item} now={now} />;
   return (
     <CardLink item={item} className="border-warn">
       <Top item={item} state="waiting" />
       <span className="mt-2.5 flex items-center gap-1.5">
-        <span
-          key={item.ask}
-          data-ask={item.ask}
-          className={clsx(
-            chip,
-            "kin-tag",
-            item.ask === "failed" ? "bg-danger-bg text-danger-text" : "bg-warn-bg text-warn-text",
-          )}
-        >
-          {item.ask === "failed" ? (
-            <TriangleAlert size={12} aria-hidden="true" />
-          ) : (
-            <Hand size={12} aria-hidden="true" />
-          )}
+        <span key={item.ask} data-ask={item.ask} className={clsx(chip, "kin-tag bg-warn-bg text-warn-text")}>
+          <Hand size={12} aria-hidden="true" />
           {ASK_LABEL[item.ask]}
         </span>
         <span className="flex-1" />

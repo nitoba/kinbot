@@ -31,6 +31,8 @@ export type NeedsItem = {
   requestId: string | null;
   /** Opens in the app; false for work that only exists on another machine. */
   inApp: boolean;
+  /** The routine a failed run came from, so "Try again" can run it again; null for anything else. */
+  taskId: string | null;
 };
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
@@ -78,7 +80,8 @@ export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
     const kind = needsKindOf(row, now);
     if (!kind || row.group === "working") return [];
     const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
-    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp }];
+    const taskId = kind === "failed" && row.facts?.kind === "routine" ? (row.facts.taskId ?? null) : null;
+    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp, taskId }];
   });
   return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
@@ -189,7 +192,8 @@ export const APPROVAL_ARM_MS = 400;
  */
 export function keyHints(decline: string | null): { keys: string[]; label: string }[] {
   return [
-    { keys: ["J", "K"], label: "move" },
+    { keys: ["J"], label: "next" },
+    { keys: ["K"], label: "previous" },
     decline ? { keys: ["↵"], label: "approve" } : { keys: ["↵"], label: "open" },
     decline ? { keys: ["Esc"], label: decline.toLowerCase() } : { keys: ["Esc"], label: "back" },
   ];

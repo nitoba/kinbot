@@ -17,3 +17,9 @@ export type ApprovalHandle = {
 
 /** Called with the handle while the card waits on the person, and with null when it stops waiting or leaves. */
 export const ApprovalKeys = createContext<((handle: ApprovalHandle | null) => void) | null>(null);
+
+/**
+ * Where a card's decisions go instead of the card: the Needs you page on a phone hands over a bar at the screen's
+ * bottom (frame PVCls), so Approve stays under the thumb. Without it the decisions stay in the card.
+ */
+export const ApprovalSlot = createContext<HTMLElement | null>(null);

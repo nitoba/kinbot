@@ -113,8 +113,22 @@ export function abandoned(
 }
 
 /** What the app and the next start read of a finished run: one sentence and the versions. */
-export type RunSummary = { phase: Phase; from: string; to: string; at: string; reason: string | null };
+export type RunSummary = {
+  phase: Phase;
+  from: string;
+  to: string;
+  at: string;
+  reason: string | null;
+  restored: boolean | null;
+};
 export function summarize(run: UpdateRun | null): RunSummary | null {
   if (!run) return null;
-  return { phase: run.phase, from: run.from, to: run.to, at: run.at, reason: "reason" in run ? run.reason : null };
+  return {
+    phase: run.phase,
+    from: run.from,
+    to: run.to,
+    at: run.at,
+    reason: "reason" in run ? run.reason : null,
+    restored: "restored" in run ? run.restored : null,
+  };
 }

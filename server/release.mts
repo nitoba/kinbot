@@ -285,6 +285,13 @@ export async function rollback(home: string = homeDir()): Promise<string> {
   return previous;
 }
 
+/** fork: Put `current` back on `versionDir`, a version we know, and forget `previous`. Safe to run twice, which `rollback` is not: an update that died mid-rollback is finished by running it again. */
+export async function returnTo(versionDir: string, home: string = homeDir()): Promise<void> {
+  const paths = runtimePaths(home);
+  if ((await readLink(paths.current)) !== path.resolve(versionDir)) await swapLink(paths.current, versionDir);
+  await fs.rm(paths.previous, { force: true });
+}
+
 /** Remove versions other than current and previous. */
 export async function prune(home: string = homeDir()): Promise<string[]> {
   const paths = runtimePaths(home);

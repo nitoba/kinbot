@@ -74,6 +74,7 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-04 — Bot map como organograma em seções (líderes em cima, times embaixo), como o código já agrupa — continua legível com muitos bots.
 
+- 2026-12-07 — A barra lateral expandida segue o board `08 · Inset shell · Home` medida em px (linhas de navegação 38, bots 50, salas 42, rodapé 52; largura inicial 264 em vez dos 280 do Threebot) — o dono do produto viu o espaçamento do app diferente do design e quer os dois muito próximos; o trilho e a lista do celular não mudam.
 - 2026-12-04 — Barra lateral recolhível: 72 px recolhida, 264 px expandida (⌘B ou o botão da bola), largura animada em 240 ms ease-out (recolher em 180 ms), rótulos surgem da esquerda para a direita na segunda metade; os rostos nunca mudam de lugar; sem animação com reduced motion; escolha guardada por dispositivo (`sidebarCompact`) — dá mais detalhe dos bots sem perder a barra compacta.
 - 2026-12-04 — Recolhida, o hover num bot abre um popover após 300 ms com o que ele precisa (com resposta inline), a atividade ao vivo e ações rápidas; itens de navegação e salas ganham tooltip — mostra a atividade sem expandir a barra.
 

@@ -37,27 +37,35 @@ export function NavRow({
       title={compact ? (shown ? `${label} · ${shown.value}` : label) : undefined}
       aria-current={current ? "page" : undefined}
       className={clsx(
-        "kin-nav-row relative flex min-w-0 items-center rounded-[10px] text-left",
-        compact ? "size-9 justify-center" : "col-span-full w-full gap-3 px-2.5",
-        !compact && (large ? "py-[9px]" : "py-[7px]"),
+        "kin-nav-row relative flex min-w-0 items-center text-left",
+        // The rail's tile and the phone's tall row keep their own sizes; the desktop row is the design board's (38 px).
+        compact && "size-9 justify-center rounded-[10px]",
+        large && !compact && "col-span-full w-full gap-3 rounded-[10px] px-2.5 py-[9px]",
+        !large && !compact && "col-span-full h-[38px] w-full gap-3.5 rounded-xl pr-2.5 pl-4",
         current ? "bg-active" : "hover:bg-hover",
       )}
       data-current={current || undefined}
     >
       <span
         className={clsx(
-          "kin-nav-icon grid shrink-0 place-items-center rounded-[12px]",
-          large ? "size-11" : "size-9",
+          "kin-nav-icon grid shrink-0 place-items-center",
+          large ? "size-11 rounded-[12px]" : compact ? "size-9 rounded-[12px]" : "size-6 rounded-[8px]",
           current ? "text-fg" : "text-muted",
         )}
       >
-        <Icon size={large ? 20 : 17} aria-hidden="true" />
+        <Icon size={large || !compact ? 20 : 17} aria-hidden="true" />
       </span>
-      {!compact && <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>}
+      {!compact && (
+        <span className={clsx("min-w-0 flex-1 truncate text-[13.5px]", !large && "font-medium")}>{label}</span>
+      )}
       {badge && (
         <span
           key={badge.value}
-          className={clsx("kin-count kin-bubble tabular", compact && "absolute -top-1.5 -right-1.5")}
+          className={clsx(
+            "kin-count kin-bubble tabular",
+            compact && "absolute -top-1.5 -right-1.5",
+            !compact && !large && "kin-nav-count",
+          )}
           data-tone={badge.tone === "warn" ? "waiting" : "unread"}
           aria-hidden="true"
         >

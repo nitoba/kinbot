@@ -9,6 +9,7 @@ type Store = { getState: () => Record<string, unknown>; setState: (patch: object
 const env = await forkEnv<{
   BotsSection: unknown;
   SidebarNav: unknown;
+  HomeRow: unknown;
   RoomsList: unknown;
   SidebarFooter: unknown;
   SidebarBrand: unknown;
@@ -28,16 +29,19 @@ const env = await forkEnv<{
   questionDraft: (identity: object, questions: unknown[]) => { getSnapshot: () => { response: string } };
   roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
   useApp: Store;
+  COLUMN_LIMITS: { sidebar: { initial: number } };
 }>(
   "sidebar-ui",
   (path) => `export { BotsSection } from ${path("components/fork/SidebarBots.tsx")};
              export { SidebarNav } from ${path("components/fork/SidebarNav.tsx")};
+             export { HomeRow } from ${path("components/fork/HomeRow.tsx")};
              export { RoomsSection as RoomsList, roomOrder } from ${path("components/fork/SidebarRooms.tsx")};
              export { SidebarFooter } from ${path("components/fork/SidebarFooter.tsx")};
              export { SidebarBrand, RailBrand } from ${path("components/fork/SidebarBrand.tsx")};
              export { RailScroll } from ${path("components/fork/RailScroll.tsx")};
              export { NewBotRail } from ${path("components/fork/SidebarBots.tsx")};
              export { RoomsRail } from ${path("components/fork/SidebarRooms.tsx")};
+             export { COLUMN_LIMITS } from ${path("lib/layout.ts")};
              export { BotPeek } from ${path("components/fork/BotPeek.tsx")};
              import * as peek from ${path("lib/fork/peek.ts")};
              export { peek };
@@ -287,6 +291,31 @@ test("the navigation runs Home, Needs you, All chats, Routines, Work, Bot map", 
   await env.mount(nav());
   const labels = [...document.querySelectorAll(".kin-nav-row")].map((row) => row.getAttribute("aria-label"));
   assert.deepEqual(labels, ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map"]);
+});
+
+test("the desktop rows are the design board's size: 38 px rows, a 24 px icon box, a 264 px sidebar to start with", async () => {
+  assert.equal(mod.COLUMN_LIMITS.sidebar.initial, 264);
+  await env.mount(nav());
+  const row = navButton("Home");
+  const classes = row.className.split(/\s+/);
+  for (const name of ["h-[38px]", "gap-3.5", "rounded-xl", "pl-4", "pr-2.5"])
+    assert.equal(classes.includes(name), true, name);
+  const box = row.querySelector(".kin-nav-icon")!.className.split(/\s+/);
+  assert.equal(box.includes("size-6"), true);
+  assert.equal(row.querySelector("svg")!.getAttribute("width"), "20");
+  assert.equal(row.querySelector("span.flex-1")!.className.includes("font-medium"), true);
+});
+
+test("the phone's tall rows and the rail's tiles keep their own sizes", async () => {
+  await env.mount(nav([], { compact: true }));
+  const tile = navButton("Home");
+  assert.equal(tile.className.split(/\s+/).includes("size-9"), true);
+  assert.equal(tile.querySelector("svg")!.getAttribute("width"), "17");
+  await env.unmount();
+  await env.mount(h(mod.WorkRows.Provider, { value: [] }, h(mod.HomeRow, { large: true, current: false })));
+  const tall = navButton("Home");
+  assert.equal(tall.className.split(/\s+/).includes("py-[9px]"), true);
+  assert.equal(tall.querySelector(".kin-nav-icon")!.className.split(/\s+/).includes("size-11"), true);
 });
 
 test("the counts are what the pages hold: waiting, open chats, routines, work running", async () => {

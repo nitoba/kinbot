@@ -173,14 +173,17 @@ const at = new Date(0).toISOString();
 const run = (extra: Record<string, unknown>) => ({ from: "0.1.0", to: "0.2.0", startedAt: at, at, pid: 1, ...extra }) as never;
 
 test("a rollback carries the reason the guarded updater gave, and the release isn't retried", async () => {
-  let verdict = run({ phase: "rolledBack", reason: "v0.2.0 didn't answer within 90 seconds", restored: true, answering: true });
-  const updater = createAutoUpdater({ store: createAutoUpdateStore(file()), version: "0.1.0", isBusy: async () => [], install: async () => {}, outcome: () => verdict });
+  let verdict: unknown = null;
+  const installs: string[] = [];
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(file()), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); }, outcome: () => verdict as never });
   await updater.setAuto(true);
   await updater.consider(found());
+  verdict = run({ phase: "rolledBack", reason: "v0.2.0 didn't answer within 90 seconds", restored: true, answering: true });
   await updater.settle();
   const { notice } = await updater.status();
   assert.deepEqual({ kind: notice?.kind, reason: notice?.reason, from: notice?.from }, { kind: "rolledBack", reason: "v0.2.0 didn't answer within 90 seconds", from: "0.1.0" });
-  verdict = null as never;
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"]);
 });
 
 test("an update that is still running isn't settled early", async () => {
@@ -238,4 +241,125 @@ test("a release that failed before the switch is reported with its reason and no
   assert.ok(notice?.kind === "failed" && /disk full/.test(notice.reason ?? ""));
   await updater.consider(found());
   assert.deepEqual(installs, ["0.2.0"]);
+});
+
+// fork: an update that the guard rolled back must never be installed again by itself, whatever the gateways that lived through it recorded.
+const verifying = { phase: "verifying", backup: null, previousDir: null, t3: null, deadline: at };
+const rolledBack = (extra: Record<string, unknown> = {}) => ({ phase: "rolledBack", t3: null, reason: "v0.2.0 started, but it can't reach T3 Code (timed out)", restored: true, answering: true, ...extra });
+
+/** The gateway process of a version, as it is started again after each switch: the same files, a fresh process. */
+const gateway = (f: string, version: string, state: { verdict: unknown; installs: string[]; t3?: string | null }) =>
+  createAutoUpdater({ store: createAutoUpdateStore(f), version, isBusy: async () => [], install: async (v) => { state.installs.push(v); }, outcome: () => state.verdict as never, t3Version: async () => state.t3 ?? null });
+
+test("a release that was rolled back is not installed again, even when the new version's gateway settled while it was verifying", async () => {
+  // The reviewer's reproduction: 0.1.0 starts the update; 0.2.0 boots during `verifying` and settles; the guard rolls back; 0.1.0 starts again.
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const old1 = gateway(f, "0.1.0", state);
+  await old1.setAuto(true);
+  await old1.consider(found());
+  state.verdict = run(verifying);
+  await gateway(f, "0.2.0", state).settle();
+  assert.equal((await old1.status()).notice, null, "no \"Updated to 0.2.0\" while the guard is still checking it");
+  state.verdict = run(rolledBack());
+  const old2 = gateway(f, "0.1.0", state);
+  await old2.settle();
+  assert.equal((await old2.status()).notice?.kind, "rolledBack");
+  await old2.consider(found());
+  assert.deepEqual(state.installs, ["0.2.0"], "the rolled-back release isn't started again");
+});
+
+test("the new version says it updated only when the guard says so", async () => {
+  const f = file();
+  const state = { verdict: run(verifying) as unknown, installs: [] as string[] };
+  const first = gateway(f, "0.1.0", state);
+  await first.setAuto(true);
+  await first.consider(found());
+  const neu = gateway(f, "0.2.0", state);
+  await neu.settle();
+  assert.equal((await neu.status()).notice, null, "still verifying");
+  state.verdict = run(rolledBack());
+  await neu.settle();
+  assert.equal((await neu.status()).notice, null, "rolled back: the gateway that is about to be replaced doesn't announce it");
+  state.verdict = run({ phase: "done" });
+  await neu.settle();
+  assert.deepEqual([(await neu.status()).notice?.kind, (await neu.status()).notice?.version], ["updated", "0.2.0"]);
+});
+
+test("a release that rolled back is skipped on the run's word alone, with nothing else saved about it", async () => {
+  const state = { verdict: run(rolledBack()) as unknown, installs: [] as string[] };
+  const updater = gateway(file(), "0.1.0", state); // no pending, no skip: the gateway never settled
+  await updater.setAuto(true);
+  await updater.consider(found());
+  assert.deepEqual(state.installs, []);
+  await updater.consider(found("0.3.0"));
+  assert.deepEqual(state.installs, ["0.3.0"], "a newer release is another matter");
+});
+
+test("a rolled-back release is tried again once T3 Code has changed, and not before", async () => {
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[], t3: "0.1.14" as string | null };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found());
+  state.verdict = run(rolledBack({ t3: "0.1.14" }));
+  await updater.settle();
+  await updater.consider(found());
+  assert.deepEqual(state.installs, ["0.2.0"], "same T3 Code: it would fail the same way");
+  state.t3 = "0.2.0";
+  await updater.consider(found());
+  assert.deepEqual(state.installs, ["0.2.0", "0.2.0"], "a different T3 Code is a different chance");
+});
+
+test("a deferral is not turned into a permanent skip when the updater's exit is reported first", async () => {
+  // macOS and Windows: the gateway hears the updater exit (non-zero) before it settles.
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[], t3: "0.1.14" as string | null };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found());
+  state.verdict = run({ phase: "deferred", code: "t3-incompatible", reason: "v0.2.0 needs T3 Code 0.2.0 or newer.", t3: "0.1.14" });
+  await updater.failed("0.2.0", new Error("the updater exited (1) without switching"));
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).skip ?? [], [], "held back, not given up on");
+  assert.equal((await updater.status()).notice?.kind, "deferred");
+  state.t3 = "0.2.1";
+  await updater.consider(found());
+  assert.deepEqual(state.installs, ["0.2.0", "0.2.0"], "asked again when T3 Code changed");
+});
+
+test("an updater that exits while its run is still going is not called failed", async () => {
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found());
+  state.verdict = run(verifying);
+  await updater.failed("0.2.0", new Error("the updater exited (0) without switching"));
+  const saved = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepEqual([saved.skip ?? [], saved.notice ?? null], [[], null]);
+  assert.equal(saved.pending?.to, "0.2.0", "still pending: the run will say how it ended");
+});
+
+test("an updater that gave no verdict of its own is still failed, as before", async () => {
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const updater = gateway(file(), "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found());
+  await updater.failed("0.2.0", new Error("Checksum mismatch"));
+  assert.equal((await updater.status()).notice?.kind, "failed");
+});
+
+test("a release isn't skipped for good because another update's run was going when the updater exited", async () => {
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found());
+  state.verdict = run({ ...verifying, to: "0.3.0" }); // another update's run: the updater refused ("another update is running")
+  await updater.failed("0.2.0", new Error("the updater exited (1) without switching"));
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).skip ?? [], []);
+  assert.equal(JSON.parse(readFileSync(f, "utf8")).pending ?? null, null);
+  state.verdict = null;
+  await updater.consider(found());
+  assert.deepEqual(state.installs, ["0.2.0", "0.2.0"], "tried again at the next check");
 });

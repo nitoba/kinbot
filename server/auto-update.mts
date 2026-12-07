@@ -41,7 +41,7 @@ export interface AutoUpdateState {
   skip?: string[];
   gaveUp?: string | null;
   notice?: AutoUpdateNotice | null;
-  /** fork: the release held back for T3 Code, and the T3 it was held back at: it is looked at again when T3 changes. */
+  /** fork: the release held back (for T3 Code, or because the guard rolled it back), and the T3 it was held back at: it is looked at again when T3 changes. */
   deferred?: { version: string; code: string; t3: string | null } | null;
 }
 export type AutoUpdateStore = ReturnType<typeof createAutoUpdateStore>;
@@ -138,14 +138,17 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (!s.pending) return s;
     const { from, to, url } = s.pending;
     const at = new Date(now()).toISOString();
+    // fork: the guarded updater's verdict, with its reason, when it has one for this release.
+    const run = outcome()?.to === to ? outcome() : null;
+    // Still going: the new version may have booted while it is checked, and the check isn't over until the guard says so.
+    if (run && isActive(run)) return s;
     if (version === to) {
+      // The guard undid it, and this gateway is about to be replaced by the one it put back: it says nothing.
+      if (run?.phase === "rolledBack") return s;
       log(`auto-update: now running ${to} (was ${from})`);
       return store.update(() => ({ pending: null, waiting: null, deferred: null, notice: { kind: "updated", version: to, from, url, at } }));
     }
-    // fork: the guarded updater's verdict, with its reason, when it has one for this release.
-    const run = outcome();
-    if (run?.to === to && isActive(run)) return s;
-    if (run?.to === to && isFinished(run) && run.phase !== "done") {
+    if (run && isFinished(run) && run.phase !== "done") {
       running = false; // the updater ended without restarting us: this gateway may look again
       const reason = run.reason;
       if (run.phase === "deferred" && (run.code === "t3-incompatible" || run.code === "t3-down")) {
@@ -153,9 +156,13 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
         log(`auto-update: ${to} is waiting: ${reason}`);
         return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: run.t3 }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason } }) }));
       }
-      const kind = run.phase === "rolledBack" ? "rolledBack" : "failed";
-      log(`auto-update: ${to} ${kind === "rolledBack" ? "didn't work, rolled back" : "failed"}: ${reason}; staying on ${version}`);
-      return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind, version: to, from: version, url, at, reason } }));
+      if (run.phase === "rolledBack") {
+        // Not tried again until a newer release comes, or T3 Code changes (consider reads this, and the run itself).
+        log(`auto-update: ${to} didn't work, rolled back: ${reason}; staying on ${version}`);
+        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: "rolled-back", t3: run.t3 ?? null }, notice: { kind: "rolledBack", version: to, from: version, url, at, reason } }));
+      }
+      log(`auto-update: ${to} failed: ${reason}; staying on ${version}`);
+      return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind: "failed", version: to, from: version, url, at, reason } }));
     }
     // Still on the old version: the new one was installed and didn't start (rolled back), or never got that far.
     const kind = installed(to) ? "rolledBack" : "failed";
@@ -173,8 +180,11 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (result.error || !result.updateAvailable || !result.latest) return;
     const target = result.latest.version, url = result.latest.url;
     if (s.skip?.includes(target) || s.gaveUp === target) return;
-    // fork: a release held back for T3 Code waits for T3 Code to change, so it isn't downloaded again every check.
-    if (s.deferred?.version === target && s.deferred.code === "t3-incompatible" && s.deferred.t3 === await t3Version().catch(() => null)) return;
+    // fork: a release held back for T3 Code, or rolled back by the guard, waits for T3 Code to change (or a newer release), so it isn't
+    // downloaded again every check. The guard's own run says so too, whatever this file was told: a gateway that settled early, or never.
+    const last = outcome();
+    const heldAt = s.deferred?.version === target && (s.deferred.code === "t3-incompatible" || s.deferred.code === "rolled-back") ? s.deferred.t3 : last?.to === target && last.phase === "rolledBack" ? (last.t3 ?? null) : undefined;
+    if (heldAt !== undefined && (heldAt ?? null) === await t3Version().catch(() => null)) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();
     let busy;
     try { busy = await isBusy(); } catch (error) { busy = [{ id: `unknown (${error instanceof Error ? error.message : error})` }]; }
@@ -203,6 +213,15 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     running = false;
     const s = await store.read();
     if (s.pending?.to !== target) return;
+    // fork: the updater's own verdict wins, whatever its exit code: held back is not given up on, and a run still going isn't over.
+    const run = outcome();
+    if (run?.to === target) { await settle(); return; }
+    if (isActive(run)) {
+      // Another update's run is going: our updater was turned away. The release is still wanted; it is looked at again at the next check.
+      log(`auto-update: ${target} waits: another update is running`);
+      await store.update(() => ({ pending: null }));
+      return;
+    }
     log(`auto-update: ${target} failed: ${error instanceof Error ? error.message : error}`);
     await store.update((cur) => ({ pending: null, skip: [...new Set([...(cur.skip ?? []), target])], notice: { kind: "failed", version: target, from: version, url: cur.pending!.url, at: new Date(now()).toISOString() } }));
   }

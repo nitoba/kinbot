@@ -67,9 +67,11 @@ test("a new month starts over: warned and continued caps are ok again, and a pau
   assert.equal(paused.record.state.phase, "ok");
 });
 
+const limit = (limitUsd: number, spentUsd: number): CapEvent => ({ type: "limit-changed", limitUsd, spentUsd, at: T });
+
 test("raising the limit lifts a budget pause and starts the cap over", () => {
   let step = stepCap(newCapRecord(10, "2026-12"), spend(11));
-  step = stepCap(step.record, { type: "limit-changed", limitUsd: 50 });
+  step = stepCap(step.record, limit(50, 11));
   assert.deepEqual(
     step.effects.map((e) => e.type),
     ["resume"],
@@ -77,12 +79,27 @@ test("raising the limit lifts a budget pause and starts the cap over", () => {
   assert.equal(step.record.limitUsd, 50);
   assert.equal(step.record.state.phase, "ok");
   assert.deepEqual(stepCap(step.record, spend(11)).effects, []);
-  // And lowering it under the spend pauses again on the next look.
-  const low = stepCap(stepCap(step.record, { type: "limit-changed", limitUsd: 5 }).record, spend(11));
+  // And lowering it under the spend pauses at once, with no second look needed.
+  const low = stepCap(step.record, limit(5, 11));
   assert.deepEqual(
     low.effects.map((e) => e.type),
     ["pause"],
   );
+});
+
+test("a limit still under the spend keeps a budget pause as it is: nothing is lifted and nothing is paused again", () => {
+  const paused = stepCap(newCapRecord(10, "2026-12"), spend(12));
+  const raised = stepCap(paused.record, limit(11, 12));
+  assert.deepEqual(raised.effects, []);
+  assert.equal(raised.record.limitUsd, 11);
+  assert.deepEqual(raised.record.state, paused.record.state, "it stays the same pause, not a new one");
+  // Raised to 14 the spend is at 86%: lifted, with the 80% warning that now applies.
+  const near = stepCap(paused.record, limit(14, 12));
+  assert.deepEqual(
+    near.effects.map((e) => e.type),
+    ["resume", "warn"],
+  );
+  assert.equal(near.record.state.phase, "warned");
 });
 
 test("a spend that falls under the limit by itself (a corrected price) resumes a budget pause", () => {
@@ -102,7 +119,7 @@ test("an anomaly pauses; raising the money limit does not lift an anomaly pause;
     ["pause"],
   );
   assert.deepEqual(stepCap(step.record, { type: "anomaly", why: "stalled", at: T }).effects, []);
-  step = stepCap(step.record, { type: "limit-changed", limitUsd: 99 });
+  step = stepCap(step.record, limit(99, 0));
   assert.equal(step.record.state.phase, "paused");
   assert.deepEqual(step.effects, []);
   assert.equal(stepCap(step.record, spend(0)).record.state.phase, "paused");

@@ -14,8 +14,8 @@ export type CapEvent =
   | { type: "spend"; spentUsd: number; period: string; at: string }
   | { type: "anomaly"; why: Extract<PauseCause, { kind: "anomaly" }>["why"]; at: string }
   | { type: "continue"; at: string }
-  /** The person changed the limit: the cap starts over from `ok` and the next `spend` judges it again. */
-  | { type: "limit-changed"; limitUsd: number };
+  /** The person changed the limit. `spentUsd` is what the period has cost: the new limit is judged against it at once. */
+  | { type: "limit-changed"; limitUsd: number; spentUsd: number; at: string };
 
 export type CapStep = { record: CapRecord; effects: CapEffect[] };
 
@@ -25,21 +25,22 @@ export function newCapRecord(limitUsd: number, period: string): CapRecord {
   return { limitUsd, period, state: OK };
 }
 
+const same = (record: CapRecord, ...effects: CapEffect[]): CapStep => ({ record, effects });
+
 /**
  * One step. Every event is idempotent: the same `spend` twice gives the second time no effect, so a retry, a restart or
  * two callers racing cannot notify twice or pause twice.
  */
 export function stepCap(record: CapRecord, event: CapEvent): CapStep {
-  const same = (next: CapRecord, ...effects: CapEffect[]): CapStep => ({ record: next, effects });
   const { state } = record;
 
   if (event.type === "limit-changed") {
     // A paused-by-anomaly cap keeps its pause: raising the money limit does not make a stuck run healthy.
-    const keep = state.phase === "paused" && state.cause.kind === "anomaly";
-    return same(
-      { ...record, limitUsd: event.limitUsd, state: keep ? state : OK },
-      ...(state.phase === "paused" && !keep ? [{ type: "resume" } as const] : []),
-    );
+    if (state.phase === "paused" && state.cause.kind === "anomaly")
+      return same({ ...record, limitUsd: event.limitUsd });
+    // The cap starts over, but is judged against what was spent before anything is lifted: a limit that is still under
+    // the spend keeps the pause, so T3's routines and the person's phone are not switched on and off again.
+    return judgeSpend({ ...record, limitUsd: event.limitUsd, state: OK }, state, event.spentUsd, event.at, true);
   }
 
   if (event.type === "continue") {
@@ -59,20 +60,25 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
 
   // spend
   const base: CapRecord = event.period === record.period ? record : { ...record, period: event.period, state: OK };
-  const rolled = base !== record;
-  const effects: CapEffect[] = rolled && state.phase === "paused" ? [{ type: "resume" }] : [];
-  const evaluation = evaluateBudget(
-    { tokens: 0, costUsd: event.spentUsd },
-    { maxCostUsd: record.limitUsd, autoPause: true },
-  );
+  return judgeSpend(base, state, event.spentUsd, event.at, false);
+}
+
+/**
+ * `base` is the record to judge (a new period or a new limit starts it at `ok`); `prior` is the state it had before, which
+ * says what must be lifted. `held`: the limit changed, not the period, so a budget pause that the spend still deserves stands.
+ */
+function judgeSpend(base: CapRecord, prior: CapState, spentUsd: number, at: string, held: boolean): CapStep {
+  const lifted: CapEffect[] = prior.phase === "paused" && base.state.phase !== "paused" ? [{ type: "resume" }] : [];
+  const evaluation = evaluateBudget({ tokens: 0, costUsd: spentUsd }, { maxCostUsd: base.limitUsd, autoPause: true });
   const current = base.state;
 
-  if (current.phase === "continued") return same(base, ...effects);
+  if (current.phase === "continued") return same(base, ...lifted);
 
   if (evaluation.state === "exceeded") {
-    if (current.phase === "paused") return same(base, ...effects);
+    if (current.phase === "paused") return same(base, ...lifted);
+    if (held && prior.phase === "paused" && prior.cause.kind === "budget") return same({ ...base, state: prior });
     const cause: PauseCause = { kind: "budget" };
-    return same({ ...base, state: { phase: "paused", at: event.at, cause } }, ...effects, {
+    return same({ ...base, state: { phase: "paused", at, cause } }, ...lifted, {
       type: "pause",
       cause,
       reason: evaluation.reason ?? "Budget reached",
@@ -80,21 +86,21 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
   }
 
   if (current.phase === "paused" && current.cause.kind === "budget") {
-    // The spend fell under the limit (the limit was raised, or a price changed): the money no longer holds the work.
-    const next: CapState = evaluation.state === "warning" ? { phase: "warned", at: event.at } : OK;
-    return same({ ...base, state: next }, ...effects, { type: "resume" });
+    // The spend fell under the limit (a price changed): the money no longer holds the work.
+    const next: CapState = evaluation.state === "warning" ? { phase: "warned", at } : OK;
+    return same({ ...base, state: next }, ...lifted, { type: "resume" });
   }
-  if (current.phase === "paused") return same(base, ...effects);
+  if (current.phase === "paused") return same(base, ...lifted);
 
   if (evaluation.state === "warning") {
-    if (current.phase === "warned") return same(base, ...effects);
-    return same({ ...base, state: { phase: "warned", at: event.at } }, ...effects, {
+    if (current.phase === "warned") return same(base, ...lifted);
+    return same({ ...base, state: { phase: "warned", at } }, ...lifted, {
       type: "warn",
       reason: evaluation.reason ?? "Close to the limit",
     });
   }
   // Under 80%: a warned cap whose spend fell (limit raised) is ok again.
-  return same(current.phase === "warned" ? { ...base, state: OK } : base, ...effects);
+  return same(current.phase === "warned" ? { ...base, state: OK } : base, ...lifted);
 }
 
 // ---- Anomalies ----

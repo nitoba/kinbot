@@ -90,12 +90,20 @@ export function createPriceSource({
 
 const RUNS_PER_TASK = 30;
 
-/** The spend a cap counts, and the period it counts it in. A bot: this month. A routine: its latest run. */
+/** The latest run of a routine: the last entry that names a run of it (the ledger appends as turns arrive). */
+export const lastRunOf = (task: string, entries: readonly SpendEntry[]): string | undefined =>
+  entries.findLast((entry) => entry.task === task && entry.run)?.run;
+
+/**
+ * The spend a cap counts, and the period it counts it in. A bot: this month. A routine: its latest run, unless that is
+ * `after`: the run that had already finished when the cap was made, which no limit existed for.
+ */
 export function capSpend(
   scope: CapScope,
   entries: readonly SpendEntry[],
   prices: PriceBook,
   today: string,
+  after?: string,
 ): { period: string; spend: Spend } {
   if (scope.kind === "bot") {
     const month = monthKey(today);
@@ -107,10 +115,8 @@ export function capSpend(
       ),
     };
   }
-  // The latest run is the last entry that names a run of this task: the ledger appends as turns arrive.
-  const last = entries.findLast((entry) => entry.task === scope.task && entry.run);
-  if (!last?.run) return { period: "none", spend: spendOf([], prices) };
-  const run = last.run;
+  const run = lastRunOf(scope.task, entries);
+  if (!run || run === after) return { period: "none", spend: spendOf([], prices) };
   return {
     period: run,
     spend: spendOf(
@@ -153,7 +159,7 @@ export function buildSpendView({
   for (const [key, record] of Object.entries(caps)) {
     const scope = parseCapKey(key);
     if (!scope || record.removed) continue;
-    const { spend } = capSpend(scope, entries, prices, today);
+    const { spend } = capSpend(scope, entries, prices, today, record.after);
     capViews[key] = {
       key,
       limitUsd: record.limitUsd,
@@ -383,13 +389,25 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     }
   }
 
+  /**
+   * Whether a cap stands in the way of work now: it is paused, and the pause is not from a month that has ended. The
+   * first judge of the new month lifts that one; until it does (a minute, at most) it holds nothing.
+   */
+  async function holds(scope: CapScope, record: CapRecord | undefined): Promise<boolean> {
+    if (!record || record.removed || record.state.phase !== "paused") return false;
+    if (scope.kind === "bot" && record.state.cause.kind === "budget")
+      return record.period === monthKey((await today()).day);
+    return true;
+  }
+
   /** Whether a paused cap holds this thread: its bot's cap, or the cap of the routine bound to it. */
   async function heldBy(threadId: string, owner: string): Promise<boolean> {
     const s = await load();
-    if (s.caps[`bot:${owner}`]?.state.phase === "paused") return true;
-    return lastTasks.some(
-      (task) => task.threadId === threadId && s.caps[`routine:${task.id}`]?.state.phase === "paused",
-    );
+    if (await holds({ kind: "bot", bot: owner }, s.caps[`bot:${owner}`])) return true;
+    for (const task of lastTasks)
+      if (task.threadId === threadId && (await holds({ kind: "routine", task: task.id }, s.caps[`routine:${task.id}`])))
+        return true;
+    return false;
   }
 
   async function carryOut(key: string, scope: CapScope, record: CapRecord, effects: CapEffect[]) {
@@ -546,6 +564,17 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     serial(async () => {
       const s = await load();
       const read = await readTasks();
+      // A cap whose period moved on (a month ended, a routine ran again) is judged now, not at the next finished turn:
+      // nothing may finish while a bot is paused, so nothing else would ever lift it.
+      const { day } = await today();
+      const entries = await entriesNow();
+      const prices = await deps.prices().catch(() => EMPTY_PRICES);
+      for (const [key, record] of Object.entries(s.caps)) {
+        const scope = parseCapKey(key);
+        if (!scope || !standing(record)) continue;
+        const { period } = capSpend(scope, entries, prices, day, record.after);
+        if (period !== record.period && period !== "none") await judgeLocked(key);
+      }
       let changed = false;
       for (const [key, record] of Object.entries(s.caps)) {
         const scope = parseCapKey(key);
@@ -580,7 +609,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     // A routine a paused cap covers is held even if it is new, or the person switched it on a moment ago.
     for (const [key, record] of Object.entries(s.caps)) {
       const scope = parseCapKey(key);
-      if (!scope || record.state.phase !== "paused") continue;
+      if (!scope || !(await holds(scope, record))) continue;
       const covered = scope.kind === "routine" ? [scope.task] : await deps.tasksOfBot(scope.bot, tasks);
       if (covered.includes(taskId) || record.disabledTasks?.includes(taskId)) return { ok: false, why: "paused" };
     }
@@ -634,14 +663,27 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         if (!record) {
           const { day } = await today();
           const period = scope.kind === "bot" ? monthKey(day) : "none";
-          // A removed cap's list of routines still to switch on belongs to whatever cap comes next.
+          // A routine's cap counts the runs after the last one that has finished: no limit existed for that one.
+          const after = scope.kind === "routine" ? lastRunOf(scope.task, await entriesNow()) : undefined;
           s.caps[key] = {
             ...newCapRecord(limitUsd, period),
+            ...(after ? { after } : {}),
+            // A removed cap's list of routines still to switch on belongs to whatever cap comes next.
             ...(stored?.disabledTasks?.length ? { disabledTasks: stored.disabledTasks } : {}),
           };
           await save();
         } else if (record.limitUsd !== limitUsd) {
-          const next = stepCap(record, { type: "limit-changed", limitUsd });
+          // The new limit is judged against what was spent before anything is lifted, so a limit that is still too
+          // low neither switches routines on and off nor says the bot is running again.
+          const { day } = await today();
+          const prices = await deps.prices().catch(() => EMPTY_PRICES);
+          const { spend } = capSpend(scope, await entriesNow(), prices, day, record.after);
+          const next = stepCap(record, {
+            type: "limit-changed",
+            limitUsd,
+            spentUsd: spend.usd,
+            at: new Date(now()).toISOString(),
+          });
           s.caps[key] = next.record;
           await save();
           await carryOut(key, scope, next.record, next.effects);
@@ -670,7 +712,9 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     const scope = parseCapKey(key);
     if (!standing(s.caps[key]) || !scope) return;
     const { day } = await today();
-    const { period, spend } = capSpend(scope, await entriesNow(), await deps.prices().catch(() => EMPTY_PRICES), day);
+    const record = s.caps[key]!;
+    const prices = await deps.prices().catch(() => EMPTY_PRICES);
+    const { period, spend } = capSpend(scope, await entriesNow(), prices, day, record.after);
     if (scope.kind === "routine" && period === "none") return;
     await step(key, () => ({ type: "spend", spentUsd: spend.usd, period, at: new Date(now()).toISOString() }));
   }

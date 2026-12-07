@@ -26,6 +26,7 @@ import {
 } from "../../lib/fork/newBot";
 import { createNewBot, giveAccess } from "../../lib/fork/newBotActions";
 import { useProviders } from "../../lib/fork/providers";
+import { runs } from "../../lib/fork/providersModel";
 import type { Bot } from "../../lib/types";
 import { FullAccessConfirm } from "./AccessLevel";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
@@ -64,11 +65,14 @@ export function NewBot() {
   const shared = useMemo(() => sharedObjects(Object.values(bots)), [bots]);
   const globalLevel = effectiveAccessLevel(null, globalRuntimeMode(settings));
   const set = (patch: Partial<NewBotDraft>) => setWhole((current) => ({ ...current, ...patch }));
-  // fork: with no provider able to run a bot the model starts empty; once one is signed in it fills in. It isn't a change the
-  // person made (closing the form doesn't ask about it), so it is read here and never written into what they typed.
+  // fork: with no provider able to run a bot the model starts empty; once one is signed in it fills in. The form can also
+  // open before the gateway has said who can run, with the usual model: when the list arrives and that provider is signed
+  // out, the model the person never touched is the default again. None of it is a change the person made (closing the form
+  // doesn't ask about it), so it is read here and never written into what they typed.
   useApp((state) => state.providers);
-  useProviders((state) => state.list);
-  const draft = typed.model ? typed : { ...typed, model: defaultModel() };
+  const states = useProviders((state) => state.list);
+  const stale = !!typed.model && typed.model === initial.model && !runs(states, typed.model.instanceId);
+  const draft = typed.model && !stale ? typed : { ...typed, model: defaultModel() };
   const name = draft.name.trim();
   const nameProblem = created ? "" : nameError(draft.name, bots, attempted);
   const locked = busy || !!created;

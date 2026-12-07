@@ -230,7 +230,12 @@ export function ProviderFlow({
   );
 }
 
-/** The flow in a dialog: a centred dialog on a desktop, a bottom sheet on a phone. Leaving it stops a sign-in that waits. */
+/**
+ * The flow in a dialog: a centred dialog on a desktop, a bottom sheet on a phone. Only Cancel and × stop a sign-in that
+ * waits. A click outside or Esc just closes the dialog: the click that brings the window back after signing in on the
+ * other tab lands on the backdrop and must not cancel what the person finished. The row says "Signing in…" with Continue,
+ * and the gateway ends a sign-in nobody comes back to after its 10 minutes.
+ */
 export function ProviderFlowDialog({
   providerId,
   kind: first,
@@ -247,13 +252,13 @@ export function ProviderFlowDialog({
   const name = provider?.name ?? providerId;
   const leave = () => {
     const task = useProviders.getState().list?.find((entry) => entry.id === providerId)?.task;
-    // A sign-in nobody is looking at would hold the CLI (and a port) for ten minutes.
     if (task?.kind === "sign-in" && isActive(task)) void cancelSignIn(providerId).catch(() => {});
     onClose();
   };
   return (
     <Modal
       onClose={leave}
+      onDismiss={onClose}
       title={kind === "install" ? `Install ${name}` : `Sign in to ${name}`}
       className="kin-provider-flow w-full sm:w-[480px]"
     >

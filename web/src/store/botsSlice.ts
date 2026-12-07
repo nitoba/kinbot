@@ -264,6 +264,9 @@ export function updateBot(slug: string, patch: Partial<Bot>) {
 
 export async function adoptProject(input: { projectId: string; threadId: string | null; name: string; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarDefinition?: unknown; primary?: boolean }) {
   const model = defaultModel();
+  // fork: a new conversation starts on this model, and without one the gateway would pick its own (maybe a provider that can't
+  // run). An existing thread keeps the model it has, so it needs none.
+  if (!model && !input.threadId) throw new Error("Sign in to a provider first, so this Bot has a model to think with.");
   const bot = await mutateBots(async () => {
     const created = await api.adoptProject({ ...input, section: null, model });
     if (isCustomColor(input.color)) rememberColor(input.color);

@@ -12,13 +12,22 @@ const env = await forkEnv("providers-ui", (path) =>
     `export { ProviderFlowDialog } from ${path("components/fork/ProviderFlow.tsx")};`,
     `export { ModelPicker } from ${path("components/ModelPicker.tsx")};`,
     `export { NewBot } from ${path("components/fork/NewBot.tsx")};`,
-    `export { useApp, defaultModel } from ${path("store.ts")};`,
+    `export { useApp, defaultModel, adoptProject } from ${path("store.ts")};`,
     `export { receive, resetProvidersForTest, setProviders, useProviders } from ${path("lib/fork/providers.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
-const { ProvidersList, ModelPicker, NewBot, useApp, defaultModel, receive, resetProvidersForTest, setProviders } =
-  mod as any;
+const {
+  ProvidersList,
+  ModelPicker,
+  NewBot,
+  useApp,
+  defaultModel,
+  adoptProject,
+  receive,
+  resetProvidersForTest,
+  setProviders,
+} = mod as any;
 after(() => env.close());
 
 const provider = (patch: Record<string, unknown>) => ({
@@ -223,7 +232,7 @@ test("Cancel stops the sign-in at the gateway and closes", async () => {
   assert.equal(dialog(), null);
 });
 
-test("leaving the dialog any other way stops a waiting sign-in too", async () => {
+test("× stops a waiting sign-in too", async () => {
   answers["POST /api/providers/claudeAgent/sign-in"] = () => json(202, { task: task({ interaction: link }) });
   answers["DELETE /api/providers/claudeAgent/sign-in"] = () => json(200, { task: null });
   await env.mount(h(ProvidersList));
@@ -234,6 +243,35 @@ test("leaving the dialog any other way stops a waiting sign-in too", async () =>
     "the CLI isn't left holding a port",
   );
   assert.equal(dialog(), null);
+});
+
+test("clicking outside the dialog or pressing Esc leaves a sign-in running: only Cancel and × stop it", async () => {
+  answers["POST /api/providers/claudeAgent/sign-in"] = () => json(202, { task: task({ interaction: link }) });
+  answers["DELETE /api/providers/claudeAgent/sign-in"] = () => json(200, { task: null });
+  await env.mount(h(ProvidersList));
+  await click(buttonNamed("Sign in", rowFor("claudeAgent")));
+  // The person signed in on the other tab and clicks back on this window: the mousedown lands on the backdrop.
+  await env.act(async () => {
+    document
+      .querySelector(".bot-modal-backdrop")!
+      .dispatchEvent(new env.window.MouseEvent("mousedown", { bubbles: true }));
+    await flush();
+  });
+  assert.ok(!dialog(), "the click closes the dialog");
+  assert.ok(
+    !requests.some((r) => r.method === "DELETE"),
+    "and cancels nothing: the sign-in may be the one they finished",
+  );
+  assert.match(text(rowFor("claudeAgent")), /Signing in…/, "the row still follows it");
+  await click(buttonNamed("Continue", rowFor("claudeAgent")));
+  assert.match(text(dialog()), /Open sign-in page/, "Continue picks the same sign-in up");
+  assert.equal(requests.filter((r) => r.method === "POST").length, 1, "without asking for another");
+  await env.act(async () => {
+    window.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+  });
+  assert.ok(!dialog(), "Esc closes it");
+  assert.ok(!requests.some((r) => r.method === "DELETE"), "and cancels nothing either");
 });
 
 test("a device code is shown to be copied, with the page to open", async () => {
@@ -271,6 +309,27 @@ test("a terminal's output and a credentials form are drawn too, and the form sen
   await typeInto(input, "k-123");
   await click(buttonNamed("Sign in", dialog()!));
   assert.deepEqual(requests.at(-1)!.body, { values: { key: "k-123" } });
+});
+
+test("a secret field is not offered to a password manager as a saved login", async () => {
+  answers["POST /api/providers/claudeAgent/sign-in"] = () =>
+    json(202, {
+      task: task({
+        interaction: {
+          kind: "credentials",
+          fields: [
+            { name: "user", label: "Account", secret: false },
+            { name: "key", label: "API key", secret: true },
+          ],
+        },
+      }),
+    });
+  await env.mount(h(ProvidersList));
+  await click(buttonNamed("Sign in", rowFor("claudeAgent")));
+  const secret = dialog()!.querySelector<HTMLInputElement>("input[type=password]")!;
+  assert.equal(secret.getAttribute("autocomplete"), "new-password");
+  const plain = dialog()!.querySelector<HTMLInputElement>("input[type=text]")!;
+  assert.equal(plain.getAttribute("autocomplete"), "off");
 });
 
 test("a failed sign-in says why and offers Try again", async () => {
@@ -483,4 +542,45 @@ test("New bot with no provider ready asks to sign in, keeps Create off, and fill
     /Choose a model/,
     "the picker shows the model that filled in",
   );
+});
+
+test("New bot opened before the gateway answers re-checks its untouched model when the list arrives", async () => {
+  useApp.setState({
+    providers: [
+      models("claudeAgent", "claudeAgent", "Claude", "claude-opus-5-5"),
+      models("codex", "codex", "Codex", "gpt-6.1-sol"),
+    ],
+    settings: {},
+    bots: {},
+  });
+  assert.equal(defaultModel().instanceId, "claudeAgent", "nothing known yet: the usual choice");
+  await env.mount(h(NewBot));
+  await typeInto(document.querySelector("#kin-new-bot-name"), "Atlas");
+  await click(buttonNamed("Next"));
+  // GET /api/providers answers: Claude is signed out.
+  await env.act(async () => (setProviders(initial()), await flush()));
+  answers["POST /api/bots"] = (body) =>
+    json(200, { slug: "atlas", name: "Atlas", mainThreadId: "thread-1", model: body.model });
+  answers["GET /api/bots"] = () => json(200, { bots: [] });
+  await click(buttonNamed(/^Create/));
+  const created = requests.find((r) => r.method === "POST" && r.path === "/api/bots");
+  assert.equal(created?.body.model.instanceId, "codex", "the bot is created on the provider that runs");
+});
+
+// ---------- adopting a project ----------
+
+test("a project is not adopted onto a model when no provider can run one, but keeps its own thread's model", async () => {
+  useApp.setState({ providers: [], settings: {}, bots: {} });
+  await env.act(async () => (setProviders([claude(), antigravity()]), await flush()));
+  answers["POST /api/bots/adopt"] = () => json(200, { slug: "keeper", name: "Keeper", mainThreadId: "thread-1" });
+  answers["GET /api/bots"] = () => json(200, { bots: [] });
+  const input = { projectId: "project-1", name: "Keeper", shape: "sphere", color: "teal" };
+  await assert.rejects(adoptProject({ ...input, threadId: null }), /Sign in/);
+  assert.ok(
+    !requests.some((r) => r.path === "/api/bots/adopt"),
+    "nothing is sent for a new conversation with no model",
+  );
+  await adoptProject({ ...input, threadId: "thread-1" });
+  const sent = requests.find((r) => r.path === "/api/bots/adopt")!;
+  assert.equal(sent.body.model, null, "an existing thread already has its model");
 });

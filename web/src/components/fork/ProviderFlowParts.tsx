@@ -251,7 +251,8 @@ export function CredentialsStep({
             value={values[field.name] ?? ""}
             onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
             disabled={busy}
-            autoComplete="off"
+            // A key pasted here is not a login for the page: no password manager offers to save it or fills it.
+            autoComplete={field.secret ? "new-password" : "off"}
             spellCheck={false}
             className={INPUT}
           />

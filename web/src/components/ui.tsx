@@ -85,11 +85,11 @@ export function Switch({ checked, onChange, label, labelledBy, describedBy, busy
   );
 }
 
-export function Modal({ onClose, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName }: { onClose: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string }) {
+export function Modal({ onClose, onDismiss, onBack, children, className, title, label = "Dialog", headerActions, backIcon, backdropStyle, backdropClassName }: { onClose: () => void; /** fork: the click outside and Esc, when they must not do what × does (default: onClose) */ onDismiss?: () => void; onBack?: () => void; children: ReactNode; className?: string; title?: ReactNode; label?: string; headerActions?: ReactNode; backIcon?: ReactNode; backdropStyle?: CSSProperties; backdropClassName?: string }) {
   const panel = useRef<HTMLDivElement>(null);
   const previousFocus = useRef(document.activeElement);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const close = useRef(onDismiss ?? onClose); // fork: onDismiss
+  close.current = onDismiss ?? onClose;
   const titleId = useId();
   useEffect(() => {
     const elements = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [tabindex]') ?? []).filter((element) => !element.matches(':disabled, [tabindex="-1"], [hidden]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
@@ -109,7 +109,7 @@ export function Modal({ onClose, onBack, children, className, title, label = "Di
   }, []);
   // fork: `kin-modal-backdrop`, `kin-modal` and `kin-modal-sheet|page` carry Kinbot's shell (fork.css, "Modal shell")
   return createPortal(
-    <div style={backdropStyle} className={clsx("bot-modal-backdrop kin-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-[var(--overlay)] p-4", backdropClassName)} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div style={backdropStyle} className={clsx("bot-modal-backdrop kin-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-[var(--overlay)] p-4", backdropClassName)} onMouseDown={(e) => e.target === e.currentTarget && (onDismiss ?? onClose)()}>
       <div ref={panel} data-bot-modal role="dialog" aria-modal="true" aria-labelledby={title !== undefined ? titleId : undefined} aria-label={title === undefined ? label : undefined} tabIndex={-1} className={clsx("pop-in kin-modal flex max-h-[90vh] min-w-0 flex-col overflow-y-auto rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]", `kin-modal-${modalShape(className)}`, className)}>
         {title !== undefined && (
           <div className="bot-modal-header flex min-h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">

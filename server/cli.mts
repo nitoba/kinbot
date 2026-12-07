@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installRelease, installedRuntime, prune, rollback, run, runtimePaths, updateLogger } from "./release.mts";
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installRelease, installedRuntime, prune, readLink, rollback, run, runtimePaths, updateLogger } from "./release.mts";
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
@@ -26,6 +26,7 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -451,7 +452,9 @@ async function update(flags: Flags, rest: string[]) {
 }
 
 async function rollbackCommand() {
+  const left = await readLink(runtimePaths(home).current); // fork
   const back = await rollback(home);
+  if (left) await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left)); // fork: or the automatic update installs it again at its next check
   if (serviceSupported() && serviceInstalled(spec())) await restartService(spec());
   say(`Switched back to ${path.basename(back)}.`);
 }

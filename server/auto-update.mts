@@ -99,6 +99,8 @@ export function createAutoUpdateStore(file: string) {
       if (existsSync(file)) return read();
       return store.update(() => ({ auto: true }));
     },
+    /** fork: never install `version` on its own again: the user went back from it (`kinbot rollback`). A newer release still comes. */
+    skip: (version: string) => store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), version])] })),
   };
   return store;
 }

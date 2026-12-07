@@ -1,15 +1,17 @@
 # Harnesses
 
-Threebot runs each Bot as a T3 thread, so the provider decides how tools reach the model. Codex and
+Kinbot runs each Bot as a T3 thread, so the provider decides how tools reach the model. Codex and
 Claude Code read a project MCP file directly. Pi reads one too. Antigravity needs one host-level
 stdio bridge because its ACP session only gets T3's own `t3-code` server.
 
 This page documents the difference and the supported setup. It does not require a T3 change: T3
-already loads its Antigravity profile's MCP config, and the bridge is a Threebot script.
+already loads its Antigravity profile's MCP config, and the bridge is a Kinbot script.
+
+The bridge and its config entry are still named `threebot` (`threebot-mcp-bridge.mts`, the `threebot` MCP server): Kinbot keeps Threebot's names so it can keep taking in Threebot's updates.
 
 ## Matrix
 
-| Harness | How it loads Threebot tools | Setup |
+| Harness | How it loads Kinbot tools | Setup |
 |---|---|---|
 | Codex | `.codex/config.toml` | Automatic, written by the gateway |
 | Claude Code | `.mcp.json` + `.claude/settings.json` | Automatic, written by the gateway |
@@ -61,9 +63,9 @@ its folder, so the bridge has nothing to serve there.
 For a standalone Antigravity outside T3, install the bridge in `~/.gemini` by hand:
 
 ```bash
-threebot bridge install
-threebot bridge status     # config path, bridge path, installed?
-threebot bridge uninstall  # removes only the Threebot entry
+kinbot bridge install
+kinbot bridge status     # config path, bridge path, installed?
+kinbot bridge uninstall  # removes only the `threebot` entry
 ```
 
 `install` merges the `threebot` entry into any existing MCP servers, keeps a timestamped backup and
@@ -75,7 +77,7 @@ equivalent is:
   "mcpServers": {
     "threebot": {
       "command": "node",
-      "args": ["/absolute/path/to/threebot/server/threebot-mcp-bridge.mts"]
+      "args": ["/absolute/path/to/kinbot/server/threebot-mcp-bridge.mts"]
     }
   }
 }
@@ -91,7 +93,7 @@ New Antigravity threads load it. The bridge:
 - forwards the request with that Bot's own bearer and never prints the token.
 
 The bridge is a stdio MCP server, so it is launched by Antigravity itself. It needs Node 22.18 or
-newer, the same requirement as the rest of Threebot.
+newer, the same requirement as the rest of Kinbot.
 
 ## Security
 
@@ -110,7 +112,7 @@ cd ~/.threebot/bots/<slug>
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | node /absolute/path/to/threebot/server/threebot-mcp-bridge.mts
+  | node /absolute/path/to/kinbot/server/threebot-mcp-bridge.mts
 ```
 
 It should print one JSON line listing tools such as `bot__vault_list`. If it prints an empty

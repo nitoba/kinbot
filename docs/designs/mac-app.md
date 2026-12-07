@@ -1,5 +1,7 @@
 # Mac app: the existing Threebot UI in a native window
 
+> This record comes from [Threebot](https://github.com/swk-tools/threebot), the project Kinbot is built on, and is kept as Threebot wrote it. Where it applies, it still describes how Kinbot works.
+
 Status: Reviewed v2, three focused reviews completed; findings applied
 Date: 2026-11-10
 

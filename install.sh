@@ -345,7 +345,9 @@ path_hint() {
   if [ "$OS" != Darwin ]; then say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)."; return 0; fi
   shown="$BIN_DIR"
   case "$BIN_DIR" in "$HOME"/*) shown="\$HOME/${BIN_DIR#"$HOME"/}" ;; esac
+  # shellcheck disable=SC2088 # the tilde is the text the person pastes, never a path this script opens
   rc="~/.zprofile"
+  # shellcheck disable=SC2088
   case "${SHELL:-}" in */bash) rc="~/.bash_profile" ;; esac
   say "Para usar o comando kinbot no terminal, rode a linha abaixo e abra um novo Terminal (ou rode $BIN_DIR/kinbot):"
   say "  echo 'export PATH=\"$shown:\$PATH\"' >> $rc"

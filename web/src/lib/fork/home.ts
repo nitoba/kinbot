@@ -18,6 +18,11 @@ export type HomeInput = {
   /** Every chat of those bots (`allChatRows`), archived ones included. */
   chats: readonly AllChatRow[];
   needs: readonly NeedsItem[];
+  /**
+   * What the budget has paused, or warned about and the person hasn't seen: the bot each belongs to, when it has one. It
+   * counts with `needs`, so Home says the number the sidebar and the Needs you page say.
+   */
+  budget?: readonly { bot: Bot | null }[];
   /** What the Work page lists: a routine run or a subagent at work counts as its bot working. */
   work: readonly Pick<WorkRow, "bot" | "title" | "group">[];
   tasks: readonly ScheduledTask[];
@@ -238,6 +243,7 @@ export function homeModel(input: HomeInput): HomeModel {
   // "Needs you" means one thing everywhere: Home counts the list the sidebar badge and the Needs you page count, a
   // hidden bot's request included.
   const { needs } = input;
+  const budget = input.budget ?? [];
   const botBySlug = new Map(bots.map((bot) => [bot.slug, bot]));
 
   const waiting = new Map<string, NeedsKind>();
@@ -274,12 +280,17 @@ export function homeModel(input: HomeInput): HomeModel {
   });
   const moodOfBot = (bot: Bot) => cards.find((card) => card.bot.slug === bot.slug)?.mood ?? "idle";
 
-  const needsCount = needs.length;
+  const needsCount = needs.length + budget.length;
   const workingCount = running.size;
   const mode = !bots.length ? "first-time" : !needsCount && !workingCount ? "calm" : "active";
 
   const needsBots = [
-    ...new Map(needs.map((item) => [item.bot.slug, botBySlug.get(item.bot.slug) ?? item.bot])).values(),
+    ...new Map(
+      [...needs.map((item) => item.bot), ...budget.flatMap((item) => item.bot ?? [])].map((bot) => [
+        bot.slug,
+        botBySlug.get(bot.slug) ?? bot,
+      ]),
+    ).values(),
   ];
   const workingBots = [...running.keys()].flatMap((slug) => botBySlug.get(slug) ?? []);
   const next = nextRoutine(tasks, bots, now);

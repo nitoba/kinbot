@@ -6,8 +6,9 @@ export type ProviderUsage = { id: string; name: string; kind: string; windows: U
 export function parseProviderUsage(value: unknown): ProviderUsage[] {
   return providerRecords(value).flatMap((provider) => {
     // A disabled provider can still carry a stale limits record.
-    if (provider.enabled === false || typeof provider.instanceId !== "string" || typeof provider.displayName !== "string" || !isRecord(provider.usageLimits)) return [];
-    const limits = provider.usageLimits;
+    // fork: a provider that has no limits record (an update stopped reporting them) stays in the list as "no data" instead of vanishing.
+    if (provider.enabled === false || provider.installed === false || typeof provider.instanceId !== "string" || typeof provider.displayName !== "string") return [];
+    const limits: Record<string, unknown> = isRecord(provider.usageLimits) ? provider.usageLimits : { unavailable: true };
     const windows = (Array.isArray(limits.windows) ? limits.windows : []).flatMap((window): UsageWindow[] => {
       if (!isRecord(window) || typeof window.id !== "string" || typeof window.label !== "string" || typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent) || window.usedPercent < 0 || window.usedPercent > 100) return [];
       return [{ id: window.id, label: window.label, percent: window.usedPercent, resetsAt: typeof window.resetsAt === "string" && Number.isFinite(Date.parse(window.resetsAt)) ? window.resetsAt : null }];

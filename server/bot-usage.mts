@@ -7,7 +7,9 @@ import path from "node:path";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
-export type UsageEntry = { key: string; day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number };
+// fork: `thread`, `task` and `run` say which chat and which routine run a turn belongs to (spend per chat and per run, issue #55).
+// Entries recorded before they existed have none; they still count for their bot.
+export type UsageEntry = { key: string; day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number; thread?: string; task?: string; run?: string };
 export type UsageRow = { day: string; bot: string; source: UsageSource; model: string; input: number; cached: number; cacheWrite: number; output: number; turns: number };
 export type UsageLedgerFile = { version: 1; since: string; entries: UsageEntry[] };
 
@@ -77,8 +79,11 @@ export function turnsFromProjection(projection: UsageProjection | null | undefin
     const model = reported.length === 1 ? reported[0] : reported.length > 1 ? "multiple"
       : cleanModel(run?.modelSelection?.model) ?? "unknown";
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
+    const taskId = source === "routine" ? text(message?.scheduledTaskId, 200) : null; // fork
+    const runId = run ? text(run.id, 200) : null; // fork
     entries.push({
       key: `${threadId}:${id}`, day: dayIn(timeZone, Date.parse(completedAt)), bot: bot.slice(0, 100), source, model,
+      thread: threadId, ...(taskId ? { task: taskId } : {}), ...(runId ? { run: runId } : {}), // fork
       // T3's inputTokens already include cache reads and writes; `input` is the uncached part, as in T3's usage summary.
       input: Math.max(0, count(u.inputTokens) - count(u.cachedInputTokens) - count(u.cacheCreationTokens)) + count(u.otherUsage?.inputTokens),
       cached: count(u.cachedInputTokens), cacheWrite: count(u.cacheCreationTokens),
@@ -110,7 +115,8 @@ const validEntry = (value: unknown): value is UsageEntry => {
     && typeof e.bot === "string" && e.bot.length > 0 && e.bot.length <= 100
     && typeof e.source === "string" && SOURCES.has(e.source)
     && typeof e.model === "string" && e.model.length > 0 && e.model.length <= 100
-    && count(e.input) === e.input && count(e.cached) === e.cached && count(e.cacheWrite) === e.cacheWrite && count(e.output) === e.output;
+    && count(e.input) === e.input && count(e.cached) === e.cached && count(e.cacheWrite) === e.cacheWrite && count(e.output) === e.output
+    && [e.thread, e.task, e.run].every((id) => id === undefined || (typeof id === "string" && id.length > 0 && id.length <= 200)); // fork
 };
 
 /**
@@ -156,6 +162,8 @@ export function createUsageLedger({ file, now = Date.now }: { file: string; now?
   };
   return {
     load,
+    /** fork: every entry the ledger holds (read-only view): spend and the caps are computed from them. */
+    async entries(): Promise<readonly UsageEntry[]> { return (await load()).entries; },
     /** Merges entries by key (the newest read of a turn wins) and drops anything older than 90 days. */
     async add(entries: readonly UsageEntry[]) {
       const s = await load();

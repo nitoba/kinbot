@@ -5,13 +5,14 @@
 import type { AvatarState } from "../character";
 import { BUSY_STATES } from "../avatarActivity";
 
-export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed";
+export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused"; // fork: paused by a spending cap
 
 export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
   working: "Working",
   waiting: "Waiting for you",
   sleeping: "Asleep",
   failed: "Failed",
+  paused: "Paused by budget",
 };
 
 /** A face this small has no room for a badge. */
@@ -36,6 +37,12 @@ export function badgeForState(state: AvatarState | null | undefined): FaceBadgeK
   if (!state) return null;
   return OF_STATE[state] ?? (BUSY_STATES.has(state) && !NOT_WORK.has(state) ? "working" : null);
 }
+
+/**
+ * The mood a bot wears while its cap has stopped it: drowsy, the existing "resting" pose of shared/avatar-config.json (it is not
+ * asleep, and not failed). `sleeping` is kept for a bot that was quiet; this one is held, and says why in its badge.
+ */
+export const PAUSED_STATE: AvatarState = "drowsy";
 
 /** The chip's diameter in px for a face of this size; 0 when there is no room. */
 export function badgeDiameter(size: number) {

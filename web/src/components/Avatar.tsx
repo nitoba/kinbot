@@ -33,6 +33,7 @@ export function Avatar({
   badge,
   badgeSurface,
   badgeSilent = false,
+  badgeLabel,
   glow = true,
 }: {
   shape?: string;
@@ -52,6 +53,8 @@ export function Avatar({
   badgeSurface?: FaceSurface;
   /** fork: the text beside the face already says the status, so assistive tech does not hear the badge too. */
   badgeSilent?: boolean;
+  /** fork: what a "paused" badge says when it knows why (a budget limit, a stuck run); otherwise the kind's own label. */
+  badgeLabel?: string;
   /** fork: the halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
 }) {
@@ -99,7 +102,7 @@ export function Avatar({
           {role === "Main Bot" ? "★" : <WandSparkles aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}
-      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} ready={ready} silent={badgeSilent} />}{/* fork */}
+      {badge !== undefined && badge !== false && <FaceBadge kind={wearing} size={size} surface={badgeSurface} ready={ready} silent={badgeSilent} label={badgeLabel} />}{/* fork */}
     </span>
   );
 }

@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { ComposerStatus } from "./fork/ComposerStatus"; // fork: the line above the input
+import { BudgetBanner } from "./fork/BudgetBanner"; // fork: a bot its cap has stopped says why, above the input
 import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
 import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles, QueuedBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived, in line
@@ -862,6 +863,7 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
               extra={<ConversationOptions chats={chatSuggestions} offset={suggestions.length} activeIndex={mention.index} id={mentionListId} onPick={pickChat} onHover={(index) => setMention((current) => current ? { ...current, index } : null)} />}
             />
           )}
+          {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}{/* fork */}
           {threadId && !embedded && !archived && <ComposerStatus bot={bot} threadId={threadId} working={working} />}{/* fork */}
           <div className="px-3"><WorkFeedback action={specialSend} /></div>
           {sending && <p role="status" className="px-3 text-[12px] text-muted">Sending…</p>}

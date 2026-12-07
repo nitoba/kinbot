@@ -75,3 +75,13 @@ export function restoreDatabase({
   renameSync(temp, dbFile);
   return aside;
 }
+
+/** The newest backup an update took, or null. */
+export function latestBackup(home: string): string | null {
+  const dir = backupsDir(home);
+  if (!existsSync(dir)) return null;
+  const files = readdirSync(dir)
+    .filter((name) => /^threebot-.+\.db$/.test(name))
+    .toSorted();
+  return files.length ? path.join(dir, files[files.length - 1]) : null;
+}

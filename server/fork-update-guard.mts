@@ -136,7 +136,6 @@ export async function updateTo(
   writeRun(d.home, first);
   const link = { from: d.from, to, startedAt: stamp };
   const defer = (code: DeferCode, reason: string, t3: string | null = null): Finished => {
-    d.log(`Not updating to ${to}: ${reason}`);
     return m.move<RunIn<"deferred">>({ ...link, phase: "deferred", code, reason, t3 });
   };
 

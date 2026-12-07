@@ -242,8 +242,8 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
  * so the updater has to run outside it. systemd-run also starts it with a clean environment, so pass
  * on what the updater needs.
  */
-export function startUpdater(version: string, { preview = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
-  const command = updaterCommand(version, { cli, preview, env, platform }); // fork: on the runtime that runs the gateway, with its flags
+export function startUpdater(version: string, { preview = false, resume = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; resume?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
+  const command = updaterCommand(version, { cli, preview, resume, env, platform }); // fork: on the runtime that runs the gateway, with its flags; `resume` finishes an update whose updater died
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", env });
   child.unref();
   return child;

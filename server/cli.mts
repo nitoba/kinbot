@@ -8,7 +8,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installRelease, installedRuntime, prune, rollback, run, runtimePaths, updateLogger } from "./release.mts";
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, rollback, run, runtimePaths, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
+import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
+import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
+import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
@@ -50,11 +54,14 @@ Usage: ${CLI_NAME} <command> [options]
                           Update an additional profile's T3 Code access token.
   profile status [--json] Show T3 and gateway connection status for all profiles.
   status [--json]    Show the version, the service, T3 Code and remote access.
-  update [version]   Install the newest release (or <version>) and restart the service.
+  update [version]   Install the newest release (or <version>) and restart the service. It backs up the database first and goes
+                       back by itself, database included, when the new version doesn't answer or can't reach T3 Code. // fork
                        --check          Only say whether there is a newer release
                        --preview        Include preview releases
                        --yes            Don't ask before restarting
+                       --resume         Finish an update whose updater stopped (the gateway does this on its own)
   rollback           Go back to the version before the last update.
+                       --restore-database   Also put the database back as it was before that update
   service <install|uninstall|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
@@ -401,6 +408,7 @@ async function status(flags: Flags) {
 
 async function update(flags: Flags, rest: string[]) {
   const from = currentVersion();
+  if (flags.resume) return resumeCommand(); // fork
   // An update (not --check) writes its failures to logs/update.log, the same whoever started it.
   const stop: (message: string) => never = (message) => { if (!flags.check) updateLogger(home, { print: null })(`Update failed: ${message}`); fail(message); };
   const release = await findRelease({ version: rest[0], channel: flags.preview ? "preview" : "stable" }).catch((error) => stop(error instanceof Error ? error.message : String(error)));
@@ -415,39 +423,57 @@ async function update(flags: Flags, rest: string[]) {
   const log = updateLogger(home);
   log(`Updating ${PRODUCT_NAME} ${from} → ${release.version}`); // fork
   try {
-    const dir = await installRelease(release, { home, log });
     const managed = serviceSupported() && serviceInstalled(spec());
     if (managed && !(await confirm(`Restart ${PRODUCT_NAME} to switch from ${from} to ${release.version}? Running Bot turns keep going in T3 Code.`, flags.yes))) { // fork
       stop("Not restarted. Run `kinbot update --yes` to switch.");
     }
-    await activate(dir, home);
-    log(`Switched to ${release.version}`);
-    if (!managed) {
-      log(`Installed ${release.version}. Restart ${PRODUCT_NAME} (\`${CLI_NAME} serve\`) to use it.`); // fork
-      return;
-    }
-    await restartService(spec());
-    log(`Restarted on ${release.version}; waiting for it to answer`);
-    if (await waitForHealth({ version: release.version, timeoutMs: 90000 })) {
-      const removed = await prune(home);
-      log(`${PRODUCT_NAME} ${release.version} is running.${removed.length ? ` Removed ${removed.join(", ")}.` : ""}`); // fork
-      return;
-    }
-    // The new version never answered: put the old one back.
-    log(`${release.version} didn't answer; rolling back`);
-    const back = await rollback(home);
-    await restartService(spec());
-    const ok = await waitForHealth({ timeoutMs: 60000 });
-    stop(`${release.version} didn't start, so ${PRODUCT_NAME} went back to ${path.basename(back)}${ok ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`); // fork
+    // fork: the update is a state machine (fork-update-guard.mts): back up the database, check T3 Code's version, switch, check the new
+    // gateway answers and reaches T3, and put the old version and database back when it doesn't.
+    report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
     stop(error instanceof Error ? error.message : String(error));
   }
 }
 
-async function rollbackCommand() {
+/** fork: the guarded update's pieces, wired to this install's files, service and gateway port. */
+const guard = (from: string, managed: boolean, log: (line: string) => void) => guardDeps({
+  home, from, log, dbFile: path.join(appDirOf(), "threebot.db"),
+  outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()) },
+});
+
+/** fork: what a finished update says to whoever ran it; a rolled-back or deferred one is a failure, with its reason. */
+function report(run: UpdateRun, log: (line: string) => void, stop: (message: string) => never) {
+  if (run.phase === "done") return void log(run.note ?? `${PRODUCT_NAME} ${run.to} is running.`);
+  if (run.phase === "rolledBack") stop(`${run.reason}, so ${PRODUCT_NAME} went back to ${run.from}${run.answering ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`);
+  if (run.phase === "deferred") stop(run.code === "download-failed" ? run.reason : `${PRODUCT_NAME} didn't update to ${run.to}: ${run.reason}`);
+  stop(`The update to ${run.to} ended in ${run.phase}.`);
+}
+
+/** fork: `update --resume` finishes an update whose updater died; the gateway starts it. Does nothing when no update is stuck. */
+async function resumeCommand() {
+  const log = updateLogger(home);
+  const managed = serviceSupported() && serviceInstalled(spec());
+  const run = await resumeUpdate(guard(currentVersion(), managed, log));
+  if (!run) return say("No update is waiting to be finished.");
+  if (run.phase !== "done") log(`The update to ${run.to} ended: ${run.reason}`);
+  say(run.phase === "done" ? `${PRODUCT_NAME} ${run.to} is running.` : `The update to ${run.to} ended: ${run.reason}.`);
+}
+
+async function rollbackCommand(flags: Flags) {
+  // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it)
+  const backup = flags["restore-database"] ? latestBackup(home) : null;
+  if (flags["restore-database"] && !backup) fail("There is no database backup from an update to restore.");
+  const control = serviceControl(spec());
+  const managed = serviceSupported() && serviceInstalled(spec());
+  if (backup && managed) await control.stop();
   const back = await rollback(home);
-  if (serviceSupported() && serviceInstalled(spec())) await restartService(spec());
+  if (backup) {
+    const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
+    say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
+  }
+  if (managed) await (backup ? control.start() : control.restart());
   say(`Switched back to ${path.basename(back)}.`);
+  if (!backup && readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
 }
 
 async function serviceCommand([action = "status"]: string[]) {
@@ -654,7 +680,7 @@ try {
   else if (command === "profile") await profilesCommand(args, flags);
   else if (command === "status") await status(flags);
   else if (command === "update") await update(flags, args);
-  else if (command === "rollback") await rollbackCommand();
+  else if (command === "rollback") await rollbackCommand(flags);
   else if (command === "service") await serviceCommand(args);
   else if (command === "tailscale") await tailscaleCommand(args);
   else if (command === "tunnel") await tunnelCommand(args);

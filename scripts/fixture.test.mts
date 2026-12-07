@@ -39,6 +39,18 @@ test('real built frontend and gateway persist selection/settings, proxy fixture 
   await assert.rejects(fetch(fixture.url, { signal: AbortSignal.timeout(1000) }));
 });
 
+test('dev server discovery endpoint reports availability without caching', { timeout: 15000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const response = await fetch(fixture.url + '/api/dev-servers');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    const body: Json = await response.json();
+    assert.ok(['available', 'unavailable'].includes(body.status));
+    assert.ok(Array.isArray(body.servers));
+  } finally { await fixture.close(); }
+});
+
 test('the landing page is served by itself and shares nothing with the app', { timeout: 15000 }, async () => {
   const fixture = await createFixture();
   try {
@@ -437,7 +449,11 @@ test('interactions use exact paired messages and runtime cards through the real 
     const bots = (await fixture.request('/api/bots')).body.bots;
     const ctx = { bot: bots.find((bot: Json) => bot.slug === 'alpha'), botsByThread: new Map(bots.map((bot: Json) => [bot.mainThreadId, bot])), tasks: [], requests: Object.fromEntries(alpha.runtimeRequests.map((request: Json) => [request.id, request])) };
     const entries = buildEntries(alpha.turnItems, ctx);
-    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'bot-event').map((entry: Json) => [entry.direction, entry.bots.map((bot: Json) => bot.name)]), [['sent', ['Beta', 'Gamma']], ['received', ['Beta']]]);
+    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'bot-event').map((entry: Json) => [entry.direction, entry.bots.map((bot: Json) => bot.name)]), [['sent', ['Beta']], ['sent', ['Gamma']], ['received', ['Beta']]]);
+    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'thread-report').map(({ title, summary, sender }: Json) => ({ title, summary, sender })), [
+      { title: 'Sample feature', summary: 'MERGED', sender: { threadId: 'mcp:launch:fixture-report', environmentId: null } },
+      { title: 'Sample review', summary: 'Review done. Two generic findings, both fixed.', sender: { threadId: 'mcp:launch:fixture-remote', environmentId: 'fixture-laptop' } },
+    ]);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'question').length, 3);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'approval').length, 5);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'secret').length, 3);
@@ -1034,6 +1050,8 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.equal(JSON.parse(await read('.bot/bot.json')).name, 'App Keeper');
     assert.match(await read('.bot/memory/MEMORY.md'), /App Keeper memory/);
     assert.ok(JSON.parse(await read('.mcp.json')).mcpServers.bot.url.endsWith('/mcp/bot'));
+    const bridgeConfig = JSON.parse(await read('.bot/mcp.json'));
+    assert.equal(bridgeConfig.mcpServers.bot.headers.Authorization, JSON.parse(await read('.mcp.json')).mcpServers.bot.headers.Authorization, "the Antigravity bridge's copy has the Bot's own servers");
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox, undefined); // fork: isolation is off, so no sandbox settings
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
@@ -1092,6 +1110,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.ok(archive.startsWith(path.join(fixture.root, 'bots', '.botapp', 'adopted-archive', 'app-keeper-')));
     assert.match(await readFile(path.join(archive, 'memory', 'MEMORY.md'), 'utf8'), /ships on Fridays/);
     assert.ok(existsSync(path.join(archive, 'library')));
+    assert.equal(existsSync(path.join(archive, 'mcp.json')), false, "the archive keeps no bearer");
     assert.deepEqual(JSON.parse(await readFile(path.join(fixture.root, 'bots', '.botapp', 'adopted.json'), 'utf8')).bots, []);
     const projectsAfter = (await fixture.request('/t3/api/projects')).body.projects;
     assert.equal(projectsAfter.find((p: Json) => p.id === 'project-app').title, 'Sample App', 'the T3 project stays');

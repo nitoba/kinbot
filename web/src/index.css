@@ -352,6 +352,17 @@ button {
 .pop-in {
   animation: pop-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
+/* The first Esc arms Stop; this quiet hint sits above the Stop button without taking focus. */
+.composer-stop-hint {
+  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20;
+  max-width: calc(100vw - 32px); padding: 5px 10px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--bg-elevated); color: var(--fg-muted);
+  box-shadow: var(--shadow-pop); font-size: 12px; line-height: 16px; white-space: nowrap;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer-stop-hint { animation: fade-up 120ms ease-out; }
+}
 @keyframes shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
@@ -498,6 +509,8 @@ button {
 .md .bot-mention { display: inline-flex; }
 .bot-event .bot-mention { font-weight: 400; }
 .bot-exchange .bubble { max-width: 100%; }
+/* Continue is a real control, not a ghost: the theme hairline is below 3:1, the muted text colour is not. */
+.bot-exchange [data-action="continue"] { border-color: var(--fg-muted); }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .dark[data-palette="midnight"] { --bg-chat: #121020; --bg-details: #121020; --bg-sidebar: #0e0c17; --bg-elevated: #211d33; --bg-card: #1b1830; --bg-card-inner: #1f1b30; }
   .sidebar-header { height: 60px; padding-inline: 16px; }
@@ -933,7 +946,8 @@ input.settings-input { height: 34px; }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .connect-apps-sheet { width: min(900px, calc(100vw - 64px)); }
   .connect-apps-sheet > .bot-modal-header { order: 0; }
-  .connect-apps-sheet .apps-search { position: static; order: 1; flex-shrink: 0; height: 36px; margin: 0 24px 8px; box-shadow: none; }
+  .connect-apps-sheet .connected-count { height: 28px; padding-inline: 10px; font-size: 12px; }
+  .connect-apps-sheet .apps-search { position: static; order: 1; flex-shrink: 0; height: 36px; margin: 16px 24px 12px; box-shadow: none; }
   .connect-apps-sheet .apps-filters { order: 2; padding: 0 24px 12px; }
   .connect-apps-sheet .apps-catalog { order: 3; padding: 0 24px 24px; }
   .connect-apps-sheet .apps-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
@@ -1060,13 +1074,20 @@ input.settings-input { height: 34px; }
   .md.bubble:has(> .md-table) > p, .md.bubble:has(> .md-table) > :is(h1, h2, h3, h4, h5, h6) { max-width: 62ch; }
 }
 
-/* ===== Colour themes. The T3 palettes follow T3 Code's (MIT); AMOLED and Midnight are ours. ===== */
+/* ===== Colour themes. The T3 palettes follow T3 Code's (MIT); AMOLED, Graphite and Midnight are ours. ===== */
 .dark[data-palette="amoled"] {
   --bg-app: #000000; --bg-sidebar: #000000; --bg-chat: #000000; --bg-details: #050505; --bg-elevated: #121214;
   --bg-hover: #ffffff0f; --bg-active: #ffffff17; --bg-card: #0e0e11; --bg-card-inner: #161619;
   --bubble-bot: #141417; --bubble-user: #2a2a2e; --bubble-user-fg: #ffffff;
   --fg: #f5f5f7; --fg-muted: #f5f5f7a6; --fg-faint: #f5f5f75e; --border: #ffffff14; --border-strong: #ffffff26;
   --accent: #f5f5f7; --attention: #ff7ab8; --pill: #f5f5f7; --pill-fg: #000000; --pill-soft: #f5f5f71f; --shadow-pop: 0 0 0 0.5px #ffffff26, 0 16px 48px #000000cc;
+}
+.dark[data-palette="graphite"] {
+  --bg-app: #121212; --bg-sidebar: #0e0e0e; --bg-chat: #121212; --bg-details: #121212; --bg-elevated: #1f1f1f;
+  --bg-hover: #ffffff0d; --bg-active: #ffffff13; --bg-card: #1f1f1f; --bg-card-inner: #272727;
+  --bubble-bot: #1f1f1f; --bubble-user: #383838; --bubble-user-fg: #f5f5f5;
+  --fg: #f5f5f5; --fg-muted: #a7a7a7; --fg-faint: #707070; --border: #ffffff12; --border-strong: #ffffff1c;
+  --accent: #4d9bff; --attention: #4d9bff; --pill: #f5f5f5; --pill-fg: #0e0e0e; --pill-soft: #ffffff17; --shadow-pop: 0 0 0 0.5px #ffffff1c, 0 16px 48px #00000099;
 }
 [data-palette="t3"] {
   --bg-app: #fcfcfc; --bg-sidebar: #f4f4f5; --bg-chat: #ffffff; --bg-details: #ffffff; --bg-elevated: #ffffff;
@@ -1355,3 +1376,7 @@ select optgroup {
 }
 
 .room-needs-you:hover { background: var(--bg-hover); }
+
+@media (prefers-reduced-motion: reduce) {
+  .archive-dialog, .archive-dialog * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

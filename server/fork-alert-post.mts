@@ -14,8 +14,8 @@ export function createAlertPost({
   withThreadAccess,
   timeoutMs = ALERT_DISPATCH_TIMEOUT_MS,
 }: {
-  /** The shared T3 client, bounded by the caller. */
-  connect: () => Promise<Dispatcher>;
+  /** The T3 that holds this thread (a Bot may live on another machine), bounded by the caller. */
+  connect: (mainThreadId: string) => Promise<Dispatcher>;
   bots: () => Promise<Array<{ slug: string; mainThreadId?: string | null }>>;
   withThreadAccess: WithThreadAccess;
   timeoutMs?: number;
@@ -26,7 +26,7 @@ export function createAlertPost({
    */
   return async (mainThreadId: string, text: string, messageId: string = randomUUID()) => {
     const send = async () =>
-      (await connect()).dispatch(
+      (await connect(mainThreadId)).dispatch(
         {
           commandId: messageId,
           type: "message.dispatch",

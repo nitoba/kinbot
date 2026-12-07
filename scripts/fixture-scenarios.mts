@@ -140,6 +140,11 @@ export function landingData(now = new Date()) {
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const onlyKeys = (value: unknown, keys: string[]) => record(value) && Object.keys(value).every((key) => keys.includes(key));
 
+export const FIXTURE_REPORTS = {
+  launched: 'From Sample feature: MERGED\n\nPR #12 merged as 0123abc into main.\n\n- Generic unit tests pass\n- `npm run check` passes\n- Synthetic screenshots attached for review\n\nNothing else is pending.',
+  remote: 'From Sample review. **Review done.** Two generic findings, both fixed.\n\n1. A synthetic edge case.\n2. A synthetic copy change.',
+};
+
 export function seedInteractions({ threads, items, stamp }: { threads: FixtureThread[]; items: Map<string, FixtureItem[]>; stamp: string }): FixtureInteractions {
   const requests = new Map<string, FixtureRequest[]>(threads.map(({ id }) => [id, []]));
   const targets = new Map<string, { item: FixtureItem; request?: FixtureRequest }>();
@@ -172,6 +177,13 @@ export function seedInteractions({ threads, items, stamp }: { threads: FixtureTh
   exchange('Alpha', 'Beta', 'fixture-alpha-beta', 'Please review the generic sample.');
   exchange('Alpha', 'Gamma', 'fixture-alpha-gamma', 'Please check the generic layout.');
   exchange('Beta', 'Alpha', 'fixture-beta-alpha', 'The generic sample is ready.');
+  // Threads that aren't Bots report back too: a launched coding thread here, and one on another machine.
+  message('thread-alpha', 'user_message', FIXTURE_REPORTS.launched, {
+    senderThreadId: 'mcp:launch:fixture-report', createdBy: 'agent', creationSource: 'mcp',
+  });
+  message('thread-alpha', 'user_message', FIXTURE_REPORTS.remote, {
+    linkedSender: { environmentId: 'fixture-laptop', threadId: 'mcp:launch:fixture-remote', title: 'Sample review' }, createdBy: 'agent', creationSource: 'mcp',
+  });
 
   const addRequest = (id: string, type: string, extra: Partial<FixtureItem>, status = 'pending', threadId = 'thread-alpha', decision?: string) => {
     const item = append(threadId, type, { id: `${id}-item`, requestId: id, nodeId: `node-${id}`,
@@ -726,7 +738,7 @@ function fixtureTranscribe(body: Buffer): { status: number; body: Record<string,
 export function fixtureReleases(current: string) {
   const [major, minor, patch] = current.split(/[.-]/).map(Number);
   const next = `${major}.${minor}.${patch + 1}`, previous = `${major}.${minor}.${Math.max(0, patch - 1)}`;
-  const repo = 'https://github.com/RokaSwK/threebot';
+  const repo = 'https://github.com/swk-tools/threebot';
   const pr = (n: number) => `${repo}/pull/${n}`;
   const asset = (v: string, name: string) => ({ name, browser_download_url: `http://127.0.0.1:9/v${v}/${name}` });
   const release = (v: string, body: string, publishedAt: string) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body, html_url: `${repo}/releases/tag/v${v}`, published_at: publishedAt,

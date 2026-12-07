@@ -262,7 +262,7 @@ test("every place that opened the modal opens the page, on the section it asked 
     ["models", "models"],
     ["access", "remote-access"],
     ["updates", "updates"],
-    ["mcp", "computer"],
+    ["mcp", "connectors"],
   ];
   for (const [pane, section] of asked) {
     useApp.setState({ page: null, settingsPane: pane });
@@ -363,7 +363,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups, thirteen sections, the open one marked", async () => {
+test("the side navigation: four groups, fourteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -374,7 +374,7 @@ test("the side navigation: four groups, thirteen sections, the open one marked",
     [
       ["You", ["General", "Appearance", "Notifications"]],
       ["Bots", ["Bots", "Permissions", "Models"]],
-      ["Access", ["Vault", "Machines", "Remote access", "Computer"]],
+      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
   );
@@ -491,11 +491,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 13);
+  assert.equal($$("[data-section]", nav).length, 14);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 13);
+  assert.equal($$("[data-section]", nav).length, 14);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -910,7 +910,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 13);
+  assert.equal($$("[data-section]").length, 14);
   assert.match($("[data-section=appearance]")!.textContent!, /Dark · AMOLED/);
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("general.name"), "the list shows no settings");

@@ -1,7 +1,7 @@
 // fork: the "Access" sections of the Settings page: Vault, Machines, Remote access and Computer. The Vault, the machines
 // list, the ways in and the MCP servers are Threebot's own panes, put inside the page; the computer's details and the
 // remote desktop are rows here so they save the way every other field does.
-import { Plug } from "lucide-react";
+import { Blocks, Plug } from "lucide-react";
 import { useState } from "react";
 import { clsx } from "clsx";
 import type { Settings } from "../../lib/types";
@@ -9,7 +9,6 @@ import { changeSettings, saveSettings, useApp } from "../../store";
 import { ConnectApps } from "../ConnectApps";
 import { EnvironmentError, useEnvironment } from "../SettingsDialog";
 import { MachinesPane } from "../MachinesPane";
-import { McpServersPane } from "../McpServers";
 import { RemoteAccessPane } from "../RemoteAccess";
 import { VaultPane } from "../Vault";
 import { Pill } from "../ui";
@@ -150,10 +149,12 @@ export function ComputerSection({ settings }: { settings: Settings }) {
     <>
       <ComputerCard />
       <RemoteDesktop desktop={settings.desktop ?? null} />
-      <SettingBlock id="computer.mcp">
-        <McpServersPane />
-      </SettingBlock>
       <SettingsCard>
+        <ActionRow
+          id="computer.connectors"
+          icon={<Blocks size={17} />}
+          onClick={() => useApp.setState({ settingsSection: "connectors" })}
+        />
         <ActionRow id="computer.connect-apps" icon={<Plug size={17} />} onClick={() => setApps(true)} />
       </SettingsCard>
       {apps && <ConnectApps onClose={() => setApps(false)} onBack={() => setApps(false)} />}

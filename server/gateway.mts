@@ -60,6 +60,8 @@ import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
+import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
+import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
@@ -230,7 +232,8 @@ let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
-const executorConfig = executorConfiguration();
+// fork: `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
+let executorConfig = executorConfiguration();
 // Bots reach their own tool server (the Vault) here, from this machine only.
 cfg.botMcpUrl = (process.env.BOT_MCP_URL ?? `http://127.0.0.1:${cfg.port}/mcp/bot`).replace(/\/$/, "");
 // Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
@@ -279,6 +282,10 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
+// wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
+const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
+executorConfig = executorConfigurationWith(executorSaved.read());
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -1697,6 +1704,17 @@ const accessReconciler = createAccessReconciler({
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);
+const executorSetupRoutes = createExecutorSetupRoutes({ // fork
+  store: executorSaved,
+  configuration: () => executorConfig,
+  // Every bot's tool config carries the Executor address and token, so each is written again with the new setup.
+  changed: () => {
+    executorConfig = executorConfigurationWith(executorSaved.read());
+    void refreshAllAgentsMd().catch((error) => console.warn("Executor: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+  },
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
+});
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
   send,
@@ -2374,6 +2392,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await onboardingRoutes.handle(req, res, url)) return; // fork

@@ -268,7 +268,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
-  const mcp = scenario === 'mcp' ? seedMcp({ projects, items, stamp: STAMP }) : null;
+  const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? mcp;
   const receipts = new Map<string, { sequence: number }>();

@@ -2052,3 +2052,11 @@ button.kin-draw-card:hover {
     animation: kin-face-shake 480ms var(--ease-kin) 1;
   }
 }
+
+/* The composer's hint stays on one line and ends in "…" when the bot's name is long (a phone is ~260 px wide there):
+   wrapped, its second line was cut in half by the one-line box. Only while empty: typed text still wraps. */
+.kin-composer-input:placeholder-shown {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

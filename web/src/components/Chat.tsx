@@ -983,7 +983,8 @@ function Composer({ bot, threadId, citeTo, working, embedded, offline, inVoiceCh
                 }
               }}
               placeholder={embedded ? "Ask on the side" : placeholder ?? `Ask ${bot.name}`}
-              className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
+              // fork: kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (fork.css)
+              className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
             {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${voiceLang(settings)})`}>
               {transcribing ? <Spinner /> : <Mic size={16} />}

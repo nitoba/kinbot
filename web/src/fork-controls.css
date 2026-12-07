@@ -548,3 +548,35 @@ details.kin-disclosure > summary:hover {
     animation: kin-fade-in var(--motion-in) ease-out;
   }
 }
+
+/* A task list in a bot's message ("- [x] done") renders read-only checkboxes: drawn like the app's Checkbox, not the
+   browser's. */
+.md input[type="checkbox"] {
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  margin: 0 6px 0 0;
+  border: 1.5px solid var(--control-line);
+  border-radius: 4px;
+  appearance: none;
+  background: transparent;
+  place-content: center;
+  vertical-align: -2px;
+}
+.md input[type="checkbox"]:checked {
+  border-color: var(--pill);
+  background: var(--pill);
+}
+.md input[type="checkbox"]:checked::after {
+  width: 8px;
+  height: 4px;
+  border: 2px solid var(--pill-fg);
+  border-top: 0;
+  border-right: 0;
+  content: "";
+  transform: translate(0, -1px) rotate(-45deg);
+}
+/* The box is the item's marker: no bullet beside it. */
+.md li:has(> input[type="checkbox"]) {
+  list-style: none;
+}

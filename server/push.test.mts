@@ -285,7 +285,7 @@ test("pushes are signed with a contact Apple accepts", async () => {
   await learned.send(payload("alpha"));
   await learned.subscribe(subscription, "https://bot.example.com");
   await learned.send(payload("alpha"));
-  assert.deepEqual(subjects.splice(0), ["mailto:threebot@localhost", "https://bot.example.com"]);
+  assert.deepEqual(subjects.splice(0), ["https://github.com/nitoba/kinbot", "https://bot.example.com"]);
 
   const withAppUrl = await make({ appUrl: "https://app.example.com/" });
   await withAppUrl.subscribe(subscription, "https://bot.example.com");
@@ -294,6 +294,26 @@ test("pushes are signed with a contact Apple accepts", async () => {
   await configured.subscribe(subscription, "https://bot.example.com");
   await configured.send(payload("alpha"));
   assert.deepEqual(subjects.splice(0), ["https://app.example.com", "mailto:owner@example.com"]);
+});
+
+// fork: a Kinbot on http://127.0.0.1 (a Mac's Safari) has no address of its own to sign with; the contact it falls back to
+// has to be one a push service accepts, so it can't be a localhost mailto:.
+test("with no contact configured and a localhost page, the push is signed with an https address on a real domain", async () => {
+  const subjects: (string | undefined)[] = [];
+  const store = createPushStore({
+    file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"),
+    generateKeys: () => keys,
+    sender: async (_target, _payload, sendOptions) => { subjects.push(sendOptions?.vapidDetails?.subject); },
+    subject: undefined,
+    appUrl: "",
+  });
+  await store.subscribe(subscription, "http://127.0.0.1:3780");
+  await store.send(payload("alpha"));
+  const [subject] = subjects;
+  assert.equal(subject, "https://github.com/nitoba/kinbot");
+  assert.ok(subject?.startsWith("https://"), `${subject}`);
+  assert.notEqual(usableSubject(subject), null, "the fallback passes the same check as a configured contact");
+  assert.equal(new URL(subject!).hostname.includes("."), true);
 });
 
 /** A notifier fed by hand, with one Bot whose main conversation is thread "main". */

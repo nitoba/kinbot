@@ -26,6 +26,43 @@ test("the automatic update is off until it's switched on, and the setting is sav
   assert.deepEqual(installs, ["0.2.0"]);
 });
 
+test("a new install updates itself; one that already chose, or already ran, keeps what it has", async () => {
+  const installs: string[] = [];
+  const updaterFor = (f: string) => createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); } });
+  const fresh = file();
+  await createAutoUpdateStore(fresh).seedNewInstall();
+  assert.equal(JSON.parse(readFileSync(fresh, "utf8")).auto, true, "the default is saved, so a restart keeps it");
+  const first = updaterFor(fresh);
+  assert.equal((await first.status()).auto, true);
+  await first.consider(found());
+  assert.deepEqual(installs, ["0.2.0"], "a new install takes the next release");
+  await first.setAuto(false);
+  await createAutoUpdateStore(fresh).seedNewInstall();
+  assert.equal((await updaterFor(fresh).status()).auto, false, "seeding again never undoes a choice");
+  const chosen = file();
+  await createAutoUpdateStore(chosen).update(() => ({ auto: false }));
+  await createAutoUpdateStore(chosen).seedNewInstall();
+  assert.equal((await updaterFor(chosen).status()).auto, false, "an install that turned it off stays off");
+  // An install from before has no file and its data folder exists: the gateway only seeds on its first start ever,
+  // so the setting stays off (the file is never written here).
+  const old = file();
+  assert.equal((await updaterFor(old).status()).auto, false);
+});
+
+test("an automatic update still waits while a Bot is busy, on a new install too", async () => {
+  const f = file();
+  const installs: string[] = [];
+  let busy: unknown[] = [{ id: "thread-alpha" }];
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => busy, install: async (v) => { installs.push(v); } });
+  await createAutoUpdateStore(f).seedNewInstall();
+  await updater.consider(found());
+  assert.deepEqual(installs, [], "a Bot is working: nothing is installed");
+  assert.equal((await updater.status()).waiting?.version, "0.2.0");
+  busy = [];
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"], "once everything is quiet, it installs");
+});
+
 test("a Bot thread that is running or waiting on a request counts as busy; other projects' threads don't", () => {
   assert.equal(busyBotThreads([thread()], bots).length, 0);
   assert.equal(busyBotThreads([thread({ status: "running" })], bots).length, 1);

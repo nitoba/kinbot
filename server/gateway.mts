@@ -181,7 +181,10 @@ if (!token) {
   process.exit(1);
 }
 const appDir = path.join(cfg.botsRoot, ".botapp");
+const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
+// fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
+if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 /**
  * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
@@ -512,8 +515,9 @@ async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
 const updateLog = updateLogger(dataRoot, { print: null });
+const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
-  store: createAutoUpdateStore(path.join(appDir, "auto-update.json")),
+  store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
   version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
   install: async (target) => {

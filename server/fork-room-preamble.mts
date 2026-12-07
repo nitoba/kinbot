@@ -10,6 +10,9 @@ const ROOM_RULES =
   "This is a shared conversation, not your private chat: keep private details from your one-to-one chats out of it. " +
   "Your final reply of this turn is the one message the room sees; keep it short. " +
   'If the user addresses you directly, answer briefly even if it is a single line; reply exactly "(pass)" only when the message is for the room in general and you have nothing to add.';
+/** How a bot gets the person's attention in the middle of an exchange with teammates (its own line, so a prompt saved before it existed still reads as frame). */
+export const USER_ADDRESS =
+  'When you need the user\'s attention in the middle of an exchange with teammates (a question, a decision, something they must see), write "@user"; an exchange between teammates is not shown to the user as new unless it does.';
 export const ROUNDTABLE_MODE =
   "Members speak in order and you see what they said before you in this turn. @mention a teammate only when you need their answer: it brings them back in.";
 export const PANEL_MODE =
@@ -45,6 +48,7 @@ const PIECES = [
   roomHeader(SLOT, SLOT),
   roomIntro(SLOT, ""),
   roomIntro(SLOT, SLOT),
+  USER_ADDRESS,
   ROUNDTABLE_MODE,
   PANEL_MODE,
   DISCUSSION_HINT,

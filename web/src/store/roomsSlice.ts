@@ -10,6 +10,7 @@ import { deletedRecords, forgetRoom, readRoom, readRooms, writeRoom, writeRooms 
 import { deadline, GATEWAY_PATIENCE_MS, get, set, storeShared, useApp, type Attachment } from "./context";
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/fork/roomUnread"; // fork
+import { lastAttentionAt } from "../../../shared/fork-room-attention.mts"; // fork
 
 export function noteRoomMembers(room: RoomView) {
   for (const member of [...(room.members ?? []), ...(room.formerMembers ?? [])]) {
@@ -70,6 +71,9 @@ function roomActivity(room: RoomView): string | null {
   ].filter((at): at is string => !!at).sort().at(-1) ?? null;
 }
 
+// fork: the unread dot follows what is for the person (shared/fork-room-attention.mts), the same rule the gateway's list uses.
+const roomAttention = (room: RoomView) => lastAttentionAt(room.turns);
+
 function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
   const lastTurn = room.turns.at(-1);
   return {
@@ -83,6 +87,7 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
     members: room.members,
     lastTurnAt: lastTurn?.at ?? existing.lastTurnAt,
     lastActivityAt: roomActivity(room) ?? existing.lastActivityAt,
+    lastAttentionAt: roomAttention(room), // fork
     lastText: lastTurn?.text.slice(0, 80) ?? room.description,
     queued: room.turns.filter((turn) => turn.status === "queued").length,
     running: room.turns.some((turn) => turn.status === "running"),
@@ -233,7 +238,7 @@ export async function saveRoom(id: string, input: UpdateRoomInput) {
   const room = await updateRoomApi(id, input);
   const fallback: RoomSummary = {
     id: room.id, name: room.name, description: room.description, section: room.section, pinned: room.pinned,
-    mode: room.settings.mode, members: [], lastTurnAt: null, lastActivityAt: null, lastText: "", queued: 0, running: false,
+    mode: room.settings.mode, members: [], lastTurnAt: null, lastActivityAt: null, lastAttentionAt: null, lastText: "", queued: 0, running: false,
   };
   set((s) => ({
     rooms: { ...s.rooms, [room.id]: summaryPatch(room, s.rooms[room.id] ?? fallback) },

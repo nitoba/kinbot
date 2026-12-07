@@ -347,15 +347,22 @@ export function NotifyStep() {
 export function ReadyStep() {
   const step = useStep();
   const { state, live } = step;
-  const bot = useApp((s) => (state.botSlug ? s.bots[state.botSlug] : undefined));
+  // The bot this guide made; with none (Set up again on an install that has bots) the main bot is the one to say hi to.
+  const bot = useApp((s) =>
+    state.botSlug ? s.bots[state.botSlug] : Object.values(s.bots).find((entry) => entry.primary),
+  );
   const providers = useApp((s) => s.providers);
   const list = useProviders((s) => s.list);
   const connectedProvider = list?.find((provider) => statusOf(provider) === "connected");
-  const rows = summaryOf(state, live, {
-    account: connectedProvider?.account?.email ?? connectedProvider?.account?.label ?? null,
-    botRole: bot?.label || null,
-    botModel: bot?.model ? modelDisplayName(bot.model, providers) : null,
-  });
+  const rows = summaryOf(
+    state,
+    { ...live, botName: bot?.name ?? null },
+    {
+      account: connectedProvider?.account?.email ?? connectedProvider?.account?.label ?? null,
+      botRole: bot?.label || null,
+      botModel: bot?.model ? modelDisplayName(bot.model, providers) : null,
+    },
+  );
   // The page asks the crew to celebrate when it gets here.
   const name = bot?.name ?? null;
   const finish = () => {

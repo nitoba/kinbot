@@ -1,6 +1,6 @@
 // fork: the "Bots" sections of the Settings page: Bots, Permissions and Models. The Threebot parts that stand alone
 // (the access level per bot, the rules, the model picker, the plan usage) are reused as they are.
-import { FolderGit2, Plus, Sparkles } from "lucide-react";
+import { FolderGit2, Plus, Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
 import { globalRuntimeMode } from "../../../../shared/access-level.mts";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
@@ -12,6 +12,7 @@ import { availableSections } from "../../lib/sections";
 import type { Bot, ModelSelection, Settings } from "../../lib/types";
 import { changeSettings, defaultModel, openDialog, saveFallbackModel, saveSettings, useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { BotImportPreview } from "../BotArchive";
 import { ModelPicker } from "../ModelPicker";
 import { RuleList } from "../SettingsDialog";
 import { SkillsDialog } from "../SkillsDialog";
@@ -100,6 +101,7 @@ export function BotsSection() {
   const rooms = useApp((state) => state.rooms);
   const saved = useApp((state) => state.settings?.sections);
   const [skills, setSkills] = useState(false);
+  const [importing, setImporting] = useState(false);
   const list = Object.values(bots).toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
   const sections = availableSections(saved, bots, rooms);
   const groups = [
@@ -111,6 +113,12 @@ export function BotsSection() {
       <SettingsCard>
         <ActionRow id="bots.new" icon={<Plus size={17} />} onClick={() => openDialog("new-bot")} />
         <ActionRow id="bots.adopt" icon={<FolderGit2 size={17} />} onClick={() => openDialog("adopt-project")} />
+        <ActionRow
+          id="bots.import"
+          icon={<Upload size={17} />}
+          aria-label="Import Bot from ZIP file"
+          onClick={() => setImporting(true)}
+        />
         <ActionRow id="bots.skills" icon={<Sparkles size={17} />} onClick={() => setSkills(true)} />
       </SettingsCard>
       <SettingBlock id="bots.list" bare>
@@ -128,6 +136,7 @@ export function BotsSection() {
         ))}
       </SettingBlock>
       {skills && <SkillsDialog onClose={() => setSkills(false)} />}
+      {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={() => setImporting(false)} />}
     </>
   );
 }

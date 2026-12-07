@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { strFromU8, unzipSync } from "fflate";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner } from "./ui";
+import { FileButton } from "./fork/FileButton"; // fork: a button of ours opens the picker, not the browser's file field
 import { refreshBots, select } from "../store";
 import type { Bot } from "../lib/types";
 
@@ -63,8 +64,8 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
   </Modal>;
 }
 
-export function BotImportPreview({ onClose, onComplete }: { onClose: () => void; onComplete: () => void }) {
-  const input = useRef<HTMLInputElement>(null);
+// fork: `initialFile`, a ZIP already chosen (New bot's one import button takes the JSON template or the ZIP)
+export function BotImportPreview({ onClose, onComplete, initialFile }: { onClose: () => void; onComplete: () => void; initialFile?: File }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [name, setName] = useState("");
@@ -81,6 +82,7 @@ export function BotImportPreview({ onClose, onComplete }: { onClose: () => void;
     } catch (e) { setError(e instanceof Error ? e.message : "Could not validate ZIP."); }
     finally { setBusy(false); }
   };
+  useEffect(() => { if (initialFile) void choose(initialFile); }, []); // fork
   const run = async () => {
     if (!file || !preview || !name.trim()) return;
     setBusy(true); setError("");
@@ -93,13 +95,13 @@ export function BotImportPreview({ onClose, onComplete }: { onClose: () => void;
   const close = () => { if (!busy) { if (report) onComplete(); else onClose(); } };
   return <Modal title="Import Bot from ZIP" onClose={close} className="archive-dialog w-[520px] max-w-full">
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
-      {!report && <div><button type="button" className="min-h-11 rounded-xl border border-line px-4" disabled={busy} onClick={() => input.current?.click()}>Choose ZIP</button><input ref={input} aria-label="Choose Bot ZIP file" type="file" accept=".zip" className="sr-only" onChange={e => { const chosen = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void choose(chosen); }} /><span className="ml-3 break-all text-[13px]">{file?.name ?? "No file chosen"}</span></div>}
+      {!report && <div><FileButton inputLabel="Choose Bot ZIP file" accept=".zip" disabled={busy} onFiles={([chosen]) => void choose(chosen)} className="min-h-11 rounded-xl border border-line px-4">Choose ZIP</FileButton><span className="ml-3 break-all text-[13px]">{file?.name ?? "No file chosen"}</span></div>}
       {busy && <p role="status" className="text-[13px]"><Spinner /> {preview ? "Importing…" : "Validating ZIP…"}</p>}
       {error && <p role="alert" className="font-semibold text-fg">{error}</p>}
       {preview && !report && <>
         <div className="flex items-center gap-4"><Avatar shape={preview.shape} color={preview.color} material={preview.material} picture={preview.avatarImage} definition={preview.avatarDefinition} size={64} /><label className="flex-1 text-[13px]">Bot name<input autoFocus value={name} maxLength={100} onChange={e => setName(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-transparent px-3" /></label></div>
-        <details><summary className="flex min-h-11 cursor-pointer items-center">Instructions</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.instructions || "No instructions"}</pre></details>
-        <details><summary className="flex min-h-11 cursor-pointer items-center">Memory</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.memory || "No memory"}</pre></details>
+        <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Instructions</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.instructions || "No instructions"}</pre></details>
+        <details className="kin-disclosure"><summary className="flex min-h-11 cursor-pointer items-center">Memory</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.memory || "No memory"}</pre></details>
         <div className="text-[13px]"><strong>Skills ({preview.skills.length})</strong>{preview.skills.map(skill => <div className="break-all" key={skill}>{skill}</div>)}</div>
         <ReportView report={preview.report} />
       </>}

@@ -8,6 +8,7 @@ import { FolderGit2, Upload, X } from "lucide-react";
 import { clsx } from "clsx";
 import { effectiveAccessLevel, globalRuntimeMode, type AccessLevel } from "../../../../shared/access-level.mts";
 import { AvatarEditorDialog } from "../AvatarEditor";
+import { BotImportPreview } from "../BotArchive";
 import { Modal, Pill, Spinner } from "../ui";
 import { defaultModel, openDialog, toast, useApp } from "../../store";
 import { parseBotBundle } from "../../lib/botTemplates";
@@ -146,8 +147,11 @@ export function NewBot() {
     if (wasCreating) void run(confirmed);
   };
 
+  // A ZIP exported from another Kinbot opens the shared review dialog; a JSON template fills this form.
+  const [zip, setZip] = useState<File | null>(null);
   const importFile = async (file: File | undefined) => {
     if (!file) return;
+    if (/\.zip$/i.test(file.name)) return setZip(file);
     try {
       const filled = applyBundle(draft, parseBotBundle(await file.text()));
       setWhole(filled);
@@ -242,7 +246,7 @@ export function NewBot() {
                 </button>
                 <FileButton
                   inputLabel="Import a Bot file"
-                  accept=".json,.threebot.json"
+                  accept=".json,.threebot.json,.zip"
                   onFiles={([file]) => void importFile(file)}
                   className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
@@ -286,6 +290,7 @@ export function NewBot() {
           </div>
         </div>
       </Modal>
+      {zip && <BotImportPreview initialFile={zip} onClose={() => setZip(null)} onComplete={closeDialog} />}
       {drawing && (
         <AvatarEditorDialog
           initial={draft.avatar}

@@ -2,15 +2,16 @@
 //   GET  /api/health/report[?fresh=1]   -> HealthReport: every check, each answered within its own deadline
 //   GET  /api/health/checks/:id         -> HealthCheck, asked now (a provider's row, a size); 404 for an id nobody owns
 //   POST /api/health/actions/:id        { param? } -> { ok, message, check? }: what a row's button does when the gateway has to do it
-// Actions: checkpoint-kinbot, checkpoint-t3, backup-kinbot, trim-kinbot, fix-path, restart-service. The ones that change the
-// service or delete (fix-path, trim-kinbot) are refused from another device: they are for the person at this computer.
+// Actions: checkpoint-kinbot, backup-kinbot, trim-kinbot, fix-path, restart-service. Nothing touches T3's database (T3 owns it).
+// Everything that changes the service or the data (all but restart-service) is refused from another device: it is for the
+// person at this computer. A change to the service is checked, restarted after the answer, and put back if any step fails.
 import { mkdirSync, promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { formatBytes, isCheckId } from "../shared/fork-health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { mayRun } from "./fork-binaries.mts";
-import { candidateDirs, locate, unitKind, withDirOnPath } from "./fork-health-path.mts";
+import { candidateDirs, dropInSettingPath, locate, unitKind, withDirOnPath } from "./fork-health-path.mts";
 import { CLI_SPECS } from "./fork-providers-cli.mts";
 import { replaceFile } from "./fork-safe-write.mts";
 import type { DataWatch } from "./fork-data-watch.mts";
@@ -19,42 +20,49 @@ import type { Health } from "./fork-health.mts";
 const ROUTE = /^\/api\/health\/(?:(report)|checks\/([^/]+)|actions\/([^/]+))$/;
 const noStore = { "cache-control": "no-store" };
 
-export const ACTIONS = [
-  "checkpoint-kinbot",
-  "checkpoint-t3",
-  "backup-kinbot",
-  "trim-kinbot",
-  "fix-path",
-  "restart-service",
-] as const;
+export const ACTIONS = ["checkpoint-kinbot", "backup-kinbot", "trim-kinbot", "fix-path", "restart-service"] as const;
 export type ActionName = (typeof ACTIONS)[number];
-const LOCAL_ONLY = new Set<string>(["fix-path", "trim-kinbot"]);
+/** Everything that changes the service or the data is for the person at this computer; a restart may come from the phone. */
+const LOCAL_ONLY = new Set<string>(["checkpoint-kinbot", "backup-kinbot", "trim-kinbot", "fix-path"]);
 
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 /** Everything an action does to the machine, behind names a test can replace. */
 export type ServiceControl = {
+  /** `THREEBOT_HOME`: where the kept copies of a service file go. */
   home: string;
+  /** The person's own home: where their tools are (`candidateDirs`). Not `home`. */
+  userHome: string;
   platform: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   /** The service's own file (the unit or the plist); null when there is no service on this system. */
   file: () => string | null;
   installed: () => boolean;
-  /** Tells the service manager the file changed (`systemctl --user daemon-reload`). */
+  /** Tells the service manager the file changed (`systemctl --user daemon-reload`; a Mac checks the plist). Throws when it didn't take. */
   reload: () => Promise<void>;
-  /** Restarts the gateway through its service manager. */
+  /** Throws unless the service manager now gives the service `dir` on its PATH. */
+  verify: (dir: string) => Promise<void>;
+  /** Schedules the gateway's restart a moment after the answer, through the service manager. Throws when it couldn't. */
   restart: () => Promise<void>;
   /** This process was started by the service manager. */
   managed: () => boolean;
 };
 
-/** Puts the folder first on the service's PATH, after checking it is a folder this could be asked for. */
-export async function addFolderToService(
-  dir: unknown,
-  control: ServiceControl,
-): Promise<{ changed: boolean; file: string }> {
+export type FolderEdit = { changed: boolean; file: string; target: string; previous: string };
+
+/**
+ * Puts the folder at the END of the service's PATH, after checking it is a folder this could be asked for. It writes the file
+ * (through a link to the real file, never replacing the link) and keeps the old one; the caller reloads, checks and restarts,
+ * and puts `previous` back with `restoreFolderEdit` when any step fails.
+ */
+export async function addFolderToService(dir: unknown, control: ServiceControl): Promise<FolderEdit> {
+  if (control.platform === "win32")
+    throw fail(
+      409,
+      `On Windows, run \`kinbot service install\` from a terminal where the command works: it writes that terminal's PATH into the service.`,
+    );
   if (typeof dir !== "string" || !path.isAbsolute(dir)) throw fail(400, "Which folder? It has to be a full path.");
-  const known = candidateDirs(control.home, { platform: control.platform, env: control.env });
+  const known = candidateDirs(control.userHome, { platform: control.platform, env: control.env });
   if (!known.includes(dir)) throw fail(400, "That folder isn't one Kinbot looks in for programs.");
   // Only a folder that holds a provider's command can be added: this is a fix for a missing command, never a way to widen PATH.
   const holds = Object.values(CLI_SPECS)
@@ -73,7 +81,17 @@ export async function addFolderToService(
       409,
       `${PRODUCT_NAME} isn't installed as a background service on this computer, so there is no service PATH to fix.`,
     );
-  const before = await fs.readFile(file, "utf8").catch(() => {
+  // A link (dotfiles managers make them) is followed: the real file is edited, and the link stays where it is.
+  const target = await fs.realpath(file).catch(() => {
+    throw fail(409, "The service's file couldn't be found.");
+  });
+  const dropIn = dropInSettingPath(file);
+  if (dropIn)
+    throw fail(
+      409,
+      `${dropIn} sets the service's PATH and wins over the service file, so editing the file would change nothing. Add ${dir} there instead.`,
+    );
+  const before = await fs.readFile(target, "utf8").catch(() => {
     throw fail(409, "The service's file couldn't be read.");
   });
   const after = withDirOnPath(before, dir, kind);
@@ -82,17 +100,22 @@ export async function addFolderToService(
       409,
       `The service's file isn't in the form ${PRODUCT_NAME} wrote, so it was left alone. Run \`kinbot service install\` to write it again.`,
     );
-  if (after === before) return { changed: false, file };
+  if (after === before) return { changed: false, file, target, previous: before };
   // The old file is kept where a bot can't write, so a bad edit can be put back by hand.
   const keep = path.join(control.home, "runtime", "backups", "service");
   mkdirSync(keep, { recursive: true });
   await replaceFile(
-    path.join(keep, `${path.basename(file)}.${new Date().toISOString().replace(/[:.]/g, "-")}`),
+    path.join(keep, `${path.basename(target)}.${new Date().toISOString().replace(/[:.]/g, "-")}`),
     before,
   );
-  await replaceFile(file, after);
-  await control.reload();
-  return { changed: true, file };
+  await replaceFile(target, after);
+  return { changed: true, file, target, previous: before };
+}
+
+/** The file as it was before `addFolderToService`, and the service manager told. Never throws: it is the way out of a failure. */
+export async function restoreFolderEdit(edit: FolderEdit, control: Pick<ServiceControl, "reload">): Promise<void> {
+  await replaceFile(edit.target, edit.previous).catch(() => {});
+  await control.reload().catch(() => {});
 }
 
 export function createHealthRoutes({
@@ -116,8 +139,8 @@ export function createHealthRoutes({
   isRemote: (req: IncomingMessage) => boolean;
 }) {
   async function act(name: ActionName, param: unknown): Promise<{ message: string; restarting?: boolean }> {
-    if (name === "checkpoint-kinbot" || name === "checkpoint-t3") {
-      const entry = await data.checkpoint(name === "checkpoint-kinbot" ? "kinbot" : "t3", "person");
+    if (name === "checkpoint-kinbot") {
+      const entry = await data.checkpoint("person");
       if (!entry.ok) throw fail(409, entry.error ?? "The log couldn't be emptied.");
       return { message: `The log went from ${formatBytes(entry.before)} to ${formatBytes(entry.after)}.` };
     }
@@ -128,21 +151,36 @@ export function createHealthRoutes({
     if (name === "trim-kinbot") {
       const result = await data.trimKinbot();
       return {
-        message: `Removed ${result.removed.audit + result.removed.routines} old entries. ${PRODUCT_NAME}'s data went from ${formatBytes(result.before)} to ${formatBytes(result.after)}. A copy was made first.`,
+        message: `Removed ${result.removed.audit} old activity entries. ${PRODUCT_NAME}'s data went from ${formatBytes(result.before)} to ${formatBytes(result.after)}. A copy was made first.`,
       };
     }
     if (name === "fix-path") {
-      const { changed } = await addFolderToService(param, service);
-      if (!changed) return { message: "That folder is already in the service's PATH." };
-      setTimeout(() => void service.restart().catch(() => {}), 600);
-      return { message: `Added. ${PRODUCT_NAME} restarts for a few seconds to use it.`, restarting: true };
+      const edit = await addFolderToService(param, service);
+      if (!edit.changed) return { message: "That folder is already in the service's PATH." };
+      try {
+        await service.reload();
+        await service.verify(param as string);
+        await service.restart();
+      } catch (error) {
+        await restoreFolderEdit(edit, service);
+        throw fail(
+          409,
+          `Couldn't add the folder (${(error as Error).message}), so the service's file was put back as it was.`,
+        );
+      }
+      // The restart happens a moment after this answer, and nothing says "added" until the new gateway sees the command.
+      return { message: `Restarting ${PRODUCT_NAME} so it can see the folder…`, restarting: true };
     }
     if (!service.installed() || !service.managed())
       throw fail(
         409,
         `${PRODUCT_NAME} isn't running as a background service, so it can't restart itself. Close it and open it again.`,
       );
-    setTimeout(() => void service.restart().catch(() => {}), 600);
+    try {
+      await service.restart();
+    } catch (error) {
+      throw fail(409, `Couldn't schedule the restart: ${(error as Error).message}`);
+    }
     return { message: `${PRODUCT_NAME} is restarting.`, restarting: true };
   }
 

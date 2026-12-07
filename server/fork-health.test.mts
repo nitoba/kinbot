@@ -3,14 +3,28 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync as existsSyncOf,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { issueCount, summaryLine, worstState, type HealthCheck } from "../shared/fork-health.mts";
 import { guardBinaries } from "./fork-binaries.mts";
 import { addFolderToService, createHealthRoutes, type ServiceControl } from "./fork-health-routes.mts";
-import { candidateDirs, searchCommand, withDirOnPath } from "./fork-health-path.mts";
+import { candidateDirs, dropInSettingPath, searchCommand, withDirOnPath } from "./fork-health-path.mts";
+import { macReloadScript, scheduleRestart } from "./fork-health-service.mts";
+import { createGatewayHealth } from "./fork-health-wire.mts";
+import { requestIsRemote } from "./fork-providers-routes.mts";
 import {
   createHealth,
   providerChecks,
@@ -171,7 +185,7 @@ test("no provider turned on is one problem with a way to the list", async () => 
 
 // --- the systemd file's PATH (acceptance: fnm and Bun installs) --------------------------------------------------------
 
-test("the systemd unit's frozen PATH loses the fnm and Bun folders, and the fix puts one back first", () => {
+test("the systemd unit's frozen PATH loses the fnm and Bun folders, and the fix adds one at the END", () => {
   const home = "/home/sample";
   // The shell had fnm's per-shell folder and Bun's on its PATH when the service was installed: the first is dropped for good.
   const spec = serviceSpec({
@@ -189,8 +203,12 @@ test("the systemd unit's frozen PATH loses the fnm and Bun folders, and the fix 
   const fixed = withDirOnPath(unit, fnm, "systemd");
   assert.ok(fixed);
   const next = /^Environment="?PATH=(.*?)"?$/m.exec(fixed)?.[1] ?? "";
-  assert.equal(next.split(":")[0], fnm);
-  assert.equal(next, `${fnm}:${line}`);
+  assert.equal(next, `${line}:${fnm}`);
+  assert.equal(next.split(":").at(-1), fnm, "the folder is last");
+  assert.ok(
+    next.split(":").indexOf("/usr/bin") < next.split(":").indexOf(fnm),
+    "so it can never shadow /usr/bin's node or git",
+  );
   assert.equal(withDirOnPath(fixed, fnm, "systemd"), fixed, "asking again changes nothing");
   assert.equal(
     fixed.replace(/^Environment="?PATH=.*$/m, ""),
@@ -199,24 +217,49 @@ test("the systemd unit's frozen PATH loses the fnm and Bun folders, and the fix 
   );
 });
 
-test("a folder with a space keeps the unit's quoting; a plist and a Windows runner are edited the same way", () => {
+test("a folder with a space keeps the unit's quoting, and a % is written as %% (systemd's specifier)", () => {
   const spec = serviceSpec({ cli: "/c.mjs", home: "/h", bin: "/usr/bin/bun", pathEnv: "/usr/bin", platform: "linux" });
   const unit = withDirOnPath(systemdUnit(spec), "/home/a b/.volta/bin", "systemd")!;
-  assert.match(unit, /^Environment="PATH=\/home\/a b\/\.volta\/bin:/m);
+  assert.match(unit, /^Environment="PATH=[^"]*:\/home\/a b\/\.volta\/bin"$/m);
+  const percent = withDirOnPath(systemdUnit(spec), "/opt/100%/bin", "systemd")!;
+  assert.match(percent, /^Environment=PATH=.*:\/opt\/100%%\/bin$/m, "systemd would read a lone % as a specifier");
+  assert.equal(withDirOnPath(percent, "/opt/100%/bin", "systemd"), percent, "already there: the %% is understood as %");
+  assert.equal(withDirOnPath("[Service]\nExecStart=/x\n", "/a", "systemd"), null, "no PATH line: the caller says so");
+});
+
+test("a plist is edited at the end too, and its entities (&apos;, &#39;, &amp;) are read and written back right", () => {
   const plist = launchdPlist(
     serviceSpec({ cli: "/c.mjs", home: "/h", bin: "/usr/local/bin/bun", pathEnv: "/usr/bin", platform: "darwin" }),
   );
   const mac = withDirOnPath(plist, "/Users/a/.volta/bin", "launchd")!;
-  assert.match(mac, /<key>PATH<\/key><string>\/Users\/a\/\.volta\/bin:/);
-  const cmd = '@echo off\r\nset "PATH=C:\\bun;C:\\Windows"\r\nset "X=1"\r\n';
-  assert.equal(
-    withDirOnPath(cmd, "C:\\fnm\\bin", "windows"),
-    '@echo off\r\nset "PATH=C:\\fnm\\bin;C:\\bun;C:\\Windows"\r\nset "X=1"\r\n',
-  );
-  assert.equal(withDirOnPath("[Service]\nExecStart=/x\n", "/a", "systemd"), null, "no PATH line: the caller says so");
+  assert.match(mac, /<key>PATH<\/key><string>[^<]*:\/Users\/a\/\.volta\/bin<\/string>/);
+  const odd = plist.replace(/(<key>PATH<\/key><string>)[^<]*/, "$1/Users/o&apos;brien/bin:/Users/x&#39;y/bin:/a&amp;b");
+  const edited = withDirOnPath(odd, "/Users/o'brien/bin", "launchd")!;
+  assert.equal(edited, odd, "&apos; is the same folder as the ' that was asked for");
+  const more = withDirOnPath(odd, "/Users/a/.fnm/bin", "launchd")!;
+  const value = /<key>PATH<\/key><string>([^<]*)<\/string>/.exec(more)![1];
+  assert.ok(!value.includes("&amp;apos;") && !value.includes("&amp;amp;"), "nothing is encoded twice");
+  assert.equal(withDirOnPath(odd, "/Users/x'y/bin", "launchd"), odd, "&#39; is read too");
+  assert.equal(withDirOnPath(odd, "/a&b", "launchd"), odd, "and &amp;");
 });
 
-function control(home: string, platform: NodeJS.Platform = "linux") {
+test("a drop-in that sets PATH is found, because it wins over the unit", () => {
+  const home = temp();
+  const unit = path.join(home, "threebot.service");
+  writeFileSync(unit, "[Service]\n");
+  assert.equal(dropInSettingPath(unit), null);
+  mkdirSync(`${unit}.d`);
+  writeFileSync(path.join(`${unit}.d`, "10-other.conf"), "[Service]\nEnvironment=FOO=1\n");
+  assert.equal(dropInSettingPath(unit), null, "other settings don't count");
+  writeFileSync(path.join(`${unit}.d`, "20-path.conf"), '[Service]\nEnvironment="PATH=/x:/usr/bin"\n');
+  assert.equal(dropInSettingPath(unit), path.join(`${unit}.d`, "20-path.conf"));
+});
+
+/**
+ * A service the test controls: the person's home is `home`, Kinbot's own is a different folder (`home/data`), as in
+ * production (`~` and `~/.threebot`). Every step of the service manager is recorded in `calls`.
+ */
+function control(home: string, over: Partial<ServiceControl> = {}, platform: NodeJS.Platform = "linux") {
   const unitFile = path.join(home, "threebot.service");
   const calls: string[] = [];
   const spec = serviceSpec({
@@ -228,36 +271,54 @@ function control(home: string, platform: NodeJS.Platform = "linux") {
   });
   writeFileSync(unitFile, systemdUnit(spec));
   const service: ServiceControl = {
-    home,
+    home: path.join(home, "data"),
+    userHome: home,
     platform,
     env: {},
     file: () => unitFile,
     installed: () => true,
     reload: async () => void calls.push("reload"),
+    verify: async (dir) => void calls.push(`verify:${dir}`),
     restart: async () => void calls.push("restart"),
     managed: () => true,
+    ...over,
   };
   return { service, unitFile, calls };
 }
 
-test("adding the folder rewrites the unit, keeps the old one, reloads, and the command is then found", async () => {
+const fnmBin = (home: string) =>
+  path.join(home, ".local", "share", "fnm", "node-versions", "v22.5.0", "installation", "bin");
+
+test("adding the folder rewrites the unit at the end of its PATH, keeps the old one, and the command is then found", async () => {
   const home = temp();
-  const dir = path.join(home, ".local", "share", "fnm", "node-versions", "v22.5.0", "installation", "bin");
+  const dir = fnmBin(home);
   plant(dir, "claude");
-  const { service, unitFile, calls } = control(home);
+  const { service, unitFile } = control(home);
   const before = readFileSync(unitFile, "utf8");
   const result = await addFolderToService(dir, service);
-  assert.deepEqual(result, { changed: true, file: unitFile });
-  assert.deepEqual(calls, ["reload"]);
+  assert.deepEqual(result, { changed: true, file: unitFile, target: unitFile, previous: before });
   const after = readFileSync(unitFile, "utf8");
   assert.notEqual(after, before);
-  const kept = readdirSync(path.join(home, "runtime", "backups", "service"));
-  assert.equal(kept.length, 1);
-  assert.equal(readFileSync(path.join(home, "runtime", "backups", "service", kept[0]), "utf8"), before);
+  const kept = readdirSync(path.join(home, "data", "runtime", "backups", "service"));
+  assert.equal(kept.length, 1, "the copy is kept under Kinbot's own folder, not the person's home");
+  assert.equal(readFileSync(path.join(home, "data", "runtime", "backups", "service", kept[0]), "utf8"), before);
   // What the service will see after its restart: the PATH line of the new file.
   const nextPath = /^Environment="?PATH=(.*?)"?$/m.exec(after)![1];
   assert.equal(searchCommand("claude", { servicePath: nextPath, home, platform: "linux", env: {} }).kind, "on-path");
-  assert.deepEqual(await addFolderToService(dir, service), { changed: false, file: unitFile });
+  assert.equal((await addFolderToService(dir, service)).changed, false);
+});
+
+test("the folders are looked for in the person's home, never in Kinbot's own folder", async () => {
+  const home = temp();
+  const dir = fnmBin(home);
+  plant(dir, "claude");
+  const { service } = control(home);
+  // Pointing the lookup at Kinbot's folder (the old bug: `~/.threebot`) finds nothing, and the person's folder is refused.
+  await assert.rejects(addFolderToService(dir, { ...service, userHome: service.home }), {
+    status: 400,
+    message: /isn't one Kinbot looks in/,
+  });
+  assert.equal((await addFolderToService(dir, service)).changed, true);
 });
 
 test("only a folder that Kinbot looks in and that holds a provider's command can be added", async () => {
@@ -293,6 +354,108 @@ test("no service on this computer: nothing is written", async () => {
     status: 409,
     message: /isn't installed as a background service/,
   });
+});
+
+test("a service file that is a link is edited where it really is, and the link stays a link", async () => {
+  const home = temp();
+  const dir = path.join(home, ".bun", "bin");
+  plant(dir, "claude");
+  const { service, unitFile } = control(home);
+  const real = path.join(home, "dotfiles-threebot.service");
+  writeFileSync(real, readFileSync(unitFile));
+  rmSync(unitFile);
+  symlinkSync(real, unitFile);
+  const edit = await addFolderToService(dir, service);
+  assert.equal(edit.changed, true);
+  assert.equal(edit.target, real);
+  assert.ok(lstatSync(unitFile).isSymbolicLink(), "the link was not replaced by a file");
+  assert.ok(readFileSync(real, "utf8").includes(dir), "the real file has the folder");
+});
+
+test("a drop-in that sets PATH makes the edit refuse with the file's name, and touches nothing", async () => {
+  const home = temp();
+  const dir = path.join(home, ".bun", "bin");
+  plant(dir, "claude");
+  const { service, unitFile } = control(home);
+  mkdirSync(`${unitFile}.d`);
+  writeFileSync(path.join(`${unitFile}.d`, "path.conf"), "[Service]\nEnvironment=PATH=/x\n");
+  const before = readFileSync(unitFile, "utf8");
+  await assert.rejects(addFolderToService(dir, service), {
+    status: 409,
+    message: /path\.conf sets the service's PATH and wins/,
+  });
+  assert.equal(readFileSync(unitFile, "utf8"), before);
+});
+
+test("Windows has no button: the edit refuses, and the row says to run `kinbot service install`", async () => {
+  const home = temp();
+  const dir = path.join(home, ".bun", "bin");
+  plant(dir, "claude");
+  const { service } = control(home, {}, "win32");
+  await assert.rejects(addFolderToService(dir, service), { status: 409, message: /kinbot service install/ });
+  const [row] = await providerChecks(deps({ home, platform: "win32", providers: async () => [provider()] }));
+  assert.equal(row.state, "problem");
+  assert.match(row.message, /can't see that folder/);
+  assert.equal(row.action?.id, "guide", "a guide, not a fix-path button");
+  assert.ok(row.guide?.some((step) => step.includes("kinbot service install")));
+});
+
+// --- restarting through the service manager ---------------------------------------------------------------------------
+
+test("on a Mac the restart boots the job out and in again, from the plist: kickstart would not read it", async () => {
+  const spawned: { command: string; args: string[] }[] = [];
+  await scheduleRestart({
+    platform: "darwin",
+    unit: "threebot.service",
+    label: "tools.threebot.gateway",
+    file: "/Users/a/Library/LaunchAgents/tools.threebot.gateway.plist",
+    domain: "gui/501",
+    exec: async () => "",
+    spawn: (command, args) => void spawned.push({ command, args }),
+  });
+  assert.equal(spawned.length, 1);
+  const script = spawned[0].args.at(-1)!;
+  assert.equal(spawned[0].command, "/bin/sh");
+  assert.ok(script.includes("launchctl bootout 'gui/501/tools.threebot.gateway'"));
+  assert.ok(
+    script.includes("launchctl bootstrap 'gui/501' '/Users/a/Library/LaunchAgents/tools.threebot.gateway.plist'"),
+  );
+  assert.ok(script.indexOf("bootout") < script.indexOf("bootstrap"), "out first, then in");
+  assert.ok(!script.includes("kickstart"));
+  assert.ok(script.startsWith("sleep "), "after the answer has gone out");
+  assert.equal(
+    macReloadScript({ domain: "gui/1", label: "l", file: "/f p" }).includes("'/f p'"),
+    true,
+    "paths are quoted",
+  );
+});
+
+test("on Linux the restart is a systemd timer that runs after the answer, and a failure to schedule it is thrown", async () => {
+  const ran: string[][] = [];
+  await scheduleRestart({
+    platform: "linux",
+    unit: "threebot.service",
+    label: "x",
+    file: "/x",
+    domain: "d",
+    exec: async (command, args = []) => (ran.push([command, ...args]), ""),
+  });
+  assert.equal(ran[0][0], "systemd-run");
+  assert.ok(ran[0].includes("--on-active=2"), "not now: the answer goes out first");
+  assert.deepEqual(ran[0].slice(-3), ["--user", "restart", "threebot.service"]);
+  await assert.rejects(
+    scheduleRestart({
+      platform: "linux",
+      unit: "u",
+      label: "x",
+      file: "/x",
+      domain: "d",
+      exec: async () => {
+        throw new Error("no systemd-run");
+      },
+    }),
+    /no systemd-run/,
+  );
 });
 
 // --- every check ends within its deadline and never holds the page (acceptance) ---------------------------------------
@@ -438,8 +601,22 @@ async function serve(handler: ReturnType<typeof createHealthRoutes>) {
   return { base, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test("GET report, GET one check, and POST actions refuse what they should", async () => {
-  const home = temp();
+const send: Parameters<typeof createHealthRoutes>[0]["send"] = (res, status, body, headers) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+};
+const readBody: Parameters<typeof createHealthRoutes>[0]["readBody"] = async (req) => {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  return text ? JSON.parse(text) : {};
+};
+
+/** The routes over a fake data watch and a service the test controls. `x-remote: 1` makes a request come from another device. */
+async function serveRoutes(
+  service: ServiceControl,
+  calls: string[],
+  isRemote?: (req: http.IncomingMessage) => boolean,
+) {
   const rows: HealthCheck[] = [
     { id: "provider:claudeAgent", group: "providers", title: "Claude", state: "problem", message: "m" },
   ];
@@ -449,37 +626,42 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
     ],
     checkpoints: () => [],
   });
-  const calls: string[] = [];
   const data = {
-    checkpoint: async (which: string) => (
-      calls.push(`checkpoint:${which}`),
-      { at: "t", db: which, by: "person", ok: true, before: 2048, after: 0 }
+    checkpoint: async (by: string) => (
+      calls.push(`checkpoint:${by}`),
+      { at: "t", db: "kinbot", by, ok: true, before: 2048, after: 0 }
     ),
-    backupKinbot: async () => ({ file: "f", bytes: 10 }),
+    backupKinbot: async () => (calls.push("backup"), { file: "f", bytes: 10 }),
     trimKinbot: async () => (
       calls.push("trim"),
-      { removed: { audit: 1, routines: 2 }, before: 3000, after: 1000, backup: { file: "f", bytes: 1 } }
+      { removed: { audit: 3 }, before: 3000, after: 1000, backup: { file: "f", bytes: 1 } }
     ),
   };
-  const { service } = control(home);
   const routes = createHealthRoutes({
     health,
     data: data as never,
-    service: { ...service, restart: async () => void calls.push("restart") },
-    send: (res, status, body, headers) => {
-      res.writeHead(status, { "content-type": "application/json", ...headers });
-      res.end(JSON.stringify(body));
-    },
-    readBody: async (req) => {
-      let text = "";
-      for await (const chunk of req) text += chunk;
-      return text ? JSON.parse(text) : {};
-    },
+    service,
+    send,
+    readBody,
     requireJson: () => {},
     checkOrigin: (req) => req.headers.origin !== "https://evil.example",
-    isRemote: (req) => req.headers["x-remote"] === "1",
+    isRemote: isRemote ?? ((req) => req.headers["x-remote"] === "1"),
   });
-  const { base, close } = await serve(routes);
+  const served = await serve(routes);
+  const post = (action: string, init: { headers?: Record<string, string>; param?: string } = {}) =>
+    fetch(`${served.base}/api/health/actions/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...init.headers },
+      body: JSON.stringify(init.param ? { param: init.param } : {}),
+    });
+  return { ...served, post };
+}
+
+test("GET report, GET one check, and POST actions refuse what they should", async () => {
+  const home = temp();
+  const calls: string[] = [];
+  const { service } = control(home, { restart: async () => void calls.push("restart") });
+  const { base, close, post } = await serveRoutes(service, calls);
   try {
     const report = await (await fetch(`${base}/api/health/report?fresh=1`)).json();
     assert.equal(report.checks[0].id, "provider:claudeAgent");
@@ -487,27 +669,359 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
     assert.equal((await fetch(`${base}/api/health/checks/${encodeURIComponent("provider:claudeAgent")}`)).status, 200);
     assert.equal((await fetch(`${base}/api/health/checks/nope`)).status, 404);
     assert.equal((await fetch(`${base}/api/health/report`, { method: "POST" })).status, 405);
-    const post = (action: string, init: RequestInit = {}) =>
-      fetch(`${base}/api/health/actions/${action}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(init.headers as object) },
-        body: JSON.stringify({}),
-      });
     assert.equal((await post("rm-rf")).status, 404);
+    assert.equal((await post("checkpoint-t3")).status, 404, "there is no action that touches T3's database");
     assert.equal((await post("checkpoint-kinbot", { headers: { origin: "https://evil.example" } })).status, 403);
     const shrink = await post("checkpoint-kinbot");
     assert.deepEqual(await shrink.json(), { ok: true, message: "The log went from 2 KB to 0 B." });
-    // From another device: the cleanup and the PATH fix are for the person at this computer.
-    assert.equal((await post("trim-kinbot", { headers: { "x-remote": "1" } })).status, 403);
-    assert.equal((await post("fix-path", { headers: { "x-remote": "1" } })).status, 403);
-    assert.ok(!calls.includes("trim"));
     const trimmed = await (await post("trim-kinbot")).json();
-    assert.match(trimmed.message, /Removed 3 old entries.*A copy was made first/);
+    assert.match(trimmed.message, /Removed 3 old activity entries.*A copy was made first/);
     const restart = await post("restart-service");
     assert.equal((await restart.json()).restarting, true);
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    assert.ok(calls.includes("restart"));
+    assert.ok(calls.includes("restart"), "the restart was scheduled before the answer, so a failure could be reported");
   } finally {
     await close();
   }
+});
+
+test("everything that changes the service or the data is for this computer only: the checkpoint, the copy, the cleanup, the PATH fix", async () => {
+  const home = temp();
+  const calls: string[] = [];
+  const { service } = control(home);
+  const { close, post } = await serveRoutes(service, calls);
+  try {
+    for (const action of ["checkpoint-kinbot", "backup-kinbot", "trim-kinbot", "fix-path"])
+      assert.equal((await post(action, { headers: { "x-remote": "1" } })).status, 403, `${action} from another device`);
+    assert.deepEqual(calls, [], "nothing ran");
+    assert.equal(
+      (await post("restart-service", { headers: { "x-remote": "1" } })).status,
+      200,
+      "a restart may be asked from the phone",
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("with the gateway's real remote test (requestIsRemote), a tunnel's or proxy's header is refused and this computer is not", async () => {
+  const home = temp();
+  const calls: string[] = [];
+  const { service } = control(home);
+  const { close, post } = await serveRoutes(service, calls, (req) => requestIsRemote(req));
+  try {
+    assert.equal((await post("backup-kinbot")).status, 200, "from this computer");
+    for (const header of ["cf-connecting-ip", "x-forwarded-for", "tailscale-user-login"])
+      assert.equal((await post("trim-kinbot", { headers: { [header]: "100.64.0.9" } })).status, 403, header);
+    assert.deepEqual(calls, ["backup"]);
+  } finally {
+    await close();
+  }
+});
+
+// --- a change to the service is checked, and put back when any step fails -----------------------------------------------
+
+async function tryFix(over: Partial<ServiceControl>) {
+  const home = temp();
+  const dir = fnmBin(home);
+  plant(dir, "claude");
+  const calls: string[] = [];
+  const { service, unitFile } = control(home, {
+    reload: async () => void calls.push("reload"),
+    verify: async (folder) => void calls.push(`verify:${folder}`),
+    restart: async () => void calls.push("restart"),
+    ...over,
+  });
+  const before = readFileSync(unitFile, "utf8");
+  const wrap =
+    (fn?: () => Promise<void>, name = "") =>
+    async () => {
+      calls.push(name);
+      await fn?.();
+    };
+  const patched: ServiceControl = {
+    ...service,
+    reload: over.reload ? wrap(over.reload, "reload") : service.reload,
+    restart: over.restart ? wrap(over.restart, "restart") : service.restart,
+  };
+  const served = await serveRoutes(patched, calls);
+  try {
+    const response = await served.post("fix-path", { param: dir });
+    return { response, body: await response.json(), calls, unitFile, before, dir };
+  } finally {
+    await served.close();
+  }
+}
+
+test("a PATH fix that works: reload, check what the service manager took, then schedule the restart; it says it is restarting, not 'added'", async () => {
+  const { response, body, calls, unitFile, before, dir } = await tryFix({});
+  assert.equal(response.status, 200);
+  assert.equal(body.restarting, true);
+  assert.ok(!/added/i.test(body.message), "nothing says 'added' until the new gateway sees the command");
+  assert.deepEqual(calls, ["reload", `verify:${dir}`, "restart"]);
+  assert.ok(readFileSync(unitFile, "utf8").includes(dir));
+  assert.notEqual(readFileSync(unitFile, "utf8"), before);
+});
+
+test("when the reload fails the file is put back, the manager is told again, and the answer is an honest error", async () => {
+  let first = true;
+  const { response, body, calls, unitFile, before } = await tryFix({
+    reload: async () => {
+      if (first) {
+        first = false;
+        throw new Error("daemon-reload failed");
+      }
+    },
+  });
+  assert.equal(response.status, 409);
+  assert.match(body.error, /Couldn't add the folder \(daemon-reload failed\).*put back as it was/);
+  assert.equal(readFileSync(unitFile, "utf8"), before, "byte for byte the file it was");
+  assert.deepEqual(
+    calls.filter((call) => call === "reload" || call === "restart"),
+    ["reload", "reload"],
+    "reloaded again after putting it back, never restarted",
+  );
+});
+
+test("when the service manager didn't take the new PATH the file is put back and nothing restarts", async () => {
+  const { response, body, calls, unitFile, before } = await tryFix({
+    verify: async () => {
+      throw new Error("the service manager didn't take the new PATH");
+    },
+  });
+  assert.equal(response.status, 409);
+  assert.match(body.error, /didn't take the new PATH.*put back/);
+  assert.equal(readFileSync(unitFile, "utf8"), before);
+  assert.ok(!calls.includes("restart"));
+  assert.equal(calls.filter((call) => call === "reload").length, 2);
+});
+
+test("when the restart can't be scheduled the file is put back and the manager reloads it", async () => {
+  const { response, body, calls, unitFile, before } = await tryFix({
+    restart: async () => {
+      throw new Error("systemd-run: not found");
+    },
+  });
+  assert.equal(response.status, 409);
+  assert.match(body.error, /systemd-run: not found.*put back/);
+  assert.equal(readFileSync(unitFile, "utf8"), before);
+  assert.deepEqual(
+    calls.filter((call) => call === "reload" || call === "restart"),
+    ["reload", "restart", "reload"],
+  );
+});
+
+// --- the real wiring: the person's home is not Kinbot's folder ---------------------------------------------------------
+
+function gatewayHealth(
+  over: Partial<Parameters<typeof createGatewayHealth>[0]> & { userHome: string; dataRoot: string },
+) {
+  return createGatewayHealth({
+    appDir: path.join(over.dataRoot, "bots", ".botapp"),
+    releaseDir: over.dataRoot,
+    version: "0.2.0",
+    t3Dir: null,
+    t3Config: async () => ({ environment: { serverVersion: "0.1.27" } }),
+    providers: async () => [provider()],
+    push: async () => ({ devices: 1 }),
+    access: async () => ({}),
+    send,
+    readBody,
+    requireJson: () => {},
+    checkOrigin: () => true,
+    isRemote: () => false,
+    env: { THREEBOT_SERVICE: "1", PATH: "/usr/bin:/bin" },
+    platform: "linux",
+    installed: () => true,
+    ...over,
+  });
+}
+
+async function serveGateway(g: ReturnType<typeof createGatewayHealth>) {
+  const served = await serve(g.routes);
+  const post = (action: string, param?: string) =>
+    fetch(`${served.base}/api/health/actions/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(param ? { param } : {}),
+    });
+  return { ...served, post };
+}
+
+test("through createGatewayHealth, with the person's home different from THREEBOT_HOME, the PATH fix finds the folder and edits the unit", async () => {
+  const userHome = temp();
+  const dataRoot = temp(); // Kinbot's own folder: ~/.threebot in production, a different place from the person's home
+  const dir = path.join(userHome, ".bun", "bin");
+  plant(dir, "claude");
+  const unitFile = path.join(userHome, "threebot.service");
+  writeFileSync(
+    unitFile,
+    systemdUnit(
+      serviceSpec({ cli: "/c.mjs", home: dataRoot, bin: "/usr/bin/bun", pathEnv: "/usr/bin", platform: "linux" }),
+    ),
+  );
+  const ran: string[][] = [];
+  const g = gatewayHealth({
+    userHome,
+    dataRoot,
+    unitFile,
+    exec: async (command, args = []) => {
+      ran.push([command, ...args]);
+      return command === "systemctl" && args.includes("show") ? `Environment=PATH=/usr/bin:${dir}` : "";
+    },
+  });
+  const { close, post } = await serveGateway(g);
+  try {
+    const response = await post("fix-path", dir);
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.equal(body.restarting, true);
+    assert.ok(readFileSync(unitFile, "utf8").includes(dir), "the unit got the folder");
+    assert.ok(
+      existsSyncOf(path.join(dataRoot, "runtime", "backups", "service")),
+      "the old file is kept in Kinbot's folder",
+    );
+    assert.deepEqual(
+      ran.map((call) => call.slice(0, 3).join(" ")),
+      ["systemctl --user daemon-reload", "systemctl --user show", "systemd-run --user --on-active=2"],
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("the provider row is built from the person's home too, so the folder it names is one the fix accepts", async () => {
+  const userHome = temp();
+  const dataRoot = temp();
+  const dir = path.join(userHome, ".bun", "bin");
+  plant(dir, "claude");
+  const g = gatewayHealth({ userHome, dataRoot });
+  const report = await g.health.report({ fresh: true });
+  const row = report.checks.find((check) => check.id === "provider:claudeAgent")!;
+  assert.equal(row.action?.param, dir);
+});
+
+test("on a Mac the fix checks the plist, then boots the job out and in from a detached shell, with no systemctl", async () => {
+  const userHome = temp();
+  const dataRoot = temp();
+  const dir = path.join(userHome, ".bun", "bin");
+  plant(dir, "claude");
+  const plistFile = path.join(userHome, "tools.threebot.gateway.plist");
+  writeFileSync(
+    plistFile,
+    launchdPlist(
+      serviceSpec({
+        cli: "/c.mjs",
+        home: dataRoot,
+        bin: "/usr/local/bin/bun",
+        pathEnv: "/usr/bin",
+        platform: "darwin",
+      }),
+    ),
+  );
+  const ran: string[][] = [];
+  const spawned: string[][] = [];
+  const g = gatewayHealth({
+    userHome,
+    dataRoot,
+    platform: "darwin",
+    unitFile: plistFile,
+    exec: async (command, args = []) => (ran.push([command, ...args]), ""),
+    spawn: (command, args) => void spawned.push([command, ...args]),
+  });
+  const { close, post } = await serveGateway(g);
+  try {
+    const response = await post("fix-path", dir);
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+    assert.deepEqual(ran[0], ["plutil", "-lint", plistFile], "the plist is checked");
+    assert.ok(!ran.some((call) => call[0] === "systemctl" || call.includes("kickstart")));
+    assert.equal(spawned.length, 1);
+    assert.match(spawned[0].at(-1)!, /launchctl bootout .*; for i in .*launchctl bootstrap /);
+    assert.match(
+      readFileSync(plistFile, "utf8"),
+      new RegExp(`<string>[^<]*:${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</string>`),
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("on a Mac a plist that doesn't check out is put back and nothing restarts", async () => {
+  const userHome = temp();
+  const dataRoot = temp();
+  const dir = path.join(userHome, ".bun", "bin");
+  plant(dir, "claude");
+  const plistFile = path.join(userHome, "tools.threebot.gateway.plist");
+  writeFileSync(
+    plistFile,
+    launchdPlist(
+      serviceSpec({
+        cli: "/c.mjs",
+        home: dataRoot,
+        bin: "/usr/local/bin/bun",
+        pathEnv: "/usr/bin",
+        platform: "darwin",
+      }),
+    ),
+  );
+  const before = readFileSync(plistFile, "utf8");
+  const spawned: string[][] = [];
+  const g = gatewayHealth({
+    userHome,
+    dataRoot,
+    platform: "darwin",
+    unitFile: plistFile,
+    exec: async () => {
+      throw new Error("plutil: invalid plist");
+    },
+    spawn: (command, args) => void spawned.push([command, ...args]),
+  });
+  const { close, post } = await serveGateway(g);
+  try {
+    const response = await post("fix-path", dir);
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /invalid plist.*put back/);
+    assert.equal(readFileSync(plistFile, "utf8"), before);
+    assert.deepEqual(spawned, []);
+  } finally {
+    await close();
+  }
+});
+
+// --- a source that hangs is asked once, not once per poll ---------------------------------------------------------------
+
+test("a hung source isn't asked again while it hangs: later reports wait on the same call and each gets its own 'didn't answer'", async () => {
+  let asked = 0;
+  const source: Source = {
+    owns: (id) => id === "t3",
+    title: "T3 Code",
+    run: () => (asked++, new Promise<HealthCheck[]>(() => {})),
+    fallback: (error) => [unanswered({ id: "t3", group: "kinbot", title: "T3 Code" }, error)],
+  };
+  const health = createHealth({ sources: [source], checkpoints: () => [], deadlineMs: 30 });
+  for (let i = 0; i < 4; i += 1) {
+    const report = await health.report({ fresh: true });
+    assert.match(report.checks[0].message, /didn't answer in time/);
+  }
+  assert.equal(await health.check("t3").then((row) => row?.state), "warn");
+  assert.equal(asked, 1, "one call in flight, not five");
+});
+
+test("once a hung call finishes, the next report asks again", async () => {
+  let release!: (rows: HealthCheck[]) => void;
+  let asked = 0;
+  const source: Source = {
+    owns: (id) => id === "t3",
+    title: "T3 Code",
+    run: () => (asked++, new Promise<HealthCheck[]>((resolve) => (release = resolve))),
+    fallback: (error) => [unanswered({ id: "t3", group: "kinbot", title: "T3 Code" }, error)],
+  };
+  const health = createHealth({ sources: [source], checkpoints: () => [], deadlineMs: 30 });
+  await health.report({ fresh: true });
+  release([{ id: "t3", group: "kinbot", title: "T3 Code", state: "ok", message: "fine" }]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const second = health.report({ fresh: true });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  release([{ id: "t3", group: "kinbot", title: "T3 Code", state: "ok", message: "fine" }]);
+  assert.equal((await second).checks[0].state, "ok");
+  assert.equal(asked, 2);
 });

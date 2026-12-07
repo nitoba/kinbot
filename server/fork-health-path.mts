@@ -2,7 +2,7 @@
 // service starts with the PATH it was installed with and never reads the shell's startup files, so a program that a
 // version manager put in a folder of its own (fnm, nvm, Volta, Bun, mise) is invisible to it. This looks where those
 // managers keep programs, says which folder holds the command, and rewrites the service's own PATH line to include it.
-import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { isVanishingDir } from "./fork-runtime.mts";
 import { usualDirs } from "./fork-providers-cli.mts";
@@ -111,57 +111,68 @@ const PATH_LINE = {
   systemd: /^(Environment=)("?)PATH=(.*?)\2$/m,
   // launchd: <key>PATH</key><string>/a:/b</string>
   launchd: /(<key>PATH<\/key>\s*<string>)([^<]*)(<\/string>)/,
-  // the Windows runner: set "PATH=C:\a;C:\b"
-  windows: /^(set ")PATH=(.*)(")(?=\r?$)/m,
 } as const;
 
-const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeXml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** A plist's own entities, named and numeric (`&apos;`, `&#39;`, `&#x27;`), back to the characters. */
+const decodeXml = (value: string) =>
+  value
+    .replace(/&#x([0-9a-f]+);/gi, (_all, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_all, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
 
 /**
- * The service file with `dir` first on its PATH line, or the same text when `dir` is already there or the file has no
- * PATH line this knows how to edit (null: the caller says so rather than writing a file that changed nothing).
+ * The service file with `dir` added at the END of its PATH line, so a folder of a version manager can never shadow the
+ * system's `node`, `git` or the rest. Returns the same text when `dir` is already there, and null when the file has no
+ * PATH line this knows how to edit (the caller says so rather than writing a file that changed nothing).
+ * In a systemd unit a `%` starts a specifier, so it is written as `%%`; a plist is XML, so its characters are escaped.
  */
-export function withDirOnPath(
-  text: string,
-  dir: string,
-  kind: keyof typeof PATH_LINE,
-  delimiter: string = kind === "windows" ? ";" : ":",
-): string | null {
+export function withDirOnPath(text: string, dir: string, kind: keyof typeof PATH_LINE, delimiter = ":"): string | null {
   if (kind === "systemd") {
     const match = PATH_LINE.systemd.exec(text);
     if (!match) return null;
-    const current = match[3].replace(/\\\\/g, "\\").replace(/\\"/g, '"');
+    // The unit's own layers, undone one at a time: its quoting, then its `%%`.
+    const raw = match[3].replace(/\\\\/g, "\\").replace(/\\"/g, '"');
+    const current = raw.replace(/%%/g, "%");
     if (current.split(delimiter).includes(dir)) return text;
-    const next = `${dir}${delimiter}${current}`;
+    const next = `${raw}${raw ? delimiter : ""}${dir.replace(/%/g, "%%")}`;
     const quoted = /[\s"\\]/.test(`PATH=${next}`)
       ? `"PATH=${next.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
       : `PATH=${next}`;
     return text.replace(PATH_LINE.systemd, () => `Environment=${quoted}`);
   }
-  if (kind === "launchd") {
-    const match = PATH_LINE.launchd.exec(text);
-    if (!match) return null;
-    const current = match[2]
-      .replace(/&quot;/g, '"')
-      .replace(/&gt;/g, ">")
-      .replace(/&lt;/g, "<")
-      .replace(/&amp;/g, "&");
-    if (current.split(delimiter).includes(dir)) return text;
-    return text.replace(
-      PATH_LINE.launchd,
-      (_all, open: string, _old: string, close: string) =>
-        `${open}${escapeXml(`${dir}${delimiter}${current}`)}${close}`,
-    );
-  }
-  const match = PATH_LINE.windows.exec(text);
+  const match = PATH_LINE.launchd.exec(text);
   if (!match) return null;
-  if (match[2].split(delimiter).includes(dir)) return text;
+  const current = decodeXml(match[2]);
+  if (current.split(delimiter).includes(dir)) return text;
   return text.replace(
-    PATH_LINE.windows,
-    (_all, open: string, current: string, close: string) => `${open}PATH=${dir}${delimiter}${current}${close}`,
+    PATH_LINE.launchd,
+    (_all, open: string, _old: string, close: string) =>
+      `${open}${escapeXml(`${current}${current ? delimiter : ""}${dir}`)}${close}`,
   );
 }
 
-/** Which kind of service file this platform writes. */
+/** Which kind of service file this platform's service has. Windows has none this edits: its fix is `kinbot service install`. */
 export const unitKind = (platform: NodeJS.Platform): keyof typeof PATH_LINE | null =>
-  platform === "linux" ? "systemd" : platform === "darwin" ? "launchd" : platform === "win32" ? "windows" : null;
+  platform === "linux" ? "systemd" : platform === "darwin" ? "launchd" : null;
+
+/** The first file of the unit's `<unit>.d/` folder that sets PATH: a drop-in wins over the unit, so editing the unit would change nothing. */
+export function dropInSettingPath(unitFile: string): string | null {
+  const dir = `${unitFile}.d`;
+  try {
+    for (const name of readdirSync(dir)
+      .filter((file) => file.endsWith(".conf"))
+      .toSorted()) {
+      const file = path.join(dir, name);
+      if (/^\s*Environment=.*\bPATH=/m.test(readFileSync(file, "utf8"))) return file;
+    }
+  } catch {
+    /* no drop-ins */
+  }
+  return null;
+}

@@ -133,7 +133,7 @@ import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
-import { createGatewayHealth } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
+import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
@@ -1719,8 +1719,8 @@ const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readB
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
 // fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
 const gatewayHealth = createGatewayHealth({
-  dataRoot, appDir, releaseDir: path.join(here, ".."), version, db,
-  t3Dir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+  dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
+  t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
   access: accessStatus,

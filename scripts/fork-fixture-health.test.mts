@@ -45,8 +45,13 @@ test(
       assert.equal(rows["data-t3"].state, "warn");
       assert.equal(rows["data-t3"].needsYou, true);
       assert.ok(rows["data-t3"].detail.includes(fixture.root), "measured inside the fixture, not the real ~/.t3");
-      assert.equal(rows["data-wal"].meter.value, 300 * 1024 ** 2);
-      assert.equal(rows["data-wal"].action.id, "checkpoint-t3");
+      assert.match(
+        rows["data-t3"].message,
+        /working log has grown to 300 MB/,
+        "T3's log is part of T3's row, measured by its size",
+      );
+      assert.equal(rows["data-t3"].action.id, "guide", "T3's row has a guide, never a button that touches T3's files");
+      assert.ok(body.checks.every((row: Json) => !String(row.action?.id).includes("t3")));
       assert.ok(rows["data-kinbot"].meter.value > 0);
       assert.equal(rows.memory.state, "warn");
       assert.ok(rows.memory.meter.value > 10_000_000);
@@ -56,7 +61,7 @@ test(
           .filter((row: Json) => row.needsYou && row.state !== "ok")
           .map((row: Json) => row.id)
           .toSorted(),
-        ["data-kinbot", "data-t3", "data-wal", "disk", "memory"],
+        ["data-kinbot", "data-t3", "disk", "memory"],
       );
 
       // One row, asked on its own.
@@ -71,29 +76,37 @@ test(
 );
 
 test(
-  "a WAL checkpoint through the real route is recorded, and a bad action is refused",
+  "a WAL checkpoint of Kinbot's own log through the real route is recorded; nothing offers T3's; the data actions are for this computer",
   { timeout: 90000 },
   async () => {
     const fixture = await createFixture({ scenario: "health" });
     try {
       const refused = await fixture.request("/api/health/actions/delete-everything", "POST", {});
       assert.equal(refused.status, 404);
-      // The fixture's "T3 database" is a sparse file, not a database: the checkpoint fails the way a damaged file would, and says so.
       const t3 = await fixture.request("/api/health/actions/checkpoint-t3", "POST", {});
-      assert.equal(t3.status, 409);
-      assert.ok(t3.body.error);
+      assert.equal(t3.status, 404, "there is no action on T3's database");
       const kinbot = await fixture.request("/api/health/actions/checkpoint-kinbot", "POST", {});
       assert.equal(kinbot.status, 200, JSON.stringify(kinbot.body));
       assert.match(kinbot.body.message, /The log went from/);
       const report = (await fixture.request("/api/health/report?fresh=1")).body;
       assert.deepEqual(
         report.checkpoints.map((entry: Json) => [entry.db, entry.by, entry.ok]),
-        [
-          ["t3", "person", false],
-          ["kinbot", "person", true],
-        ],
-        "both are written down, the failed one too",
+        [["kinbot", "person", true]],
       );
+      // The gateway's real remote test (a tunnel's, a proxy's or Tailscale's header): the data and service actions are refused.
+      for (const [action, header] of [
+        ["trim-kinbot", "cf-connecting-ip"],
+        ["backup-kinbot", "x-forwarded-for"],
+        ["checkpoint-kinbot", "tailscale-user-login"],
+        ["fix-path", "cf-ray"],
+      ]) {
+        const response = await fetch(`${fixture.url}/api/health/actions/${action}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", [header]: "100.64.0.9" },
+          body: "{}",
+        });
+        assert.equal(response.status, 403, `${action} with ${header}`);
+      }
     } finally {
       await fixture.close();
     }

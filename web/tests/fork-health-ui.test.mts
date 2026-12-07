@@ -13,7 +13,7 @@ const env = await forkEnv("health-ui", (path) =>
     `export { SidebarBrand, RailBrand } from ${path("components/fork/SidebarBrand.tsx")};`,
     `export { useNeedsCount, useHealthMenuItem } from ${path("components/fork/useNeedsYou.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
-    `export { useHealth, resetHealthForTest, useWatchHealth } from ${path("lib/fork/health.ts")};`,
+    `export { useHealth, resetHealthForTest, useWatchHealth, setRestartPauseForTest } from ${path("lib/fork/health.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, buttonNamed, flush } = env;
@@ -28,6 +28,7 @@ const {
   useApp,
   useHealth,
   resetHealthForTest,
+  setRestartPauseForTest,
 } = mod as any;
 after(() => env.close());
 
@@ -103,6 +104,7 @@ let current: any;
 let requests: { method: string; path: string; body: any }[];
 let hold: Promise<void> | null;
 let refuse: string | null;
+let fixWorks = true;
 const realFetch = globalThis.fetch;
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -117,11 +119,14 @@ beforeEach(() => {
   requests = [];
   hold = null;
   refuse = null;
+  fixWorks = true;
+  setRestartPauseForTest(0);
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ method, path: String(url), body });
     const path = String(url).split("?")[0];
+    if (path === "/api/health") return json(200, { ok: true });
     if (path === "/api/health/report") {
       await hold;
       return json(200, current);
@@ -135,6 +140,15 @@ beforeEach(() => {
     const action = /^\/api\/health\/actions\/(.+)$/.exec(path);
     if (action) {
       if (refuse) return json(409, { error: refuse });
+      if (action[1] === "fix-path") {
+        // The gateway only says it will restart; the next report says whether the new one sees the command.
+        if (fixWorks)
+          current = report([
+            ...fine,
+            { ...providerOffPath, state: "ok", message: "Claude is ready.", action: undefined, detail: undefined },
+          ]);
+        return json(200, { ok: true, message: "Restarting Kinbot so it can see the folder…", restarting: true });
+      }
       // The gateway did what it was asked: the problem is gone from the next report.
       if (action[1] === "checkpoint-kinbot")
         current = report([
@@ -405,4 +419,67 @@ test("the account menu has a Health entry that says how many need a look, and op
   assert.equal(useApp.getState().page, "health");
   await env.act(async () => useHealth.setState({ report: report(fine) }));
   assert.equal(item.detail, undefined, "nothing to say when all is well");
+});
+
+test("after a PATH fix nothing says it worked until the restarted gateway sees the command", async () => {
+  await page();
+  await env.act(async () => flush());
+  await click(buttonNamed("Add the folder", row("provider:claudeAgent")!));
+  await click(buttonNamed("Add the folder", q('[role="dialog"]')!));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  const claude = row("provider:claudeAgent")!;
+  assert.equal(claude.getAttribute("data-state"), "ok");
+  assert.match(text(claude.querySelector('[role="status"]')), /Kinbot restarted and now sees the command/);
+  assert.ok(
+    !/Restarting Kinbot so it can see/.test(text(claude)),
+    "the 'about to restart' words are replaced by the result",
+  );
+});
+
+test("when the restarted gateway still can't see the command the row says so, in red, instead of 'added'", async () => {
+  fixWorks = false;
+  await page();
+  await env.act(async () => flush());
+  await click(buttonNamed("Add the folder", row("provider:claudeAgent")!));
+  await click(buttonNamed("Add the folder", q('[role="dialog"]')!));
+  await env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  const claude = row("provider:claudeAgent")!;
+  assert.equal(claude.getAttribute("data-state"), "problem");
+  const note = claude.querySelector('[role="alert"]')!;
+  assert.match(text(note), /Kinbot restarted, but this still isn't fine/);
+});
+
+test("Needs you shows one card for one cause: T3's data and a full disk, Kinbot's database and its log", async () => {
+  const disk = {
+    id: "disk",
+    group: "data",
+    title: "Free space",
+    state: "problem",
+    message: "The disk with your bots' data is almost full (1.5 GB free). Bots stop working when it fills.",
+    needsYou: true,
+    needsKey: "t3-space",
+    action: { id: "guide", label: "Show me how" },
+    guide: ["Delete files."],
+  };
+  current = report([
+    ...fine,
+    { ...t3Big, needsKey: "t3-space" },
+    disk,
+    { ...kinbotBig, needsKey: "kinbot-data" },
+    { ...walBig, needsKey: "kinbot-data" },
+  ]);
+  await env.mount(
+    h(() => {
+      useWatchHealth();
+      return h(HealthNeeds);
+    }),
+  );
+  await env.act(async () => flush());
+  const cards = [...document.querySelectorAll("[data-need]")].map((el) => el.getAttribute("data-need"));
+  assert.equal(cards.length, 2, "four rows past a limit, two causes");
+  assert.deepEqual(cards.toSorted(), ["data-kinbot", "disk"]);
 });

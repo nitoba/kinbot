@@ -179,16 +179,31 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
         message: `${provider.name}'s command is in ${folder}, but ${PRODUCT_NAME}'s background service can't see that folder.`,
         detail: `${search.file}\nBots can change that folder, so ${PRODUCT_NAME} won't run from it while bots are isolated. Install ${command} in a system folder instead.`,
       };
+    const message = `${provider.name}'s command (${command}) is in ${folder}, but ${PRODUCT_NAME}'s background service can't see that folder.`;
+    const detail = `${search.file}\nThe service looks in: ${d.servicePath()}`;
+    // Windows' service starts from a script the installer writes: the way to change its PATH is to write it again.
+    if (d.platform === "win32")
+      return {
+        ...base,
+        state: "problem",
+        message,
+        detail,
+        ...guide("Show me how", [
+          `Open a terminal where \`${command}\` works.`,
+          "Run: kinbot service install",
+          `${PRODUCT_NAME} then starts with that terminal's folders.`,
+        ]),
+      };
     return {
       ...base,
       state: "problem",
-      message: `${provider.name}'s command (${command}) is in ${folder}, but ${PRODUCT_NAME}'s background service can't see that folder.`,
-      detail: `${search.file}\nThe service looks in: ${d.servicePath()}`,
+      message,
+      detail,
       action: {
         id: "fix-path",
         label: "Add the folder",
         param: search.dir,
-        confirm: `${PRODUCT_NAME} will add ${folder} to its background service and restart for a few seconds. Your bots keep their work.`,
+        confirm: `${PRODUCT_NAME} will add ${folder} to the end of its background service's PATH and restart for a few seconds. If that doesn't work, the service is put back as it was. Your bots keep their work.`,
       },
     };
   }
@@ -374,9 +389,21 @@ export function createHealth({
   let cached: { at: number; report: HealthReport } | null = null;
   let inflight: Promise<HealthReport> | null = null;
 
+  // A source that hangs is asked once, not once for every poll: a later request waits on the call already running (and gets
+  // its own "didn't answer" at its own deadline) instead of piling up another one beside it.
+  const running = new Map<Source, Promise<HealthCheck[]>>();
   const runSource = async (source: Source): Promise<HealthCheck[]> => {
+    let work = running.get(source);
+    if (!work) {
+      work = source.run();
+      running.set(source, work);
+      const done = () => {
+        if (running.get(source) === work) running.delete(source);
+      };
+      work.then(done, done);
+    }
     try {
-      return await withDeadline(source.run(), deadlineMs, source.title);
+      return await withDeadline(work, deadlineMs, source.title);
     } catch (error) {
       return source.fallback(error);
     }

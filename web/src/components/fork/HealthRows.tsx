@@ -181,7 +181,6 @@ export function HealthButton({
 const WORKING: Partial<Record<HealthAction["id"], string>> = {
   "fix-path": "Adding…",
   "checkpoint-kinbot": "Shrinking…",
-  "checkpoint-t3": "Shrinking…",
   "backup-kinbot": "Copying…",
   "trim-kinbot": "Cleaning…",
   "restart-service": "Restarting…",

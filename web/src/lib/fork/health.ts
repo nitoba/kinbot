@@ -108,9 +108,23 @@ export async function runHealthAction(check: HealthCheck, action: HealthAction):
       `/api/health/actions/${encodeURIComponent(action.id)}`,
       { method: "POST", body: JSON.stringify(action.param ? { param: action.param } : {}) },
     );
+    // What the gateway says first is only what it is about to do ("Restarting…"): nothing says it worked until it is back.
     useHealth.setState((s) => ({ notes: { ...s.notes, [id]: { kind: "done", text: result.message } } }));
-    if (result.restarting) await waitForRestart();
+    const back = result.restarting ? await waitForRestart() : true;
     await loadHealth({ fresh: true });
+    if (result.restarting) {
+      const row = useHealth.getState().report?.checks.find((candidate) => candidate.id === id);
+      const text = !back
+        ? "Kinbot didn't come back within a minute. Check that its service is running, then check again."
+        : row?.state === "ok"
+          ? action.id === "fix-path"
+            ? "Kinbot restarted and now sees the command."
+            : "Kinbot restarted."
+          : "Kinbot restarted, but this still isn't fine. Open Details to see why.";
+      useHealth.setState((s) => ({
+        notes: { ...s.notes, [id]: { kind: back && row?.state === "ok" ? "done" : "error", text } },
+      }));
+    }
   } catch (cause) {
     const text = cause instanceof Error ? cause.message : "That didn't work.";
     useHealth.setState((s) => ({ notes: { ...s.notes, [id]: { kind: "error", text } } }));
@@ -120,25 +134,34 @@ export async function runHealthAction(check: HealthCheck, action: HealthAction):
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let restartPauseMs = 3000;
+let restartPollMs = { gap: 1000, retry: 1500 };
+/** A test doesn't wait the seconds a real restart takes. */
+export function setRestartPauseForTest(ms: number) {
+  restartPauseMs = ms;
+  restartPollMs = { gap: ms, retry: ms };
+}
 
 /** The gateway restarts a moment after it answers: wait for it to go quiet, then for it to answer again (60 s at most). */
-async function waitForRestart() {
+async function waitForRestart(): Promise<boolean> {
   useHealth.setState({ restarting: true });
-  await wait(1500);
+  // The gateway schedules the restart a couple of seconds after it answers: let it happen before asking if it is up.
+  await wait(restartPauseMs);
   for (let tries = 0; tries < 40; tries += 1) {
     try {
       const response = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(2000) });
       // The gateway answered: it may still be the old one (the restart is about to start), so ask twice a second apart.
       if (response.ok) {
-        await wait(1000);
+        await wait(restartPollMs.gap);
         const again = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(2000) });
-        if (again.ok) return;
+        if (again.ok) return true;
       }
     } catch {
       /* it is down: that is the restart */
     }
-    await wait(1500);
+    await wait(restartPollMs.retry);
   }
+  return false;
 }
 
 export function dismissNote(id: string) {

@@ -17,7 +17,6 @@ export type HealthActionId =
   | "open-remote"
   | "fix-path"
   | "checkpoint-kinbot"
-  | "checkpoint-t3"
   | "backup-kinbot"
   | "trim-kinbot"
   | "restart-service"
@@ -57,6 +56,8 @@ export type HealthCheck = {
   meter?: HealthMeter;
   /** Above its limit: it also waits on the person in Needs you (issue #70). */
   needsYou?: boolean;
+  /** Rows with one cause (T3's database, its log and a full disk) share a key and make one card in Needs you: the worst. */
+  needsKey?: string;
 };
 
 /** One WAL checkpoint the gateway ran (or tried to), kept so the page can say when it last happened. */
@@ -153,9 +154,14 @@ export function worstState(checks: readonly Pick<HealthCheck, "state">[]): Healt
 
 /** What Needs you lists from the report: the rows above their limit (issue #70), worst first. */
 export function healthNeeds(report: Pick<HealthReport, "checks"> | null | undefined): HealthCheck[] {
-  return (report?.checks ?? [])
-    .filter((check) => check.needsYou && check.state !== "ok")
-    .toSorted((a, b) => RANK[b.state] - RANK[a.state]);
+  const worst = new Map<string, HealthCheck>();
+  for (const check of report?.checks ?? []) {
+    if (!check.needsYou || check.state === "ok") continue;
+    const key = check.needsKey ?? check.id;
+    const held = worst.get(key);
+    if (!held || RANK[check.state] > RANK[held.state]) worst.set(key, check);
+  }
+  return [...worst.values()].toSorted((a, b) => RANK[b.state] - RANK[a.state]);
 }
 
 /** How many rows are not fine, for the brand's link. */

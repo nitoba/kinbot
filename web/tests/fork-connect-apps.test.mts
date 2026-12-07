@@ -157,3 +157,53 @@ test("the stylesheet makes cards on a desktop and leaves a phone's page alone", 
     assert.ok(css.includes(rule), `${rule} is styled`);
   assert.match(css, /\.kin-apps-bar \{\s*display: contents;/);
 });
+
+const indexCss = await readFile(new URL("../src/index.css", import.meta.url), "utf8");
+/** The `order` a stylesheet gives the elements `selector` names exactly, or 0 (flex's own default) when it gives none. */
+const orderOf = (sheet: string, selector: string) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|[\\s,}])${escaped}\\s*\\{[^}]*?\\border:\\s*(\\d+)`, "m").exec(sheet);
+  return match ? Number(match[1]) : 0;
+};
+
+test("the foot is the last part of the dialog: its order is after the list the stylesheet puts third", async () => {
+  // The dialog is a flex column whose parts are ordered by index.css; a foot with no order drew right under the search.
+  const list = orderOf(indexCss, ".connect-apps-sheet .apps-catalog");
+  const foot = orderOf(css, ".connect-apps-sheet > .kin-apps-foot");
+  assert.ok(list > 0, `the list is ordered (${list})`);
+  assert.ok(foot > list, `the foot (order ${foot}) comes after the list (order ${list})`);
+  await open();
+  const sheet = document.querySelector(".connect-apps-sheet")!;
+  const parts = [...sheet.children].map((child) => child.className.split(/\s+/)[0]);
+  assert.ok(
+    parts.indexOf("kin-modal-foot") > parts.indexOf("apps-catalog"),
+    "and it is after the list in the markup too",
+  );
+});
+
+const buttonNames = (header: Element) =>
+  [...header.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+
+test("at the root there is one way out: the × on the right, and Back, when a caller has somewhere to go back to, is a chevron, not a second ×", async () => {
+  await env.mount(h(ConnectApps, { onClose() {} }));
+  await settle();
+  assert.deepEqual(
+    buttonNames(document.querySelector(".connect-apps-sheet .bot-modal-header")!).filter(
+      (name) => name === "Close" || name === "Back",
+    ),
+    ["Close"],
+    "Kinbot's Settings page passes no onBack: one ×",
+  );
+  await env.unmount();
+  await env.mount(h(ConnectApps, { onClose() {}, onBack() {} }));
+  await settle();
+  const back = document.querySelector('.connect-apps-sheet .bot-modal-header button[aria-label="Back"]');
+  assert.ok(back, "a caller with somewhere to go back to keeps its Back");
+  assert.ok(back.querySelector("svg.lucide-chevron-left"), "drawn as a chevron");
+});
+
+test("Kinbot's Settings page opens Connect apps without a Back that would only close it", async () => {
+  const source = await readFile(new URL("../src/components/fork/SettingsAccess.tsx", import.meta.url), "utf8");
+  assert.match(source, /<ConnectApps onClose=\{\(\) => setApps\(false\)\} \/>/);
+  assert.doesNotMatch(source, /<ConnectApps[^>]*onBack/);
+});

@@ -305,6 +305,14 @@ test("step 1 is the face and the name, and the name field has the focus", async 
   assert.match(text(), /Your bot/, "the preview waits for a name");
 });
 
+test("the dialog has one head: one title and one Close, not the sheet's own on top of the step's (phone)", async () => {
+  await render();
+  const closes = sheet().querySelectorAll('button[aria-label="Close"]');
+  assert.equal(closes.length, 1, "one ×");
+  assert.equal(sheet().querySelectorAll(".bot-modal-title, .bot-mobile-only-header").length, 0, "no second title");
+  assert.equal(sheet().querySelectorAll("h2.kin-modal-title").length, 1, "one title, in the display face");
+});
+
 test("the preview follows the name, the shape and the colour as they are picked", async () => {
   await render();
   const before = previewBody();

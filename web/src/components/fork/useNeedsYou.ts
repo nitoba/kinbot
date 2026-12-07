@@ -5,6 +5,8 @@ import { needsItems } from "../../lib/fork/needsYou";
 import { useHealthIssue, useHealthNeeds } from "../../lib/fork/health";
 import { openHealth } from "../../store";
 import type { MenuItem } from "../ui";
+import { useDismissed } from "../../lib/fork/needsDismissed";
+import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useWorkRows } from "../useWorkOverview";
 
@@ -26,7 +28,9 @@ export function useNeedsCount() {
 export function useNeedsItems() {
   const rows = useWorkRows();
   const now = useNow();
-  return useMemo(() => needsItems(rows, now), [rows, now]);
+  const dismissed = useDismissed((state) => state.dismissed); // fork: a dismissed failure leaves the list at once
+  useEffect(() => void loadDismissed(), []); // fork: what was dismissed on the gateway, on this device or another
+  return useMemo(() => needsItems(rows, now, dismissed), [rows, now, dismissed]);
 }
 
 /** The account menu's "Health" entry, with how many things need a look (the menu itself is Threebot's, in Sidebar.tsx). */

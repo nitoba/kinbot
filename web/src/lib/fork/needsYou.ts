@@ -5,6 +5,7 @@ import { isBotChat, type ChatThread } from "./chats.ts";
 import { requestQuestions } from "../runtimeRequests.ts";
 import type { Bot, ThreadShell, TurnItem } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
+import { isDismissed, useDismissed, type Dismissed } from "./needsDismissed.ts";
 
 export type NeedsKind = "approval" | "question" | "failed";
 export type NeedsFilter = "all" | NeedsKind;
@@ -63,19 +64,34 @@ export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "ar
  * or a question), and a run of any kind that failed in the last week and wasn't archived. This is the one meaning of
  * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`.
  */
-export function needsKindOf(row: WorkRow, now: number): NeedsKind | null {
+export function needsKindOf(
+  row: WorkRow,
+  now: number,
+  dismissed: Dismissed = useDismissed.getState().dismissed,
+): NeedsKind | null {
   // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
   if (row.group === "needs") return row.requestKind ?? "question";
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
-  if (row.group === "done" && row.status === "Failed" && !row.archived && Date.parse(row.at) >= now - FAILED_WINDOW)
+  // One the person dismissed is history too (needsDismissed.ts), until the chat fails again.
+  if (
+    row.group === "done" &&
+    row.status === "Failed" &&
+    !row.archived &&
+    Date.parse(row.at) >= now - FAILED_WINDOW &&
+    !isDismissed(dismissed, row.id, row.at)
+  )
     return "failed";
   return null;
 }
 
 /** Everything waiting on you, newest first; its length is the count every badge shows. */
-export function needsItems(rows: readonly WorkRow[], now: number): NeedsItem[] {
+export function needsItems(
+  rows: readonly WorkRow[],
+  now: number,
+  dismissed: Dismissed = useDismissed.getState().dismissed,
+): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
-    const kind = needsKindOf(row, now);
+    const kind = needsKindOf(row, now, dismissed);
     if (!kind || row.group === "working") return [];
     const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
     return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp }];

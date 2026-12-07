@@ -3,6 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Modal, Pill } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 import { Spinner } from "./Shimmer";
 
 /** `onDelete` resolves when every chat is gone, or throws a message to show; the dialog stays open on a throw. */
@@ -57,16 +58,15 @@ export function DeleteChatsDialog({
             {error}
           </p>
         )}
-        <div className="mt-5 flex items-center justify-end gap-2">
-          <span className="mr-auto text-[12px] text-danger-text">This can't be undone</span>
-          <Pill variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Pill>
-          <Pill variant="danger" onClick={() => void confirm()} disabled={busy}>
-            {busy ? <Spinner /> : <Trash2 size={14} aria-hidden="true" />} Delete forever
-          </Pill>
-        </div>
       </div>
+      <ModalFooter note={<span className="text-danger-text">This can't be undone</span>}>
+        <Pill variant="soft" onClick={onClose} disabled={busy}>
+          Cancel
+        </Pill>
+        <Pill variant="danger" onClick={() => void confirm()} disabled={busy}>
+          {busy ? <Spinner /> : <Trash2 size={14} aria-hidden="true" />} Delete forever
+        </Pill>
+      </ModalFooter>
     </Modal>
   );
 }

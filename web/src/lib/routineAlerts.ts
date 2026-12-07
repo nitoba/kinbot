@@ -16,12 +16,12 @@ export function routinePlace(task: Pick<ScheduledTask, "threadId" | "threadMode"
 }
 
 /**
- * What a routine's runs did before per-routine alerts existed: a run in the Bot's chat finished and
- * waited with the Bot; its own conversation and a new thread each run were silent. A record only
- * overrides the toggles it names.
+ * What a routine's runs notify without a saved choice: a run in the Bot's chat finishes and waits
+ * with the Bot; its own conversation and a new thread each run are silent. fork: a failure speaks
+ * everywhere (a routine that quietly stopped working is news). A record only overrides the toggles it names.
  */
 export function defaultAlerts(place: RoutinePlace): RoutineAlerts {
-  return place === "chat" ? { finished: true, failed: false, waiting: true } : { finished: false, failed: false, waiting: false };
+  return place === "chat" ? { finished: true, failed: true, waiting: true } : { finished: false, failed: true, waiting: false };
 }
 
 export function effectiveAlerts(record: RoutineRecord | null | undefined, place: RoutinePlace): RoutineAlerts {

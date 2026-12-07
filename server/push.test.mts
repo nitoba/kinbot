@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { generateVAPIDKeys, WebPushError } from "web-push";
-import { createPushNotifier, createPushStore, pushTopic, usableSubject, type PushPreview } from "./push.mts";
+import { createPushNotifier, createPushStore, pushTopic, usableSubject, waitingBody, type PushPreview } from "./push.mts";
 
 const keys = generateVAPIDKeys();
 /** Pushes render their Bot's embedded icon first, so wait for them rather than for one tick. */
@@ -543,7 +543,7 @@ const routineTasks = [
   { id: "task-new", title: "New check", projectId: "project", threadId: null, threadMode: "new_thread" },
 ];
 
-test("routines keep yesterday's defaults: the chat speaks, its own and new threads stay silent", async () => {
+test("routines by default: the chat speaks, its own and new threads stay silent when they succeed", async () => {
   const { notifier, finish, wait } = await routineNotifier({
     tasks: routineTasks,
     preview: async (threadId) => ({ role: "assistant", text: "All good", at: "2026-11-10T09:59:30.000Z", ...(threadId === "main" ? { routine: { taskId: "task-chat", runId: "r" } } : {}) }),
@@ -554,9 +554,8 @@ test("routines keep yesterday's defaults: the chat speaks, its own and new threa
   assert.equal(chat.thread, undefined, "a run in the Bot's chat is held back by the Bot's own presence key");
   assert.equal(chat.url, "/?bot=alpha&thread=main");
   assert.equal(chat.body, "All good");
-  // Own and new-thread runs were silent before and stay silent without an explicit choice.
+  // Own and new-thread runs stay silent on success without an explicit choice.
   assert.equal(await finish("own", "completed"), undefined);
-  assert.equal(await finish("own", "failed"), undefined);
   assert.equal(await wait("own"), undefined);
   assert.equal(await finish("new", "completed"), undefined);
   // A normal thread in the same project stays quiet too.
@@ -738,15 +737,159 @@ test("an opted-in dispatch failure comes from the task snapshot, without inventi
   notifier.stop();
 });
 
-test("a dispatch failure stays quiet without the per-routine opt-in or an owner", async () => {
+test("a dispatch failure speaks unless the routine opted out, and stays quiet without an owner", async () => {
   const base = { ...routineTasks.find((task) => task.id === "task-new")!, lastRunAt: "2026-11-10T09:00:00.000Z", lastRunStatus: "succeeded" };
-  const off = await routineNotifier({ tasks: [base], records: {} });
-  await off.updateTasks([{ ...base, lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed" }]);
+  const failed = { ...base, lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed" };
+  const byDefault = await routineNotifier({ tasks: [base], records: {} });
+  await byDefault.updateTasks([failed]);
+  assert.equal(byDefault.sent.length, 1);
+  byDefault.notifier.stop();
+  const off = await routineNotifier({ tasks: [base], records: { "task-new": { alerts: { failed: false } } } });
+  await off.updateTasks([failed]);
   assert.deepEqual(off.sent, []);
   off.notifier.stop();
   const adopted = { slug: "alpha", name: "Alpha", projectId: "user-repo", mainThreadId: "main", notifications: true, hidden: false, adopted: true };
   const noOwner = await routineNotifier({ tasks: [{ ...base, projectId: "user-repo" }], records: { "task-new": { alerts: { failed: true } } }, bot: adopted });
-  await noOwner.updateTasks([{ ...base, projectId: "user-repo", lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed" }]);
+  await noOwner.updateTasks([{ ...failed, projectId: "user-repo" }]);
   assert.deepEqual(noOwner.sent, [], "an adopted project with one Bot is not ownership");
   noOwner.notifier.stop();
+});
+
+test("a routine that failed speaks without anyone opting in, in its own thread too", async () => {
+  const { notifier, finish } = await routineNotifier({
+    tasks: routineTasks,
+    preview: async () => ({ role: "assistant", text: "Boom", at: "2026-11-10T09:59:30.000Z", routine: { taskId: "task-own", runId: "run-own" } }),
+  });
+  const failed = await finish("own", "failed");
+  assert.deepEqual([failed.title, failed.body, failed.tag, failed.kind, failed.url], ["Alpha · Own check", "The run failed", "routine:task-own", "failed", "/?bot=alpha&thread=own"]);
+  // Finishing well in that thread is still silent: only the failure became a default.
+  assert.equal(await finish("own", "completed"), undefined);
+  notifier.stop();
+});
+
+test("a bot's own chat notifies on its own: waiting says what it wants, finished links the chat", async () => {
+  const { notifier, finish } = await notifierWith();
+  const chat = { tags: ["kinbot:chat"] };
+  const ask = (kind: string) => ({ ...chat, pendingRuntimeRequest: { id: "r", kind } });
+  assert.deepEqual(await finish("chat-1", "waiting", ask("command")), ["Wants to run a command"]);
+  assert.deepEqual(await finish("chat-2", "waiting", ask("user_input")), ["Has a question for you"]);
+  assert.deepEqual(await finish("chat-3", "waiting", ask("something-new")), ["Waiting for you"]);
+  assert.deepEqual(await finish("chat-4", "completed", chat), ["Finished"]);
+  // A thread in the project that is not a chat of Kinbot's stays the user's own business.
+  assert.deepEqual(await finish("user-thread", "completed"), []);
+  assert.deepEqual(await finish("elsewhere", "completed", { projectId: "other", tags: ["kinbot:chat"] }), []);
+  // A side chat opened from a chat speaks when it needs the user, like one opened from the main conversation.
+  assert.deepEqual(await finish("chat-side", "waiting", { lineage: { rootThreadId: "chat-1", parentThreadId: "chat-1", sideChat: true }, pendingRuntimeRequest: { id: "r" } }), ["A side chat is waiting for you"]);
+  notifier.stop();
+});
+
+test("a chat's push has its own tag, link and presence key, so the bot's main view does not hide it", async () => {
+  const sent: any[] = [];
+  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(JSON.parse(payload)); } });
+  await store.subscribe(subscription);
+  let handler: (event: any) => void = () => {};
+  const notifier = createPushNotifier({
+    connect: async () => ({ stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { handler = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } }) as any,
+    bots: async () => [{ slug: "alpha", name: "Alpha", projectId: "project", mainThreadId: "main", notifications: true, hidden: false } as any],
+    send: (payload) => store.send(payload),
+    retryMs: 60_000,
+    log: () => {},
+  });
+  void notifier.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  const chat = (status: string) => ({ id: "chat-1", projectId: "project", status, activityRunStatus: status, tags: ["kinbot:chat"], pendingRuntimeRequest: null, lineage: { rootThreadId: "chat-1", parentThreadId: null } });
+  const run = async () => {
+    sent.length = 0;
+    handler({ kind: "thread.updated", thread: chat("running") });
+    handler({ kind: "thread.updated", thread: chat("running") });
+    handler({ kind: "thread.updated", thread: chat("completed") });
+    await until(() => sent.length > 0 || false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return sent.slice();
+  };
+  // Looking at the bot's main conversation: the chat's news still arrives.
+  await store.presence(subscription.endpoint, "alpha");
+  const away = await run();
+  assert.equal(away.length, 1);
+  assert.deepEqual([away[0].tag, away[0].url, away[0].thread], ["alpha:chat-1", "/?bot=alpha&thread=chat-1", "chat-1"]);
+  // Looking at that very chat: held back.
+  await store.presence(subscription.endpoint, "alpha", null, "chat-1");
+  assert.deepEqual(await run(), []);
+  notifier.stop();
+});
+
+test("waitingBody uses the approval card's words and falls back to a plain line", () => {
+  assert.equal(waitingBody({ kind: "file-change" }), "Wants to change files");
+  assert.equal(waitingBody({ kind: "mcp-elicitation" }), "Wants to use a connected app");
+  assert.equal(waitingBody({ id: "r" }), "Waiting for you");
+  assert.equal(waitingBody(null), "Waiting for you");
+});
+
+test("a notice about Kinbot itself skips a device that has the app in focus", async () => {
+  const sent: string[] = [];
+  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(payload); } });
+  await store.subscribe(subscription);
+  const notice = { title: "Kinbot", body: "Lost the connection to T3.", tag: "kinbot:t3-link", url: "/", unlessWatching: true as const };
+  assert.equal((await store.send(notice)).sent, 1, "nobody is looking");
+  await store.presence(subscription.endpoint, "alpha");
+  assert.deepEqual(await store.send(notice), { sent: 0, removed: 0, watching: 1 });
+  await store.presence(subscription.endpoint, null);
+  assert.equal((await store.send(notice)).sent, 1, "looked away");
+});
+
+test("T3 gone for a while is one notice, its return is one more, and a blip is none", async () => {
+  const sent: any[] = [];
+  let up = false;
+  let emit: (event: any) => void = () => {};
+  const notifier = createPushNotifier({
+    connect: async () => {
+      if (!up) throw new Error("T3 refused");
+      return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } } as any;
+    },
+    bots: async () => [],
+    send: async (item) => { sent.push(item); },
+    retryMs: 5,
+    lostAfterMs: 60,
+    log: () => {},
+  });
+  void notifier.start();
+  // A blip: back before the grace period ends.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  up = true;
+  await until(() => emit.length > 0 && true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  emit({ kind: "snapshot", snapshot: { threads: [] } });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(sent, [], "a short gap says nothing");
+  notifier.stop();
+
+  // A real outage: down past the grace period, then up.
+  up = false;
+  const real = createPushNotifier({
+    connect: async () => {
+      if (!up) throw new Error("T3 refused");
+      return { stream: (_tag: string, _payload: unknown, onItem: (event: any) => void) => { emit = onItem; return { done: new Promise<void>(() => {}), cancel() {} }; } } as any;
+    },
+    bots: async () => [],
+    send: async (item) => { sent.push(item); },
+    retryMs: 5,
+    lostAfterMs: 60,
+    log: () => {},
+  });
+  void real.start();
+  await until(() => sent.length > 0);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(sent.length, 1, "one notice, not one per retry");
+  assert.deepEqual([sent[0].title, sent[0].tag, sent[0].kind, sent[0].unlessWatching], ["Kinbot", "kinbot:t3-link", "failed", true]);
+  assert.match(sent[0].body, /Lost the connection to T3/u);
+  up = true;
+  await until(() => sent.length > 1 && true);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(sent.length, 1, "connected but T3 has not spoken yet");
+  emit({ kind: "snapshot", snapshot: { threads: [] } });
+  await until(() => sent.length > 1);
+  assert.equal(sent.length, 2);
+  assert.deepEqual([sent[1].tag, sent[1].kind], ["kinbot:t3-link", "finished"]);
+  assert.match(sent[1].body, /Connected to T3 again/u);
+  real.stop();
 });

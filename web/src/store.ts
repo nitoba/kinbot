@@ -140,6 +140,7 @@ export {
   openBotMap,
   openWork,
   openNeeds, // fork
+  openHealth, // fork
   openAllChats, // fork
   openRoutines, // fork
   openSettings, // fork

@@ -16,7 +16,7 @@ import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } fr
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell, syncRemoteShells } from "./threadsSlice";
-import { openAllChats, openBotMap, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
+import { openAllChats, openBotMap, openHealth, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
 
 let booted = false;
 let runtimeStarted = false;
@@ -126,6 +126,7 @@ export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {})
   else if (route.get("page") === "map") openBotMap();
   else if (route.get("page") === "work") openWork();
   else if (route.get("page") === "needs") openNeeds(); // fork
+  else if (route.get("page") === "health") openHealth(); // fork
   else if (route.get("page") === "chats") openAllChats(); // fork
   else if (route.get("page") === "routines") openRoutines(); // fork
   else if (route.get("page") === "home") openHome(); // fork

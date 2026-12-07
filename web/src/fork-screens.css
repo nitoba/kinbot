@@ -476,3 +476,26 @@
     transform: translateX(4px);
   }
 }
+
+/* ---- The Health page (components/fork/HealthPage, HealthRows): a row is the Settings card's row with a state mark; a size is a meter. ---- */
+.kin-health-row {
+  transition: background-color var(--motion-fast, 140ms) ease-out;
+}
+.kin-health-row:hover {
+  background: var(--color-hover);
+}
+.kin-health-chevron {
+  transition: transform var(--motion-fast, 140ms) var(--ease-kin, ease-out);
+}
+.kin-health-fill {
+  transition:
+    width var(--motion-in, 200ms) var(--ease-kin, ease-out),
+    background-color var(--motion-fast, 140ms) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-health-row,
+  .kin-health-chevron,
+  .kin-health-fill {
+    transition: none;
+  }
+}

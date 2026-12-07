@@ -133,6 +133,7 @@ import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
+import { createGatewayHealth } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
@@ -1713,6 +1714,16 @@ void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: 
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
+// fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
+const gatewayHealth = createGatewayHealth({
+  dataRoot, appDir, releaseDir: path.join(here, ".."), version, db,
+  t3Dir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+  t3Config, providers: () => providers.list(),
+  push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
+  access: accessStatus,
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
+});
 // fork: spend and caps (issues #55 and #56). Judged after every finished turn; T3 stays the scheduler and the runtime.
 type SpendTask = GuardTask & { projectId?: string | null; schedule?: unknown };
 // (this machine's scheduled tasks; the usage pass's reader gives the whole task, which the guard narrows to what it needs)
@@ -2376,6 +2387,7 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
+    if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
@@ -2720,6 +2732,7 @@ if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote ac
 const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
   providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
+  gatewayHealth.data.stop(); // fork
   void providers.close(); // fork
   managedProfiles?.stop();
   environmentPool.closeAll();
@@ -2753,6 +2766,7 @@ if (!secondaryProfile) {
 const onListening = () => {
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
+  if (!secondaryProfile) gatewayHealth.data.start(); // fork: folds the WAL back on a schedule and writes it down
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {

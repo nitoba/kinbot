@@ -36,7 +36,15 @@ const windows = (five: number, week: number) => [
   { id: "weekly", label: "Weekly", usedPercent: week, resetsAt: new Date(Date.now() + 3 * DAY).toISOString() },
 ];
 
-export function seedSpend({ base, threads, runs }: { base: Raw; threads: Raw[]; runs: Map<string, Raw[]> }) {
+export function seedSpend<Base extends Raw>({
+  base,
+  threads,
+  runs,
+}: {
+  base: Base;
+  threads: Raw[];
+  runs: Map<string, Raw[]>;
+}) {
   const usage = new Map<string, { providerTurns: Raw[]; attempts: Raw[] }>();
   const turn = (threadId: string, id: string, at: string, tokens: Raw, model: string, runId?: string) => {
     const entry = usage.get(threadId) ?? { providerTurns: [], attempts: [] };

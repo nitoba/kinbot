@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, realpathSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, FIXTURE_ISOLATION_NOTE /* fork */, gatewayInvocation, smokeFixture } from './fixture.mts';
+import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, FIXTURE_ISOLATION_NOTE /* fork */, gatewayInvocation, macSandboxProfile /* fork */, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
 import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { APPROVAL_OPTIONS, DUMMY_SECRET, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_SIGN_IN_URL, SECRET_FIELDS, fixtureReleases } from './fixture-scenarios.mts';
@@ -1197,6 +1197,30 @@ test('release-notes scenario: the real gateway passes on the offered and the run
   } finally { await fixture.close(); }
 });
 
+// fork: the guarded update's two faces on the real gateway: what it keeps saying about the last update, and the deep health check it answers.
+test('update-undone scenario: the real gateway says why the last update was undone, and answers /api/health/ready on this device only', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'update-undone' });
+  try {
+    const { status, body } = await fixture.request('/api/system');
+    assert.equal(status, 200);
+    assert.deepEqual([body.lastUpdate.phase, body.lastUpdate.from, body.lastUpdate.restored], ['rolledBack', body.version, true]);
+    assert.match(body.lastUpdate.reason, /^v\d+\.\d+\.\d+ started, but it can't reach T3 Code/);
+    assert.deepEqual([body.notice.kind, body.notice.from, body.notice.reason], ['rolledBack', body.version, body.lastUpdate.reason]);
+
+    const ready = await fetch(`${fixture.url}/api/health/ready`);
+    assert.equal(ready.status, 200);
+    const check = await ready.json();
+    assert.equal(check.ok, true, JSON.stringify(check));
+    assert.equal(check.version, body.version);
+    assert.equal(check.t3.connected, true);
+    assert.ok(check.bots.total >= 1 && check.bots.checked, 'a Bot listed its threads');
+    assert.deepEqual(check.problems, []);
+    // Through a proxy (a tunnel, Tailscale Serve) it is refused: the answer names T3's version and the Bots.
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'x-forwarded-for': '203.0.113.7' } })).status, 403);
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'cf-ray': 'abc' } })).status, 403);
+  } finally { await fixture.close(); }
+});
+
 test('a helper Bot written by another Bot gets its standing instructions before its first session', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
   try {
@@ -1770,6 +1794,20 @@ test('home-first-time scenario: the gateway starts with no bots', { timeout: 300
   } finally { await fixture.close(); }
 });
 
+// fork: the first-run guide (R6) is seeded by the gateway's first start: a fresh install begins it, an install that ran does not see it.
+test('fresh-install scenario: the first start begins the guide; the other scenarios, already installed, have it done', { timeout: 60000 }, async () => {
+  const fresh = await createFixture({ scenario: 'fresh-install' });
+  try {
+    assert.deepEqual((await fresh.request('/api/bots')).body.bots, []);
+    const { state } = (await fresh.request('/api/onboarding')).body;
+    assert.deepEqual([state.status, state.at, state.outcomes], ['active', 't3', {}]);
+  } finally { await fresh.close(); }
+  const existing = await createFixture({ scenario: 'basic' });
+  try {
+    assert.equal((await existing.request('/api/onboarding')).body.state.status, 'done');
+  } finally { await existing.close(); }
+});
+
 // fork: the Work board (delivery 7) reads these: what is waiting, what is moving (a subagent that reports its progress, a
 // worktree that doesn't, delegates on two machines) and what finished, today, this week and this month.
 test('work scenario: every column of the Work board has its cards, and the linked machines are online and asleep', { timeout: 60000 }, async () => {
@@ -1986,6 +2024,38 @@ test('a T3 project whose folder is a link is never offered or adopted', { timeou
     assert.match(adopted.body.error, /link/);
     assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
   } finally { await fixture.close(); }
+});
+
+// fork: the macOS sandbox's process-exec rule, read as text (the profile is only applied on a Mac): git and the helpers in
+// its git-core, never the whole folder above git, which for /usr/bin/git is all of /usr.
+test('the macOS sandbox lets the adopt gateway run git and its git-core helpers, not everything beside git', { skip: process.platform === 'win32' }, () => {
+  const git = realpathSync(execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim());
+  const core = realpathSync(execFileSync(git, ['--exec-path'], { encoding: 'utf8' }).trim());
+  const exec = macSandboxProfile('/tmp/kb-fixture-root', git).split('\n').find((line) => line.startsWith('(allow process-exec'));
+  assert.ok(exec, 'a process-exec rule');
+  assert.ok(exec.includes(`(literal ${JSON.stringify(git)})`), exec);
+  assert.ok(exec.includes(`(subpath ${JSON.stringify(core)})`), exec);
+  assert.ok(!exec.includes(`(subpath ${JSON.stringify(path.resolve(path.dirname(git), '..'))})`), exec);
+  assert.ok(!macSandboxProfile('/tmp/kb-fixture-root').includes(git), 'no git in a scenario that runs none');
+});
+
+// fork: a project whose folder can't be read (macOS answers EPERM for Documents and the like without Full Disk Access;
+// here a folder with no permissions) is refused on its own: the list and the other projects keep working.
+test('a T3 project whose folder can\'t be read is refused alone, and the others are still offered', { timeout: 30000, skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  const locked = path.join(fixture.root, 'links');
+  try {
+    chmodSync(locked, 0);
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id), ['project-app']);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Locked Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /can't read this project's folder \(E(ACCES|PERM)\)/);
+  } finally {
+    chmodSync(locked, 0o755);
+    await fixture.close();
+  }
 });
 
 // fork: the adoption guard compares real paths, so a link above a project's folder can't hide that the folder

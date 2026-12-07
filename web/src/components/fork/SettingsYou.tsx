@@ -21,6 +21,7 @@ import { Select } from "../SettingsParts";
 import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
 import { Pill, Switch } from "../ui";
+import { onboard } from "../../lib/fork/onboarding";
 import { NotificationsStep } from "./NotificationsStep";
 import { Setting, SelectSetting, SettingBlock, SettingsCard, SwitchSetting, TextSetting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
@@ -51,6 +52,9 @@ export function GeneralSection({ settings }: { settings: Settings }) {
           />
         )}
         <CloudTranscriptionSettings />
+      </SettingsCard>
+      <SettingsCard title="Setup">
+        <SetupGuideSetting />
       </SettingsCard>
       <SettingsCard title="Account">
         <SignOutSetting />
@@ -95,6 +99,17 @@ function VoiceLanguageSetting({ lang }: { lang: string }) {
       options={voiceLanguageOptions()}
       save={async (next) => void saveVoiceSettings({ lang: next, voice: null })}
     />
+  );
+}
+
+/** "Set up again": the onboarding opens at the AI accounts, with T3 Code done and what is connected still connected. */
+function SetupGuideSetting() {
+  return (
+    <Setting id="general.setup-guide">
+      <Pill variant="soft" onClick={() => void onboard({ op: "restart" })}>
+        Set up again
+      </Pill>
+    </Setting>
   );
 }
 

@@ -3,9 +3,17 @@
 // provider flow in a dialog; when it ends the row turns into "Connected" by itself, because the gateway's events change
 // the list (lib/fork/providers.ts). Rows are memoized and read the store once: opening Models draws them in one pass.
 import { clsx } from "clsx";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { loadProviderStates, useProviders, useWatchProviders } from "../../lib/fork/providers";
-import { rowOf, type FlowKind, type ProviderInfo, type Tone } from "../../lib/fork/providersModel";
+import {
+  isActive,
+  percentOf,
+  rowOf,
+  withHint,
+  type FlowKind,
+  type ProviderInfo,
+  type Tone,
+} from "../../lib/fork/providersModel";
 import { useApp } from "../../store";
 import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Pill } from "../ui";
@@ -22,22 +30,39 @@ const TONE: Record<Tone, string> = {
 
 const modelsText = (count: number | null) => (count === null ? "" : count === 1 ? "1 model" : `${count} models`);
 
+/** An install or sign-in this long is "slow": the onboarding says it is still working, not that it is stuck. */
+export const SLOW_AFTER_MS = 45_000;
+
 const ProviderRow = memo(function ProviderRow({
   provider,
   models,
   onOpen,
+  guide,
+  slow,
 }: {
   provider: ProviderInfo;
   /** How many models T3 lists for it now, or null when it lists none (it isn't running). */
   models: number | null;
   onOpen: (kind: FlowKind) => void;
+  /** The onboarding's list: a progress bar on an install, "Not installed on this computer", and the slow words. */
+  guide?: boolean;
+  slow?: boolean;
 }) {
   const row = rowOf(provider);
-  const sub = row.detail ?? (models ? modelsText(models) : provider.version ? `Version ${provider.version}` : "");
+  const installing = guide && provider.task?.kind === "install" && isActive(provider.task);
+  const percent = installing ? percentOf(provider.task?.progress ?? null) : null;
+  const sub =
+    (installing && percent !== null ? `Installing, ${percent}%` : null) ??
+    row.detail ??
+    (models ? modelsText(models) : provider.version ? `Version ${provider.version}` : "") ??
+    "";
+  const detail = sub || (guide && row.status === "not-installed" ? "Not installed on this computer" : "");
+  const text = guide ? withHint(provider, row, detail) : detail;
   return (
     <div
       data-provider={provider.id}
       data-status={row.status}
+      data-failed={provider.task?.phase === "failed" || undefined}
       className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 last:border-b-0"
     >
       <span className="kin-model-chip">
@@ -50,14 +75,29 @@ const ProviderRow = memo(function ProviderRow({
       </span>
       <div className="min-w-0 flex-1 basis-40">
         <div className="text-[13.5px] font-medium">{provider.name}</div>
-        {sub && (
+        {text && (
           <div
             className={clsx(
               "mt-0.5 truncate text-[12.5px]",
-              row.tone === "bad" ? "text-danger-text" : "text-text-subtle",
+              row.tone === "bad" || provider.task?.phase === "failed" ? "text-danger-text" : "text-text-subtle",
             )}
           >
-            {sub}
+            {text}
+          </div>
+        )}
+        {installing && percent !== null && (
+          <div
+            className="kin-ob-bar"
+            role="progressbar"
+            aria-label={`Installing ${provider.name}`}
+            aria-valuenow={percent}
+          >
+            <span style={{ transform: `scaleX(${percent / 100})` }} />
+          </div>
+        )}
+        {installing && slow && (
+          <div className="mt-1 text-[12px] text-text-subtle">
+            Still working… this can take a few minutes on a slow connection.
           </div>
         )}
       </div>
@@ -87,8 +127,9 @@ const ProviderRow = memo(function ProviderRow({
   );
 });
 
-export function ProvidersList() {
+export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
   useWatchProviders();
+  const slowAt = useSlowClock(guide);
   const list = useProviders((state) => state.list);
   const error = useProviders((state) => state.error);
   // T3's own list: how many models each running provider has.
@@ -123,9 +164,22 @@ export function ProvidersList() {
           provider={provider}
           models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
           onOpen={(kind) => setFlow({ id: provider.id, kind })}
+          guide={guide}
+          slow={guide && isActive(provider.task) && slowAt - Date.parse(provider.task?.startedAt ?? "") > SLOW_AFTER_MS}
         />
       ))}
       {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
     </>
   );
+}
+
+/** The time, redrawn every 5 s while the onboarding lists providers: "slow" is a matter of how long a task has run. */
+function useSlowClock(on: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const tick = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(tick);
+  }, [on]);
+  return now;
 }

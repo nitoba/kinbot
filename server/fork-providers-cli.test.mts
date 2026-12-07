@@ -1,7 +1,17 @@
 // fork: the CLI side of the providers API with fake programs: what is read from a login's output, the minimal environment,
 // and a process that is stopped as a group. Nothing here runs a real `claude`, `codex` or installer.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn as startProcess, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -26,7 +36,7 @@ const CODEX_DEVICE =
   "\nWelcome to Codex [v\u001b[90m0.173.0\u001b[0m]\n\n1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code \u001b[90m(expires in 15 minutes)\u001b[0m\n   \u001b[94mNHQ5-UIKOX\u001b[0m\n\nContinue only if you started this login in Codex.\n";
 
 function temp(t: TestContext) {
-  const root = mkdtempSync(path.join(tmpdir(), "fork-providers-cli-"));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "fork-providers-cli-"))); // macOS: /var is a link to /private/var
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, "bin");
   mkdirSync(bin);
@@ -43,7 +53,11 @@ function temp(t: TestContext) {
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    // A zombie still takes signal 0. Linux says so in /proc, macOS in `ps`.
+    if (existsSync("/proc/self/stat")) return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return !spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+      .stdout.trim()
+      .startsWith("Z");
   } catch {
     return false;
   }
@@ -311,4 +325,60 @@ test("a flow that ends by itself leaves the registry", async (t) => {
   });
   await proc.exited;
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+});
+
+// ---------- the same, without /proc (macOS asks `ps`) ----------
+// `procfs: false` forces the `ps -o pgid=,command= -p <pid>` branch here, on Linux, with real processes.
+
+test("without /proc, a flow left by a gateway that died is stopped through ps, with its helpers", async (t) => {
+  const { root, bin, script } = temp(t);
+  script("claude", `sleep 300 &\necho $! > "${root}/helper"\necho $$ > "${root}/main"\nwait`);
+  const file = path.join(root, "flows.json");
+  const proc = spawnProcess({
+    command: path.join(bin, "claude"),
+    args: [],
+    env: cliEnv({ HOME: root }),
+    cwd: root,
+    registry: flowRegistry(file, { procfs: false }),
+  });
+  void proc.exited;
+  await until(() => existsSync(path.join(root, "helper")) && existsSync(path.join(root, "main")));
+  const [helper, main] = ["helper", "main"].map((name) => Number(readFileSync(path.join(root, name), "utf8")));
+  assert.ok(alive(helper) && alive(main));
+  assert.equal(await flowRegistry(file, { procfs: false }).sweep(), 1);
+  await until(() => !alive(main) && !alive(helper));
+  assert.equal(await flowRegistry(file, { procfs: false }).sweep(), 0);
+  await proc.exited;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+});
+
+test("without /proc, a pid that now belongs to another command, or leads no group, is left alone", async (t) => {
+  const { root } = temp(t);
+  const file = path.join(root, "flows.json");
+  const registry = flowRegistry(file, { procfs: false });
+  // A real group leader (a `sleep` of its own group) that the file says was some other program: a reused pid.
+  const other = startProcess("sleep", ["300"], { detached: true, stdio: "ignore" });
+  // A real `sleep` in our own group: right command, but not the leader of a group, and it must not die for it.
+  const member = startProcess("sleep", ["300"], { stdio: "ignore" });
+  t.after(() => {
+    for (const child of [other, member]) child.kill("SIGKILL");
+  });
+  await until(() => other.pid !== undefined && member.pid !== undefined && alive(other.pid) && alive(member.pid));
+  const flows = [
+    { pid: other.pid!, command: "/usr/bin/not-this-program" },
+    { pid: other.pid!, command: "slee" }, // the start of the real command is not the command
+    { pid: member.pid!, command: "sleep" },
+    { pid: process.pid, command: "/usr/bin/not-this-program" },
+    { pid: 2 ** 22 + 12345, command: "sleep" }, // no such process
+  ];
+  for (const flow of flows) {
+    writeFileSync(file, JSON.stringify([flow]));
+    assert.equal(await registry.sweep(), 0, JSON.stringify(flow));
+  }
+  assert.ok(alive(other.pid!) && alive(member.pid!) && alive(process.pid));
+  // The same leader, told by its real name, is the one that goes.
+  writeFileSync(file, JSON.stringify([{ pid: other.pid!, command: "sleep" }]));
+  assert.equal(await registry.sweep(), 1);
+  await until(() => !alive(other.pid!));
+  assert.ok(alive(member.pid!));
 });

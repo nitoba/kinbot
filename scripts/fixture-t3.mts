@@ -93,7 +93,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' || scenario === 'fresh-install' /* fork */ ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -120,7 +120,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
 } = {}) {
   validateScenario(scenario);
   const roomsLike = scenario === 'rooms' || scenario === 'room-discussions'; // fork
-  const providerFx = scenario === PROVIDERS_SCENARIO ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
+  const providerFx = scenario === PROVIDERS_SCENARIO || scenario === 'fresh-install' ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,
@@ -131,7 +131,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     pendingRuntimeRequest: null, latestVisibleMessage: null, latestRunCompletedAt: STAMP, latestUserMessageAt: STAMP,
     lineage: { parentThreadId: child ? `thread-${slug}` : null, relationshipToParent: child ? 'subagent' : null, rootThreadId: `thread-${slug}` },
     archivedAt: null, settledOverride: null, settledAt: null, unsettledAt: null, snoozedUntil: null, autoSettleDisabledAt: null, lastVisitedAt: STAMP, createdAt: STAMP, updatedAt: STAMP });
-  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' || scenario === 'home-first-time' || scenario === 'bot-map' /* fork */ ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
+  const threads = [...samples.map((bot) => makeThread(bot.slug)), ...(scenario === 'avatars' || scenario === 'home-first-time' || scenario === 'fresh-install' || scenario === 'bot-map' /* fork */ ? [] : [makeThread(landing?.child.parent ?? 'alpha', true)])];
   // fork: chats — Alpha has more chats than its main conversation, tagged as Kinbot's.
   if (scenario === 'chats') {
     const chat = (id: string, title: string, text: string, at: string, extra: Partial<FixtureThread> = {}) => ({ ...makeThread('alpha'), id, title, tags: ['kinbot:chat'],

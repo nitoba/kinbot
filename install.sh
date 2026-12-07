@@ -109,6 +109,9 @@ if [ -n "$RUNTIME_SOURCE" ]; then
 elif [ -f "$HOME_DIR/runtime-choice" ] && [ "$(tr -d '[:space:]' < "$HOME_DIR/runtime-choice" | tr 'A-Z' 'a-z')" = node ]; then RUNTIME_NAME=node
 else RUNTIME_NAME=bun; fi
 
+# fork: the system this runs on, asked once (Darwin is macOS).
+OS="$(uname -s)"
+
 command -v tar >/dev/null 2>&1 || die "preciso do tar"
 [ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
 [ "$RUNTIME_NAME" = bun ] || node_ok "$(command -v node)" \
@@ -130,6 +133,11 @@ find_bun() {
 }
 # The tail of what a helper installer printed, so a failure says why.
 explain() { sed 's/^/  /' "$1" | tail -n 6 >&2; }
+# fork: what to do when Bun's installer fails: macOS ships unzip, so the way out there is Homebrew's Bun.
+bun_failed() {
+  if [ "$OS" = Darwin ]; then die "o instalador do Bun falhou. Instale o Bun pelo Homebrew (brew install oven-sh/bun/bun) e rode este comando de novo."; fi
+  die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."
+}
 say "Conferindo o Bun..."
 BUN="$(find_bun || true)"
 if [ -z "$BUN" ]; then
@@ -137,7 +145,7 @@ if [ -z "$BUN" ]; then
   fetch "$BUN_INSTALL_URL" "$TMP/bun-install.sh" || die "não consegui baixar o instalador do Bun: $BUN_INSTALL_URL"
   command -v bash >/dev/null 2>&1 || die "o instalador do Bun precisa do bash"
   bash "$TMP/bun-install.sh" </dev/null >"$TMP/bun-install.log" 2>&1 \
-    || { explain "$TMP/bun-install.log"; die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."; }
+    || { explain "$TMP/bun-install.log"; bun_failed; }
   BUN="$(find_bun || true)"
   [ -n "$BUN" ] || die "o Bun foi instalado, mas não é a versão 1.4.4 ou mais nova. Rode \`bun upgrade\` e tente de novo."
 fi
@@ -150,7 +158,15 @@ find_t3() {
   for candidate in "$(command -v t3 2>/dev/null || true)" "$T3_BIN_DIR/t3" "${T3CODE_HOME:-$HOME/.t3}/bin/t3"; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
   done
-  return 1
+  candidate="$(server_t3)"
+  [ -n "$candidate" ] && [ -x "$candidate" ] && printf '%s' "$candidate"
+}
+# fork: the `t3` of the T3 Code that answers, in the version folder it runs from. A T3 Code started over SSH by T3 Code
+# on another machine has only that one: no `t3` on PATH. Installing T3's stable `t3` next to it would write a second
+# version into T3's home and ask a token from a CLI older than the server.
+server_t3() {
+  server_version="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
+  [ -z "$server_version" ] || printf '%s' "$T3_HOME/runtime/versions/$server_version/t3"
 }
 # fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then THREEBOT_HOME/.env, as the app
 # reads it), else THREEBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
@@ -187,17 +203,28 @@ T3="$(find_t3 || true)"
 if [ -n "$T3_RUNNING" ]; then
   say "O T3 Code já está rodando em $T3_URL. Vou usar ele, sem mexer."
 fi
+# fork: T3 Code's installer has no `t3` command for Intel Macs ("there is no t3 CLI for Intel Macs"), so there the desktop
+# app is the only way. A shell running under Rosetta on an Apple Silicon Mac says x86_64 too: its installer is run as arm64.
+rosetta() { [ "$OS" = Darwin ] && [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; }
+run_t3_installer() { # run_t3_installer <file>
+  if rosetta; then T3CODE_CHANNEL=stable arch -arm64 sh "$1"; else T3CODE_CHANNEL=stable sh "$1"; fi
+}
+if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && [ -z "$T3_RUNNING" ] && [ "$OS" = Darwin ] && [ "$(uname -m)" = x86_64 ] && ! rosetta; then
+  die "este é um Mac com processador Intel, e o T3 Code só tem o comando t3 para Apple Silicon. Instale o app do T3 Code (brew install --cask t3-code, ou https://t3.codes/download), abra, e rode este comando de novo."
+fi
 if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && { [ -z "$T3_RUNNING" ] || ! have_token; }; then
   say "Instalando o T3 Code (pode levar alguns minutos)..."
   fetch "$T3_INSTALL_URL" "$TMP/t3-install.sh" || die "não consegui baixar o instalador do T3 Code: $T3_INSTALL_URL"
-  T3CODE_CHANNEL=stable sh "$TMP/t3-install.sh" </dev/null >"$TMP/t3-install.log" 2>&1 \
+  run_t3_installer "$TMP/t3-install.sh" </dev/null >"$TMP/t3-install.log" 2>&1 \
     || { explain "$TMP/t3-install.log"; die "o instalador do T3 Code falhou."; }
   T3="$(find_t3 || true)"
   [ -n "$T3" ] || die "o T3 Code foi instalado, mas não achei o comando t3 em $T3_BIN_DIR."
 fi
+# fork: where to look when T3 Code's service does not come up: systemd's unit on Linux, T3's own command on macOS.
+t3_status_hint() { if [ "$OS" = Darwin ]; then printf '%s service status' "$T3"; else printf 'systemctl --user status t3code'; fi; }
 # fork: services (T3 Code's and Kinbot's) keep running after the session ends, where the system allows it (Linux, systemd).
 enable_linger() {
-  [ "$(uname -s)" = Linux ] || return 0
+  [ "$OS" = Linux ] || return 0
   command -v loginctl >/dev/null 2>&1 || return 0
   who="$(id -un)"
   if loginctl show-user "$who" -p Linger 2>/dev/null | grep -q '^Linger=yes'; then return 0; fi
@@ -211,7 +238,7 @@ if [ -z "$T3_RUNNING" ] && [ -z "$T3_CLOSED" ]; then
   T3_WAIT=0
   until probe "$T3_URL/.well-known/t3/environment"; do
     T3_WAIT=$((T3_WAIT + 1))
-    [ "$T3_WAIT" -lt 90 ] || { explain "$TMP/t3-service.log"; die "o T3 Code não respondeu em $T3_URL. Veja: systemctl --user status t3code"; }
+    [ "$T3_WAIT" -lt 90 ] || { explain "$TMP/t3-service.log"; die "o T3 Code não respondeu em $T3_URL. Veja: $(t3_status_hint)"; }
     sleep 1
   done
   say "T3 Code no ar."
@@ -297,20 +324,27 @@ case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac
 APP_URL="http://127.0.0.1:$PORT"
 running_version() { get "$APP_URL/api/health" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 RUNNING="$(running_version || true)"
+# fork: a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service
+# too, even on the same version: otherwise only the `kinbot` command changes.
+running_runtime() { get "$APP_URL/api/health" | sed -n 's/.*"runtime" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
+SWITCH=""
+if [ -n "$RUNNING" ] && [ "$RUNNING" = "$VERSION" ] && [ -n "$RUNTIME_SOURCE" ] && [ "$(running_runtime)" != "$RUNTIME_NAME" ]; then SWITCH=1; fi
 # `kinbot up` finds `t3` and Bun the way the service will: through PATH.
 TOOLS_PATH="$(dirname "$BUN")"
 [ -z "$T3" ] || TOOLS_PATH="$(dirname "$T3"):$TOOLS_PATH"
-if [ "$RUNNING" = "$VERSION" ]; then
+if [ "$RUNNING" = "$VERSION" ] && [ -z "$SWITCH" ]; then
   say "O Kinbot $VERSION já está rodando."
 else
   say "Ligando o Kinbot..."
   PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" up </dev/null || die "o \`kinbot up\` falhou. Veja o registro em $HOME_DIR/logs/gateway.log"
   if [ -n "$RUNNING" ]; then
-    say "Trocando o Kinbot $RUNNING pelo $VERSION..."
+    if [ -n "$SWITCH" ]; then say "Passando o Kinbot $VERSION para o $RUNTIME_NAME..."; else say "Trocando o Kinbot $RUNNING pelo $VERSION..."; fi
     PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" service restart </dev/null || die "não consegui reiniciar o Kinbot. Veja o registro em $HOME_DIR/logs/gateway.log"
     WAIT=0
-    until [ "$(running_version || true)" = "$VERSION" ]; do
+    # fork: on a runtime switch the version was already the same before the restart: the gateway that answers must also be on the new runtime.
+    until [ "$(running_version || true)" = "$VERSION" ] && { [ -z "$SWITCH" ] || [ "$(running_runtime || true)" = "$RUNTIME_NAME" ]; }; do
       WAIT=$((WAIT + 1))
+      if [ "$WAIT" -ge 90 ] && [ -n "$SWITCH" ]; then die "o Kinbot $VERSION não voltou no $RUNTIME_NAME: quem responde ainda é o $(running_runtime || true). Registro em $HOME_DIR/logs/gateway.log"; fi
       [ "$WAIT" -lt 90 ] || die "o Kinbot $VERSION não respondeu. Para voltar: kinbot rollback. Registro em $HOME_DIR/logs/gateway.log"
       sleep 1
     done
@@ -321,11 +355,25 @@ fi
 say ""
 say "Pronto! O Kinbot $VERSION está em $APP_URL"
 [ -z "${MOVED_TO_BUN:-}" ] || say "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node."
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)." ;; esac
+# fork: on a Mac the zsh login shell does not have ~/.local/bin: the line to add is printed ready (the file is not edited).
+path_hint() {
+  if [ "$OS" != Darwin ]; then say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)."; return 0; fi
+  shown="$BIN_DIR"
+  case "$BIN_DIR" in "$HOME"/*) shown="\$HOME/${BIN_DIR#"$HOME"/}" ;; esac
+  # shellcheck disable=SC2088 # the tilde is the text the person pastes, never a path this script opens
+  rc="~/.zprofile"
+  # shellcheck disable=SC2088
+  case "${SHELL:-}" in */bash) rc="~/.bash_profile" ;; esac
+  say "Para usar o comando kinbot no terminal, rode a linha abaixo e abra um novo Terminal (ou rode $BIN_DIR/kinbot):"
+  say "  echo 'export PATH=\"$shown:\$PATH\"' >> $rc"
+}
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) path_hint ;; esac
+# fork: macOS has no linger: a LaunchAgent runs while the user is logged in (and `claude` keeps its login in the Keychain).
+[ "$OS" != Darwin ] || say "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia)."
 # fork: only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
 if [ -z "$RUNNING" ]; then
   OPEN=""
-  if [ "$(uname -s)" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
+  if [ "$OS" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
   elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then OPEN="$(command -v xdg-open 2>/dev/null || true)"; fi
   if [ -n "$OPEN" ]; then
     say "Abrindo o Kinbot no navegador..."

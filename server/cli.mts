@@ -8,7 +8,13 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installRelease, installedRuntime, prune, rollback, run, runtimePaths, updateLogger } from "./release.mts";
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, readLink, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
+import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
+import { startResume } from "./fork-update-resume.mts"; // fork
+import { acquireUpdateLock } from "./fork-update-lock.mts"; // fork
+import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
+import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
@@ -26,6 +32,8 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
+import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -50,11 +58,14 @@ Usage: ${CLI_NAME} <command> [options]
                           Update an additional profile's T3 Code access token.
   profile status [--json] Show T3 and gateway connection status for all profiles.
   status [--json]    Show the version, the service, T3 Code and remote access.
-  update [version]   Install the newest release (or <version>) and restart the service.
+  update [version]   Install the newest release (or <version>) and restart the service. It backs up the database first and goes
+                       back by itself, database included, when the new version doesn't answer or can't reach T3 Code. // fork
                        --check          Only say whether there is a newer release
                        --preview        Include preview releases
                        --yes            Don't ask before restarting
+                       --resume         Finish an update whose updater stopped (the gateway does this on its own)
   rollback           Go back to the version before the last update.
+                       --restore-database   Also put the database back as it was before that update
   service <install|uninstall|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
@@ -265,7 +276,8 @@ PORT=${port}
   const h = await waitForHealth({ port, timeoutMs: 45000 });
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
   say(`\n${PRODUCT_NAME} ${h.version} is running: http://127.0.0.1:${port}`); // fork
-  if (process.platform === "linux") say("On a server, run `loginctl enable-linger $USER` so it keeps running after you log out.");
+  const note = loginNote(process.platform); // fork: Linux's linger line as it was, and what a Mac does instead
+  if (note) say(note);
   say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
 }
 
@@ -273,6 +285,8 @@ async function serve() {
   process.env.THREEBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
   void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
+  // fork: an update whose updater died (a reboot, a kill) is finished from here too, before the gateway starts: a version that crash-loops never gets its gateway up to look. The lock makes looking twice (the gateway does, every minute) harmless.
+  if (installedRuntime() && process.env.THREEBOT_SERVICE === "1") startResume({ home, version: currentVersion(), start: startUpdater, log: updateLogger(home) });
   await import("./gateway.mts");
 }
 
@@ -377,12 +391,16 @@ async function profilesCommand(args: string[], flags: Flags) {
   say(`Added ${profile.name}.${reloaded ? " Reloaded running gateway." : ` Turn on Settings → Beta → User profiles, or restart ${PRODUCT_NAME} if it's already on, to open it from the profile switcher.`}`); // fork
 }
 
+/** On macOS with the service installed: what `launchctl print` says about its job (fork). Null anywhere else. */
+const launchdOf = () => launchdIfMac({ platform: process.platform, installed: serviceInstalled(spec()), label: spec().label, exec: run });
+
 async function status(flags: Flags) {
   const h = await health();
   const saved = await (await accessStore({ read: true })).read();
+  const launchd = await launchdOf(); // fork: null off macOS
   const out = {
     version: currentVersion(), home, installed: installedRuntime(),
-    service: { supported: serviceSupported(), installed: serviceSupported() && serviceInstalled(spec()) },
+    service: { supported: serviceSupported(), installed: serviceSupported() && serviceInstalled(spec()), ...(launchd ? { launchd } : {}) },
     gateway: h ? { running: true, version: h.version, url: `http://127.0.0.1:${portOf()}` } : { running: false },
     t3: { url: settings().T3_URL || "http://127.0.0.1:3773" },
     access: { password: Boolean(saved.password) || Boolean(settings().BOT_PASSWORD), tailscale: Boolean(saved.tailscale?.enabled), tunnel: Boolean(saved.tunnel?.enabled) },
@@ -390,7 +408,7 @@ async function status(flags: Flags) {
   if (flags.json) return say(JSON.stringify(out, null, 2));
   say(`${PRODUCT_NAME} ${out.version}${out.installed ? "" : " (source checkout)"}`); // fork
   say(`Data:      ${home}`);
-  say(`Service:   ${!out.service.supported ? "not supported here" : out.service.installed ? "installed" : "not installed"}`);
+  say(`Service:   ${!out.service.supported ? "not supported here" : out.service.installed ? "installed" : "not installed"}${launchd ? `, ${describeLaunchd(launchd)}` : ""}`); // fork
   say(`Gateway:   ${h ? `running ${h.version} at ${out.gateway.url}` : "not running"}`);
   say(`T3 Code:   ${out.t3.url}`);
   say(`Password:  ${out.access.password ? "set" : "none"}`);
@@ -401,6 +419,7 @@ async function status(flags: Flags) {
 
 async function update(flags: Flags, rest: string[]) {
   const from = currentVersion();
+  if (flags.resume) return resumeCommand(); // fork
   // An update (not --check) writes its failures to logs/update.log, the same whoever started it.
   const stop: (message: string) => never = (message) => { if (!flags.check) updateLogger(home, { print: null })(`Update failed: ${message}`); fail(message); };
   const release = await findRelease({ version: rest[0], channel: flags.preview ? "preview" : "stable" }).catch((error) => stop(error instanceof Error ? error.message : String(error)));
@@ -408,46 +427,106 @@ async function update(flags: Flags, rest: string[]) {
   const newer = compareVersions(release.version, from) > 0;
   if (flags.check) return say(newer ? `${PRODUCT_NAME} ${release.version} is available (you have ${from}). ${release.url}` : `${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && bun run setup`, or install a release with the installer.");
-  if (!newer && !rest[0]) return say(`${PRODUCT_NAME} ${from} is up to date.`); // fork
+  if (!newer && (!rest[0] || compareVersions(release.version, from) === 0)) return say(`${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (compareVersions(release.version, from) < 0 && !flags["allow-downgrade"]) fail(`${release.version} is older than ${from}. Pass --allow-downgrade to go back anyway.`);
 
   // From here on every step is also written there.
   const log = updateLogger(home);
   log(`Updating ${PRODUCT_NAME} ${from} → ${release.version}`); // fork
   try {
-    const dir = await installRelease(release, { home, log });
     const managed = serviceSupported() && serviceInstalled(spec());
     if (managed && !(await confirm(`Restart ${PRODUCT_NAME} to switch from ${from} to ${release.version}? Running Bot turns keep going in T3 Code.`, flags.yes))) { // fork
       stop("Not restarted. Run `kinbot update --yes` to switch.");
     }
-    await activate(dir, home);
-    log(`Switched to ${release.version}`);
-    if (!managed) {
-      log(`Installed ${release.version}. Restart ${PRODUCT_NAME} (\`${CLI_NAME} serve\`) to use it.`); // fork
-      return;
-    }
-    await restartService(spec());
-    log(`Restarted on ${release.version}; waiting for it to answer`);
-    if (await waitForHealth({ version: release.version, timeoutMs: 90000 })) {
-      const removed = await prune(home);
-      log(`${PRODUCT_NAME} ${release.version} is running.${removed.length ? ` Removed ${removed.join(", ")}.` : ""}`); // fork
-      return;
-    }
-    // The new version never answered: put the old one back.
-    log(`${release.version} didn't answer; rolling back`);
-    const back = await rollback(home);
-    await restartService(spec());
-    const ok = await waitForHealth({ timeoutMs: 60000 });
-    stop(`${release.version} didn't start, so ${PRODUCT_NAME} went back to ${path.basename(back)}${ok ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`); // fork
+    // fork: the update is a state machine (fork-update-guard.mts): back up the database, check T3 Code's version, switch, check the new
+    // gateway answers and reaches T3, and put the old version and database back when it doesn't.
+    report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
     stop(error instanceof Error ? error.message : String(error));
   }
 }
 
-async function rollbackCommand() {
-  const back = await rollback(home);
-  if (serviceSupported() && serviceInstalled(spec())) await restartService(spec());
-  say(`Switched back to ${path.basename(back)}.`);
+/** fork: the guarded update's pieces, wired to this install's files, service and gateway port. */
+const guard = (from: string, managed: boolean, log: (line: string) => void) => guardDeps({
+  home, from, log, dbFile: path.join(appDirOf(), "threebot.db"),
+  outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()), ...verifyWindow() },
+});
+
+/** fork: how long the new version has to prove itself (90 s). THREEBOT_UPDATE_VERIFY_SECONDS shortens it for tests; 1 to 600. */
+function verifyWindow() {
+  const seconds = Number(process.env.THREEBOT_UPDATE_VERIFY_SECONDS);
+  return seconds >= 1 && seconds <= 600 ? { verifyMs: seconds * 1000, backMs: seconds * 1000 } : {};
+}
+
+/** fork: what a finished update says to whoever ran it; a rolled-back or deferred one is a failure, with its reason. */
+function report(run: UpdateRun, log: (line: string) => void, stop: (message: string) => never) {
+  if (run.phase === "done") return void log(run.note ?? `${PRODUCT_NAME} ${run.to} is running.`);
+  if (run.phase === "rolledBack") stop(`${run.reason}, so ${PRODUCT_NAME} went back to ${run.from}${run.answering ? "" : ", which isn't answering either"}. Logs: ${path.join(home, "logs", "gateway.log")}`);
+  if (run.phase === "deferred") stop(run.code === "download-failed" ? run.reason : `${PRODUCT_NAME} didn't update to ${run.to}: ${run.reason}`);
+  stop(`The update to ${run.to} ended in ${run.phase}.`);
+}
+
+/** fork: `update --resume` finishes an update whose updater died; the gateway starts it. Does nothing when no update is stuck. */
+async function resumeCommand() {
+  const log = updateLogger(home);
+  const managed = serviceSupported() && serviceInstalled(spec());
+  const run = await resumeUpdate(guard(currentVersion(), managed, log));
+  if (!run) return say("No update is waiting to be finished.");
+  if (run.phase !== "done") log(`The update to ${run.to} ended: ${run.reason}`);
+  say(run.phase === "done" ? `${PRODUCT_NAME} ${run.to} is running.` : `The update to ${run.to} ended: ${run.reason}.`);
+}
+
+async function rollbackCommand(flags: Flags) {
+  // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it).
+  // Everything that can say no is settled before anything is stopped, and the service is started again whatever happens after.
+  const managed = serviceSupported() && serviceInstalled(spec());
+  const target = await previousVersionDir(home).catch((error): never => fail(error instanceof Error ? error.message : String(error)));
+  const restore = Boolean(flags["restore-database"]);
+  // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
+  const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
+  if (restore && !backup) fail(`There is no database backup taken by ${path.basename(target)} to restore.`);
+  if (restore && !managed && (await health())) fail(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
+  let lock;
+  try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+  try {
+    const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
+    if (!backup) {
+      const back = await rollback(home);
+      await skipLeft(left);
+      if (managed) await restartService(spec());
+      say(`Switched back to ${path.basename(back)}.`);
+      if (readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
+      return;
+    }
+    const control = serviceControl(spec());
+    let stopped = false;
+    try {
+      if (managed) { await control.stop(); stopped = true; }
+      // The database first: when it fails nothing else has changed, and the version that runs still matches its data.
+      const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
+      say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
+      const back = await rollback(home);
+      await skipLeft(left); // before the start below, so the new gateway reads the skip
+      say(`Switched back to ${path.basename(back)}.`);
+    } finally {
+      if (stopped) await control.start();
+    }
+  } finally {
+    lock.release();
+  }
+}
+
+/**
+ * fork: a rollback skips the version it left, or the automatic update installs it again at its next check. It runs under the update
+ * lock: skipping clears the pending update the guarded update settles. A failure only warns, so the service still starts.
+ */
+async function skipLeft(left: string | null) {
+  if (!left) return;
+  try {
+    await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left));
+  } catch (error) {
+    console.error(`Could not mark ${path.basename(left)} as skipped, so the automatic update may install it again:`, error instanceof Error ? error.message : error);
+  }
 }
 
 async function serviceCommand([action = "status"]: string[]) {
@@ -456,7 +535,12 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
   if (action === "migrate") return migrateCommand(); // fork
-  if (action === "status") return say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
+  if (action === "status") { // fork: on macOS the file existing isn't the job running; ask launchd
+    say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
+    const launchd = await launchdOf();
+    if (launchd) say(`launchd: ${describeLaunchd(launchd)}`);
+    return;
+  }
   fail(`Unknown service action: ${action}`);
 }
 
@@ -654,7 +738,7 @@ try {
   else if (command === "profile") await profilesCommand(args, flags);
   else if (command === "status") await status(flags);
   else if (command === "update") await update(flags, args);
-  else if (command === "rollback") await rollbackCommand();
+  else if (command === "rollback") await rollbackCommand(flags);
   else if (command === "service") await serviceCommand(args);
   else if (command === "tailscale") await tailscaleCommand(args);
   else if (command === "tunnel") await tunnelCommand(args);

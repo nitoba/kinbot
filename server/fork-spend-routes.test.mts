@@ -178,5 +178,5 @@ test("a run that was stopped is told as a failure, and says the bot keeps workin
   assert.equal(push?.title, "Scout: a run was stopped");
   assert.match(push?.body ?? "", /No progress for 20 minutes\. The bot keeps working\./);
   assert.equal(push?.kind, "failed");
-  assert.equal(push?.tag, "spend:bot:scout");
+  assert.equal(push?.tag, "spend:bot:scout:stopped", "it doesn't replace a warning or a pause that is still showing");
 });

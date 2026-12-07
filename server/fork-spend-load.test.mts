@@ -24,6 +24,28 @@ test("with no cap the ledger is refreshed for a view only when a spend screen is
   }
 });
 
+test("with no cap at all the minute reconcile asks T3 for nothing", async () => {
+  const h = await harness();
+  try {
+    await h.guard.reconcile();
+    await h.guard.reconcile();
+    await h.guard.watchAnomalies();
+    assert.equal(h.world.reads, 0);
+    assert.equal(h.world.priceReads, 0);
+    await h.guard.setCap(BOT, 5);
+    await h.guard.setCap(BOT, null);
+    const reads = h.world.reads;
+    await h.guard.reconcile();
+    assert.equal(
+      h.world.reads,
+      reads,
+      "a cap that was removed with nothing left to switch on leaves nothing to reconcile",
+    );
+  } finally {
+    await h.cleanup();
+  }
+});
+
 test("an empty price book is remembered for five minutes, not thirty seconds", async () => {
   let clock = 0;
   let calls = 0;

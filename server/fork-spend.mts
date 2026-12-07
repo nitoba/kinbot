@@ -707,6 +707,8 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   const reconcile = () =>
     serial(async () => {
       const s = await load();
+      // No cap and nothing left to switch on: there is nothing to make T3 agree with, so T3 is not asked.
+      if (!Object.keys(s.caps).length) return;
       const read = await readTasks();
       // A cap whose period moved on (a month ended, a routine ran again) is judged now, not at the next finished turn:
       // nothing may finish while a bot is paused, so nothing else would ever lift it.

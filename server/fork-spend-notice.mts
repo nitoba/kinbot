@@ -24,12 +24,14 @@ export async function spendPush(
   const url = "/?page=needs";
   const common = { tag, url, ...(bot ? { bot: bot.slug } : {}) };
   if (notice.kind === "warned") return { title: `${who} is close to its limit`, body: notice.reason, ...common };
+  // Its own tag: a stopped run must not replace the warning or the pause that may still be showing.
   if (notice.kind === "stopped")
     return {
       title: `${who}: a run was stopped`,
       body: `${notice.reason}. The bot keeps working.`,
       kind: "failed",
       ...common,
+      tag: `${tag}:stopped`,
     };
   if (notice.kind === "paused") {
     return {

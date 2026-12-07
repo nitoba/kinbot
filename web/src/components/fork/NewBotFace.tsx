@@ -70,13 +70,17 @@ export function FaceStep({
   nameRef,
   onDraw,
   disabled,
+  compact = false,
 }: {
   draft: NewBotDraft;
   setDraft: (patch: Partial<NewBotDraft>) => void;
   error: string;
   nameRef: Ref<HTMLInputElement>;
-  onDraw: () => void;
+  /** Opens the avatar editor; left out (the onboarding's first bot), the face is picked from the shapes and colours alone. */
+  onDraw?: () => void;
   disabled: boolean;
+  /** The onboarding's form: the five shapes the face row shows first, with no "+12", and a tighter colour row. */
+  compact?: boolean;
 }) {
   const { avatar } = draft;
   const [more, setMore] = useState(false);
@@ -131,16 +135,18 @@ export function FaceStep({
         <Label>Shape</Label>
         <div role="group" aria-label="Shape" className="flex flex-wrap gap-2">
           {SHAPES_SHOWN.map(shapeTile)}
-          <button
-            type="button"
-            data-action
-            aria-expanded={more}
-            aria-label={more ? "Fewer shapes" : `${SHAPES_MORE.length} more shapes`}
-            onClick={() => setMore(!more)}
-            className={clsx(tile, "text-[12px] text-muted")}
-          >
-            {more ? "Less" : `+${SHAPES_MORE.length}`}
-          </button>
+          {!compact && (
+            <button
+              type="button"
+              data-action
+              aria-expanded={more}
+              aria-label={more ? "Fewer shapes" : `${SHAPES_MORE.length} more shapes`}
+              onClick={() => setMore(!more)}
+              className={clsx(tile, "text-[12px] text-muted")}
+            >
+              {more ? "Less" : `+${SHAPES_MORE.length}`}
+            </button>
+          )}
           {more && SHAPES_MORE.map(shapeTile)}
         </div>
       </div>
@@ -168,22 +174,24 @@ export function FaceStep({
           ))}
         </div>
       </div>
-      <button
-        type="button"
-        data-action
-        disabled={disabled}
-        onClick={onDraw}
-        className="flex items-center gap-2.5 rounded-xl border border-line bg-card p-3 text-left hover:bg-hover"
-      >
-        <PenLine size={18} aria-hidden="true" className="shrink-0 text-bot-text" />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px]">Draw a custom face</span>
-          <span className="block truncate text-[12px] text-muted">
-            {custom ? "A custom face is picked. Change it" : "An object, a picture, a colour of your own"}
+      {onDraw && (
+        <button
+          type="button"
+          data-action
+          disabled={disabled}
+          onClick={onDraw}
+          className="flex items-center gap-2.5 rounded-xl border border-line bg-card p-3 text-left hover:bg-hover"
+        >
+          <PenLine size={18} aria-hidden="true" className="shrink-0 text-bot-text" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px]">Draw a custom face</span>
+            <span className="block truncate text-[12px] text-muted">
+              {custom ? "A custom face is picked. Change it" : "An object, a picture, a colour of your own"}
+            </span>
           </span>
-        </span>
-        <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
-      </button>
+          <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
+        </button>
+      )}
     </div>
   );
 }

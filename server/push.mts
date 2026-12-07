@@ -19,7 +19,9 @@ const MAX_ENDPOINT = 2_048;
 // A device that is looking at a Bot says so every few seconds; the claim lapses on its own if the
 // page goes away without saying goodbye.
 const WATCHING_MS = 30_000;
-const FALLBACK_SUBJECT = "mailto:threebot@localhost";
+// fork: an https address on a real domain, not mailto:threebot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
+// and a Kinbot on http://127.0.0.1 has no other (the Safari push on a Mac).
+const FALLBACK_SUBJECT = "https://github.com/nitoba/kinbot";
 
 export type PushSubscriptionRecord = {
   endpoint: string;

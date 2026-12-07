@@ -16,6 +16,9 @@ export function guardBinaries(next: BinaryPolicy | undefined) {
   policy = next;
 }
 
+/** Whether bots are isolated right now. */
+export const botsIsolated = () => policy?.isolated() === true;
+
 const writable = (file: string) => {
   try {
     accessSync(file, constants.W_OK);

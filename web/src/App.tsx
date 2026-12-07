@@ -56,7 +56,7 @@ function useTheme() {
     const apply = () => {
       const dark = isDarkMode(theme, mq.matches);
       document.documentElement.classList.toggle("dark", dark);
-      // AMOLED has no light face; a light mode with it falls back to our own light palette.
+      // fork: Kinbot is the default palette. AMOLED has no light face; a light mode with it falls back to our own light palette.
       document.documentElement.dataset.palette = !dark && palette === "amoled" ? "midnight" : palette;
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim() || "#000000");
     };

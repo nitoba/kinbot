@@ -12,15 +12,17 @@ import { KinbotMark } from "./KinbotMark";
 export function SidebarBrand({ children, profile }: { children: ReactNode; profile?: ReactNode }) {
   const state = useMarkState();
   return (
-    <div className="sidebar-header kin-brand flex h-[52px] shrink-0 items-center gap-2.5 pr-3 pl-[22px]">
-      <KinbotMark size={28} state={state} className="shrink-0" />
-      <span className="font-display min-w-0 flex-1 truncate text-[15px] font-semibold text-fg">
+    <div className="sidebar-header kin-brand flex h-12 shrink-0 items-center gap-3 pr-2 pl-4">
+      <KinbotMark size={40} state={state} className="shrink-0" />
+      <span className="font-display min-w-0 flex-1 truncate text-base font-semibold tracking-[-0.2px]! text-fg">
         {PRODUCT_NAME}
         {/* The footer already says "T3 connected"; the name only adds what is wrong or busy. */}
         {state !== "ok" && <span className="sr-only"> · {MARK_STATUS[state]}</span>}
       </span>
-      {profile}
-      {children}
+      <div className="flex shrink-0 items-center gap-1">
+        {profile}
+        {children}
+      </div>
     </div>
   );
 }

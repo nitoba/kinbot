@@ -2,7 +2,7 @@
 export const MOBILE_LAYOUT_QUERY = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px)";
 
 export const COLUMN_LIMITS = {
-  sidebar: { min: 240, max: 400, initial: 280 },
+  sidebar: { min: 240, max: 400, initial: 264 },
   details: { min: 280, max: 480, initial: 320 },
 };
 export type Column = keyof typeof COLUMN_LIMITS;

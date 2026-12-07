@@ -72,14 +72,14 @@
   color-scheme: dark;
 }
 
-/* Everything drawn from the app wears the app's default palette, AMOLED: pure black and neutral greys.
-   Only the page around it keeps the night-sky tint. Values follow web/src/index.css [data-palette="amoled"]. */
+/* Everything drawn from the app wears the app's default palette, Kinbot's graphite.
+   Only the page around it keeps the night-sky tint. Values follow web/src/index.css .dark[data-palette="kinbot"]. */
 .app, .phone, .dlg, .lin, .scene {
-  --chat: #000000; --side: #000000; --details: #050505; --raise: #121214; --elev: #161619; --card: #0e0e11;
-  --bubble-bot: #141417; --bubble-user: #2a2a2e;
-  --fg: #f5f5f7; --muted: #f5f5f7a6; --faint: #f5f5f75e; --line: #ffffff14; --line-strong: #ffffff26;
-  --pill: #f5f5f7; --pill-fg: #000000; --pill-soft: #f5f5f71f;
-  --bg-chat: #000000; --border-strong: #ffffff26;
+  --chat: #111113; --side: #0b0c0e; --details: #111113; --raise: #18191b; --elev: #18191b; --card: #18191b;
+  --bubble-bot: #18191b; --bubble-user: #1e3a33;
+  --fg: #edeef0; --muted: #b0b4ba; --faint: #696e77; --line: #232528; --line-strong: #2e3135;
+  --pill: #edeef0; --pill-fg: #111113; --pill-soft: #edeef01f;
+  --bg-chat: #111113; --border-strong: #2e3135;
   color: var(--fg);
 }
 * { box-sizing: border-box; }

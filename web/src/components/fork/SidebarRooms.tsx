@@ -41,10 +41,13 @@ export function MemberFaces({
   members,
   size = 18,
   max = 3,
+  overlap = size * 0.3,
 }: {
   members: readonly MemberView[];
   size?: number;
   max?: number;
+  /** How far a face sits over the one before it, in px. */
+  overlap?: number;
 }) {
   const here = members.filter((member) => !member.removed);
   const shown = here.slice(0, max);
@@ -52,7 +55,7 @@ export function MemberFaces({
   return (
     <span className="kin-member-faces flex shrink-0 items-center" aria-hidden="true">
       {shown.map((member, index) => (
-        <span key={member.slug} className="kin-member-face" style={{ marginLeft: index ? -size * 0.3 : 0 }}>
+        <span key={member.slug} className="kin-member-face" style={{ marginLeft: index ? -overlap : 0 }}>
           <Avatar
             shape={member.shape}
             color={member.color}
@@ -89,7 +92,7 @@ export function RoomsSection() {
   const [open, toggle] = useFolded("rooms");
   useRoomsRefresh();
   return (
-    <section aria-label="Rooms" className="kin-rooms mb-2">
+    <section aria-label="Rooms" className="kin-rooms">
       <SectionHeader
         title="Rooms"
         count={list.length}
@@ -107,18 +110,23 @@ export function RoomsSection() {
               aria-current={selected(room) ? "page" : undefined}
               aria-label={label(room, unread(room))}
               className={clsx(
-                "kin-room-button flex w-full items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-left",
+                "kin-room-button flex h-[42px] w-full items-center gap-3 rounded-xl pr-2.5 pl-3 text-left",
                 selected(room) ? "bg-active" : "hover:bg-hover",
               )}
               data-selected={selected(room) || undefined}
             >
-              <span className="kin-room-hash grid size-9 shrink-0 place-items-center rounded-[10px] bg-fill-1 text-[15px] font-semibold text-muted">
+              <span className="kin-room-hash grid size-8 shrink-0 place-items-center rounded-[10px] bg-fill-1 text-base font-semibold text-muted">
                 #
               </span>
-              <span className="bot-row-name min-w-0 flex-1 truncate text-[13.5px] leading-5 font-medium text-fg">
+              <span
+                className={clsx(
+                  "bot-row-name min-w-0 flex-1 truncate text-[13.5px] leading-5 text-fg",
+                  unread(room) ? "font-semibold" : "font-medium",
+                )}
+              >
                 {room.running ? <ShimmerText>{room.name}</ShimmerText> : room.name}
               </span>
-              <MemberFaces members={room.members} />
+              <MemberFaces members={room.members} size={16} overlap={5} />
               {unread(room) && (
                 <span
                   className="kin-room-dot kin-count size-2 shrink-0 rounded-full bg-fg"

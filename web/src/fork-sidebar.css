@@ -43,6 +43,10 @@
 .kin-bot-button {
   position: relative;
 }
+/* threebot.css gives every .bot-row a 16 px radius; the board's row is 14. */
+.kin-bot-button.bot-row {
+  border-radius: 14px;
+}
 /* The selected row's bar at the sidebar's edge grows in from the middle. */
 .kin-bot-button[data-selected]::before {
   content: "";
@@ -86,6 +90,20 @@
   font-weight: 600;
   line-height: 16px;
   transition: opacity var(--motion-fast) ease-out;
+}
+/* The design board's count on a nav row (padding 1 x 7, radius 8, 11/700) and a bot row's badge (20 x 20 circle). They
+ * are unlayered like .kin-bubble, which Tailwind's utilities could not outrank. */
+.kin-bubble.kin-nav-count {
+  min-width: 0;
+  border-radius: 8px;
+  padding: 1px 7px;
+  font-weight: 700;
+}
+.kin-bubble.kin-bot-badge {
+  min-width: 20px;
+  border-radius: 10px;
+  padding: 0 5px;
+  line-height: 20px;
 }
 .kin-bubble[data-tone="waiting"] {
   background: var(--warn);
@@ -131,11 +149,17 @@
 .kin-nav-row:focus-visible .kin-nav-icon {
   transform: scale(1.08);
 }
-.kin-nav-row:hover:not([data-current]) .kin-nav-icon {
+.kin-nav-row:hover:not([data-current], [data-tone="warn"]) .kin-nav-icon {
   color: var(--fg);
 }
 
 /* ---- Brand row: the logo (fork-logo.css); on the rail it turns into the Expand button on hover or focus ---- */
+/* The expanded brand row is 48 px with 16 px before the mark and 8 px after the buttons. index.css gives every
+ * .sidebar-header 60 px and 16 px each side on the desktop; this is unlayered and more specific, so it wins. */
+.kin-brand.sidebar-header {
+  height: 48px;
+  padding-inline: 16px 8px;
+}
 .kin-brand-toggle .kin-brand-face,
 .kin-brand-toggle .kin-brand-expand {
   transition:
@@ -172,6 +196,7 @@
   background: var(--fg);
 }
 .kin-room-hash {
+  background-color: var(--fill-tile, var(--fill-1));
   transition:
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;

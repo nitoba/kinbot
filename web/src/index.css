@@ -1074,7 +1074,30 @@ input.settings-input { height: 34px; }
   .md.bubble:has(> .md-table) > p, .md.bubble:has(> .md-table) > :is(h1, h2, h3, h4, h5, h6) { max-width: 62ch; }
 }
 
-/* ===== Colour themes. The T3 palettes follow T3 Code's (MIT); AMOLED, Graphite and Midnight are ours. ===== */
+/* ===== Colour themes. The T3 palettes follow T3 Code's (MIT); AMOLED, Graphite, Midnight and Kinbot are ours. ===== */
+/* Kinbot: the design's graphite (boards "08 · Inset shell", sampled: frame and sidebar, the inset container, cards). The accent is
+   neutral, as the boards draw it; colour comes from the bots and from amber for what waits. Light and dark share the structure. */
+:root[data-palette="kinbot"] {
+  --bg-app: #f0f0f3; --bg-sidebar: #f0f0f3; --bg-chat: #fcfcfd; --bg-details: #fcfcfd; --bg-elevated: #ffffff;
+  --bg-hover: #1c20240b; --bg-active: #1c202413; --bg-card: #ffffff; --bg-card-inner: #f0f0f3;
+  --bubble-bot: #f0f0f3; --bubble-user: #e2f5ef; --bubble-user-fg: #1c2024;
+  --fg: #1c2024; --fg-muted: #60646c; --fg-faint: #8b8d98; --border: #eeeef1; --border-strong: #e0e1e6;
+  --accent: #1c2024; --attention: #e08a00; --danger: #e5263c; --pill: #1c2024; --pill-fg: #ffffff; --pill-soft: #1c202414;
+  --warn: #e08a00; --warn-text: #b25e00; --danger-text: #d11a2e; --success-text: #008a4e;
+  --text-subtle: #80838d; --text-placeholder: #8b8d98;
+  --fill-1: #ffffff; --fill-2: #f0f0f3; --fill-tile: #f0f0f3;
+}
+.dark[data-palette="kinbot"] {
+  --bg-app: #0b0c0e; --bg-sidebar: #0b0c0e; --bg-chat: #111113; --bg-details: #111113; --bg-elevated: #18191b;
+  --bg-hover: #edeef00d; --bg-active: #edeef014; --bg-card: #18191b; --bg-card-inner: #212225;
+  --bubble-bot: #18191b; --bubble-user: #1e3a33; --bubble-user-fg: #edeef0;
+  --fg: #edeef0; --fg-muted: #b0b4ba; --fg-faint: #696e77; --border: #232528; --border-strong: #2e3135;
+  --accent: #edeef0; --attention: #ffb020; --danger: #ff4757; --pill: #edeef0; --pill-fg: #111113; --pill-soft: #edeef01f;
+  --warn: #ffb020; --warn-text: #ffb547; --danger-text: #ff6b78; --success-text: #3be39a;
+  --text-subtle: #8b8f98; --text-placeholder: #696e77;
+  --fill-1: #18191b; --fill-2: #212225; --fill-tile: #212225;
+  --shadow-pop: 0 0 0 0.5px #ffffff1f, 0 16px 48px #000000b3;
+}
 .dark[data-palette="amoled"] {
   --bg-app: #000000; --bg-sidebar: #000000; --bg-chat: #000000; --bg-details: #050505; --bg-elevated: #121214;
   --bg-hover: #ffffff0f; --bg-active: #ffffff17; --bg-card: #0e0e11; --bg-card-inner: #161619;

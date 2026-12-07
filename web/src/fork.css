@@ -33,6 +33,7 @@
   --surface-raised: var(--bg-elevated);
   --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
   --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
   --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
   --focus: #0063d1;

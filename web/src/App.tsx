@@ -61,7 +61,7 @@ function useTheme() {
     const apply = () => {
       const dark = isDarkMode(theme, mq.matches);
       document.documentElement.classList.toggle("dark", dark);
-      // A theme with no light face falls back to our own light palette in light mode.
+      // fork: Kinbot is the default palette. A theme with no light face (AMOLED, Graphite) falls back to our own light palette in light mode.
       document.documentElement.dataset.palette = dark || PALETTES.find((p) => p.id === palette)?.light ? palette : "midnight";
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim() || "#000000");
     };

@@ -268,7 +268,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   </aside>;
 
   return (
-    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
+    <aside aria-description="Toggle compact sidebar" aria-keyshortcuts="Meta+B" className={clsx("bot-sidebar flex h-full shrink-0 flex-col bg-sidebar", wide ? "mobile-home w-full" : "py-1.5", motion.className)} style={wide ? undefined : { ...motion.style, width }} onAnimationEnd={motion.onAnimationEnd}>{/* fork: width animation */}
       {wide ? <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
         <ProfileSwitcher />
         <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
@@ -276,8 +276,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         </RoundButton>
         <button className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold" aria-label="Settings" onClick={() => { useApp.setState({ settingsPane: "overview" }); openDialog("settings"); }}>{(settings?.userName || "You")[0].toUpperCase()}</button>
       </div> : <SidebarBrand profile={<ProfileSwitcher />}>{/* fork: the brand row; the + of each section replaces Create */}
-        <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search"><Search size={15} /></RoundButton>
-        <RoundButton ref={sidebarToggleRef} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
+        <RoundButton className="rounded-[8px]! border-0 bg-transparent" onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search"><Search size={16} /></RoundButton>
+        <RoundButton ref={sidebarToggleRef} className="rounded-[8px]! border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => setSidebarCompact(true)} title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B"><PanelLeftClose size={16} /></RoundButton>
       </SidebarBrand>}
 
       {wide && attention && <button className="mobile-attention pop-in" aria-label={`Jump to the chat needing attention ${attention}`} onClick={jumpToAttention}>Needs attention{attention === "above" ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</button>}

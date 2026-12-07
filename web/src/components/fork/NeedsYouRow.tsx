@@ -10,6 +10,7 @@ export function NeedsYouRow({ large, compact, current }: { large?: boolean; comp
   return (
     <NavRow
       icon={Hand}
+      warn={count > 0}
       label="Needs you"
       large={large}
       compact={compact}

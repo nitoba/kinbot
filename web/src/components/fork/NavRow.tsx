@@ -9,6 +9,7 @@ export function NavRow({
   icon: Icon,
   label,
   count,
+  warn,
   compact,
   large,
   current,
@@ -18,6 +19,8 @@ export function NavRow({
   icon: LucideIcon;
   label: string;
   count?: NavCount | null;
+  /** The icon is amber while something waits (the Needs you hand), as the design draws it; desktop rows only. */
+  warn?: boolean;
   compact?: boolean;
   large?: boolean;
   current: boolean;
@@ -25,6 +28,8 @@ export function NavRow({
   /** What a screen reader hears besides the name ("6 waiting for you"). */
   description?: string;
 }) {
+  // Amber icon on the desktop row only: the rail has its badge and the phone its own design.
+  const amber = warn && !large && !compact;
   const shown = count && count.value > 0 ? count : null;
   // The rail keeps only what is waiting: a neutral total would be noise on a 36 px tile.
   const badge = compact && shown?.tone !== "warn" ? null : shown;
@@ -37,27 +42,38 @@ export function NavRow({
       title={compact ? (shown ? `${label} · ${shown.value}` : label) : undefined}
       aria-current={current ? "page" : undefined}
       className={clsx(
-        "kin-nav-row relative flex min-w-0 items-center rounded-[10px] text-left",
-        compact ? "size-9 justify-center" : "col-span-full w-full gap-3 px-2.5",
-        !compact && (large ? "py-[9px]" : "py-[7px]"),
+        "kin-nav-row relative flex min-w-0 items-center text-left",
+        // The rail's tile and the phone's tall row keep their own sizes; the desktop row is the design board's (38 px).
+        compact && "size-9 justify-center rounded-[10px]",
+        large && !compact && "col-span-full w-full gap-3 rounded-[10px] px-2.5 py-[9px]",
+        !large && !compact && "col-span-full h-[38px] w-full gap-3.5 rounded-xl pr-2.5 pl-4",
         current ? "bg-active" : "hover:bg-hover",
+        // The desktop label is muted until the row is current or hovered; the phone's rows keep their colour.
+        !large && !compact && (current ? "text-fg" : "text-muted hover:text-fg"),
       )}
       data-current={current || undefined}
+      data-tone={amber ? "warn" : undefined}
     >
       <span
         className={clsx(
-          "kin-nav-icon grid shrink-0 place-items-center rounded-[12px]",
-          large ? "size-11" : "size-9",
-          current ? "text-fg" : "text-muted",
+          "kin-nav-icon grid shrink-0 place-items-center",
+          large ? "size-11 rounded-[12px]" : compact ? "size-9 rounded-[12px]" : "size-6 rounded-[8px]",
+          amber ? "text-warn-text" : current ? "text-fg" : "text-muted",
         )}
       >
-        <Icon size={large ? 20 : 17} aria-hidden="true" />
+        <Icon size={large || !compact ? 20 : 17} aria-hidden="true" />
       </span>
-      {!compact && <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>}
+      {!compact && (
+        <span className={clsx("min-w-0 flex-1 truncate text-[13.5px]", !large && "font-medium")}>{label}</span>
+      )}
       {badge && (
         <span
           key={badge.value}
-          className={clsx("kin-count kin-bubble tabular", compact && "absolute -top-1.5 -right-1.5")}
+          className={clsx(
+            "kin-count kin-bubble tabular",
+            compact && "absolute -top-1.5 -right-1.5",
+            !compact && !large && "kin-nav-count",
+          )}
           data-tone={badge.tone === "warn" ? "waiting" : "unread"}
           aria-hidden="true"
         >

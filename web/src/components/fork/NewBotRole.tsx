@@ -5,6 +5,7 @@
 import { clsx } from "clsx";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
 import { ModelPicker } from "../ModelPicker";
+import { ProviderNeeds } from "./ProviderNeeds";
 import {
   BOT_INSTRUCTIONS_MAX,
   CUSTOM_ROLE,
@@ -101,6 +102,7 @@ export function RoleStep({
             triggerClassName="model-trigger flex h-10 w-full items-center gap-2 rounded-xl border border-line bg-card px-3 text-left text-[14px] hover:bg-hover"
           />
         </div>
+        {!draft.model && <ProviderNeeds />}
       </div>
       <div className={field}>
         <div className="text-[12.5px] text-muted" id="kin-new-bot-access">

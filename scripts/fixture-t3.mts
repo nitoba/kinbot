@@ -390,6 +390,14 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       }
       if (links && url.pathname.startsWith('/oauth/mcp/')) return mcpOAuth(req, res, url.pathname);
       if (links && url.pathname === '/mcp' && req.method === 'POST') return mcpCall(req, res);
+      if (providerFx && req.method === 'POST' && /^\/fixture\/providers\/[\w.-]+\/(finish-sign-in|fail-sign-in|step-install|credentials)$/.test(url.pathname)) { // fork: a running fixture finishes a provider flow by hand
+        const [, , , id, action] = url.pathname.split('/');
+        if (action === 'finish-sign-in') providerFx.finishSignIn(id);
+        else if (action === 'fail-sign-in') providerFx.failSignIn(id, 'The sign-in was refused.');
+        else if (action === 'step-install') providerFx.stepInstall(id);
+        else providerFx.leaveCredentials(id);
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === '/fixture/commands' && req.method === 'GET') return json(res, 200, { commands }); // fork: every command the gateway or the app sent, in order
       if (interactions && url.pathname === '/fixture/interactions' && req.method === 'GET') return json(res, 200, interactions.inspect());
       if (interactions && url.pathname === '/fixture/interactions/fail-once' && req.method === 'POST') {

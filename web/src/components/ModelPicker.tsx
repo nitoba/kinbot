@@ -7,6 +7,8 @@ import { buildTraitsTriggerDisplay, getSelectedTraits, getTriggerDisplayModelNam
 import type { ModelSelection, Provider } from "../lib/types";
 import { useApp } from "../store";
 import { ModelSheet } from "./fork/ModelSheet"; // fork: the dialog moved to Kinbot's Model picker (delivery 8)
+import { useProviders } from "../lib/fork/providers"; // fork: a provider that can't run isn't offered
+import { pickable } from "../lib/fork/providersModel"; // fork
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 /** The name the picker shows for a selection, or its slug when the provider doesn't list it. */
@@ -58,6 +60,7 @@ export function ModelPicker({ value, onChange, trigger, triggerRef, triggerClass
   confirmStep?: ModelConfirmStep;
 }) {
   const providers = useApp((s) => s.providers);
+  const states = useProviders((s) => s.list); // fork
   const [open, setOpen] = useState(false);
   const openSheet = () => setOpen(true);
   return <>
@@ -67,6 +70,6 @@ export function ModelPicker({ value, onChange, trigger, triggerRef, triggerClass
         <ChevronRight size={15} className="go" />
       </button>
     )}
-    {open && <ModelSheet providers={providers} value={value} onChange={onChange} onClose={() => setOpen(false)} title={title} note={note} confirmStep={confirmStep} />}
+    {open && <ModelSheet providers={pickable(providers, states)} value={value} onChange={onChange} onClose={() => setOpen(false)} title={title} note={note} confirmStep={confirmStep} />}
   </>;
 }

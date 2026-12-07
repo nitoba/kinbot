@@ -59,6 +59,8 @@ export type Provider = {
   status: string;
   message: string | null;
   signedIn: boolean;
+  /** T3's `auth.status`. "unknown" is T3 not knowing, which with a `ready` status is not the same as signed out. */
+  auth: "authenticated" | "unauthenticated" | "unknown";
   account: ProviderAccount | null;
   /** Not installed, and T3 or the gateway can install it. */
   canInstall: boolean;
@@ -91,6 +93,7 @@ export function toProvider(raw: any): Omit<Provider, "task"> {
   const installed = raw?.installed ?? raw?.status === "ready";
   const auth = raw?.auth ?? {};
   const signedIn = auth.status === "authenticated";
+  const authState = signedIn || auth.status === "unauthenticated" ? auth.status : "unknown";
   const account =
     signedIn && (auth.email || auth.label || auth.type)
       ? { email: auth.email ?? null, label: auth.label ?? null, type: auth.type ?? null }
@@ -105,6 +108,7 @@ export function toProvider(raw: any): Omit<Provider, "task"> {
     status: String(raw?.status ?? "unknown"),
     message: typeof raw?.message === "string" ? raw.message : null,
     signedIn,
+    auth: authState,
     account,
     canInstall: installed !== true && (raw?.setup?.canInstall === true || cliCan(id, driver, "install")),
     signIn: raw?.setup?.canAuthenticate === true ? "t3" : cliCan(id, driver, "login") ? "cli" : "none",

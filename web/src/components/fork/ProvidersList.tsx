@@ -1,0 +1,131 @@
+// fork: Settings › Models › Providers (docs/design/ROUND-APP.md, R3). Every provider T3 knows, signed in or not, with its
+// state ("Connected · email", "Needs sign-in", "Not installed", "Off") and the button that fixes it. A button opens the
+// provider flow in a dialog; when it ends the row turns into "Connected" by itself, because the gateway's events change
+// the list (lib/fork/providers.ts). Rows are memoized and read the store once: opening Models draws them in one pass.
+import { clsx } from "clsx";
+import { memo, useState } from "react";
+import { loadProviderStates, useProviders, useWatchProviders } from "../../lib/fork/providers";
+import { rowOf, type FlowKind, type ProviderInfo, type Tone } from "../../lib/fork/providersModel";
+import { useApp } from "../../store";
+import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
+import { Pill } from "../ui";
+import { ProviderFlowDialog } from "./ProviderFlow";
+import { Skeleton } from "./Shimmer";
+
+const TONE: Record<Tone, string> = {
+  good: "bg-success-bg text-success-text",
+  warn: "bg-warn-bg text-warn-text",
+  bad: "bg-danger-bg text-danger-text",
+  quiet: "bg-fill-2 text-text-subtle",
+  busy: "bg-fill-2 text-fg",
+};
+
+const modelsText = (count: number | null) => (count === null ? "" : count === 1 ? "1 model" : `${count} models`);
+
+const ProviderRow = memo(function ProviderRow({
+  provider,
+  models,
+  onOpen,
+}: {
+  provider: ProviderInfo;
+  /** How many models T3 lists for it now, or null when it lists none (it isn't running). */
+  models: number | null;
+  onOpen: (kind: FlowKind) => void;
+}) {
+  const row = rowOf(provider);
+  const sub = row.detail ?? (models ? modelsText(models) : provider.version ? `Version ${provider.version}` : "");
+  return (
+    <div
+      data-provider={provider.id}
+      data-status={row.status}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 last:border-b-0"
+    >
+      <span className="kin-model-chip">
+        <ProviderInstanceIcon
+          driver={provider.driver}
+          displayName={provider.name}
+          className="size-4"
+          iconClassName="size-4"
+        />
+      </span>
+      <div className="min-w-0 flex-1 basis-40">
+        <div className="text-[13.5px] font-medium">{provider.name}</div>
+        {sub && (
+          <div
+            className={clsx(
+              "mt-0.5 truncate text-[12.5px]",
+              row.tone === "bad" ? "text-danger-text" : "text-text-subtle",
+            )}
+          >
+            {sub}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <span
+          key={row.label}
+          className={clsx(
+            "kin-swap max-w-[16rem] truncate rounded-md px-2 py-0.5 text-[11.5px] font-medium",
+            TONE[row.tone],
+          )}
+          title={row.label}
+        >
+          {row.label}
+        </span>
+        {row.action && (
+          <Pill
+            variant="soft"
+            className="max-md:h-11 max-md:px-4"
+            aria-label={`${row.action.label} ${provider.name}`}
+            onClick={() => onOpen(row.action!.kind)}
+          >
+            {row.action.label}
+          </Pill>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export function ProvidersList() {
+  useWatchProviders();
+  const list = useProviders((state) => state.list);
+  const error = useProviders((state) => state.error);
+  // T3's own list: how many models each running provider has.
+  const models = useApp((state) => state.providers);
+  const [flow, setFlow] = useState<{ id: string; kind: FlowKind } | null>(null);
+  if (!list) {
+    return error ? (
+      <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3.5 text-[13.5px] text-danger-text">
+        Couldn’t read the providers · {error}
+        <button
+          type="button"
+          className="font-medium underline underline-offset-2"
+          onClick={() => void loadProviderStates()}
+        >
+          Try again
+        </button>
+      </p>
+    ) : (
+      <div className="shimmer-container flex flex-col gap-3 px-4 py-4" aria-busy="true" aria-label="Loading providers">
+        <Skeleton width="45%" height={12} />
+        <Skeleton width="30%" height={10} />
+      </div>
+    );
+  }
+  if (list.length === 0)
+    return <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">T3 has not reported any providers yet.</p>;
+  return (
+    <>
+      {list.map((provider) => (
+        <ProviderRow
+          key={provider.id}
+          provider={provider}
+          models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
+          onOpen={(kind) => setFlow({ id: provider.id, kind })}
+        />
+      ))}
+      {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
+    </>
+  );
+}

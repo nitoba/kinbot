@@ -22,11 +22,14 @@ import {
   replaceDescriptorCurrentValue,
   selectionForModel,
 } from "../../lib/modelTraits";
+import { useProviders, useWatchProviders } from "../../lib/fork/providers";
+import { lockedLabel, lockedProviders, rowOf, type FlowKind } from "../../lib/fork/providersModel";
 import type { ModelSelection, Provider, ProviderModel } from "../../lib/types";
 import { useApp } from "../../store";
 import type { ModelConfirmStep } from "../ModelPicker";
 import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Modal, Pill, Switch } from "../ui";
+import { ProviderFlowDialog } from "./ProviderFlow";
 
 /** The model and its provider, as the confirm step shows the pick. */
 function PickedModel({ selection, providers }: { selection: ModelSelection; providers: Provider[] }) {
@@ -67,7 +70,18 @@ export function ModelSheet({
   confirmStep?: ModelConfirmStep;
 }) {
   const preferences = useApp((s) => s.providerModelPreferences);
-  const [activeTab, setActiveTab] = useState<ModelTab>(() => initialTab(providers, value?.instanceId));
+  // fork: providers that can't run yet are listed dimmed with the button that fixes it; the tab opens on one that can.
+  useWatchProviders();
+  const states = useProviders((state) => state.list);
+  const [flow, setFlow] = useState<{ id: string; kind: FlowKind } | null>(null);
+  const [activeTab, setActiveTab] = useState<ModelTab>(() =>
+    providers.length === 0
+      ? "all"
+      : initialTab(
+          providers,
+          providers.some((p) => p.instanceId === value?.instanceId) ? value?.instanceId : undefined,
+        ),
+  );
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState<Set<string>>(() => readFavoriteKeys());
   // The step keeps the pick that waits for the caller; leaving it restores the list and its focus.
@@ -100,6 +114,9 @@ export function ModelSheet({
 
   const items = listModels({ providers, preferences, tab: activeTab, query, favorites });
   const mixed = activeTab === "all" || activeTab === "favorites";
+  const needle = query.trim().toLowerCase();
+  const locked =
+    activeTab === "all" ? lockedProviders(states).filter((p) => !needle || p.name.toLowerCase().includes(needle)) : [];
 
   // The options that go with the model in use.
   const currentProvider = providers.find((p) => p.instanceId === value?.instanceId);
@@ -286,6 +303,41 @@ export function ModelSheet({
                 </div>
               );
             })}
+            {locked.length > 0 && (
+              <div role="group" aria-label="Not connected" className="kin-model-locked flex flex-col pt-1">
+                <div className="px-3 pt-2 pb-1 text-[12px] font-medium text-text-subtle">Not connected</div>
+                {locked.map((provider) => {
+                  const kind = rowOf(provider).action?.kind ?? "sign-in";
+                  return (
+                    <div
+                      key={provider.id}
+                      data-locked={provider.id}
+                      className="kin-model-locked-row flex min-h-11 items-center gap-3 px-3 py-1.5"
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-3 opacity-55">
+                        <span className="kin-model-chip">
+                          <ProviderInstanceIcon
+                            driver={provider.driver}
+                            displayName={provider.name}
+                            className="size-4"
+                            iconClassName="size-4"
+                          />
+                        </span>
+                        <span className="min-w-0 truncate text-[13.5px]">{provider.name}</span>
+                      </span>
+                      <Pill
+                        variant="soft"
+                        className="max-md:h-11 max-md:px-4"
+                        aria-label={`${lockedLabel(provider)}: ${provider.name}`}
+                        onClick={() => setFlow({ id: provider.id, kind })}
+                      >
+                        {lockedLabel(provider)}
+                      </Pill>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {activeTab === "favorites" && items.length === 0 && !query.trim() && (
               <div className="kin-model-empty">
                 <Star size={24} aria-hidden="true" />
@@ -293,7 +345,7 @@ export function ModelSheet({
                 <span>Star any model in a provider's list to quickly find it here.</span>
               </div>
             )}
-            {query.trim() && items.length === 0 && (
+            {query.trim() && items.length === 0 && locked.length === 0 && (
               <div className="kin-model-empty">
                 <span>No models found for “{query}”</span>
               </div>
@@ -338,6 +390,7 @@ export function ModelSheet({
           )}
         </>
       )}
+      {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
     </Modal>
   );
 }

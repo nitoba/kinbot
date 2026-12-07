@@ -231,14 +231,36 @@ export function spawnProcess({
     onOutput: (listener) => void listeners.push(listener),
     write: (text) => void child.stdin.write(text),
     async kill() {
-      if (ended) return;
-      signal("SIGTERM");
-      if (await settled(killGraceMs)) return;
-      signal("SIGKILL");
-      await settled(1000);
+      if (!ended) {
+        signal("SIGTERM");
+        if (!(await settled(killGraceMs))) {
+          signal("SIGKILL");
+          await settled(1000);
+        }
+      }
+      // The CLI can be gone while a helper of its group still dies: answer once the whole group is.
+      if (!(await groupGone(child.pid, killGraceMs))) {
+        signal("SIGKILL");
+        await groupGone(child.pid, 1000);
+      }
     },
     exited,
   };
+}
+
+/** Waits until no process of `pid`'s group is left (POSIX), up to `ms`. True when it is gone. */
+async function groupGone(pid: number | undefined, ms: number): Promise<boolean> {
+  if (!pid || process.platform === "win32") return true;
+  const until = Date.now() + ms;
+  for (;;) {
+    try {
+      process.kill(-pid, 0);
+    } catch {
+      return true;
+    }
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 /**

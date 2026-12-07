@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { after, afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, test, mock } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
@@ -106,6 +106,10 @@ after(async () => {
   await rm(testDir, { recursive: true });
 });
 
+// The page reads the clock ("today", "in 38 min"): pinned to noon, a run 38 minutes away is still today, whenever the suite runs.
+const noon = new Date();
+noon.setHours(12, 0, 0, 0);
+mock.timers.enable({ apis: ["Date"], now: noon.getTime() });
 const now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 const botOf = (slug: string, name: string, extra: Record<string, unknown> = {}) => ({

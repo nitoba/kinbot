@@ -7,7 +7,9 @@
 //   antigravity   not installed; T3 installs it and signs it in
 //   opencode      installed, signed in, no account details
 // A test drives a flow to its end with `finishSignIn`, `stepInstall` and `failSignIn`; nothing here talks to a real
-// provider.
+// provider. A running fixture does it over HTTP (`/fixture/providers/:id/finish-sign-in | fail-sign-in | step-install |
+// credentials`, in fixture-t3.mts): `credentials` is a CLI having written its login, which the next
+// `server.refreshProviders` for that instance finds, as T3 would.
 
 export const PROVIDERS_SCENARIO = "providers";
 
@@ -30,8 +32,9 @@ const seed = (): Raw[] => [
     enabled: true,
     installed: true,
     version: "2.1.0",
-    status: "ready",
-    auth: { status: "unknown" },
+    status: "error",
+    message: "Claude is not signed in. Run `claude auth login`.",
+    auth: { status: "unauthenticated" },
     setup: { canAuthenticate: false, canInstall: false },
     models: [],
   },
@@ -110,6 +113,8 @@ export function createProviderFixture() {
   const auth = new Map<string, AuthState>();
   const install = new Map<string, InstallState>();
   const watchers = new Set<{ key: string; send: (value: unknown) => void }>();
+  /** Instances whose CLI has written its credentials: the next refresh of one finds them and signs it in. */
+  const credentials = new Set<string>();
   /** Every provider RPC the fake received, in order. */
   const calls: { tag: string; payload: any }[] = [];
   let counter = 0;
@@ -148,7 +153,10 @@ export function createProviderFixture() {
       return false;
     calls.push({ tag, payload });
     const id: string = payload?.instanceId;
-    if (tag === "server.refreshProviders") return (io.exit({ providers }), true);
+    if (tag === "server.refreshProviders") {
+      if (credentials.delete(id) && provider(id)) signIn(id);
+      return (io.exit({ providers }), true);
+    }
     const entry = provider(id);
     if (!entry) return (io.fail(setupError(String(id), tag, "No such provider instance.")), true);
 
@@ -236,6 +244,8 @@ export function createProviderFixture() {
 
   function signIn(id: string) {
     Object.assign(provider(id)!, {
+      status: "ready",
+      message: undefined,
       auth: { status: "authenticated", label: "Sample account", email: "sample@example.invalid" },
     });
     return setAuth(id, { phase: "succeeded", interaction: null, authorizationUrl: null, message: "Signed in." });
@@ -251,6 +261,8 @@ export function createProviderFixture() {
       watchers.add(watcher);
       return () => void watchers.delete(watcher);
     },
+    /** A CLI wrote its credentials: the instance is signed in when T3 next re-reads it. */
+    leaveCredentials: (id: string) => void credentials.add(id),
     /** The person finished the sign-in in their browser. */
     finishSignIn: (id: string) => void signIn(id),
     failSignIn: (id: string, message: string) => void setAuth(id, { phase: "failed", interaction: null, message }),

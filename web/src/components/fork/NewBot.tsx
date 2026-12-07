@@ -25,6 +25,8 @@ import {
   type NewBotDraft,
 } from "../../lib/fork/newBot";
 import { createNewBot, giveAccess } from "../../lib/fork/newBotActions";
+import { useProviders } from "../../lib/fork/providers";
+import { runs } from "../../lib/fork/providersModel";
 import type { Bot } from "../../lib/types";
 import { FullAccessConfirm } from "./AccessLevel";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
@@ -46,7 +48,7 @@ export function NewBot() {
   const settings = useApp((state) => state.settings);
   const first = Object.keys(bots).length === 0;
   const [initial] = useState(() => initialDraft(defaultModel()));
-  const [draft, setWhole] = useState<NewBotDraft>(initial);
+  const [typed, setWhole] = useState<NewBotDraft>(initial);
   // One key per form: every try sends it, so the gateway makes one bot for this form however often it's retried.
   const [requestId] = useState(uuid);
   const [step, setStep] = useState<1 | 2>(1);
@@ -63,13 +65,21 @@ export function NewBot() {
   const shared = useMemo(() => sharedObjects(Object.values(bots)), [bots]);
   const globalLevel = effectiveAccessLevel(null, globalRuntimeMode(settings));
   const set = (patch: Partial<NewBotDraft>) => setWhole((current) => ({ ...current, ...patch }));
+  // fork: with no provider able to run a bot the model starts empty; once one is signed in it fills in. The form can also
+  // open before the gateway has said who can run, with the usual model: when the list arrives and that provider is signed
+  // out, the model the person never touched is the default again. None of it is a change the person made (closing the form
+  // doesn't ask about it), so it is read here and never written into what they typed.
+  useApp((state) => state.providers);
+  const states = useProviders((state) => state.list);
+  const stale = !!typed.model && typed.model === initial.model && !runs(states, typed.model.instanceId);
+  const draft = typed.model && !stale ? typed : { ...typed, model: defaultModel() };
   const name = draft.name.trim();
   const nameProblem = created ? "" : nameError(draft.name, bots, attempted);
   const locked = busy || !!created;
 
   const requestClose = () => {
     if (busy) return;
-    if (!created && isDirty(draft, initial)) setDiscarding(true);
+    if (!created && isDirty(typed, initial)) setDiscarding(true);
     else closeDialog();
   };
 
@@ -81,6 +91,10 @@ export function NewBot() {
 
   const run = async (current: NewBotDraft) => {
     if (busy) return;
+    if (!current.model && !created) {
+      setError("Sign in to a provider first, so this bot has a model to think with.");
+      return;
+    }
     if (instructionsTooLong(current)) {
       setError("The instructions are too long. Shorten them and create again.");
       return;
@@ -258,7 +272,7 @@ export function NewBot() {
               <button
                 type="button"
                 data-action
-                disabled={busy || tooLong}
+                disabled={busy || tooLong || (!draft.model && !created)}
                 onClick={() => void run(draft)}
                 className={primary}
               >

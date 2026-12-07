@@ -6,6 +6,8 @@ import { globalRuntimeMode } from "../../../../shared/access-level.mts";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
 import { botRole } from "../../lib/botRoles";
 import { moveBot } from "../../lib/fork/botMapActions";
+import { useProviders } from "../../lib/fork/providers";
+import { pickable } from "../../lib/fork/providersModel";
 import { availableSections } from "../../lib/sections";
 import type { Bot, ModelSelection, Settings } from "../../lib/types";
 import { changeSettings, defaultModel, openDialog, saveFallbackModel, saveSettings, useApp } from "../../store";
@@ -17,6 +19,7 @@ import { UsagePanel } from "../UsagePanel";
 import { Pill } from "../ui";
 import { AccessPerBot } from "./AccessLevel";
 import { IsolationSetting } from "./IsolationSetting";
+import { ProvidersList } from "./ProvidersList";
 import {
   ActionRow,
   FieldStatus,
@@ -246,7 +249,8 @@ function ModelSetting({
 export function ModelsSection({ settings }: { settings: Settings }) {
   const fallback = useApp((state) => state.fallbackModel);
   const providers = useApp((state) => state.providers);
-  const automatic = fastDrawingModel(providers);
+  const states = useProviders((state) => state.list);
+  const automatic = fastDrawingModel(pickable(providers, states));
   const chosen = settings.avatarDrawingModel ?? null;
   return (
     <>
@@ -273,32 +277,7 @@ export function ModelsSection({ settings }: { settings: Settings }) {
       </SettingsCard>
       <SettingBlock id="models.providers">
         <SettingsCard>
-          {providers.length === 0 && (
-            <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">T3 has not reported any providers yet.</p>
-          )}
-          {providers.map((provider) => (
-            <div
-              key={provider.instanceId}
-              data-provider={provider.instanceId}
-              className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-medium">{provider.displayName}</div>
-                <div className="mt-0.5 text-[12.5px] text-text-subtle">
-                  {provider.models.length === 1 ? "1 model" : `${provider.models.length} models`}
-                </div>
-              </div>
-              <span
-                className={`shrink-0 rounded-md px-2 py-0.5 text-[11.5px] font-medium ${provider.enabled && provider.status === "ready" ? "bg-success-bg text-success-text" : "bg-fill-2 text-text-subtle"}`}
-              >
-                {!provider.enabled
-                  ? "Off"
-                  : provider.status === "ready"
-                    ? "Ready"
-                    : provider.status.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase())}
-              </span>
-            </div>
-          ))}
+          <ProvidersList />
         </SettingsCard>
       </SettingBlock>
       <SettingBlock id="models.usage">

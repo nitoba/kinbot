@@ -397,3 +397,39 @@ test("a code that wasn't accepted brings the prompt back: the sign-in waits agai
   await until(() => existsSync(path.join(root, "codes")));
   assert.equal(readFileSync(path.join(root, "codes"), "utf8").trim(), "wrong right");
 });
+
+test("a running fixture finishes a provider flow over HTTP: the CLI's credentials show up on the next refresh", async (t) => {
+  const { providers, fake } = await setup(t);
+  const post = (route: string) => fetch(`http://127.0.0.1:${fake.port}/fixture/providers/${route}`, { method: "POST" });
+  const state = async () => (await providers.list()).find((entry) => entry.id === "claudeAgent")!;
+  assert.equal((await state()).signedIn, false);
+  assert.equal((await post("claudeAgent/credentials")).status, 200);
+  assert.equal((await state()).signedIn, false, "written, but T3 hasn't looked yet");
+  const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: "fixture-only", clientLabel: "test" });
+  await rpc.connect();
+  await rpc.call("server.refreshProviders", { instanceId: "claudeAgent" });
+  rpc.close();
+  const signedIn = await state();
+  assert.equal(signedIn.signedIn, true, "the next refresh finds the credentials");
+  assert.equal(signedIn.account?.email, "sample@example.invalid");
+  assert.equal((await post("antigravity/step-install")).status, 200);
+  assert.notEqual((await post("claudeAgent/nonsense")).status, 200, "an action it doesn't know does nothing");
+});
+
+const rawClaude = (patch: object) => ({
+  instanceId: "claudeAgent",
+  driver: "claudeAgent",
+  installed: true,
+  enabled: true,
+  status: "ready",
+  setup: {},
+  ...patch,
+});
+
+test("the provider carries what T3 says about auth, so a ready provider with unknown auth isn't taken for signed out", () => {
+  assert.equal(toProvider(rawClaude({ auth: { status: "authenticated" } })).auth, "authenticated");
+  assert.equal(toProvider(rawClaude({ auth: { status: "unauthenticated" } })).auth, "unauthenticated");
+  assert.equal(toProvider(rawClaude({ auth: { status: "unknown" } })).auth, "unknown");
+  assert.equal(toProvider(rawClaude({})).auth, "unknown", "T3 said nothing");
+  assert.equal(toProvider(rawClaude({ auth: { status: "surprise" } })).auth, "unknown");
+});

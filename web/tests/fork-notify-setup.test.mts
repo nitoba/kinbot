@@ -26,8 +26,16 @@ const storage = () => {
   };
 };
 
-const { dismissNudge, loadNotifyState, notifyCopy, notifyStage, nudgeDismissed, sendTestNotification, shouldNudge } =
-  await import("../src/lib/fork/notifySetup.ts");
+const {
+  dismissNudge,
+  loadNotifyState,
+  notifyCopy,
+  notifyStage,
+  nudgeDismissed,
+  plainReason,
+  sendTestNotification,
+  shouldNudge,
+} = await import("../src/lib/fork/notifySetup.ts");
 
 function PushManagerStub() {}
 const device = (extra = {}) => ({
@@ -121,6 +129,19 @@ const state = (stage: "off" | "on" | "blocked", permission: "default" | "granted
   stage,
   permission,
   devices: 0,
+});
+
+test("a browser error reads as a sentence, and our own reasons pass through", () => {
+  const noService = plainReason("AbortError: Registration failed - push service not available");
+  assert.match(noService, /no push service/);
+  assert.doesNotMatch(noService, /AbortError/);
+  assert.doesNotMatch(plainReason("NotAllowedError: Permission denied"), /NotAllowedError/);
+  assert.doesNotMatch(plainReason("InvalidStateError: oops"), /InvalidStateError/);
+  assert.equal(plainReason("Push is off on this device."), "Push is off on this device.");
+  assert.equal(
+    plainReason("The gateway refused the subscription (HTTP 500)."),
+    "The gateway refused the subscription (HTTP 500).",
+  );
 });
 
 test("Home offers the step only to someone who has not decided", () => {

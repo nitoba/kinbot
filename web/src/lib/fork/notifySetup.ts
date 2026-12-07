@@ -78,9 +78,21 @@ export function notifyCopy(stage: NotifyStage): NotifyCopy {
   }
 }
 
-/** Ask the browser (once) and register this device. The reason is the browser's own when it refuses. */
+/** Ask the browser (once) and register this device. A browser exception ("AbortError: …") becomes a sentence a person can act on. */
 export async function turnOnNotifications(): Promise<{ ok: boolean; reason?: string }> {
-  return enablePushNotifications();
+  const result = await enablePushNotifications();
+  return result.ok || !result.reason ? result : { ...result, reason: plainReason(result.reason) };
+}
+
+/** The browser's errors, in words: our own reasons (gateway, push off) are already sentences and pass through. */
+export function plainReason(reason: string): string {
+  const browser = /^([A-Za-z]+Error): /.exec(reason);
+  if (!browser) return reason;
+  if (browser[1] === "AbortError" || /push service/i.test(reason))
+    return "This browser has no push service turned on. In Brave, turn on “Use Google services for push messaging” in Settings › Privacy. Or open Kinbot in Chrome, Edge or Firefox.";
+  if (browser[1] === "NotAllowedError")
+    return "Your browser didn't allow notifications. Check its site settings, then try again.";
+  return "Your browser couldn't turn notifications on. Try again, or open Kinbot in Chrome, Edge or Firefox.";
 }
 
 export async function turnOffNotifications(): Promise<{ ok: boolean; reason?: string }> {

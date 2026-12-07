@@ -71,7 +71,8 @@ import {
 } from "./release.mts";
 import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
 import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
-import { abandoned, readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
+import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
+import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
@@ -544,13 +545,10 @@ const autoUpdate = createAutoUpdater({
  */
 let resumingUpdate = false;
 function resumeStuckUpdate() {
-  const run = lastRun();
-  if (!selfUpdating || resumingUpdate || !abandoned(run)) return;
+  if (!selfUpdating || resumingUpdate) return;
+  const child = startResume({ home: dataRoot, version, start: startUpdater, log: ignoredRun });
+  if (!child) return;
   resumingUpdate = true;
-  const older = path.join(runtimePaths(dataRoot).versions, run.from, "server", "cli.mjs");
-  console.log(`auto-update: the updater to ${run.to} stopped in ${run.phase}; finishing it`);
-  updateLog(`The updater to ${run.to} stopped in ${run.phase}; starting another to finish it`);
-  const child = startUpdater(run.to, { resume: true, ...(version !== run.from && existsSync(older) ? { cli: older } : {}) });
   child.on("exit", () => { resumingUpdate = false; });
 }
 // Settings → Usage stats: off until the user says yes. One ping a day at most, from here, never the browser.

@@ -8,9 +8,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, rollback, run, runtimePaths, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
+import { startResume } from "./fork-update-resume.mts"; // fork
 import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
@@ -280,6 +281,8 @@ async function serve() {
   process.env.THREEBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
   void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
+  // fork: an update whose updater died (a reboot, a kill) is finished from here too, before the gateway starts: a version that crash-loops never gets its gateway up to look. The lock makes looking twice (the gateway does, every minute) harmless.
+  if (installedRuntime() && process.env.THREEBOT_SERVICE === "1") startResume({ home, version: currentVersion(), start: startUpdater, log: updateLogger(home) });
   await import("./gateway.mts");
 }
 
@@ -416,7 +419,7 @@ async function update(flags: Flags, rest: string[]) {
   const newer = compareVersions(release.version, from) > 0;
   if (flags.check) return say(newer ? `${PRODUCT_NAME} ${release.version} is available (you have ${from}). ${release.url}` : `${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (!installedRuntime()) fail("This copy runs from a source checkout. Update it with `git pull && bun run setup`, or install a release with the installer.");
-  if (!newer && !rest[0]) return say(`${PRODUCT_NAME} ${from} is up to date.`); // fork
+  if (!newer && (!rest[0] || compareVersions(release.version, from) === 0)) return say(`${PRODUCT_NAME} ${from} is up to date.`); // fork
   if (compareVersions(release.version, from) < 0 && !flags["allow-downgrade"]) fail(`${release.version} is older than ${from}. Pass --allow-downgrade to go back anyway.`);
 
   // From here on every step is also written there.

@@ -7,15 +7,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { guardDeps } from "./fork-update-deps.mts";
-import { backupsDir, runFile } from "./fork-update-paths.mts";
+import { UpdateBusy } from "./fork-update-lock.mts";
+import { backupsDir, lockFile, runFile } from "./fork-update-paths.mts";
 import { resumeUpdate, updateTo, type GuardDeps, type Probe } from "./fork-update-guard.mts";
-import { advance, canMove, readRun, writeRun, type UpdateRun } from "./fork-update-run.mts";
+import { abandoned, advance, canMove, readRun, writeRun, type UpdateRun } from "./fork-update-run.mts";
 import { activate, installRelease, readLink, runtimePaths, type FetchBytes } from "./release.mts";
 
 type T3Range = { min: string; before: string };
-const killed = async () => {
-  throw new Error("the updater was killed");
-};
 
 function fakeArchive(version: string, range?: T3Range) {
   const dir = mkdtempSync(path.join(tmpdir(), "tb-pack-"));
@@ -153,7 +151,7 @@ async function world({
     db.exec("INSERT INTO notes VALUES ('written by the broken version')");
     db.close();
   }
-  return { home, dbFile, notes, offered, deps: outside, service, seen, logs, paths, running, phase };
+  return { home, dbFile, notes, offered, deps: outside, service, seen, logs, paths, running, phase, fetchImpl };
 }
 
 test("a good update backs up the database before it switches, then verifies and finishes", async () => {
@@ -257,30 +255,48 @@ test("a download that fails ends deferred and changes nothing", async () => {
   assert.equal(await w.running(), "1.0.0");
 });
 
+/**
+ * An updater that dies the way a killed process does: `step` never returns and nothing after it runs (no `finally`, no
+ * cleanup). Resolves once the run has reached `phase`; the updater is left hanging for good.
+ */
+async function killedAt(
+  w: Awaited<ReturnType<typeof world>>,
+  release: Parameters<typeof updateTo>[1],
+  step: "restart" | "returnTo",
+  phase: string,
+) {
+  const reached = new Promise<void>((resolve) => {
+    w.deps[step] = () => {
+      resolve();
+      return new Promise<never>(() => {});
+    };
+  });
+  void updateTo(w.deps, release);
+  await reached;
+  assert.equal(w.phase(), phase);
+}
+const answers = () => true;
+const later = { now: () => Date.now() + 10 * 60_000, alive: () => false };
+
 test("a crash between the switch and the check is finished on the next start: a good release is verified", async () => {
   const w = await world({ releases: { "1.1.0": undefined } });
-  w.deps.restart = async () => {
-    throw new Error("the updater was killed");
-  };
-  await assert.rejects(updateTo(w.deps, w.offered["1.1.0"]), /killed/);
-  assert.equal(readRun(w.home)!.phase, "switching");
+  const restart = w.deps.restart;
+  await killedAt(w, w.offered["1.1.0"], "restart", "switching");
   assert.equal(await w.running(), "1.1.0", "the link had already switched");
   // Nothing resumes a run whose updater is still writing.
   assert.equal(await resumeUpdate(w.deps, { alive: () => true }), null);
-  w.deps.restart = async () => {
-    w.service.running = true;
-  };
-  const resumed = await resumeUpdate(w.deps, { now: () => Date.now() + 10 * 60_000, alive: () => false });
+  w.deps.restart = restart;
+  const resumed = await resumeUpdate(w.deps, later);
   assert.equal(resumed?.phase, "done");
+  assert.equal(existsSync(lockFile(w.home)), false, "and the lock of the dead updater is gone");
 });
 
 test("a crash between the switch and the check is finished on the next start: a broken release rolls back", async () => {
   const w = await world({ releases: { "1.1.0": undefined }, broken: { "1.1.0": "dead" } });
   const restart = w.deps.restart;
-  w.deps.restart = killed;
-  await assert.rejects(updateTo(w.deps, w.offered["1.1.0"]), /killed/);
+  await killedAt(w, w.offered["1.1.0"], "restart", "switching");
   w.deps.restart = restart;
-  const resumed = await resumeUpdate(w.deps, { now: () => Date.now() + 10 * 60_000, alive: () => false });
+  const resumed = await resumeUpdate(w.deps, later);
   assert.ok(resumed?.phase === "rolledBack" && resumed.restored);
   assert.equal(await w.running(), "1.0.0");
   assert.deepEqual(w.notes(), ["before the update"]);
@@ -289,16 +305,141 @@ test("a crash between the switch and the check is finished on the next start: a 
 test("a crash in the middle of the rollback finishes the rollback, restoring the database once", async () => {
   const w = await world({ releases: { "1.1.0": undefined }, broken: { "1.1.0": "dead" } });
   const returnTo = w.deps.returnTo;
-  w.deps.returnTo = async () => {
-    throw new Error("killed while going back");
-  };
-  await assert.rejects(updateTo(w.deps, w.offered["1.1.0"]), /killed while going back/);
-  assert.equal(readRun(w.home)!.phase, "rollingBack");
+  await killedAt(w, w.offered["1.1.0"], "returnTo", "rollingBack");
   w.deps.returnTo = returnTo;
-  const resumed = await resumeUpdate(w.deps, { now: () => Date.now() + 10 * 60_000, alive: () => false });
+  const resumed = await resumeUpdate(w.deps, later);
   assert.ok(resumed?.phase === "rolledBack" && resumed.restored && resumed.answering);
   assert.equal(await w.running(), "1.0.0");
   assert.deepEqual(w.notes(), ["before the update"]);
+});
+
+test("a restart that throws is judged by whether the new version answers, not left as a stuck run", async () => {
+  for (const [broken, phase] of [
+    [false, "done"],
+    [true, "rolledBack"],
+  ] as const) {
+    const w = await world({ releases: { "1.1.0": undefined }, broken: broken ? { "1.1.0": "dead" } : {} });
+    const restart = w.deps.restart;
+    let thrown = false;
+    w.deps.restart = async () => {
+      if (thrown) return restart();
+      thrown = true;
+      await restart(); // systemctl restarted the service and still said it failed (or the call died after)
+      throw new Error("systemctl: Connection timed out");
+    };
+    const run = await updateTo(w.deps, w.offered["1.1.0"]);
+    assert.equal(run.phase, phase);
+    if (run.phase === "rolledBack") assert.match(run.reason, /^v1\.1\.0 .*Connection timed out/);
+    assert.equal(existsSync(lockFile(w.home)), false);
+  }
+});
+
+test("a step that throws after the switch lets go of the run: it is resumable at once, not after two minutes", async () => {
+  const w = await world({ releases: { "1.1.0": undefined }, broken: { "1.1.0": "dead" } });
+  const returnTo = w.deps.returnTo;
+  w.deps.returnTo = async () => {
+    throw new Error("EACCES: can't swap the link");
+  };
+  await assert.rejects(updateTo(w.deps, w.offered["1.1.0"]), /EACCES/);
+  const stuck = readRun(w.home);
+  assert.equal(stuck?.phase, "rollingBack");
+  assert.ok(abandoned(stuck), "nobody holds it, so whoever looks next finishes it");
+  assert.equal(existsSync(lockFile(w.home)), false);
+  w.deps.returnTo = returnTo;
+  const resumed = await resumeUpdate(w.deps); // no clock tricks: the run said it was let go
+  assert.ok(resumed?.phase === "rolledBack" && resumed.restored);
+  assert.equal(await w.running(), "1.0.0");
+});
+
+test("after a reboot a run is abandoned even when its pid is alive: another process has it now", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  const restart = w.deps.restart;
+  await killedAt(w, w.offered["1.1.0"], "restart", "switching");
+  w.deps.restart = restart;
+  const alive = answers; // the pid was handed to another process by the reboot
+  assert.equal(
+    await resumeUpdate({ ...w.deps, boot: readRun(w.home)!.boot }, { alive }),
+    null,
+    "same boot, pid answers, fresh: still its own",
+  );
+  const resumed = await resumeUpdate({ ...w.deps, boot: "the-boot-after" }, { alive });
+  assert.equal(resumed?.phase, "done", "a different boot is enough, with no waiting for the run to go stale");
+});
+
+test("two updaters at once: the second is turned away, and the first finishes undisturbed", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  const restart = w.deps.restart;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  w.deps.restart = async () => {
+    await gate;
+    return restart();
+  };
+  const first = updateTo(w.deps, w.offered["1.1.0"]);
+  for (let n = 0; n < 500 && w.phase() !== "switching"; n++) await new Promise((r) => setTimeout(r, 2));
+  await assert.rejects(
+    updateTo(w.deps, w.offered["1.1.0"]),
+    (error) => error instanceof UpdateBusy && /Another update is running/.test(error.message),
+  );
+  assert.equal(w.phase(), "switching", "the second left the first one's run alone");
+  open();
+  assert.equal((await first).phase, "done");
+  assert.equal(existsSync(lockFile(w.home)), false);
+});
+
+test("an update doesn't start over a run that is still going or was left unfinished", async () => {
+  const w = await world({ releases: { "1.1.0": undefined } });
+  const at = new Date().toISOString();
+  writeRun(w.home, {
+    phase: "verifying",
+    from: "1.0.0",
+    to: "1.1.0",
+    startedAt: at,
+    at,
+    pid: process.pid,
+    boot: "b",
+    backup: null,
+    previousDir: null,
+    t3: null,
+    deadline: at,
+  });
+  await assert.rejects(updateTo({ ...w.deps, boot: "b" }, w.offered["1.1.0"]), /already running/);
+  // Its updater died: the unfinished update is finished first (`update --resume`, which the gateway runs by itself).
+  writeRun(w.home, {
+    phase: "verifying",
+    from: "1.0.0",
+    to: "1.1.0",
+    startedAt: at,
+    at,
+    pid: 0,
+    boot: "b",
+    backup: null,
+    previousDir: null,
+    t3: null,
+    deadline: at,
+  });
+  await assert.rejects(updateTo({ ...w.deps, boot: "b" }, w.offered["1.1.0"]), /didn't finish.*--resume/);
+  assert.equal(await w.running(), "1.0.0");
+});
+
+test("the way back is the version the updater came from, not wherever `current` points when it gets there", async () => {
+  const w = await world({ releases: { "1.1.0": undefined, "1.0.5": undefined }, broken: { "1.1.0": "dead" } });
+  // Another updater already moved `current` to 1.0.5 while this one (the 1.0.0 CLI) was working: that is the broken version in the real race.
+  await activate(
+    await installRelease(w.offered["1.0.5"], { home: w.home, fetchImpl: w.fetchImpl, bun: noopBun }),
+    w.home,
+  );
+  assert.equal(await w.running(), "1.0.5");
+  const run = await updateTo(w.deps, w.offered["1.1.0"]);
+  assert.equal(run.phase, "rolledBack");
+  assert.equal(await w.running(), "1.0.0", "back where this updater started, not on the other updater's version");
+});
+
+test("an update to the version it is already on is refused before anything is written", async () => {
+  const w = await world({ releases: { "1.0.0": undefined } });
+  await assert.rejects(updateTo(w.deps, w.offered["1.0.0"]), /already on 1\.0\.0/);
+  assert.equal(readRun(w.home), null);
+  assert.equal(existsSync(lockFile(w.home)), false);
 });
 
 test("a crash before the switch ends as deferred: nothing changed", async () => {

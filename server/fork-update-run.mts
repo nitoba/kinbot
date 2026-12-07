@@ -237,12 +237,20 @@ export function processAlive(pid: number): boolean {
   }
 }
 
-/** True when an active run's updater is gone: it stopped writing, and its pid doesn't answer. */
+/**
+ * True when an active run's updater is gone: it let go of the run (`pid` 0, which an updater that fails does), or it ran in a boot
+ * before this one (a reboot ended it, and its pid may now be another process), or it stopped writing and its pid doesn't answer.
+ */
 export function abandoned(
   run: UpdateRun | null,
-  { now = Date.now, alive = processAlive }: { now?: () => number; alive?: (pid: number) => boolean } = {},
+  {
+    now = Date.now,
+    alive = processAlive,
+    boot = bootId,
+  }: { now?: () => number; alive?: (pid: number) => boolean; boot?: () => string } = {},
 ): run is InFlight {
   if (!isActive(run)) return false;
+  if (run.pid === 0 || !sameBoot(run.boot, boot())) return true;
   return now() - Date.parse(run.at) >= STALE_MS && !alive(run.pid);
 }
 

@@ -22,8 +22,8 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { startUpdater, updateLogFile } from "./release.mts";
-import { readRun } from "./fork-update-run.mts";
-import { backupsDir } from "./fork-update-paths.mts";
+import { bootId, readRun } from "./fork-update-run.mts";
+import { backupsDir, lockFile } from "./fork-update-paths.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -235,3 +235,18 @@ test("a good release switches, passes its check and is kept", { skip: process.pl
   );
   assert.equal(readdirSync(backupsDir(w.home)).length, 1, "the backup stays for a rollback later");
 });
+
+test(
+  "a second updater is turned away while one is running, and changes nothing",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": {} });
+    // The updater of another process (this one stands in for it: alive, on this boot) holds the lock.
+    writeFileSync(lockFile(w.home), JSON.stringify({ pid: process.pid, boot: bootId(), at: new Date().toISOString() }));
+    assert.equal(await w.update("0.2.0"), 1);
+    assert.equal(w.current(), "0.1.0");
+    assert.deepEqual(w.systemctl(), []);
+    assert.equal(readRun(w.home), null, "it didn't touch the other updater's run");
+    assert.match(w.log(), /Another update is running/);
+  },
+);

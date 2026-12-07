@@ -2,11 +2,16 @@
 // machine in fork-update-run.mts. It runs in the updater, which is the OLD version's code on purpose: the version that
 // works is the one that watches the new one, and puts itself back when the new one doesn't.
 //
+// One updater runs at a time (fork-update-lock.mts), the way back is always the version the updater came from, and an updater
+// that fails after the switch lets go of its run so the next one finishes it at once.
+//
 // The world (network, files, service manager, the gateway's answer) comes in through `GuardDeps`, so a test can run
 // the real steps against a temp THREEBOT_HOME with a stub for the service and the gateway.
 import type { Release } from "./release.mts";
 import { checkT3, type T3Range } from "./fork-t3-compat.mts";
 import type { Readiness } from "./fork-readiness.mts";
+import { acquireUpdateLock, UpdateBusy, type Lock } from "./fork-update-lock.mts";
+import { isVersion, isVersionDir } from "./fork-update-paths.mts";
 import {
   abandoned,
   advance,
@@ -60,6 +65,8 @@ export type GuardDeps = {
   pid?: number;
   /** Which boot of the machine this runs in (default: this one's); written with the pid. */
   boot?: string;
+  /** Whether a process answers: how the lock and a run tell a dead updater from a live one. */
+  alive?: (pid: number) => boolean;
   verifyMs?: number;
   backMs?: number;
   pollMs?: number;
@@ -91,6 +98,16 @@ function machine(d: GuardDeps, first: UpdateRun) {
     beat() {
       save({ ...run, at: now().toISOString(), pid, boot });
     },
+    /**
+     * An updater that fails lets go of its run: pid 0 is nobody, so the next one to look (the gateway, the CLI at start-up,
+     * `update --resume`) finishes it at once, from the phase it was written in, instead of waiting for it to go stale.
+     */
+    letGo() {
+      if (!isActive(run)) return;
+      try {
+        writeRun(d.home, { ...run, pid: 0 });
+      } catch {} // the failure that got us here may be this one: what is on disk is what the next updater reads
+    },
   };
 }
 
@@ -121,10 +138,44 @@ async function waitFor(d: GuardDeps, version: string, ms: number, beat: () => vo
   return { ok: false, why: `started, but ${last.problems.join(" and ") || "wasn't ready"}` };
 }
 
+/** The lock for this updater; throws UpdateBusy when another has it. */
+const lockFor = (d: GuardDeps, alive = d.alive): Lock =>
+  acquireUpdateLock(d.home, {
+    ...(d.pid === undefined ? {} : { pid: d.pid }),
+    boot: d.boot ?? bootId(),
+    ...(alive ? { alive } : {}),
+  });
+
+/**
+ * A new update, start to finish. Refuses (UpdateBusy) while another updater runs, or while an earlier update is waiting to be
+ * finished: the way back of a run that is still going must not be moved by a new one.
+ */
 export async function updateTo(
   d: GuardDeps,
   release: Pick<Release, "version" | "archive" | "sums">,
 ): Promise<Finished> {
+  const to = release.version;
+  if (!isVersion(d.from) || !isVersion(to)) throw new Error(`Not a version: ${isVersion(d.from) ? to : d.from}`);
+  if (d.from === to) throw new Error(`Kinbot is already on ${to}.`);
+  const lock = lockFor(d);
+  try {
+    const found = readRun(d.home, d.log);
+    if (isActive(found)) {
+      const earlier = found.to;
+      const check = { alive: d.alive, ...(d.boot ? { boot: () => d.boot! } : {}) };
+      throw new UpdateBusy(
+        abandoned(found, check)
+          ? `An earlier update to ${earlier} didn't finish. Run \`kinbot update --resume\` to finish it first.`
+          : `An update to ${earlier} is already running.`,
+      );
+    }
+    return await runUpdate(d, release);
+  } finally {
+    lock.release();
+  }
+}
+
+async function runUpdate(d: GuardDeps, release: Pick<Release, "version" | "archive" | "sums">): Promise<Finished> {
   const now = d.now ?? (() => new Date());
   const stamp = now().toISOString();
   const to = release.version;
@@ -138,8 +189,24 @@ export async function updateTo(
     boot: d.boot ?? bootId(),
   };
   const m = machine(d, first);
-  writeRun(d.home, first);
-  const link = { from: d.from, to, startedAt: stamp };
+  try {
+    writeRun(d.home, first);
+    return await steps(d, m, release, { from: d.from, to, startedAt: stamp });
+  } catch (error) {
+    m.letGo();
+    throw error;
+  }
+}
+
+type Link = { from: string; to: string; startedAt: string };
+
+async function steps(
+  d: GuardDeps,
+  m: Machine,
+  release: Pick<Release, "version" | "archive" | "sums">,
+  link: Link,
+): Promise<Finished> {
+  const to = link.to;
   const defer = (code: DeferCode, reason: string, t3: string | null = null): Finished => {
     return m.move<RunIn<"deferred">>({ ...link, phase: "deferred", code, reason, t3 });
   };
@@ -174,21 +241,41 @@ export async function updateTo(
     );
   }
 
-  const previousDir = await d.currentDir();
+  // The way back is the version this updater came from, whatever `current` points at by now: another updater may have moved it.
+  const wanted = d.versionDir(d.from);
+  const previousDir = isVersionDir(wanted, d.from, d.home) ? wanted : null;
+  if (previousDir && sameDir(previousDir, dir)) throw new Error(`The way back from ${to} would be ${to} itself.`);
   m.move<RunIn<"switching">>({ ...link, phase: "switching", backup, previousDir, t3 });
   await d.activate(dir);
   d.log(`Switched to ${to}`);
   if (!d.managed)
     return m.move<RunIn<"done">>({ ...link, phase: "done", note: `Installed ${to}. Restart Kinbot to use it.` });
-  await d.restart();
-  d.log(`Restarted on ${to}; waiting for it to answer`);
-  return verifyOrRollBack(d, m, d.verifyMs ?? VERIFY_MS);
+  const restart = await restartOnto(d, to);
+  return verifyOrRollBack(d, m, d.verifyMs ?? VERIFY_MS, restart);
+}
+
+/** Restarts the service onto the new version. A restart that fails isn't the end of it: whether the new version answers decides. */
+async function restartOnto(d: GuardDeps, to: string): Promise<string | null> {
+  try {
+    await d.restart();
+    d.log(`Restarted on ${to}; waiting for it to answer`);
+    return null;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    d.log(`ERROR: couldn't restart onto ${to}: ${why}`);
+    return why;
+  }
 }
 
 type Machine = ReturnType<typeof machine>;
 
 /** From `switching` on: the new version has to prove itself, or the old one comes back. */
-async function verifyOrRollBack(d: GuardDeps, m: Machine, ms: number): Promise<Finished> {
+async function verifyOrRollBack(
+  d: GuardDeps,
+  m: Machine,
+  ms: number,
+  restartFailed: string | null = null,
+): Promise<Finished> {
   const now = d.now ?? (() => new Date());
   const cur = m.run as RunIn<"switching" | "verifying">;
   const link = { from: cur.from, to: cur.to, startedAt: cur.startedAt };
@@ -209,7 +296,9 @@ async function verifyOrRollBack(d: GuardDeps, m: Machine, ms: number): Promise<F
     d.log(`Kinbot ${cur.to} is running.${removed.length ? ` Removed ${removed.join(", ")}.` : ""}`);
     return m.move<RunIn<"done">>({ ...link, phase: "done" });
   }
-  const reason = `v${cur.to} ${verdict.why}`;
+  const reason = restartFailed
+    ? `v${cur.to} couldn't be started (${restartFailed}), and ${verdict.why}`
+    : `v${cur.to} ${verdict.why}`;
   d.log(`${cur.to} failed its check (${verdict.why}); rolling back`);
   return rollBack(d, m, reason, verifying.backup, verifying.previousDir, verifying.t3, false);
 }
@@ -247,46 +336,75 @@ async function rollBack(
 }
 
 /**
- * Finishes an update whose updater died. Only acts on a run that is active, whose updater has stopped writing and
- * whose process is gone (`abandoned`). Before the switch nothing changed, so that run ends as deferred; after it the
- * new version is verified for what is left of its time, or the old one comes back.
+ * Finishes an update whose updater died. Only acts on a run that is active and abandoned (`abandoned`: its updater let go
+ * of it, or ran before the last reboot, or stopped writing with no process behind it), and only for the one updater that
+ * gets the lock. Before the switch nothing changed, so that run ends as deferred; after it the new version is verified for
+ * what is left of its time, or the old one comes back. Returns null when there is nothing to finish or another updater is on it.
  */
 export async function resumeUpdate(
   d: GuardDeps,
   check: { now?: () => number; alive?: (pid: number) => boolean } = {},
 ): Promise<Finished | null> {
-  const found = readRun(d.home);
-  if (
-    !isActive(found) ||
-    !abandoned(found, { now: check.now ?? (() => (d.now ?? (() => new Date()))().getTime()), alive: check.alive })
-  )
+  const alive = check.alive ?? d.alive;
+  const dead = (candidate: UpdateRun | null) =>
+    abandoned(candidate, {
+      now: check.now ?? (() => (d.now ?? (() => new Date()))().getTime()),
+      ...(alive ? { alive } : {}),
+      ...(d.boot ? { boot: () => d.boot! } : {}),
+    });
+  if (!dead(readRun(d.home, d.log))) return null;
+  let lock: Lock;
+  try {
+    lock = lockFor(d, alive);
+  } catch (error) {
+    if (!(error instanceof UpdateBusy)) throw error;
+    d.log(error.message);
     return null;
-  const m = machine({ ...d, from: found.from }, found);
+  }
+  try {
+    const found = readRun(d.home, d.log); // again, now that nobody else can be finishing it
+    if (!isActive(found) || !dead(found)) return null;
+    const m = machine({ ...d, from: found.from }, found);
+    m.beat(); // it is this updater's now: the next one to look sees a live run
+    try {
+      return await finish(d, m, found);
+    } catch (error) {
+      m.letGo();
+      throw error;
+    }
+  } finally {
+    lock.release();
+  }
+}
+
+async function finish(
+  d: GuardDeps,
+  m: Machine,
+  found: Extract<
+    UpdateRun,
+    { phase: "checking" | "downloading" | "backingUp" | "switching" | "verifying" | "rollingBack" }
+  >,
+): Promise<Finished> {
   const link = { from: found.from, to: found.to, startedAt: found.startedAt };
   d.log(`Finishing the update to ${found.to} that stopped in ${found.phase}`);
+  const interrupted = () =>
+    m.move<RunIn<"deferred">>({
+      ...link,
+      phase: "deferred",
+      code: "interrupted",
+      reason: "the update was interrupted before it switched, so nothing changed",
+      t3: null,
+    });
   switch (found.phase) {
     case "checking":
     case "downloading":
     case "backingUp":
-      return m.move<RunIn<"deferred">>({
-        ...link,
-        phase: "deferred",
-        code: "interrupted",
-        reason: "the update was interrupted before it switched, so nothing changed",
-        t3: null,
-      });
+      return interrupted();
     case "switching": {
       const at = await d.currentDir();
-      if (!sameDir(at, d.versionDir(found.to)))
-        return m.move<RunIn<"deferred">>({
-          ...link,
-          phase: "deferred",
-          code: "interrupted",
-          reason: "the update was interrupted before it switched, so nothing changed",
-          t3: null,
-        });
-      if (d.managed) await d.restart();
-      return verifyOrRollBack(d, m, d.verifyMs ?? VERIFY_MS);
+      if (!sameDir(at, d.versionDir(found.to))) return interrupted();
+      const restart = d.managed ? await restartOnto(d, found.to) : null;
+      return verifyOrRollBack(d, m, d.verifyMs ?? VERIFY_MS, restart);
     }
     case "verifying": {
       const left = Date.parse(found.deadline) - (d.now ?? (() => new Date()))().getTime();

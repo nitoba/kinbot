@@ -39,9 +39,12 @@ test(
         "a gateway started from a terminal says it stops when the window closes",
       );
       assert.equal(rows.push.state, "warn", "no device gets notifications: amber, with its Set up button");
-      assert.equal(rows.remote.state, "warn");
-      for (const row of body.checks as Json[])
-        assert.equal(row.state === "ok", !row.action, `${row.id}: a ✓ has no button, anything else has one`);
+      assert.equal(rows.remote.state, "optional", "off is a fine choice: muted, never counted");
+      assert.equal(rows.remote.action.id, "open-remote");
+      for (const row of body.checks as Json[]) {
+        if (row.state === "ok") assert.ok(!row.action, `${row.id}: a ✓ has no button`);
+        if (row.state === "warn" || row.state === "problem") assert.ok(row.action, `${row.id}: needs something to do`);
+      }
 
       // #70: the sizes are on the report, the fixture's own, and the limits turned them amber and red.
       assert.equal(rows["data-t3"].meter.value, 6 * GiB);
@@ -110,6 +113,31 @@ test(
         });
         assert.equal(response.status, 403, `${action} with ${header}`);
       }
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "a default install with a device subscribed: remote access off is optional and adds nothing to what needs a look",
+  { timeout: 90000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "basic" });
+    try {
+      const subscribe = await fixture.request("/api/push/subscribe", "POST", {
+        subscription: { endpoint: "http://127.0.0.1:9/push", keys: { p256dh: "p".repeat(24), auth: "a".repeat(12) } },
+      });
+      assert.equal(subscribe.status, 200, JSON.stringify(subscribe.body));
+      const { body } = await fixture.request("/api/health/report?fresh=1");
+      const rows: Record<string, Json> = Object.fromEntries(body.checks.map((row: Json) => [row.id, row]));
+      assert.equal(rows.push.state, "ok");
+      assert.equal(rows.remote.state, "optional");
+      const looks = body.checks
+        .filter((row: Json) => row.state === "warn" || row.state === "problem")
+        .map((row: Json) => row.id);
+      // The only thing left is the fixture itself running from a window, not as a service.
+      assert.deepEqual(looks, ["service"]);
     } finally {
       await fixture.close();
     }

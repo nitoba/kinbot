@@ -344,8 +344,9 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
   return [
     {
       ...base,
-      state: "warn",
-      message: `Only this computer can open ${PRODUCT_NAME}. Turn on access to use it from your phone.`,
+      // Off is a fine choice, and the default: a muted mark, never counted as something to look at.
+      state: "optional",
+      message: `Only this computer can open ${PRODUCT_NAME}.`,
       action: { id: "open-remote", label: "Set up" },
     },
   ];

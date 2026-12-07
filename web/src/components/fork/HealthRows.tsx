@@ -2,7 +2,7 @@
 // its meter, its details, and the one button, which opens a place in the app, starts a sign-in, or asks the gateway to
 // do something after a confirmation. Used by the page and by the Needs you cards, so a row means the same in both.
 import { clsx } from "clsx";
-import { Check, ChevronDown, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, CircleDashed, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { formatBytes, type HealthAction, type HealthCheck, type HealthState } from "../../../../shared/fork-health.mts";
 import { dismissNote, recheck, runHealthAction, useHealth } from "../../lib/fork/health";
@@ -13,6 +13,7 @@ import { ProviderFlowDialog } from "./ProviderFlow";
 
 const TONE: Record<HealthState | "checking", string> = {
   ok: "bg-success-bg text-success-text",
+  optional: "bg-fill-2 text-text-subtle",
   warn: "bg-warn-bg text-warn-text",
   problem: "bg-danger-bg text-danger-text",
   checking: "bg-fill-2 text-text-subtle",
@@ -20,6 +21,7 @@ const TONE: Record<HealthState | "checking", string> = {
 
 const STATE_WORD: Record<HealthState | "checking", string> = {
   ok: "All good",
+  optional: "Optional",
   warn: "Worth a look",
   problem: "Needs fixing",
   checking: "Checking",
@@ -41,7 +43,7 @@ export function StateMark({ state, size = 36 }: { state: HealthState | "checking
         <Skeleton width="100%" height={size} radius={12} />
       </span>
     );
-  const Icon = state === "ok" ? Check : state === "warn" ? TriangleAlert : X;
+  const Icon = state === "ok" ? Check : state === "optional" ? CircleDashed : state === "warn" ? TriangleAlert : X;
   return (
     <span
       key={state}

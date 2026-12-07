@@ -35,6 +35,7 @@ const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
 
 const TILE: Record<HealthState | "checking", string> = {
   ok: "bg-success-bg text-success-text",
+  optional: "bg-fill-2 text-text-subtle",
   warn: "bg-warn-bg text-warn-text",
   problem: "bg-danger-bg text-danger-text",
   checking: "bg-fill-2 text-text-subtle",

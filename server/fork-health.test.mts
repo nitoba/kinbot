@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
-import { issueCount, summaryLine, worstState, type HealthCheck } from "../shared/fork-health.mts";
+import { healthNeeds, issueCount, summaryLine, worstState, type HealthCheck } from "../shared/fork-health.mts";
 import { guardBinaries } from "./fork-binaries.mts";
 import { addFolderToService, createHealthRoutes, type ServiceControl } from "./fork-health-routes.mts";
 import { candidateDirs, dropInSettingPath, searchCommand, withDirOnPath } from "./fork-health-path.mts";
@@ -550,7 +550,7 @@ test("the T3 row: connected, unreachable, outside the supported range", async ()
   assert.match(old.message, /needs T3 Code 0\.3\.0 or newer/);
 });
 
-test("the notifications and access rows: a ✓ only when it really works, a warning when the sentence says there is something to set up", async () => {
+test("the notifications and access rows: a ✓ only when it really works, amber when you would miss something, muted when off is fine", async () => {
   const home = temp();
   const two = (await pushChecks(deps({ home, push: async () => ({ devices: 2 }) })))[0];
   assert.equal(two.message, "2 devices get notifications from your bots.");
@@ -564,8 +564,8 @@ test("the notifications and access rows: a ✓ only when it really works, a warn
   assert.equal(broken.state, "problem");
   const local = (await remoteChecks(deps({ home })))[0];
   assert.match(local.message, /Only this computer can open Kinbot/);
-  assert.equal(local.state, "warn", "it says the phone can't reach it: not a ✓");
-  assert.equal(local.action?.id, "open-remote");
+  assert.equal(local.state, "optional", "off is a fine choice: not a ✓, not amber, not counted");
+  assert.equal(local.action?.id, "open-remote", "and it may still offer to set it up");
   const on = (
     await remoteChecks(
       deps({ home, access: async () => ({ tailscale: { enabled: true, serving: true, url: "https://x.ts.net" } }) }),
@@ -586,7 +586,7 @@ test("the notifications and access rows: a ✓ only when it really works, a warn
   assert.equal(idle.state, "warn");
 });
 
-test("every row agrees with itself: a ✓ never has a button, and anything that isn't fine has one", async () => {
+test("every row agrees with itself: a ✓ never has a button, a warning or problem always has one, an optional row may", async () => {
   const home = temp();
   plant(path.join(home, ".bun", "bin"), "claude");
   const variants: Partial<SourceDeps>[] = [
@@ -614,6 +614,7 @@ test("every row agrees with itself: a ✓ never has a button, and anything that 
     { platform: "win32" },
   ];
   let seen = 0;
+  let optional = 0;
   for (const variant of variants) {
     const d = deps({ home, ...variant });
     const rows = [
@@ -627,10 +628,13 @@ test("every row agrees with itself: a ✓ never has a button, and anything that 
       seen += 1;
       if (row.state === "ok")
         assert.equal(row.action, undefined, `${row.id} is fine but offers "${row.action?.label}": ${row.message}`);
+      else if (row.state === "optional")
+        optional += 1; // may offer to set it up, or not
       else assert.ok(row.action, `${row.id} is ${row.state} (${row.message}) but offers nothing to do`);
     }
   }
   assert.ok(seen > 40);
+  assert.ok(optional > 0, "remote access off is optional");
   // A row that didn't answer says so, and has its own button.
   const late = unanswered(
     { id: "t3", group: "kinbot", title: "T3 Code" },
@@ -1088,4 +1092,22 @@ test("once a hung call finishes, the next report asks again", async () => {
   release([{ id: "t3", group: "kinbot", title: "T3 Code", state: "ok", message: "fine" }]);
   assert.equal((await second).checks[0].state, "ok");
   assert.equal(asked, 2);
+});
+
+test("an optional row is never counted: not in the page's count, the brand's, nor Needs you", async () => {
+  const home = temp();
+  const remote = (await remoteChecks(deps({ home })))[0];
+  assert.equal(remote.state, "optional");
+  const fine = [{ id: "t3", state: "ok" }, remote] as HealthCheck[];
+  assert.equal(issueCount({ checks: fine }), 0);
+  assert.equal(summaryLine({ checks: fine }), "Everything looks fine");
+  assert.equal(worstState(fine), "ok");
+  assert.deepEqual(
+    healthNeeds({ checks: [{ ...remote, needsYou: true }] }),
+    [],
+    "even if something marked it for Needs you",
+  );
+  const mixed = [...fine, { id: "push", state: "warn" }] as HealthCheck[];
+  assert.equal(issueCount({ checks: mixed }), 1, "only the warning counts");
+  assert.equal(summaryLine({ checks: mixed }), "1 to look at");
 });

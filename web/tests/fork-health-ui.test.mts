@@ -485,7 +485,7 @@ test("Needs you shows one card for one cause: T3's data and a full disk, Kinbot'
   assert.deepEqual(cards.toSorted(), ["data-kinbot", "disk"]);
 });
 
-test("the header and the brand count the same rows, and a row's mark agrees with its sentence (notifications with no device is amber)", async () => {
+test("the header and the brand count the same rows, and a row's mark agrees with its sentence (no notifications is amber, remote access off is muted and not counted)", async () => {
   const notifications = {
     id: "push",
     group: "reach",
@@ -498,8 +498,8 @@ test("the header and the brand count the same rows, and a row's mark agrees with
     id: "remote",
     group: "reach",
     title: "Using it away from this computer",
-    state: "warn",
-    message: "Only this computer can open Kinbot. Turn on access to use it from your phone.",
+    state: "optional",
+    message: "Only this computer can open Kinbot.",
     action: { id: "open-remote", label: "Set up" },
   };
   const rows = [fine[0], fine[1], providerOffPath, t3Big, notifications, remote];
@@ -508,16 +508,56 @@ test("the header and the brand count the same rows, and a row's mark agrees with
   await env.mount(h("div", null, h(SidebarBrand, null, null), h(HealthPage, { narrow: false, onBack: () => {} })));
   await env.act(async () => flush());
   assert.equal(marks("push"), "Worth a look", "not a ✓ beside 'no device gets notifications'");
-  assert.equal(marks("remote"), "Worth a look");
+  assert.equal(marks("remote"), "Optional", "off is a fine choice: muted, neither ✓ nor amber");
+  assert.equal(
+    row("remote")!.querySelectorAll("button[data-health-action]").length,
+    1,
+    "it may still offer to set it up",
+  );
   assert.equal(marks("t3"), "All good");
   const problems = rows.filter((r: any) => r.state === "problem").length;
-  const warns = rows.filter((r: any) => r.state === "warn").length;
+  const warns = rows.filter((r: any) => r.state === "warn").length; // the optional row is neither
   assert.match(text(q("header")), new RegExp(`${problems} problem · ${warns} to look at`));
   assert.match(
     text(q("[data-health-link]")),
     new RegExp(`^${problems + warns} need a look$`),
     "the brand counts every row that isn't fine",
   );
-  const notOk = document.querySelectorAll('[data-check]:not([data-state="ok"])').length;
-  assert.equal(notOk, problems + warns, "and so does what is on screen");
+  const notOk = document.querySelectorAll('[data-check][data-state="warn"], [data-check][data-state="problem"]').length;
+  assert.equal(notOk, problems + warns, "and so does what is on screen: the optional row is not among them");
+});
+
+test("a default install (remote access off, notifications on) has nothing to look at: no link on the brand, nothing in Needs you", async () => {
+  const remoteOff = {
+    id: "remote",
+    group: "reach",
+    title: "Using it away from this computer",
+    state: "optional",
+    message: "Only this computer can open Kinbot.",
+    action: { id: "open-remote", label: "Set up" },
+  };
+  const push = {
+    id: "push",
+    group: "reach",
+    title: "Notifications",
+    state: "ok",
+    message: "One device gets notifications from your bots.",
+  };
+  current = report([...fine.slice(0, 2), push, remoteOff]);
+  useHealth.setState({ report: current });
+  let needs = -1;
+  await env.mount(
+    h(
+      "div",
+      null,
+      h(SidebarBrand, null, null),
+      h(HealthPage, { narrow: false, onBack: () => {} }),
+      h(() => ((needs = useNeedsCount()), null)),
+    ),
+  );
+  await env.act(async () => flush());
+  assert.equal(q("[data-health-link]"), null, "the brand has no 'need a look'");
+  assert.match(text(q("header")), /Everything looks fine/);
+  assert.equal(needs, 0);
+  assert.equal(marks("remote"), "Optional");
 });

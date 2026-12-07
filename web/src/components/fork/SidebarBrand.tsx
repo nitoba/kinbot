@@ -7,7 +7,7 @@ import { PanelLeftOpen } from "lucide-react";
 import { PRODUCT_NAME } from "../../../../shared/brand.mts";
 import { MARK_STATUS, markLabel } from "../../lib/fork/markState";
 import { useMarkState } from "../../lib/fork/useMarkState";
-import { useHealthIssue } from "../../lib/fork/health";
+import { useHealthIssue, type HealthIssue } from "../../lib/fork/health";
 import { openHealth } from "../../store";
 import { KinbotMark } from "./KinbotMark";
 
@@ -36,7 +36,7 @@ export function SidebarBrand({ children, profile }: { children: ReactNode; profi
 }
 
 /** "2 need a look": under the name, in the colour of the worst state, one tap to the Health page. */
-function HealthLink({ issue }: { issue: { state: "ok" | "warn" | "problem"; count: number } }) {
+function HealthLink({ issue }: { issue: HealthIssue }) {
   return (
     <button
       type="button"

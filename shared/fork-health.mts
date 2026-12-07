@@ -2,7 +2,11 @@
 // them. A check is one row: a state, one plain sentence and at most one action. The numbers that decide a state (how big
 // is too big) live here too, so the page's meters and the gateway's verdicts can never disagree.
 
-export type HealthState = "ok" | "warn" | "problem";
+/**
+ * ok: works. warn and problem: something to look at, and always with something to do. optional: a feature that is off, and off
+ * is a fine choice (remote access): a muted mark, a sentence, maybe a "Set up", and never counted anywhere.
+ */
+export type HealthState = "ok" | "optional" | "warn" | "problem";
 export type HealthGroup = "kinbot" | "providers" | "reach" | "data";
 
 /**
@@ -147,7 +151,11 @@ export function stateOfFree(freeBytes: number, limit: { warn: number; problem: n
   return freeBytes <= limit.problem ? "problem" : freeBytes <= limit.warn ? "warn" : "ok";
 }
 
-const RANK: Record<HealthState, number> = { ok: 0, warn: 1, problem: 2 };
+const RANK: Record<HealthState, number> = { ok: 0, optional: 0, warn: 1, problem: 2 };
+
+/** Whether a row is something to look at: a warning or a problem. An optional row never is. */
+export const needsLook = (check: Pick<HealthCheck, "state">): boolean =>
+  check.state === "warn" || check.state === "problem";
 
 /** The worst state of a list; ok for none. */
 export function worstState(checks: readonly Pick<HealthCheck, "state">[]): HealthState {
@@ -158,7 +166,7 @@ export function worstState(checks: readonly Pick<HealthCheck, "state">[]): Healt
 export function healthNeeds(report: Pick<HealthReport, "checks"> | null | undefined): HealthCheck[] {
   const worst = new Map<string, HealthCheck>();
   for (const check of report?.checks ?? []) {
-    if (!check.needsYou || check.state === "ok") continue;
+    if (!check.needsYou || !needsLook(check)) continue;
     const key = check.needsKey ?? check.id;
     const held = worst.get(key);
     if (!held || RANK[check.state] > RANK[held.state]) worst.set(key, check);
@@ -168,7 +176,7 @@ export function healthNeeds(report: Pick<HealthReport, "checks"> | null | undefi
 
 /** How many rows are not fine, for the brand's link. */
 export const issueCount = (report: Pick<HealthReport, "checks"> | null | undefined): number =>
-  (report?.checks ?? []).filter((check) => check.state !== "ok").length;
+  (report?.checks ?? []).filter(needsLook).length;
 
 /** The page's one line under its title. */
 export function summaryLine(report: Pick<HealthReport, "checks"> | null | undefined): string {

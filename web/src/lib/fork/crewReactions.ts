@@ -53,6 +53,8 @@ export type CrewEvent =
   | { type: "hover-skip" }
   | { type: "idle-timeout" }
   | { type: "wake" }
+  /** What was running ended with nothing to say (a dialog closed): the faces go back to the step's. */
+  | { type: "rest" }
   | { type: "finish"; bubble?: Bubble };
 export type CrewEventType = CrewEvent["type"];
 
@@ -129,11 +131,13 @@ const REACTIONS: { [K in CrewEventType]: (event: Extract<CrewEvent, { type: K }>
     { ms: null, host: "sleeping", bots: all("sleeping") },
   ],
   wake: () => [{ ms: TIMING.wake, host: "curious", bots: all("idle") }],
+  rest: () => [{ ms: 0 }],
   finish: (event) => [
     {
       ms: null,
       host: "celebrate",
-      bots: all("celebrate"),
+      // The avatar's own "celebrate" spins and orbits; the board's wave is calm faces hopping one after another.
+      bots: all("happy"),
       motion: "wave",
       ...(event.bubble ? { bubble: event.bubble } : {}),
     },
@@ -186,7 +190,7 @@ export function restOf(step: StepId, context: RestContext = {}): CrewPose {
     const who = context.person ? `, ${context.person}` : "";
     return {
       host: "celebrate",
-      bots: all("celebrate"),
+      bots: all("happy"),
       bubble: {
         title: `You did it${who}!`,
         sub: context.bot ? `${context.bot} just joined the crew.` : STEP_LINES.ready.sub,

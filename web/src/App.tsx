@@ -45,6 +45,8 @@ import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
 import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, not the browser's
 import { KinbotMark } from "./components/fork/KinbotMark"; // fork
 import { useFavicon, useMarkState } from "./lib/fork/useMarkState"; // fork
+import { Onboarding } from "./components/fork/Onboarding"; // fork: the first-run guide takes the place of the whole shell while it is active
+import { useOnboarding } from "./lib/fork/onboarding"; // fork
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -105,9 +107,18 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <Shell />
+      <FirstRun />
     </ErrorBoundary>
   );
+}
+
+/** fork: the first-run guide (docs/design/ROUND-APP.md, R6) in place of the whole shell, on a desktop and on a phone, while it is active. */
+function FirstRun() {
+  const { state, loaded, elsewhere } = useOnboarding();
+  // No answer yet: the same wait the boot shows. A gateway with no guide (older) answers nothing, and the shell opens.
+  if (!loaded) return <div className="grid h-full place-items-center bg-app"><div role="status" className="flex items-center gap-2 text-[14px] text-muted"><Spinner size={16} />Loading Bot…</div></div>;
+  if (state?.status === "active" || (elsewhere && state?.status === "done")) return <ErrorBoundary><Onboarding elsewhere={state.status === "done"} /></ErrorBoundary>;
+  return <Shell />;
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {

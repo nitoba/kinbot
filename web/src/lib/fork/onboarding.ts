@@ -21,9 +21,14 @@ type Store = {
   loaded: boolean;
   /** The last action the gateway didn't take, in words; cleared by the next one. */
   error: string | null;
+  /** Another device finished the guide while this page was showing it: the page says so before it leaves. */
+  elsewhere: boolean;
 };
 
-export const useOnboardingStore = create<Store>(() => ({ state: null, loaded: false, error: null }));
+export const useOnboardingStore = create<Store>(() => ({ state: null, loaded: false, error: null, elsewhere: false }));
+
+/** The page has told the person the guide ended elsewhere. */
+export const acknowledgeElsewhere = () => useOnboardingStore.setState({ elsewhere: false });
 
 let pending = 0;
 let confirmed: OnboardingState | null = null;
@@ -32,7 +37,10 @@ let loading: Promise<void> | null = null;
 
 const settle = (state: OnboardingState | null) => {
   confirmed = state;
-  useOnboardingStore.setState({ state, loaded: true });
+  // A guide that is active again has no "finished elsewhere" left to say.
+  useOnboardingStore.setState(
+    state?.status === "active" ? { state, loaded: true, elsewhere: false } : { state, loaded: true },
+  );
 };
 
 /** `GET /api/onboarding`. Callers that ask while it is on its way share it. A gateway without the route means no guide. */
@@ -56,6 +64,9 @@ export function receiveOnboarding(input: unknown) {
   const parsed = parseState(input);
   if (!parsed.ok || pending > 0) return;
   if (confirmed && parsed.value.updatedAt < confirmed.updatedAt) return;
+  const was = useOnboardingStore.getState().state;
+  // What this page didn't do itself: a guide it shows as active that is done now was finished on another device.
+  if (was?.status === "active" && parsed.value.status === "done") useOnboardingStore.setState({ elsewhere: true });
   settle(parsed.value);
 }
 
@@ -94,11 +105,11 @@ export function onboard(action: OnboardingAction): Promise<void> {
 
 /** The guide for a component: its state, whether the gateway has answered, and the way to act. Loads once. */
 export function useOnboarding() {
-  const { state, loaded, error } = useOnboardingStore();
+  const { state, loaded, error, elsewhere } = useOnboardingStore();
   useEffect(() => {
     if (!useOnboardingStore.getState().loaded) void loadOnboarding();
   }, []);
-  return { state, loaded, error, onboard };
+  return { state, loaded, error, elsewhere, onboard };
 }
 
 export function resetOnboardingForTest() {
@@ -106,5 +117,5 @@ export function resetOnboardingForTest() {
   confirmed = null;
   chain = Promise.resolve();
   loading = null;
-  useOnboardingStore.setState({ state: null, loaded: false, error: null });
+  useOnboardingStore.setState({ state: null, loaded: false, error: null, elsewhere: false });
 }

@@ -28,6 +28,7 @@ export const FORK_PATHS = [
   "web/src/fork-sidebar.css",
   "web/src/fork-logo.css",
   "web/src/fork-inset.css",
+  "web/src/fork-onboarding.css",
   "web/src/fork-lists.css",
   "web/src/fork-screens.css",
   "web/src/fork-controls.css",

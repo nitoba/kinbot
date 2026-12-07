@@ -20,6 +20,7 @@ web/src/fork-theme.css text eol=lf
 web/src/fork-controls.css text eol=lf
 web/src/fork-logo.css text eol=lf
 web/src/fork-inset.css text eol=lf
+web/src/fork-onboarding.css text eol=lf
 web/tests/fork-*.mts text eol=lf
 server/fork-*.mts text eol=lf
 scripts/fork-*.mts text eol=lf

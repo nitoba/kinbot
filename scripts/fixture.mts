@@ -173,7 +173,7 @@ async function seed(root: string, scenario = 'basic') {
   }
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
   const settings = landing
-    ? { userName: LANDING_USER, theme: 'dark', palette: 'amoled', timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
+    ? { userName: LANDING_USER, theme: 'dark', palette: 'kinbot', paletteVersion: 1, timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt') await seedRepo(root);

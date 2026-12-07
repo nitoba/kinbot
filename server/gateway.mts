@@ -84,6 +84,7 @@ import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
+import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
 import { applyChatPermissions } from "./chat-permissions.mts";
 import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { accountsFromBuckets, createUsageLedger, nextScanWatermark, turnsFromProjection, usageDays, usageEntryFilter, type UsageEntry } from "./bot-usage.mts";
@@ -757,7 +758,8 @@ async function writeJson(p: string, data: unknown) {
 const DEFAULT_SETTINGS = {
   userName: "",
   theme: "dark",
-  palette: "amoled",
+  palette: DEFAULT_PALETTE, // fork: was Threebot's AMOLED
+  paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
   timezone: "",
   autoReview: true,
@@ -794,6 +796,9 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   }
   const settled = readable ? await settleBetaDefaults(saved, { projectsFile }) : null;
   if (settled) await writeJson(settingsPath, settled);
+  // fork: the palette moves from AMOLED to Kinbot's once (palette.mts)
+  const moved = readable ? settlePalette(settled ?? saved) : null;
+  if (moved) await writeJson(settingsPath, moved);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {

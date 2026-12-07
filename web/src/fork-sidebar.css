@@ -196,6 +196,7 @@
   background: var(--fg);
 }
 .kin-room-hash {
+  background-color: var(--fill-tile, var(--fill-1));
   transition:
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;

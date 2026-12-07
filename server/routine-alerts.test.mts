@@ -12,13 +12,13 @@ const bots = [
   { slug: "adopted", projectId: "user-repo", mainThreadId: "adopted-main", adopted: true, memoryTidyRoutineId: "tidy-task" },
 ];
 
-test("defaults keep yesterday's behaviour: the chat notifies and its own thread stays silent", () => {
-  assert.deepEqual(defaultAlerts("chat"), { finished: true, failed: false, waiting: true });
-  assert.deepEqual(defaultAlerts("own"), { finished: false, failed: false, waiting: false });
-  assert.deepEqual(defaultAlerts("new"), { finished: false, failed: false, waiting: false });
-  assert.deepEqual(effectiveAlerts({ alerts: { failed: true } }, "own"), { finished: false, failed: true, waiting: false });
-  assert.deepEqual(effectiveAlerts({ alerts: { finished: false } }, "chat"), { finished: false, failed: false, waiting: true });
-  assert.deepEqual(effectiveAlerts(null, "own"), { finished: false, failed: false, waiting: false });
+test("defaults: the chat notifies, its own thread stays silent, and a failure speaks everywhere", () => {
+  assert.deepEqual(defaultAlerts("chat"), { finished: true, failed: true, waiting: true });
+  assert.deepEqual(defaultAlerts("own"), { finished: false, failed: true, waiting: false });
+  assert.deepEqual(defaultAlerts("new"), { finished: false, failed: true, waiting: false });
+  assert.deepEqual(effectiveAlerts({ alerts: { failed: false } }, "own"), { finished: false, failed: false, waiting: false });
+  assert.deepEqual(effectiveAlerts({ alerts: { finished: false } }, "chat"), { finished: false, failed: true, waiting: true });
+  assert.deepEqual(effectiveAlerts(null, "own"), { finished: false, failed: true, waiting: false });
   assert.equal(routineTag("task-1"), "routine:task-1");
 });
 

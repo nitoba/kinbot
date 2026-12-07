@@ -24,12 +24,12 @@ const ALERT_KINDS: RoutineAlertKind[] = ["finished", "failed", "waiting"];
 export type RoutinePlace = "chat" | "own" | "new";
 
 /**
- * What each place notified before this feature existed: a run in the Bot's chat finished and waited
- * with the Bot; a run in its own thread or a new one was silent. A stored record only overrides
- * the toggles it names, so an old routine keeps exactly yesterday's behaviour.
+ * What each place notifies without a saved choice: a run in the Bot's chat finishes and waits with
+ * the Bot; a run in its own thread or a new one is silent. fork: a failure speaks everywhere, since
+ * a routine that quietly stopped working is news. A stored record only overrides the toggles it names.
  */
 export function defaultAlerts(place: RoutinePlace): RoutineAlerts {
-  return place === "chat" ? { finished: true, failed: false, waiting: true } : { finished: false, failed: false, waiting: false };
+  return place === "chat" ? { finished: true, failed: true, waiting: true } : { finished: false, failed: true, waiting: false };
 }
 
 export function effectiveAlerts(record: RoutineRecord | null | undefined, place: RoutinePlace): RoutineAlerts {

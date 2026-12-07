@@ -16,6 +16,7 @@ import {
   selectThread,
 } from "../../store";
 import { HomeAsk } from "./HomeAsk";
+import { NotificationsNudge } from "./NotificationsNudge";
 import { BotCards, CalmStrip, Crew, FirstTime, RecentChats, StatCards, TodaysRoutines } from "./HomeParts";
 
 const OPEN = {
@@ -70,6 +71,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                 </div>
               </div>
               <HomeAsk bots={bots} narrow={narrow} />
+              <NotificationsNudge />
               {model.calm ? (
                 <CalmStrip {...model.calm} />
               ) : (

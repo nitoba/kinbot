@@ -65,7 +65,6 @@ export {
   recordVoiceCall,
   watchedView,
   completionNotification,
-  requestNotificationPermission,
   forgetThreadCopy,
   loadOlderMessages,
   watchThread,

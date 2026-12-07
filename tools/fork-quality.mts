@@ -13,6 +13,7 @@ export const FORK_PATHS = [
   "shared/bot-chat.mts",
   "shared/brand.mts",
   "shared/brand-rewrite.mts",
+  "shared/waiting-words.mts",
   "tools/fork-quality.mts",
   "tools/sync-upstream.mts",
   "tools/sync-upstream.test.mts",

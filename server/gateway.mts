@@ -50,6 +50,7 @@ import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs } from "./routine-alerts.mts";
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
+import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
@@ -2073,9 +2074,9 @@ const server = http.createServer(async (req, res) => {
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
-        body: "Test notification",
+        body: "Notifications work. This is a test.", // fork
         tag: "test:notification",
-        url: "/",
+        url: "/?page=settings&section=notifications", // fork: a click lands where the step lives
         icon: "/icon-192.png",
         timestamp: Date.now(),
       }, { endpoint });
@@ -2433,6 +2434,8 @@ const onListening = () => {
   // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
+    // fork: a pid file of a process that is gone means the last run was killed, so say we are back.
+    if (stoppedUnexpectedly(pidFile) && restartNoticeDue(path.join(dataRoot, "restart-notice.stamp"))) void pushStore.send(restartNotice()).catch((error) => console.error("push: restart notice failed", (error as Error).message));
     try { replaceFileSync(pidFile, String(process.pid)); } catch { /* best effort */ } // fork: never through a link
   }
 };

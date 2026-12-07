@@ -316,3 +316,27 @@
     animation: none;
   }
 }
+
+/* ---- 9. The notifications bell (components/fork/NotificationsStep): it rings when the device turns on and when a test goes out. ----
+ * `key`ed in the markup on the stage and the test, so each is a new element and runs once. Reduced motion: still. */
+@keyframes kin-bell-ring {
+  20% {
+    rotate: -14deg;
+  }
+  40% {
+    rotate: 11deg;
+  }
+  60% {
+    rotate: -6deg;
+  }
+  80% {
+    rotate: 3deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bell[data-ring] {
+    transform-origin: 50% 15%;
+    animation: kin-bell-ring 320ms ease-out;
+  }
+}

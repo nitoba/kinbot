@@ -13,7 +13,7 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
 import { canHoldPort, listenRefusing } from "./fork-port-hold.mts"; // fork
-import { forwardedFromThisMachine, localName, viaLocalProxy } from "./fork-local-names.mts"; // fork
+import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./fork-local-names.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -678,7 +678,7 @@ export function isLocalProfileRequest(req: IncomingMessage, id: string, port: nu
     && (!proxied || viaLocalProxy(req.headers))
     && (id === primary.id
       ? loopbackHosts.includes(host ?? "") || localName(host)
-      : host === `${profileHost(id)}:${port}` || localName(host) /* fork: this profile's own name (PORTLESS_URL) */ || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
+      : host === `${profileHost(id)}:${port}` || (localName(host) && ownName()?.startsWith(`${id}.`) === true) /* fork: this profile's own name (PORTLESS_URL, `<id>.kinbot.localhost`), not the default's */ || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
 }
 
 export function profileDirectory(

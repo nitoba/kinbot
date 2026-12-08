@@ -15,6 +15,7 @@ export const ENV_FILE_KEYS = new Set([
   "HOST",
   "PORT",
   "APP_URL",
+  "PORTLESS_URL",
   "ALLOWED_ORIGINS",
   "PUBLIC_LANDING_ONLY",
   "BOTS_ROOT",

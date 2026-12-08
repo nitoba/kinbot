@@ -1,6 +1,6 @@
 // fork: the "You" sections of the Settings page: General, Appearance and Notifications. Every control saves where it
 // stands: `saveSettings` is the store's queued writer, so two quick changes land in the order they were made.
-import { Moon, Sun } from "lucide-react";
+import { Check } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { DEFAULT_PALETTE, PALETTES } from "../../lib/themes";
 import { setSquareCorners, squareCorners } from "../../lib/corners";
@@ -22,8 +22,15 @@ import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
 import { Pill, Switch } from "../ui";
 import { onboard } from "../../lib/fork/onboarding";
-import { NotificationsStep } from "./NotificationsStep";
-import { Setting, SelectSetting, SettingBlock, SettingsCard, SwitchSetting, TextSetting } from "./SettingRows";
+import {
+  FieldStatus,
+  Setting,
+  SegmentedSetting,
+  SelectSetting,
+  SettingsCard,
+  SwitchSetting,
+  TextSetting,
+} from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 
 export function GeneralSection({ settings }: { settings: Settings }) {
@@ -242,33 +249,50 @@ function CloudTranscriptionSettings() {
   );
 }
 
-const THEMES: readonly [Settings["theme"], string, React.ReactNode][] = [
-  [
-    "system",
-    "Follow System",
-    <svg key="s" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
-      <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" />
-    </svg>,
-  ],
-  ["light", "Light", <Sun key="l" size={28} />],
-  ["dark", "Dark", <Moon key="d" size={28} fill="currentColor" />],
+const THEMES: readonly [Settings["theme"], string, "split" | "dark" | "light"][] = [
+  ["system", "System", "split"],
+  ["dark", "Dark", "dark"],
+  ["light", "Light", "light"],
 ];
-const ACCENTS: readonly [Settings["accent"], string][] = [
-  ["black", "Black"],
-  ["bot", "Bot color"],
+const ACCENTS: readonly (readonly [Settings["accent"], string])[] = [
+  ["bot", "Bot colour"],
+  ["black", "Neutral"],
 ];
 
-/** A row of picture buttons that is one choice: it shows the pick at once and saves it. */
+const previewWindow = (kind: "dark" | "light") => (
+  <span className="kin-theme-win" data-mode={kind}>
+    <span className="kin-theme-rail" />
+    <span className="kin-theme-card">
+      <i />
+      <i />
+    </span>
+  </span>
+);
+
+/** A little window in the theme's colours: a rail with the bot dot, and a card with two lines. */
+function ThemePreview({ mode }: { mode: "split" | "dark" | "light" }) {
+  return (
+    <span className="kin-theme-tile" aria-hidden="true">
+      {mode === "split" ? (
+        <>
+          {previewWindow("dark")}
+          {previewWindow("light")}
+        </>
+      ) : (
+        previewWindow(mode)
+      )}
+    </span>
+  );
+}
+
+/** A group of picture buttons that is one choice: it shows the pick at once and saves it. */
 function Tiles<T extends string>({
-  id,
   label,
   className,
   value,
   save,
   children,
 }: {
-  id: string;
   label: string;
   className: string;
   value: T;
@@ -279,16 +303,19 @@ function Tiles<T extends string>({
   const [picked, setPicked] = useState<T | null>(null);
   const shown = picked ?? value;
   return (
-    <Setting id={id} field={field} stack>
-      <div className="appearance-panel w-full" style={{ paddingTop: 0 }}>
-        <div className={className} role="radiogroup" aria-label={label}>
-          {children((next) => {
-            setPicked(next);
-            void field.run(() => save(next)).then((ok) => ok && setPicked(null));
-          }, shown)}
-        </div>
+    <div className="relative">
+      <div className={className} role="radiogroup" aria-label={label}>
+        {children((next) => {
+          setPicked(next);
+          void field.run(() => save(next)).then((ok) => ok && setPicked(null));
+        }, shown)}
       </div>
-    </Setting>
+      {field.state.kind !== "idle" && (
+        <div className="absolute -top-8 right-0">
+          <FieldStatus field={field} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -299,78 +326,87 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
   const dark = document.documentElement.classList.contains("dark");
   return (
     <>
-      <SettingsCard>
-        <Tiles
-          id="appearance.theme"
-          label="Theme"
-          className="appearance-themes"
-          value={settings.theme}
-          save={(theme) => saveSettings({ theme })}
-        >
-          {(pick, shown) =>
-            THEMES.map(([theme, label, icon]) => (
-              <button key={theme} type="button" role="radio" aria-checked={shown === theme} onClick={() => pick(theme)}>
-                <span className="appearance-tile">{icon}</span>
-                <span>{label}</span>
-              </button>
-            ))
-          }
-        </Tiles>
-        <Tiles
-          id="appearance.colours"
-          label="Colors"
-          className="appearance-palettes"
-          value={settings.palette ?? DEFAULT_PALETTE}
-          save={(palette) => saveSettings({ palette })}
-        >
-          {(pick, shown) =>
-            PALETTES.map((item) => {
-              const [bg, accent] = (dark ? item.dark : item.light) ?? item.dark;
-              return (
+      <SettingsCard id="appearance.theme" title="Theme">
+        <div className="p-3.5">
+          <Tiles
+            label="Theme"
+            className="grid grid-cols-3 gap-3 max-sm:gap-2"
+            value={settings.theme}
+            save={(theme) => saveSettings({ theme })}
+          >
+            {(pick, shown) =>
+              THEMES.map(([theme, label, mode]) => (
                 <button
-                  key={item.id}
+                  key={theme}
                   type="button"
                   role="radio"
-                  aria-checked={shown === item.id}
-                  onClick={() => pick(item.id)}
+                  aria-checked={shown === theme}
+                  data-picked={shown === theme}
+                  onClick={() => pick(theme)}
+                  className="kin-theme text-left"
                 >
-                  <span className="appearance-tile appearance-swatch" style={{ background: bg }}>
-                    <span style={{ background: accent }} />
-                    {!item.light && <small>Dark only</small>}
+                  <ThemePreview mode={mode} />
+                  <span className="kin-theme-pick">
+                    <i />
+                    {label}
                   </span>
-                  <span>{item.label}</span>
                 </button>
-              );
-            })
-          }
-        </Tiles>
-        <Tiles
+              ))
+            }
+          </Tiles>
+        </div>
+      </SettingsCard>
+      <SettingsCard
+        id="appearance.colours"
+        title="Colours"
+        hint="The palette tints backgrounds. Bots keep their own colour."
+      >
+        <div className="p-3.5">
+          <Tiles
+            label="Colors"
+            className="grid grid-cols-4 gap-2.5 max-md:grid-cols-2"
+            value={settings.palette ?? DEFAULT_PALETTE}
+            save={(palette) => saveSettings({ palette })}
+          >
+            {(pick, shown) =>
+              PALETTES.map((item) => {
+                const [bg, accent] = (dark ? item.dark : item.light) ?? item.dark;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={shown === item.id}
+                    onClick={() => pick(item.id)}
+                    className="kin-chip text-left"
+                  >
+                    <span className="kin-chip-dot" style={{ background: bg }} aria-hidden="true">
+                      <i style={{ background: accent }} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {shown === item.id ? (
+                      <Check size={15} aria-hidden="true" className="shrink-0 text-bot-text" />
+                    ) : (
+                      !item.light && <small className="shrink-0 text-[10px] text-text-placeholder">Dark only</small>
+                    )}
+                  </button>
+                );
+              })
+            }
+          </Tiles>
+        </div>
+      </SettingsCard>
+      <SettingsCard title="Buttons and links">
+        <SegmentedSetting
           id="appearance.accent"
           label="Accent"
-          className="appearance-accents"
           value={settings.accent}
+          options={ACCENTS}
           save={(accent) => saveSettings({ accent })}
-        >
-          {(pick, shown) =>
-            ACCENTS.map(([accent, label]) => (
-              <button
-                key={accent}
-                type="button"
-                role="radio"
-                aria-checked={shown === accent}
-                onClick={() => pick(accent)}
-              >
-                <span className="appearance-tile">
-                  <span className={accent === "bot" ? "appearance-spectrum" : "appearance-black"} />
-                </span>
-                <span>{label}</span>
-              </button>
-            ))
-          }
-        </Tiles>
+        />
       </SettingsCard>
       <SettingsCard title="This device" hint="Only on this browser.">
-        <SelectSetting
+        <SegmentedSetting
           id="appearance.sidebar"
           label="Sidebar"
           value={compact ? "collapsed" : "expanded"}
@@ -402,13 +438,5 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         )}
       </SettingsCard>
     </>
-  );
-}
-
-export function NotificationsSection() {
-  return (
-    <SettingBlock id="notifications.device">
-      <NotificationsStep details />
-    </SettingBlock>
   );
 }

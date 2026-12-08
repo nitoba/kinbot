@@ -197,7 +197,8 @@ export function useAutoUpdateNotice() {
  * Start `threebot update` on the server and reload once the gateway answers with the new version.
  * Resolves with an error message when it didn't finish, or nothing when there was nothing to install.
  */
-async function runUpdate(onStarted: (version: string) => void): Promise<string | null> {
+// fork: exported for Settings › Updates (components/fork/SettingsUpdates.tsx)
+export async function runUpdate(onStarted: (version: string) => void): Promise<string | null> {
   const { started, version } = await api.startUpdate();
   if (!started) return null;
   onStarted(version);

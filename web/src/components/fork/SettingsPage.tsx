@@ -1,9 +1,10 @@
 // fork: Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Threebot's modal. A side navigation
 // of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
 // Every control saves where it stands, so the page has no Save button. `lib/fork/settingsModel.ts` is the data shape.
-import { ArrowLeft, WifiOff } from "lucide-react";
+import { ArrowLeft, ChevronLeft, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { globalRuntimeMode, effectiveAccessLevel } from "../../../../shared/access-level.mts";
+import { api } from "../../lib/api";
 import { fullscreenSupported } from "../../lib/fullscreen";
 import {
   firstMatch,
@@ -14,7 +15,7 @@ import {
   type Env,
   type SectionId,
 } from "../../lib/fork/settingsModel";
-import { paletteLabel } from "../../lib/themes";
+import { botTokens } from "../../lib/fork/botTokens";
 import { useApp } from "../../store";
 import { onOtherProfile } from "../SettingsDialog";
 import { Spinner } from "../ui";
@@ -25,8 +26,6 @@ import { CloudState, useCloudTranscription } from "./SettingsYou";
 import type { CloudTranscription } from "../../lib/cloudSpeech";
 
 const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
-
-const THEME_LABEL = { system: "System", dark: "Dark", light: "Light" } as const;
 
 function useEnv(cloud: CloudTranscription | null): Env {
   const t3 = useApp((state) => state.runtimeFeatures.voiceTranscription);
@@ -42,6 +41,34 @@ function useEnv(cloud: CloudTranscription | null): Env {
     }),
     [t3, provider],
   );
+}
+
+/** The way in that is on ("Tailscale"), for the phone's list. Asks the gateway only while that list is showing. */
+function useRemoteWay(wanted: boolean) {
+  const [way, setWay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api
+      .access()
+      .then((state) => {
+        if (!live) return;
+        setWay(
+          state.tailscale.enabled || state.tailscale.fromEnv
+            ? "Tailscale"
+            : state.tunnel.enabled
+              ? "Cloudflare"
+              : state.cloudflareAccess
+                ? "Own domain"
+                : null,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return way;
 }
 
 function Head({ title, subtitle }: { title: string; subtitle: string }) {
@@ -84,18 +111,18 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     if (target) document.querySelector(`[data-setting="${target}"]`)?.scrollIntoView?.({ block: "center" });
   }, [target]);
 
+  // The page wears the lead bot's colour for its primary buttons and selections (the boards' green), unless Accent is Neutral.
+  const lead = useMemo(() => Object.values(bots).find((bot) => bot.primary), [bots]);
+  const tint = settings?.accent === "black" || !lead ? undefined : botTokens(lead.color);
+
   const full = useMemo(() => {
     const own = globalRuntimeMode(settings);
     return Object.values(bots).filter(
       (bot) => !bot.hidden && effectiveAccessLevel(bot.accessLevel, own) === "full-access",
     ).length;
   }, [bots, settings]);
-  const valueOf = (id: SectionId) =>
-    sectionValue(id, {
-      theme: THEME_LABEL[settings?.theme ?? "system"],
-      palette: paletteLabel(settings?.palette),
-      fullAccessBots: full,
-    });
+  const remoteWay = useRemoteWay(narrow && !picked);
+  const valueOf = (id: SectionId) => sectionValue(id, { fullAccessBots: full, remoteWay });
 
   const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} summary={searchSummary(query, result)} />;
   const offline = connection !== "open";
@@ -107,7 +134,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <SettingsView.Provider value={{ query: query.trim(), hits }}>
       <CloudState.Provider value={cloud}>
         <fieldset disabled={offline} className="m-0 min-w-0 border-0 p-0">
-          <SectionBody id={shown.id} settings={settings} />
+          <SectionBody id={shown.id} settings={settings} narrow={narrow} />
         </fieldset>
       </CloudState.Provider>
     </SettingsView.Provider>
@@ -126,25 +153,37 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   if (narrow) {
     return (
-      <div data-page="settings" className="kin-settings flex min-w-0 flex-1 flex-col bg-chat">
-        <header className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={onBack}
-            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-          >
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
-          <h1 className="min-w-0 flex-1 truncate font-display text-[24px] leading-8 font-semibold">
-            {shown ? shown.label : "Settings"}
-          </h1>
-        </header>
+      <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 flex-col bg-chat">
+        {shown ? (
+          <header className="shrink-0 px-4 pt-2 pb-1">
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="-ml-1.5 flex h-11 items-center gap-0.5 pr-3 pl-1 text-[15px] text-bot-text"
+            >
+              <ChevronLeft size={20} aria-hidden="true" /> Settings
+            </button>
+            <h1 className="font-display text-[28px] leading-9 font-semibold">{shown.label}</h1>
+          </header>
+        ) : (
+          <header className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2">
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
+            >
+              <ArrowLeft size={20} aria-hidden="true" />
+            </button>
+            <h1 className="min-w-0 flex-1 truncate font-display text-[28px] leading-9 font-semibold">Settings</h1>
+          </header>
+        )}
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
           {banner}
           {shown ? (
             <>
-              <p className="-mt-1 mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>
+              <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>
               {body}
             </>
           ) : (
@@ -162,7 +201,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     );
   }
   return (
-    <div data-page="settings" className="kin-settings flex min-w-0 flex-1 bg-chat">
+    <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
       <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
       <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
         {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}

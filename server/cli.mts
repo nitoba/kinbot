@@ -623,11 +623,11 @@ function gatewayPorts(): number[] {
 }
 
 /** Removes Kinbot's names and, when Kinbot started the proxy and nothing else uses it, what its setup changed (one password, for the root part). */
-async function removeAddressCommand({ alsoTrust = false }: { alsoTrust?: boolean } = {}) {
+async function removeAddressCommand() {
   const tool = portlessOf();
   if (!tool) return { removed: [], kept: [], lines: ["portless can't run here, so nothing was changed."] };
   const result = await removeAddress({
-    kinbotHome: home, portless: tool.portless, ports: gatewayPorts(), alsoTrust,
+    kinbotHome: home, portless: tool.portless, ports: gatewayPorts(),
     undoChanges: { elevate: createElevate(), exec: run, stateDir: stateDirOf(), dataDir: dataDirOf() },
   });
   return result;
@@ -672,7 +672,7 @@ async function addressCommand([action = "status"]: string[], flags: Flags) {
   const answers = await answersThrough(result.url, restarted);
   if (answers === false) {
     say("The name doesn't answer, so it is taken away again. The password may be asked once more, to put back what was changed.");
-    const undone = await removeAddressCommand({ alsoTrust: true }); // also the certificate this run added to a proxy it only reused
+    const undone = await removeAddressCommand();
     for (const line of undone.lines) say(line);
     await unsetEnvValue("PORTLESS_URL", result.url);
     await restartIfManaged();

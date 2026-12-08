@@ -50,6 +50,11 @@ export const ADDRESS_NAME = "kinbot";
 export const PROXY_PORT = 443;
 export const SYSCTL_FILE = "/etc/sysctl.d/99-kinbot-portless.conf";
 export const SYSCTL_KEY = "net.ipv4.ip_unprivileged_port_start";
+/** The values the port setting can have had before Kinbot lowered it (the kernel's default is 1024): anything else is never written back as root. */
+export const SYSCTL_MIN = PROXY_PORT;
+export const SYSCTL_MAX = 1024;
+export const sysctlValueOk = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= SYSCTL_MIN && (value as number) <= SYSCTL_MAX;
 export const MAC_AGENT_LABEL = "tools.kinbot.portless";
 export const PROXY_UNIT = "kinbot-portless.service";
 
@@ -149,7 +154,7 @@ export function readRecord(kinbotHome: string, userHome = homedir()): AddressRec
     if (!raw || proxyPort === null || typeof raw.https !== "boolean" || !Array.isArray(raw.routes)) return null;
     const changes: Changes = {};
     const c = raw.changes ?? {};
-    const previous = int(c.sysctl?.previous, 0, 65535);
+    const previous = int(c.sysctl?.previous, SYSCTL_MIN, SYSCTL_MAX);
     if (c.sysctl?.file === SYSCTL_FILE && previous !== null) changes.sysctl = { file: SYSCTL_FILE, previous };
     if ((c.trust?.kind === "linux" || c.trust?.kind === "mac") && typeof c.trust.fingerprint === "string")
       changes.trust = {
@@ -333,7 +338,8 @@ export function proxyArgs(
  * A systemd user unit for the proxy. It runs as the person (`systemctl --user`) with their own state folder (`~/.portless`, where
  * the CA is), so it needs no root to start and gives root nothing to run. What it runs is protected two ways:
  *   - `bun` is Kinbot's own COPY of Bun (`~/.local/share/kinbot/bun/bun`, read-only for bots), and the first `ExecStartPre` is the
- *     system's `sha256sum --check` on its manifest: a Bun that isn't those bytes never starts, and no Bun is asked to verify itself;
+ *     system's `sha256sum --check` on its manifest: a Bun that isn't those bytes never starts. The manifest is beside the copy, so this is
+ *     as strong as that folder's protection (read-only for bots), no stronger; the point is that the system's program checks, not a Bun;
  *   - the second `ExecStartPre` is `kinbot address verify-copy`, which checks the copy of portless against the pinned digest and puts
  *     it back from the release when it differs (a start that can't is refused).
  * It runs from `/` and with `--config=/dev/null`: Bun reads `bunfig.toml` from where it runs, and a `preload` in one is code.
@@ -490,6 +496,8 @@ export type SetupDeps = {
   exit?: (code: number) => void;
   /** Where the lines of an interrupted run go. */
   log?: (line: string) => void;
+  /** How long a run told to stop gets to unwind by itself before it is undone anyway (a test shortens it). */
+  graceMs?: number;
   /** The clock (a test). */
   now?: () => Date;
 };
@@ -503,7 +511,7 @@ export type Reason =
   | "name-taken"
   | "state-folder"
   | "ca-not-ours"
-  | "ca-unconstrained"
+  | "ca-untrusted"
   | "trust-failed"
   | "proxy-failed"
   | "route-failed";
@@ -559,7 +567,7 @@ type Undo = { label: string; key?: keyof Changes; run: () => Promise<void> };
  * interrupted (Ctrl-C, a crash, an undo that fails) still leaves what `kinbot address remove` needs to put it back. When the run
  * ends, the record is the finished setup, or (after a rollback) only what could not be undone, or nothing.
  */
-function createJournal(d: SetupDeps, previous: AddressRecord | null) {
+function createJournal(d: SetupDeps, previous: AddressRecord | null, check: () => void = () => {}) {
   const undo: Undo[] = [];
   const changes: Changes = { ...previous?.changes };
   const kind = {
@@ -578,8 +586,8 @@ function createJournal(d: SetupDeps, previous: AddressRecord | null) {
     changes,
     kind,
     /** Writes what is about to change, before it does. The routes are the ones that were there before. */
-    note: () => write(previous?.routes ?? []),
-    finish: (routes: AddressRecord["routes"]) => write(routes),
+    note: () => (check(), write(previous?.routes ?? [])),
+    finish: (routes: AddressRecord["routes"]) => (check(), write(routes)),
     /** Undoes everything, last first; a step that worked clears its part of the record, one that failed leaves it. Returns what to say. */
     async rollback(): Promise<string[]> {
       const lines: string[] = [];
@@ -606,45 +614,99 @@ function createJournal(d: SetupDeps, previous: AddressRecord | null) {
   };
 }
 
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const onSignals = (handler: () => void) => {
-  process.once("SIGINT", handler);
-  process.once("SIGTERM", handler);
+  for (const signal of SIGNALS) process.once(signal, handler);
   return () => {
-    process.off("SIGINT", handler);
-    process.off("SIGTERM", handler);
+    for (const signal of SIGNALS) process.off(signal, handler);
   };
 };
+
+/** How long a run that was told to stop gets to unwind by itself before it is undone anyway (a step that hangs). */
+const INTERRUPT_GRACE_MS = 20_000;
+
+/** The deps a run's FORWARD steps use. After an interrupt each refuses to start (it throws), so no step starts after the signal. */
+type Guarded = SetupDeps & { raw: SetupDeps; check: () => void };
+/** The deps an undo step uses: the real ones, never the guarded ones (an undo must run after the interrupt). */
+const rawOf = (d: SetupDeps): SetupDeps => (d as Partial<Guarded>).raw ?? d;
+
+function guard(d: SetupDeps, ctl: { aborted: boolean }): Guarded {
+  const check = () => {
+    if (ctl.aborted) throw new Error("interrupted");
+  };
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  return {
+    ...d,
+    raw: d,
+    check,
+    exec: ((...args: Parameters<Exec>) => (check(), d.exec(...args))) as Exec,
+    elevate: {
+      ask: async () => (check(), d.elevate.ask()),
+      run: async (argv, input) => (check(), d.elevate.run(argv, input)),
+      drop: () => d.elevate.drop(),
+    },
+    portless: {
+      inspect: async () => (check(), d.portless.inspect()),
+      alias: async (name, port) => (check(), d.portless.alias(name, port)),
+      unalias: async (name) => (check(), d.portless.unalias(name)),
+    },
+    sleep: async (ms) => {
+      check();
+      await sleep(ms);
+      check();
+    },
+    makeCa: (dir) => (check(), (d.makeCa ?? createConstrainedCa)(dir)),
+    copyBun: (...args) => (check(), (d.copyBun ?? copyBun)(...args)),
+  };
+}
 
 /**
  * Sets the name up once. Order matters: the proxy first (reused when one runs), then the trust, then the route. Every refusal
  * comes back as a reason and plain lines, never a thrown error, and everything this run changed is undone first (the `sudo`
- * session is ended afterwards, `sudo -k`, whatever happened). Ctrl-C does the same: what was done is undone, `sudo -k` runs, and the
- * process ends.
+ * session is ended afterwards, `sudo -k`, whatever happened).
+ *
+ * Ctrl-C (SIGINT), SIGTERM and SIGHUP stop the run: from the signal on, every step that would start (a root command, a command of
+ * the person's, the proxy's route, a write of the record, the wait for the proxy) refuses, the run unwinds, and only then is what was
+ * done undone, once (`settle` is one promise), `sudo -k` run and the process ended with 130. A step that never returns is undone
+ * after a grace period anyway.
  */
 export async function setupAddress(d: SetupDeps): Promise<SetupResult> {
-  const journal = createJournal(d, readRecord(d.kinbotHome, d.home));
+  const ctl = { aborted: false };
+  const journal = createJournal(d, readRecord(d.kinbotHome, d.home), () => {
+    if (ctl.aborted) throw new Error("interrupted");
+  });
+  const g = guard(d, ctl);
   let asked = false;
   let dropped = false;
-  // `sudo -k` once, however the run ends (an interrupt and the failure it causes may both come here).
+  // `sudo -k` once, however the run ends.
   const drop = async () => {
     if (!asked || dropped) return;
     dropped = true;
     await d.elevate.drop().catch(() => {});
   };
-  const settle = async () => {
-    const lines = await journal.rollback();
-    await drop();
-    return lines;
+  // The rollback runs once: a failure caused by the signal, and the signal's own timer, share this promise.
+  let settling: Promise<string[]> | null = null;
+  const settle = () =>
+    (settling ??= (async () => {
+      const lines = await journal.rollback();
+      await drop();
+      return lines;
+    })());
+  const stopped = async (): Promise<SetupResult> => {
+    const lines = [...(await settle()), `Stopped. ${PRODUCT_NAME} still opens at ${fallbackUrl(d.port)}, as before.`];
+    for (const line of lines) (d.log ?? console.error)(line);
+    (d.exit ?? process.exit)(130);
+    return { ok: false, reason: "proxy-failed", lines };
   };
+  let grace: ReturnType<typeof setTimeout> | undefined;
   const off = (d.onInterrupt ?? onSignals)(() => {
-    void settle().then((lines) => {
-      for (const line of [...lines, `Stopped. ${PRODUCT_NAME} still opens at ${fallbackUrl(d.port)}, as before.`])
-        (d.log ?? console.error)(line);
-      (d.exit ?? process.exit)(130);
-    });
+    ctl.aborted = true;
+    grace = setTimeout(() => void stopped(), d.graceMs ?? INTERRUPT_GRACE_MS);
+    grace.unref?.();
   });
   try {
-    const result = await runSetup(d, journal, () => (asked = true));
+    const result = await runSetup(g, journal, () => (asked = true));
+    if (ctl.aborted) return await stopped(); // even a run that finished: the person asked it to stop
     if (result.ok) {
       await drop();
       return result;
@@ -653,6 +715,7 @@ export async function setupAddress(d: SetupDeps): Promise<SetupResult> {
     const undone = await settle();
     return { ...result, lines: [...result.lines.slice(0, -1), ...undone, ...result.lines.slice(-1)] };
   } catch (error) {
+    if (ctl.aborted) return await stopped();
     const lines = await settle();
     return {
       ok: false,
@@ -664,12 +727,13 @@ export async function setupAddress(d: SetupDeps): Promise<SetupResult> {
       ],
     };
   } finally {
+    clearTimeout(grace);
     off();
   }
 }
 
 async function runSetup(
-  d: SetupDeps,
+  d: Guarded,
   journal: ReturnType<typeof createJournal>,
   askedPassword: () => void,
 ): Promise<SetupResult> {
@@ -733,17 +797,14 @@ async function runSetup(
     journal.kind.proxyPort = state.proxyPort ?? PROXY_PORT;
     journal.kind.https = state.https !== false;
     if (state.https && state.trusted === false) {
-      // A proxy that already runs keeps the CA it has, and portless makes that one with no name constraint. A CA that can sign for any
-      // site is never newly trusted by Kinbot: the person can do that themselves, knowingly.
-      const refused = judgeCa(d, readCa, undefined);
-      if (!refused.ok) return stay(refused.reason, refused.line);
-      for (const line of whatWillChange(d.platform, { needsProxy: false, needsTrust: true, needsPorts: false }))
-        say(line);
-      if (d.platform === "linux" && !(await sudoAsk())) return denied();
-      const failed = await trustCa(d, journal, readCa, undefined, say, tool);
-      if (failed) return stay("trust-failed", failed);
-      if ((await d.portless.inspect()).trusted !== true)
-        return stay("trust-failed", "The certificate was added, but this computer still doesn't trust it.");
+      // Kinbot never makes a computer trust a certificate it didn't make: the only CA root ever hands to the trust store is one whose
+      // fingerprint Kinbot recorded when it created it (the path below). A proxy that already runs has a CA of its own (portless makes
+      // it with no name constraint), and a folder anybody could have planted a CA in. If the computer doesn't trust it yet, that is
+      // for the person to do knowingly.
+      return stay(
+        "ca-untrusted",
+        `A proxy for local names is running, but this computer doesn't trust its certificate yet, and ${PRODUCT_NAME} never makes a computer trust a certificate it didn't make itself. If you want that proxy's names, trust its certificate yourself (for portless: \`portless trust\`), then run \`kinbot address setup\` again; or stop that proxy and let ${PRODUCT_NAME} start its own.`,
+      );
     }
   } else {
     // Never a second proxy: if something already holds the port, it is not ours to replace.
@@ -775,8 +836,9 @@ async function runSetup(
     }
     if (made) {
       changes.ca = { created: true, fingerprint: made.fingerprint };
-      journal.note();
+      // The undo is registered first: the certificate exists now, and an interrupt at the next line must still take it away.
       undo.push({ label: "the certificate made for the proxy", key: "ca", run: async () => removeCaFiles(d.stateDir) });
+      journal.note();
     } else if (state.trusted !== true) {
       // A certificate was already in portless's folder, Kinbot didn't make it, and the computer doesn't trust it: it could be anybody's.
       return stay(
@@ -793,7 +855,12 @@ async function runSetup(
     state = await d.portless.inspect();
     if (state.proxy !== "running") return stay("proxy-failed", "The proxy was started, but it doesn't answer.");
     if (state.https !== false && state.trusted !== true) {
-      const failed = await trustCa(d, journal, readCa, made?.fingerprint, say, tool);
+      if (!made)
+        return stay(
+          "ca-not-ours",
+          "The certificate in portless's folder isn't one Kinbot made, so it won't be trusted.",
+        );
+      const failed = await trustCa(d, journal, readCa, made.fingerprint, say, tool);
       if (failed) return stay("trust-failed", failed);
       if ((await d.portless.inspect()).trusted !== true)
         return stay("trust-failed", "The certificate was added, but this computer still doesn't trust it.");
@@ -806,7 +873,14 @@ async function runSetup(
   } catch (error) {
     return stay("route-failed", `The name couldn't be registered (${message(error)}).`);
   }
-  if (added) undo.push({ label: `the name ${hostname}`, run: () => d.portless.unalias(name).then(() => {}) });
+  if (added)
+    undo.push({
+      label: `the name ${hostname}`,
+      run: () =>
+        rawOf(d)
+          .portless.unalias(name)
+          .then(() => {}),
+    });
   const https = state.https !== false;
   const proxyPort = state.proxyPort ?? PROXY_PORT;
   journal.kind.proxy = record?.proxy === "installed" ? "installed" : proxy;
@@ -827,33 +901,24 @@ async function runSetup(
 type CaRead = { ok: true; ca: ReturnType<typeof readVerifiedCa> } | { ok: false; reason: Reason; line: string };
 
 /**
- * Whether the CA in portless's folder may be newly trusted, or why not: a CA Kinbot made must be exactly the one it made (by
- * fingerprint, so a swap in between fails), and any other must carry the critical name constraint. It is read once, and the bytes
- * that pass are the bytes that are used.
+ * Whether the CA in portless's folder may be trusted, or why not: only the one Kinbot made, by the fingerprint it took when it made
+ * it, so a swap in between fails. A name constraint is never enough on its own (a certificate can carry one and still be somebody's
+ * to plant). The CA is read once, and the bytes that pass are the bytes that are used.
  */
-function judgeCa(d: SetupDeps, readCa: typeof readVerifiedCa, expected: string | undefined): CaRead {
+function judgeCa(d: SetupDeps, readCa: typeof readVerifiedCa, expected: string): CaRead {
   let ca: ReturnType<typeof readVerifiedCa>;
   try {
     ca = readCa(d.stateDir);
   } catch (error) {
     return { ok: false, reason: "trust-failed", line: `The proxy's certificate can't be trusted: ${message(error)}.` };
   }
-  if (expected !== undefined) {
-    return ca.info.fingerprint === expected
-      ? { ok: true, ca }
-      : {
-          ok: false,
-          reason: "ca-not-ours",
-          line: "The certificate in portless's folder isn't the one Kinbot made a moment ago (it changed), so it won't be trusted.",
-        };
-  }
-  if (!ca.info.constrained)
-    return {
-      ok: false,
-      reason: "ca-unconstrained",
-      line: `That proxy's certificate can sign for ANY website, and this computer doesn't trust it yet. ${PRODUCT_NAME} won't be the one to make it trust a certificate like that. If you want that proxy's names, trust its certificate yourself, then run \`kinbot address setup\` again; or stop that proxy and let ${PRODUCT_NAME} start its own.`,
-    };
-  return { ok: true, ca };
+  return ca.info.fingerprint === expected
+    ? { ok: true, ca }
+    : {
+        ok: false,
+        reason: "ca-not-ours",
+        line: "The certificate in portless's folder isn't the one Kinbot made a moment ago (it changed), so it won't be trusted.",
+      };
 }
 
 /** Whether `systemctl --user` can talk to this person's service manager. */
@@ -880,6 +945,9 @@ async function setPortSetting(
   previous: number,
   tool: (name: string) => string | null,
 ): Promise<string | null> {
+  // Whatever the value was, it has to be one Kinbot can later write back as root: 443 to 1024 (the kernel's default is 1024).
+  if (!sysctlValueOk(previous))
+    return `This computer's setting for which ports programs of yours may use is unusual (${previous}), so ${PRODUCT_NAME} won't change it.`;
   const tee = tool("tee");
   const sysctl = tool("sysctl");
   const rm = tool("rm");
@@ -892,8 +960,9 @@ async function setPortSetting(
     label: "the setting for port 443",
     key: "sysctl",
     run: async () => {
-      await d.elevate.run([rm, "-f", SYSCTL_FILE]);
-      await d.elevate.run([sysctl, "-w", `${SYSCTL_KEY}=${previous}`]);
+      const r = rawOf(d);
+      await r.elevate.run([rm, "-f", SYSCTL_FILE]);
+      await r.elevate.run([sysctl, "-w", `${SYSCTL_KEY}=${previous}`]);
     },
   });
   try {
@@ -944,7 +1013,9 @@ async function startProxy(
       label: "the proxy's background service",
       key: "unit",
       run: async () => {
-        await d.exec("launchctl", ["bootout", `${guiDomain()}/${MAC_AGENT_LABEL}`]).catch(() => {});
+        await rawOf(d)
+          .exec("launchctl", ["bootout", `${guiDomain()}/${MAC_AGENT_LABEL}`])
+          .catch(() => {});
         rmSync(file, { force: true });
       },
     });
@@ -977,10 +1048,11 @@ async function startProxy(
       label: "the proxy's background service",
       key: "unit",
       run: async () => {
-        await d.exec(systemctl, ["--user", "disable", "--now", PROXY_UNIT]).catch(() => {});
-        await d.exec(systemctl, ["--user", "reset-failed", PROXY_UNIT]).catch(() => {});
+        const r = rawOf(d);
+        await r.exec(systemctl, ["--user", "disable", "--now", PROXY_UNIT]).catch(() => {});
+        await r.exec(systemctl, ["--user", "reset-failed", PROXY_UNIT]).catch(() => {});
         rmSync(file, { force: true });
-        await d.exec(systemctl, ["--user", "daemon-reload"]).catch(() => {});
+        await r.exec(systemctl, ["--user", "daemon-reload"]).catch(() => {});
       },
     });
     try {
@@ -1006,7 +1078,7 @@ async function trustCa(
   d: SetupDeps,
   journal: ReturnType<typeof createJournal>,
   readCa: typeof readVerifiedCa,
-  expected: string | undefined,
+  expected: string,
   say: (line: string) => void,
   tool: (name: string) => string | null,
 ): Promise<string | null> {
@@ -1020,7 +1092,7 @@ async function trustCa(
     journal.undo.push({
       label: "the certificate in your keychain",
       key: "trust",
-      run: () => removeMacTrust({ home: d.home, pem: ca.pem, exec: d.exec }),
+      run: () => removeMacTrust({ home: d.home, pem: ca.pem, exec: rawOf(d).exec }),
     });
     try {
       await installMacTrust({ home: d.home, pem: ca.pem, exec: d.exec });
@@ -1037,7 +1109,7 @@ async function trustCa(
   journal.undo.push({
     label: "the certificate among the trusted ones",
     key: "trust",
-    run: () => removeLinuxTrust({ elevate: d.elevate, store, tool }),
+    run: () => removeLinuxTrust({ elevate: rawOf(d).elevate, store, tool }),
   });
   try {
     await installLinuxTrust({ elevate: d.elevate, store, pem: ca.pem, tool });
@@ -1051,7 +1123,7 @@ async function trustCa(
     journal.undo.push({
       label: "the certificate in Chrome's own store",
       key: "trust",
-      run: () => removeNss({ home: d.home, exec: d.exec, tool }),
+      run: () => removeNss({ home: d.home, exec: rawOf(d).exec, tool }),
     });
     say("The certificate was added to Chrome's own store too.");
   }
@@ -1068,11 +1140,6 @@ export type RemoveDeps = {
   portless: Portless;
   /** The ports of this install's gateways (the default and each profile's): the only ones a route may be removed for. */
   ports: number[];
-  /**
-   * The certificate a setup of this run added to a proxy that Kinbot only reused is taken out too (the setup that failed after it).
-   * Without this, such a certificate stays: it is the proxy's, and other programs use it.
-   */
-  alsoTrust?: boolean;
   /** What a setup changed on the computer is undone too, when given and nothing else uses the proxy. Without it, only routes go. */
   undoChanges?: {
     elevate: Elevate;
@@ -1129,17 +1196,6 @@ export async function removeAddress(d: RemoveDeps): Promise<RemoveResult> {
   }
 
   const changed = Object.keys(record.changes).length > 0;
-  if (record.proxy === "reused" && d.alsoTrust && record.changes.trust && d.undoChanges) {
-    const rest = await undoSetup(
-      { ...record, changes: { trust: record.changes.trust } },
-      d.undoChanges,
-      d.userHome ?? homedir(),
-      lines,
-    );
-    if (rest === null) clearRecord(d.kinbotHome, d.userHome);
-    else writeRecord(d.kinbotHome, { ...record, routes: [], changes: rest }, d.userHome);
-    return { removed, kept, lines };
-  }
   const others = (await d.portless.inspect()).routes.filter((r) => !removed.includes(r.hostname));
   if (record.proxy !== "installed" || !changed || !d.undoChanges) {
     clearRecord(d.kinbotHome, d.userHome);
@@ -1240,8 +1296,10 @@ async function undoSetup(
         const current = (u.portStart ?? readPortStart)();
         if (!sysctl || !rm) throw new Error("a system program is missing");
         await u.elevate.run([rm, "-f", c.sysctl.file]);
-        // Put back only while it is still the value Kinbot set: someone else may have changed it since.
-        if (current === PROXY_PORT) await u.elevate.run([sysctl, "-w", `${SYSCTL_KEY}=${c.sysctl.previous}`]);
+        // Put back only while it is still the value Kinbot set (someone else may have changed it since), and only a value that is a
+        // plausible old one: what root writes is never taken from a file unchecked.
+        if (current === PROXY_PORT && sysctlValueOk(c.sysctl.previous))
+          await u.elevate.run([sysctl, "-w", `${SYSCTL_KEY}=${c.sysctl.previous}`]);
         lines.push("Put the setting for port 443 back as it was.");
       } catch (error) {
         rest.sysctl = c.sysctl;

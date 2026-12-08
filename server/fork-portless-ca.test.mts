@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { X509Certificate } from "node:crypto";
-import { assertOwnDir, createConstrainedCa, nameConstrained, verifyCa } from "./fork-portless-ca.mts";
+import { assertOwnDir, certExtensions, createConstrainedCa, nameConstrained, verifyCa } from "./fork-portless-ca.mts";
 
 const hasOpenssl = spawnSync("/usr/bin/openssl", ["version"]).status === 0;
 const skip = !hasOpenssl && "no openssl";
@@ -189,3 +189,186 @@ test("assertOwnDir: a folder that isn't there is fine; a link, a file, one open 
   assertOwnDir(open);
   assert.throws(() => assertOwnDir(own, (process.getuid?.() ?? 0) + 1), /belongs to another user/);
 });
+
+// ---------- the second review's third round: a constraint that is only mentioned, duplicates, masks, EKU ----------
+
+/** The DER bytes of the nameConstraints extension of a real constrained certificate: OID, critical flag, OCTET STRING with the subtrees. */
+function constraintBytes(cert: X509Certificate): Buffer {
+  const der = cert.raw;
+  const oid = Buffer.from([0x06, 0x03, 0x55, 0x1d, 0x1e]);
+  const at = der.indexOf(oid);
+  assert.ok(at > 0);
+  // From the OID to the end of the OCTET STRING that follows the critical flag.
+  const octet = at + oid.length + 3;
+  assert.equal(der[octet], 0x04);
+  const len = der[octet + 1];
+  assert.ok(len < 0x80);
+  return der.subarray(at, octet + 2 + len);
+}
+
+test(
+  "a certificate that merely CONTAINS a name constraint (inside a private, non-critical extension) is not name-constrained, though it signs for any site",
+  { skip },
+  () => {
+    const dir = temp();
+    const real = constrainedBy(
+      dir,
+      "real",
+      "permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0",
+    );
+    const hex = constraintBytes(real).toString("hex");
+    const smuggled = ca(dir, "smuggle", [`1.3.6.1.4.1.99999.1=DER:${hex}`]);
+    const cert = new X509Certificate(smuggled);
+    assert.ok(
+      cert.raw.includes(constraintBytes(real)),
+      "the bytes are in the certificate, as the byte-search saw them",
+    );
+    assert.equal(nameConstrained(cert), false, "but they are the value of an extension that isn't nameConstraints");
+    assert.equal(verifyCa(smuggled).constrained, false);
+    // It really can sign for example.com: this is the certificate the check must not wave through.
+    const key = path.join(dir, "smuggle.key");
+    const run = (...args: string[]) => spawnSync("/usr/bin/openssl", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(run("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", "leaf.key").status, 0);
+    assert.equal(run("req", "-new", "-key", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=www.example.com").status, 0);
+    writeFileSync(path.join(dir, "leaf.ext"), "basicConstraints=CA:FALSE\nsubjectAltName=DNS:www.example.com\n");
+    assert.equal(
+      run(
+        "x509",
+        "-req",
+        "-in",
+        "leaf.csr",
+        "-CA",
+        "smuggle.pem",
+        "-CAkey",
+        key,
+        "-CAcreateserial",
+        "-out",
+        "leaf.pem",
+        "-days",
+        "5",
+        "-extfile",
+        "leaf.ext",
+      ).status,
+      0,
+    );
+    assert.equal(
+      run("verify", "-CAfile", "smuggle.pem", "leaf.pem").status,
+      0,
+      "openssl accepts it: the CA is not constrained",
+    );
+  },
+);
+
+test(
+  "certExtensions walks the certificate: OIDs are compared per Extension, in order, with their critical flag",
+  { skip },
+  () => {
+    const dir = temp();
+    const cert = constrainedBy(dir, "c", "permitted;DNS:localhost,permitted;IP:127.0.0.0/255.0.0.0");
+    const extensions = certExtensions(cert.raw)!;
+    const byOid = Object.fromEntries(extensions.map((e) => [e.oid, e.critical]));
+    assert.equal(byOid["551d1e"], true, "nameConstraints, critical");
+    assert.equal(byOid["551d13"], true, "basicConstraints, critical");
+    assert.equal(certExtensions(Buffer.from("nonsense")), null);
+    assert.deepEqual(
+      certExtensions(new X509Certificate(ca(dir, "plain", [])).raw)!.some((e) => e.oid === "551d1e"),
+      false,
+    );
+  },
+);
+
+/** A DER element: tag, length, content. */
+const der = (tag: number, ...content: Buffer[]) => {
+  const body = Buffer.concat(content);
+  assert.ok(body.length < 0x80);
+  return Buffer.concat([Buffer.from([tag, body.length]), body]);
+};
+const extension = (oid: number[], value: Buffer, critical = false) =>
+  der(0x30, der(0x06, Buffer.from(oid)), ...(critical ? [der(0x01, Buffer.from([0xff]))] : []), der(0x04, value));
+
+test("a certificate that repeats an extension is not name-constrained, and an extension list of the wrong shape reads as nothing", () => {
+  const cn = [0x55, 0x1d, 0x13]; // basicConstraints, twice
+  const dup = der(0x30, der(0x30, der(0xa3, der(0x30, extension(cn, der(0x30)), extension(cn, der(0x30))))));
+  const exts = certExtensions(dup)!;
+  assert.equal(exts.length, 2);
+  assert.equal(new Set(exts.map((e) => e.oid)).size, 1, "the same OID twice");
+  // A truncated element, an extension with a stray third part and a non-OID first part all read as null.
+  assert.equal(certExtensions(dup.subarray(0, dup.length - 1)), null);
+  const stray = der(0x30, der(0x30, der(0xa3, der(0x30, der(0x30, der(0x06, Buffer.from(cn)), der(0x04), der(0x04))))));
+  assert.equal(certExtensions(stray), null);
+  const notOid = der(0x30, der(0x30, der(0xa3, der(0x30, der(0x30, der(0x04, Buffer.from(cn)), der(0x04))))));
+  assert.equal(certExtensions(notOid), null);
+});
+
+test("a loopback IP constraint needs a prefix mask: a mask with a hole in it doesn't count", { skip }, () => {
+  const dir = temp();
+  const base = "permitted;DNS:localhost,permitted;DNS:.localhost";
+  assert.equal(nameConstrained(constrainedBy(dir, "ok", `${base},permitted;IP:127.0.0.0/255.0.0.0`)), true);
+  assert.equal(
+    nameConstrained(constrainedBy(dir, "host", `${base},permitted;IP:127.0.0.1/255.255.255.255`)),
+    true,
+    "a narrower prefix is inside loopback",
+  );
+  assert.equal(
+    nameConstrained(constrainedBy(dir, "hole", `${base},permitted;IP:127.0.0.0/255.0.255.0`)),
+    false,
+    "255.0.255.0 is not a prefix",
+  );
+  assert.equal(nameConstrained(constrainedBy(dir, "hole2", `${base},permitted;IP:127.0.0.0/255.254.255.0`)), false);
+});
+
+test(
+  "the CA Kinbot makes may only be used for TLS servers (extendedKeyUsage serverAuth), so it can't sign S/MIME, and server certificates still verify for that purpose",
+  { skip },
+  () => {
+    const dir = temp();
+    const stateDir = path.join(dir, "state");
+    createConstrainedCa(stateDir);
+    const text = spawnSync("/usr/bin/openssl", ["x509", "-in", path.join(stateDir, "ca.pem"), "-noout", "-text"], {
+      encoding: "utf8",
+    }).stdout;
+    assert.match(text, /Extended Key Usage:\s+TLS Web Server Authentication/);
+    const run = (...args: string[]) => spawnSync("/usr/bin/openssl", args, { cwd: dir, encoding: "utf8" });
+    const leaf = (name: string, eku: string) => {
+      assert.equal(run("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", `${name}.key`).status, 0);
+      assert.equal(run("req", "-new", "-key", `${name}.key`, "-out", `${name}.csr`, "-subj", `/CN=${name}`).status, 0);
+      // The leaf certificates portless makes: serverAuth.
+      writeFileSync(
+        path.join(dir, `${name}.ext`),
+        `basicConstraints=CA:FALSE\nextendedKeyUsage=${eku}\nsubjectAltName=DNS:kinbot.localhost\n`,
+      );
+      assert.equal(
+        run(
+          "x509",
+          "-req",
+          "-in",
+          `${name}.csr`,
+          "-CA",
+          path.join(stateDir, "ca.pem"),
+          "-CAkey",
+          path.join(stateDir, "ca-key.pem"),
+          "-CAcreateserial",
+          "-out",
+          `${name}.pem`,
+          "-days",
+          "5",
+          "-extfile",
+          `${name}.ext`,
+        ).status,
+        0,
+      );
+      return (purpose: string) =>
+        run("verify", "-purpose", purpose, "-CAfile", path.join(stateDir, "ca.pem"), `${name}.pem`);
+    };
+    assert.equal(
+      leaf("web", "serverAuth")("sslserver").status,
+      0,
+      "a TLS server certificate verifies for the purpose it is made for",
+    );
+    assert.notEqual(
+      leaf("mail", "emailProtection")("smimesign").status,
+      0,
+      "an S/MIME certificate under it is refused",
+    );
+  },
+);

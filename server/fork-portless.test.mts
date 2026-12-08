@@ -116,6 +116,8 @@ type Options = {
   beforeRoot?: (argv: string[]) => void;
   /** Called from the proxy's wait loop (`sleep`), where a test can press Ctrl-C. */
   onSleep?: () => void;
+  /** Called with each command of the person's (`name arg arg`) just before it runs. */
+  onExec?: (line: string) => void;
 };
 
 const ANCHOR = "/etc/pki/ca-trust/source/anchors/kinbot-portless-ca.crt";
@@ -193,6 +195,7 @@ function world(platform: NodeJS.Platform, options: Options = {}) {
   const execFake = (async (command: string, args: string[]) => {
     const name = path.basename(command);
     exec.push([name, ...args].join(" "));
+    options.onExec?.([name, ...args].join(" "));
     if (name === "systemctl" && args.includes("show-environment") && options.noSystemd) throw new Error("no user bus");
     if (name === "systemctl" && args.includes("enable")) {
       if (options.systemctlEnableFails) throw new Error("enable failed");
@@ -330,35 +333,6 @@ test("a reused proxy on another port gives the name with that port", async () =>
   const w = world("darwin", { proxy: true, trusted: true, proxyPort: 1355 });
   const result = await setupAddress(w.deps);
   assert.equal(result.ok && result.url, "https://kinbot.localhost:1355");
-});
-
-test("a reused proxy whose certificate isn't trusted gets only the trust step: one prompt, fixed root commands, then the route", async () => {
-  const w = world("linux", { proxy: true, trusted: false });
-  const result = await setupAddress(w.deps);
-  assert.equal(result.ok, true, lines(result));
-  assert.equal(w.state.asked, 1);
-  assert.deepEqual(
-    w.root.map((c) => c.argv),
-    [["/usr/bin/tee", ANCHOR], ["/usr/bin/update-ca-trust"]],
-  );
-  assert.equal(w.root[0].input, "-----PEM-----", "root gets the checked certificate on stdin, not a path");
-  assert.deepEqual(w.exec, []);
-  assert.equal(w.state.dropped, 1, "sudo -k at the end");
-  assert.match(lines(result), /administrator password is asked once/);
-  assert.equal(readRecord(w.kinbotHome, w.home)?.changes.trust?.file, ANCHOR);
-});
-
-test("a refused trust leaves Kinbot at its old address, says why, and undoes what it started (no route)", async () => {
-  const w = world("linux", { proxy: true, trusted: false, trustNeverTakes: true });
-  const result = await setupAddress(w.deps);
-  assert.equal(!result.ok && result.reason, "trust-failed");
-  assert.deepEqual(w.s.routes, []);
-  assert.equal(w.s.anchors.size, 0, "the certificate that was put in is taken out again");
-  assert.equal(w.state.dropped, 1);
-  assert.match(lines(result), /still doesn't trust it/);
-  assert.match(lines(result), /Undone: the certificate among the trusted ones\./);
-  assert.match(result.lines.at(-1)!, /Kinbot still opens at http:\/\/127\.0\.0\.1:3780, as before\./);
-  assert.equal(readRecord(w.kinbotHome, w.home), null);
 });
 
 test("running the setup again keeps what the first run recorded (it installed the proxy)", async () => {
@@ -954,31 +928,6 @@ test("removal only touches routes whose name is Kinbot's and whose port is one o
   const again = await removeAddress({ kinbotHome, userHome: home, portless, ports: [3780, 3790] });
   assert.deepEqual(calls, ["unalias kinbot", "unalias work.kinbot"]);
   assert.deepEqual(again.kept, ["moved.kinbot.localhost"]);
-});
-
-test("removal for a proxy Kinbot only reused leaves the proxy and the certificate alone", async () => {
-  const w = world("linux", { proxy: true, trusted: false });
-  await setupAddress(w.deps);
-  w.root.length = 0;
-  const result = await removeAddress({
-    kinbotHome: w.kinbotHome,
-    userHome: w.home,
-    portless: w.portless,
-    ports: [3780],
-    undoChanges: {
-      elevate: w.deps.elevate,
-      exec: w.deps.exec,
-      stateDir: w.stateDir,
-      dataDir: w.home,
-      platform: "linux",
-      tool: w.deps.tool!,
-      trustStore: w.deps.trustStore,
-    },
-  });
-  assert.deepEqual(w.root, []);
-  assert.equal(w.s.proxyUp, true);
-  assert.deepEqual(w.s.routes, []);
-  assert.match(lines(result), /The certificate it added stays: it is the proxy's/);
 });
 
 test("removal with nothing recorded does nothing", async () => {
@@ -1688,28 +1637,11 @@ test("a CA swapped for another one between its making and its trust is refused b
   assertUntouched(w);
 });
 
-test("a proxy that already runs, whose CA can sign for any site and isn't trusted yet, is not trusted by Kinbot: no password, no change", async () => {
-  const w = world("linux", { proxy: true, trusted: false, ca: { constrained: false } });
-  const result = await setupAddress(w.deps);
-  assert.equal(!result.ok && result.reason, "ca-unconstrained");
-  assert.match(lines(result), /can sign for ANY website, and this computer doesn't trust it yet/);
-  assert.match(lines(result), /Kinbot won't be the one to make it trust a certificate like that/);
-  assert.deepEqual([w.root, w.exec, w.state.asked, w.s.routes], [[], [], 0, []]);
-  assert.equal(readRecord(w.kinbotHome, w.home), null);
-});
-
 test("a proxy that already runs with an unconstrained CA the computer ALREADY trusts is reused as it is (the owner's case)", async () => {
   const w = world("linux", { proxy: true, trusted: true, ca: { constrained: false } });
   const result = await setupAddress(w.deps);
   assert.equal(result.ok, true, lines(result));
   assert.deepEqual([w.root, w.state.asked], [[], 0]);
-});
-
-test("a reused proxy whose CA has the name constraint and isn't trusted yet gets the trust step", async () => {
-  const w = world("linux", { proxy: true, trusted: false, ca: { constrained: true } });
-  const result = await setupAddress(w.deps);
-  assert.equal(result.ok, true, lines(result));
-  assert.equal(w.s.anchors.size, 1);
 });
 
 test("a portless folder that is a link, or open to others, stops the setup before anything is done", async () => {
@@ -1798,7 +1730,7 @@ test("the journal: an undo that fails leaves exactly what is left in the record,
   assert.match(lines(removed), /Put the setting for port 443 back as it was/);
 });
 
-test("Ctrl-C in the middle: what was done is undone, sudo -k runs, nothing is left, and the process ends with 130", async () => {
+test("Ctrl-C while the proxy is awaited: what was done is undone, sudo -k runs, nothing is left, and the process ends with 130", async () => {
   let pressed = false;
   const w = world("linux", {
     proxyNeverAnswers: true,
@@ -1809,7 +1741,6 @@ test("Ctrl-C in the middle: what was done is undone, sudo -k runs, nothing is le
     },
   });
   const result = await setupAddress(w.deps);
-  await wait(() => w.interrupt.exits.length > 0);
   assert.deepEqual(w.interrupt.exits, [130]);
   assert.equal(result.ok, false);
   assertUntouched(w);
@@ -1819,6 +1750,207 @@ test("Ctrl-C in the middle: what was done is undone, sudo -k runs, nothing is le
   );
   assert.match(w.interrupt.said.at(-1)!, /^Stopped\. Kinbot still opens at http:\/\/127\.0\.0\.1:3780, as before\.$/);
   assert.equal(w.interrupt.handler, null, "and the handler was taken off");
+});
+
+test("after the signal no step starts: a root command in flight finishes, the next ones are refused, and only the undo steps run as root", async () => {
+  const w = world("linux", {
+    beforeRoot: (argv) => {
+      if (argv.join(" ") === `/usr/bin/tee ${SYSCTL_FILE}`) w.interrupt.handler?.(); // Ctrl-C while the setting is being written
+    },
+  });
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, false);
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.deepEqual(
+    w.root.map((c) => c.argv.join(" ")),
+    [
+      `/usr/bin/tee ${SYSCTL_FILE}`, // in flight when the signal came
+      `/usr/bin/rm -f ${SYSCTL_FILE}`, // the undo
+      `/usr/bin/sysctl -w ${SYSCTL_KEY}=1024`,
+    ],
+    "no sysctl -w 443, no certificate, no update program after the signal",
+  );
+  assert.equal(
+    w.exec.some((line) => line.includes("enable")),
+    false,
+    "no service was started",
+  );
+  assert.equal(existsSync(proxyUnitFile(w.home)), false);
+  assertUntouched(w);
+});
+
+test("after the signal a command of the person's in flight finishes, and nothing is started after it: no trust, no route, one rollback, one sudo -k", async () => {
+  const w = world("linux", {
+    onExec: (line) => {
+      if (line.includes("enable --now")) w.interrupt.handler?.(); // Ctrl-C while the service starts
+    },
+  });
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, false);
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.ok(!w.root.some((c) => c.argv[1] === ANCHOR), "no certificate was handed to root");
+  assert.deepEqual(w.s.routes, [], "no route was added after the signal");
+  assert.equal(
+    w.root.filter((c) => c.argv.join(" ") === `/usr/bin/rm -f ${SYSCTL_FILE}`).length,
+    1,
+    "the rollback ran once",
+  );
+  assert.equal(w.exec.filter((line) => line.includes("disable --now")).length, 1);
+  assertUntouched(w);
+});
+
+test("a run that ends by itself while a signal was pending still stops: it is undone and exits 130", async () => {
+  const w = world("linux", { proxy: true, trusted: true });
+  w.deps.portless = {
+    ...w.deps.portless,
+    alias: async (name, port) => {
+      await w.portless.alias(name, port);
+      w.interrupt.handler?.(); // the signal comes with the last step
+      return "";
+    },
+  };
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, false);
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.deepEqual(w.s.routes, [], "the route it had just added is taken away");
+  assert.equal(readRecord(w.kinbotHome, w.home), null);
+});
+
+test("a step that never returns after the signal is undone anyway, once, after the grace period", async () => {
+  const w = world("linux", { proxy: true, trusted: true });
+  w.deps.graceMs = 20;
+  w.deps.portless = {
+    ...w.deps.portless,
+    alias: async () => {
+      w.interrupt.handler?.();
+      await new Promise(() => {}); // never answers
+      return "";
+    },
+  };
+  void setupAddress(w.deps);
+  await wait(() => w.interrupt.exits.length > 0);
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.equal(readRecord(w.kinbotHome, w.home), null);
+});
+
+test("the run watches SIGINT, SIGTERM and SIGHUP while it runs, and takes every handler off when it ends", async () => {
+  const w = world("linux");
+  delete w.deps.onInterrupt; // the real one: process signals
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  const before = signals.map((signal) => process.listenerCount(signal));
+  let during: number[] = [];
+  const inner = w.deps.exec;
+  w.deps.exec = ((...args: Parameters<typeof inner>) => {
+    during = signals.map((signal) => process.listenerCount(signal));
+    return inner(...args);
+  }) as typeof inner;
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, true, lines(result));
+  assert.deepEqual(
+    during.map((n, i) => n - before[i]),
+    [1, 1, 1],
+    "all three are watched during the run",
+  );
+  assert.deepEqual(
+    signals.map((signal) => process.listenerCount(signal)),
+    before,
+    "and released after",
+  );
+});
+
+test("a port setting that Kinbot couldn't write back as root (not 443 to 1024) is not touched at all, and one in a record is never written as root", async () => {
+  const w = world("linux", { portStart: 4096 });
+  const result = await setupAddress(w.deps);
+  assert.equal(!result.ok && result.reason, "proxy-failed");
+  assert.match(
+    lines(result),
+    /setting for which ports programs of yours may use is unusual \(4096\), so Kinbot won't change it/,
+  );
+  assert.ok(!w.root.some((c) => c.argv[0].endsWith("sysctl")), "no root sysctl");
+  assertUntouched(w, { sysctlWas: 4096 });
+  // A record somebody edited: a previous value root would write is validated when the record is read.
+  const kinbotHome = path.join(temp(), ".threebot");
+  const home = path.dirname(kinbotHome);
+  for (const bad of [0, 1, 442, 1025, 65535, 1e9, "1024; rm -rf /", -5, 1.5, null]) {
+    mkdirSync(path.dirname(recordFile(kinbotHome, home)), { recursive: true });
+    writeFileSync(
+      recordFile(kinbotHome, home),
+      JSON.stringify({
+        proxy: "installed",
+        proxyPort: 443,
+        https: true,
+        routes: [],
+        changes: { sysctl: { file: SYSCTL_FILE, previous: bad } },
+      }),
+    );
+    assert.equal(readRecord(kinbotHome, home)?.changes.sysctl, undefined, `previous=${String(bad)}`);
+  }
+  for (const good of [443, 1000, 1024]) {
+    writeFileSync(
+      recordFile(kinbotHome, home),
+      JSON.stringify({
+        proxy: "installed",
+        proxyPort: 443,
+        https: true,
+        routes: [],
+        changes: { sysctl: { file: SYSCTL_FILE, previous: good } },
+      }),
+    );
+    assert.equal(readRecord(kinbotHome, home)?.changes.sysctl?.previous, good);
+  }
+});
+
+test("a reused proxy whose certificate this computer doesn't trust yet is never trusted by Kinbot, constrained or not: no password, no root, no change", async () => {
+  for (const constrained of [false, true]) {
+    const w = world("linux", { proxy: true, trusted: false, ca: { constrained } });
+    const result = await setupAddress(w.deps);
+    assert.equal(!result.ok && result.reason, "ca-untrusted", `constrained=${constrained}`);
+    assert.match(lines(result), /never makes a computer trust a certificate it didn't make itself/);
+    assert.match(lines(result), /portless trust/);
+    assert.deepEqual([w.root, w.exec, w.state.asked, w.s.routes, w.s.anchors.size], [[], [], 0, [], 0]);
+    assert.equal(readRecord(w.kinbotHome, w.home), null);
+    assert.match(result.lines.at(-1)!, /Kinbot still opens at http:\/\/127\.0\.0\.1:3780, as before\./);
+  }
+});
+
+test("a reused proxy on macOS whose certificate isn't trusted yet is refused too: the keychain gets nothing", async () => {
+  const w = world("darwin", { proxy: true, trusted: false });
+  const result = await setupAddress(w.deps);
+  assert.equal(!result.ok && result.reason, "ca-untrusted");
+  assert.ok(!w.exec.some((line) => line.startsWith("security")));
+});
+
+test("a proxy that is up and has its own certificate, that Kinbot didn't make, is reused only when the computer already trusts it, and the record says Kinbot added no trust", async () => {
+  const w = world("linux", { proxy: true, trusted: true, ca: { constrained: false } });
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, true, lines(result));
+  assert.deepEqual(readRecord(w.kinbotHome, w.home)?.changes, {});
+  assert.deepEqual(w.root, []);
+});
+
+test("removal for a proxy Kinbot only reused removes its route and nothing else: no root, no certificate, no service", async () => {
+  const w = world("linux", { proxy: true, trusted: true });
+  await setupAddress(w.deps);
+  const result = await removeAddress({
+    kinbotHome: w.kinbotHome,
+    userHome: w.home,
+    portless: w.portless,
+    ports: [3780],
+    undoChanges: {
+      elevate: w.deps.elevate,
+      exec: w.deps.exec,
+      stateDir: w.stateDir,
+      dataDir: w.dataDir,
+      platform: "linux",
+      tool: w.deps.tool!,
+      trustStore: w.deps.trustStore,
+      portStart: () => w.s.portStart,
+      readCa: w.deps.readCa,
+    },
+  });
+  assert.deepEqual(result.removed, ["kinbot.localhost"]);
+  assert.deepEqual([w.root, w.exec, w.s.proxyUp], [[], [], true]);
+  assert.equal(readRecord(w.kinbotHome, w.home), null);
 });
 
 test("the proxy's service runs Kinbot's own copy of Bun, made in a folder bots only read, and a failure takes the copy away again", async () => {
@@ -1838,45 +1970,6 @@ test("the proxy's service runs Kinbot's own copy of Bun, made in a folder bots o
   assert.equal(!refused.ok && refused.reason, "proxy-failed");
   assert.match(lines(refused), /A copy of Bun for the proxy couldn't be made \(can't read it\)/);
   assertUntouched(noBun);
-});
-
-test("a failed run on a proxy Kinbot only reused takes back the certificate that run added, when asked to (the name didn't answer)", async () => {
-  const w = world("linux", { proxy: true, trusted: false });
-  assert.equal((await setupAddress(w.deps)).ok, true);
-  assert.equal(w.s.anchors.size, 1);
-  w.root.length = 0;
-  const args = (alsoTrust: boolean) => ({
-    kinbotHome: w.kinbotHome,
-    userHome: w.home,
-    portless: w.portless,
-    ports: [3780],
-    alsoTrust,
-    undoChanges: {
-      elevate: w.deps.elevate,
-      exec: w.deps.exec,
-      stateDir: w.stateDir,
-      dataDir: w.dataDir,
-      platform: "linux" as const,
-      tool: w.deps.tool!,
-      trustStore: w.deps.trustStore,
-      portStart: () => w.s.portStart,
-      readCa: w.deps.readCa,
-    },
-  });
-  const kept = await removeAddress(args(false));
-  assert.match(lines(kept), /The certificate it added stays/);
-  assert.equal(w.s.anchors.size, 1, "an ordinary removal leaves it");
-  // The same setup again (the computer doesn't trust the CA yet), then the failure path.
-  w.s.anchors.clear();
-  w.s.trusted = false;
-  assert.equal((await setupAddress(w.deps)).ok, true);
-  w.root.length = 0;
-  const undone = await removeAddress(args(true));
-  assert.equal(w.s.anchors.size, 0, "taken out");
-  assert.equal(w.s.proxyUp, true, "the proxy itself is left running");
-  assert.ok(w.root.some((c) => c.argv.join(" ") === `/usr/bin/rm -f ${ANCHOR}`));
-  assert.match(lines(undone), /Took the certificate out of the trusted ones\./);
-  assert.equal(readRecord(w.kinbotHome, w.home), null);
 });
 
 test("removal doesn't say it took the certificate out when it skipped that step, and leaves a CA that isn't the one Kinbot made", async () => {

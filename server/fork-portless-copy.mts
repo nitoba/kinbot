@@ -107,8 +107,10 @@ export function stableEntry({
  * The proxy's service must not run a `bun` a bot could have changed (`~/.bun/bin/bun` is on a bot's reach unless isolation locks it,
  * and isolation can be switched on after the setup). So it runs a COPY of the Bun that ran Kinbot's setup, kept beside the copy of
  * portless in a folder bots only read, with its SHA-256 in `bun.sha256` in `sha256sum --check` form. The unit's first
- * `ExecStartPre` is `sha256sum --check` on that file: the system's own program decides whether the copy may run at all, before any
- * Bun starts (a Bun can't be asked to verify itself). `kinbot doctor` checks the same.
+ * `ExecStartPre` is `sha256sum --check` on that file: the system's own program, not a Bun, decides whether the copy may run. The
+ * manifest sits next to the copy, so it protects exactly as much as that folder does: it catches a changed or half-written copy, and
+ * against a bot it relies on the folder being read-only for bots (made before any bot session, locked by the isolation plan). It is no
+ * defence against something that can write both. `kinbot doctor` checks the same.
  */
 export const bunCopyPath = (dataDir: string) => path.join(dataDir, "bun", "bun");
 export const bunManifestPath = (dataDir: string) => path.join(dataDir, "bun.sha256");

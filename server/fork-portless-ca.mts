@@ -117,63 +117,99 @@ const children = (buf: Buffer, parent: Tlv): Tlv[] => {
   return out;
 };
 
-/** The DER of the nameConstraints extension's OID (2.5.29.30). */
-const NAME_CONSTRAINTS_OID = Buffer.from([0x06, 0x03, 0x55, 0x1d, 0x1e]);
+/** nameConstraints, 2.5.29.30, as the content of an OBJECT IDENTIFIER. */
+const NAME_CONSTRAINTS_OID = Buffer.from([0x55, 0x1d, 0x1e]);
+
+export type CertExtension = { oid: string; critical: boolean; value: Buffer };
+
+/**
+ * The extensions of a certificate, read by walking its structure: `Certificate` -> `tbsCertificate` -> `[3] extensions` -> each
+ * `Extension` (OID, optional critical flag, OCTET STRING). Never by looking for bytes: a private extension may CONTAIN the bytes of
+ * a name constraint and is still not one. Null when the certificate doesn't have that shape.
+ */
+export function certExtensions(der: Buffer): CertExtension[] | null {
+  const cert = tlv(der, 0);
+  if (!cert || cert.tag !== 0x30 || cert.end !== der.length) return null;
+  const tbs = children(der, cert)[0];
+  if (!tbs || tbs.tag !== 0x30) return null;
+  const explicit = children(der, tbs).find((part) => part.tag === 0xa3);
+  if (!explicit) return [];
+  const list = tlv(der, explicit.start);
+  if (!list || list.tag !== 0x30) return null;
+  const out: CertExtension[] = [];
+  for (const ext of children(der, list)) {
+    const parts = children(der, ext);
+    const [oid, second, third] = parts;
+    if (ext.tag !== 0x30 || !oid || oid.tag !== 0x06) return null;
+    const flag = second?.tag === 0x01 ? second : null;
+    const octets = flag ? third : second;
+    if (!octets || octets.tag !== 0x04 || parts.length !== (flag ? 3 : 2)) return null;
+    out.push({
+      oid: der.subarray(oid.start, oid.end).toString("hex"),
+      critical: flag ? der[flag.start] !== 0 : false,
+      value: der.subarray(octets.start, octets.end),
+    });
+  }
+  return out;
+}
 
 /**
  * Whether the certificate carries a CRITICAL name constraint whose permitted names are only `localhost`, names under `.localhost`
  * and loopback addresses (127.0.0.0/8, ::1), and nothing else: a CA like that can't sign for any other site, so a copy of its key
- * is no use against one. Read from the DER, not from the text: a constraint that merely mentions `localhost` among wider ones doesn't count.
+ * is no use against one. The extension is found by walking the certificate (`certExtensions`) and comparing each OID, a certificate
+ * with the same extension twice is refused, and the subtrees are read from the DER, not from text. Kinbot never TRUSTS a CA on this
+ * alone (only on the fingerprint it recorded when it made one); this is what `doctor` and the tests report.
  */
 export function nameConstrained(cert: X509Certificate): boolean {
   const der = cert.raw;
-  for (let from = 0; ;) {
-    const at = der.indexOf(NAME_CONSTRAINTS_OID, from);
-    if (at < 0) return false;
-    from = at + 1;
-    let next = at + NAME_CONSTRAINTS_OID.length;
-    let critical = false;
-    if (der[next] === 0x01 && der[next + 1] === 0x01) {
-      critical = der[next + 2] === 0xff;
-      next += 3;
-    }
-    const wrapper = tlv(der, next);
-    if (!critical || !wrapper || wrapper.tag !== 0x04) continue;
-    const seq = tlv(der, wrapper.start);
-    if (!seq || seq.tag !== 0x30) continue;
-    const parts = children(der, seq);
-    // Only permitted subtrees ([0]); an excluded list ([1]) alone doesn't limit anything.
-    const permitted = parts.find((part) => part.tag === 0xa0);
-    if (!permitted) continue;
-    const subtrees = children(der, permitted);
-    if (!subtrees.length) continue;
-    let ok = true;
-    let dns = 0;
-    let ip = 0;
-    for (const subtree of subtrees) {
-      const name = children(der, subtree)[0];
-      if (!name) {
-        ok = false;
-        break;
-      }
-      const value = der.subarray(name.start, name.end);
-      if (name.tag === 0x82) {
-        dns++;
-        if (!["localhost", ".localhost"].includes(value.toString("latin1"))) ok = false;
-      } else if (name.tag === 0x87) {
-        ip++;
-        if (!loopbackSubtree(value)) ok = false;
-      } else ok = false;
-    }
-    if (ok && dns > 0 && ip > 0) return true;
+  const extensions = certExtensions(der);
+  if (!extensions) return false;
+  const oids = extensions.map((ext) => ext.oid);
+  if (new Set(oids).size !== oids.length) return false;
+  const ext = extensions.find((e) => e.oid === NAME_CONSTRAINTS_OID.toString("hex"));
+  if (!ext || !ext.critical) return false;
+  const seq = tlv(ext.value, 0);
+  if (!seq || seq.tag !== 0x30 || seq.end !== ext.value.length) return false;
+  // Only permitted subtrees ([0]); an excluded list ([1]) alone doesn't limit anything.
+  const permitted = children(ext.value, seq).find((part) => part.tag === 0xa0);
+  if (!permitted) return false;
+  const subtrees = children(ext.value, permitted);
+  if (!subtrees.length) return false;
+  let dns = 0;
+  let ip = 0;
+  for (const subtree of subtrees) {
+    const name = children(ext.value, subtree)[0];
+    if (!name) return false;
+    const value = ext.value.subarray(name.start, name.end);
+    if (name.tag === 0x82) {
+      dns++;
+      if (!["localhost", ".localhost"].includes(value.toString("latin1"))) return false;
+    } else if (name.tag === 0x87) {
+      ip++;
+      if (!loopbackSubtree(value)) return false;
+    } else return false;
   }
+  return dns > 0 && ip > 0;
 }
 
-/** An iPAddress subtree (address, then mask) that lies inside 127.0.0.0/8 or is exactly ::1. */
+/** Whether `mask` is a prefix mask: ones, then zeros, never a zero before a one. */
+const contiguousMask = (mask: Buffer): boolean => {
+  let seenZero = false;
+  for (const byte of mask) {
+    for (let bit = 7; bit >= 0; bit--) {
+      const one = (byte >> bit) & 1;
+      if (one && seenZero) return false;
+      if (!one) seenZero = true;
+    }
+  }
+  return true;
+};
+
+/** An iPAddress subtree (address, then a prefix mask) that lies inside 127.0.0.0/8 or is exactly ::1. */
 function loopbackSubtree(value: Buffer): boolean {
   if (value.length === 8) {
     const [a, mask] = [value.subarray(0, 4), value.subarray(4)];
-    return a[0] === 127 && mask[0] === 0xff;
+    return a[0] === 127 && mask[0] === 0xff && contiguousMask(mask);
   }
   if (value.length === 32) {
     const [a, mask] = [value.subarray(0, 16), value.subarray(16)];
@@ -293,6 +329,8 @@ export function createConstrainedCa(
       "subjectKeyIdentifier=hash",
       "-addext",
       "authorityKeyIdentifier=keyid:always",
+      "-addext",
+      "extendedKeyUsage=serverAuth",
       "-addext",
       `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
     ]);

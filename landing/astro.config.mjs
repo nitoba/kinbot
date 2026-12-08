@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 // The landing page is a separate, statically built site. It never imports from
 // `web/`; the shared design tokens live in `src/styles/tokens.css`.
 export default defineConfig({
-  site: 'https://kinbot.nitoba.com.br',
+  site: 'https://kinbot.nitodev.com.br',
   output: 'static',
   devToolbar: { enabled: false },
   integrations: [react()],

@@ -1,8 +1,7 @@
 name: Landing page
 # Builds the Kinbot landing page (landing/, Astro) and publishes it to GitHub Pages.
 # The site uses root-absolute paths (/assets/...), so it has to be served from the root of a
-# domain: set the repository variable LANDING_DOMAIN (Settings > Variables) and point DNS at
-# GitHub Pages. Without it the page is served from <user>.github.io/<repo>/ and its assets break.
+# domain: kinbot.nitodev.com.br, configured in Settings > Pages with DNS pointing at GitHub Pages.
 on:
   push:
     branches: [main]
@@ -32,12 +31,8 @@ jobs:
       - run: bun install --cwd landing --frozen-lockfile
       - run: bun run --cwd landing build
       - name: Custom domain
-        env:
-          LANDING_DOMAIN: ${{ vars.LANDING_DOMAIN }}
         run: |
-          if [ -n "$LANDING_DOMAIN" ]; then
-            printf '%s\n' "$LANDING_DOMAIN" > landing/dist/CNAME
-          fi
+          printf '%s\n' 'kinbot.nitodev.com.br' > landing/dist/CNAME
           touch landing/dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

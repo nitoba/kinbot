@@ -22,6 +22,7 @@ import {
 import type { Bot } from "../../lib/types";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { Select } from "./Select";
 
 const KIND_NAME: Record<ApprovalKind, string> = {
   command: "Every command",
@@ -237,30 +238,28 @@ function AddRule({ bot }: { bot: Bot }) {
         if (!typed || text.trim()) void submit();
       }}
     >
-      <select
+      <Select<RuleEffect>
         aria-label="Rule type"
         value={effect}
-        onChange={(event) => setEffect(event.target.value as RuleEffect)}
+        onChange={setEffect}
         className={INPUT}
-      >
-        <option value="never">Never allow</option>
-        <option value="allow">Always allow</option>
-      </select>
-      <select
+        options={[
+          { value: "never", label: "Never allow" },
+          { value: "allow", label: "Always allow" },
+        ]}
+      />
+      <Select<Pick>
         aria-label="What it covers"
         value={pick}
-        onChange={(event) => setPick(event.target.value as Pick)}
+        onChange={setPick}
         className={INPUT}
-      >
-        <option value="command">Command starts with</option>
-        <option value="tool">Tool named</option>
-        <option value="app">App named</option>
-        {APPROVAL_KINDS.map((kind) => (
-          <option key={kind} value={kind}>
-            {KIND_NAME[kind]}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: "command", label: "Command starts with" },
+          { value: "tool", label: "Tool named" },
+          { value: "app", label: "App named" },
+          ...APPROVAL_KINDS.map((kind) => ({ value: kind, label: KIND_NAME[kind] })),
+        ]}
+      />
       {typed && (
         <input
           aria-label="Name or command"

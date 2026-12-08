@@ -384,11 +384,8 @@ test("a rule is added from Settings, and the gateway's refusal is said in its wo
   );
   // An Always allow for the very same scope is refused: a Never blocks it.
   await env.click(env.buttonNamed(/Add a rule for Atlas/));
-  const [effect] = [...document.querySelectorAll<HTMLSelectElement>('select[aria-label="Rule type"]')];
-  await env.mod.act(async () => {
-    effect.value = "allow";
-    effect.dispatchEvent(new env.window.Event("change", { bubbles: true }));
-  });
+  await env.click(document.querySelector('[role="combobox"][aria-label="Rule type"]'));
+  await env.click(document.querySelector('[role="option"][data-value="allow"]'));
   await env.typeInto(document.querySelector('input[aria-label="Name or command"]'), "git push --force");
   await env.click(env.buttonNamed("Add rule"));
   await settle();

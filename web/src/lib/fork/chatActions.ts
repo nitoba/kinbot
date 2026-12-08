@@ -117,6 +117,19 @@ export async function archiveChat(bot: Bot, threadId: string, archived: boolean)
 export async function deleteChat(bot: Bot, threadId: string) {
   const thread = useApp.getState().threads[threadId] ?? useApp.getState().archivedThreads[threadId];
   if (!thread?.archivedAt) throw new Error("Archive the chat before deleting it.");
+  await removeChat(bot, threadId);
+}
+
+/**
+ * Deletes a chat that is still open, the phone menu's "Delete…" (frame J41DrP): T3 deletes archived threads, so the chat
+ * is archived first, under the same confirmation. A chat that can't be archived is left as it was.
+ */
+export async function deleteOpenChat(bot: Bot, threadId: string) {
+  await setThreadArchived(threadId, true);
+  await removeChat(bot, threadId);
+}
+
+async function removeChat(bot: Bot, threadId: string) {
   await t3.dispatch({ type: "thread.delete", threadId });
   forgetThreadCopy([threadId]);
   // The shell stream only reports live threads, so the archived copy is dropped here.

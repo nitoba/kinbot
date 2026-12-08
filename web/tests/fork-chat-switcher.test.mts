@@ -231,7 +231,7 @@ const pointer = (target: Element, type: string, clientY: number, pointerId = 1) 
   });
 /** The chat titles in the order a list shows them (a row's first line). */
 const titles = (scope: ParentNode) =>
-  [...scope.querySelectorAll("li > button")].map((row) => row.querySelector(".truncate").textContent);
+  [...scope.querySelectorAll("li .kin-chat-title")].map((title) => title.textContent);
 const groups = (scope: ParentNode) =>
   [...scope.querySelectorAll("section[aria-label] > h3")].map((el) => el.textContent);
 const closed = () => sheet() === null;
@@ -430,10 +430,12 @@ test("'No chats match' is said in a status region that was there before the word
   assert.equal(status.textContent, "");
 });
 
-test("a bot with only its main conversation has nothing to search", async () => {
+test("a bot with only its main conversation still has the search box, and no New beside it (the invite has it)", async () => {
   useApp.setState({ threads: { main } });
   await open();
-  assert.ok(!sheet().querySelector('input[type="search"]'));
+  assert.ok(sheet().querySelector('input[type="search"]'), "frame AdBRU draws the search over a lone Main");
+  assert.equal(buttons(sheet().querySelector(".kin-sheet-find")).length, 0, "no New in the search row");
+  assert.equal(groups(sheet()).length, 0, "and no Pinned header over a lone Main");
 });
 
 test("Esc closes the sheet and focus returns to the button", async () => {
@@ -507,7 +509,8 @@ test("focus moves into the sheet, stays there on Tab and Shift+Tab, and comes ba
   assert.ok(focused(trigger()));
   await click(trigger());
   const panel = sheet();
-  const controls = buttons(panel);
+  // What Tab can reach: not the sr-only "More actions" buttons, and not the swipe actions of rows that are shut.
+  const controls = buttons(panel).filter((el) => el.tabIndex !== -1 && !el.closest(".kin-swipe-actions"));
   assert.ok(panel.contains(document.activeElement), "focus is inside the sheet");
   assert.ok(focused(controls[0]));
   controls.at(-1).focus();
@@ -530,6 +533,8 @@ const rightClick = (target: Element) =>
     target.dispatchEvent(
       new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }),
     );
+    // The menu ignores taps for a moment after it opens (the finger that held the row is still lifting).
+    await new Promise((resolve) => setTimeout(resolve, 380));
   });
 const asleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -549,7 +554,7 @@ test("a long press on a chat opens its menu without opening the chat", async () 
     );
     await asleep(560);
   });
-  assert.deepEqual(menuItems(), ["Rename", "Pin to top", "Archive"]);
+  assert.deepEqual(menuItems(), ["Rename", "Pin to top", "Copy link", "Mark as read", "Archive", "Delete…"]);
   await click(row);
   assert.equal(useApp.getState().selectedThreadId, null, "the tap that ends a long press doesn't pick the chat");
   assert.ok(sheet(), "and the sheet stays open under its menu");
@@ -575,11 +580,11 @@ test("a pinned chat offers Unpin, an archived one Reopen and Delete, and Main ha
   archivedSnapshot = [archivedChat];
   await open();
   await rightClick(byText("Kitchen budget", sheet()));
-  assert.deepEqual(menuItems(), ["Rename", "Unpin", "Archive"]);
+  assert.deepEqual(menuItems(), ["Rename", "Unpin", "Copy link", "Mark as read", "Archive", "Delete…"]);
   await click(menuItem("Unpin"));
   await click(byText("Archived", sheet()));
   await rightClick(byText("Gift ideas for Ana", sheet()));
-  assert.deepEqual(menuItems(), ["Reopen", "Delete…"]);
+  assert.deepEqual(menuItems(), ["Reopen", "Copy link", "Delete…"]);
   await click(menuItem("Delete…"));
   const confirm = document.querySelector("[data-bot-modal]");
   assert.match(confirm.textContent, /Delete “Gift ideas for Ana” forever\?/);
@@ -656,7 +661,7 @@ test("the sheet animates only when motion is welcome, and keeps clear of the scr
   const sheetCss = withoutMotionRule.slice(withoutMotionRule.indexOf(".kin-sheet-backdrop {"));
   assert.doesNotMatch(sheetCss, /animation:|transition:/, "every sheet animation sits behind no-preference");
   assert.match(css, /prefers-reduced-motion: no-preference\) \{\s*\.kin-sheet-backdrop \{\s*animation/);
-  assert.match(css, /padding-bottom: max\(12px, env\(safe-area-inset-bottom\)\)/, "the home indicator");
+  assert.match(css, /padding-bottom: max\(16px, env\(safe-area-inset-bottom\)\)/, "the home indicator");
   assert.match(css, /100dvh - max\(44px, env\(safe-area-inset-top\)\)/, "the status bar");
   assert.match(css, /\.kin-sheet \.kin-chat-item \{\s*min-height: 62px/, "rows are taller than the 44 px touch target");
   assert.match(

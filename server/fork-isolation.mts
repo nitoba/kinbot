@@ -133,6 +133,10 @@ export type IsolationPlan = {
   botUserSettings: string;
   /** fork (#116 review): the known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
   botWorktrees: string;
+  /** fork (#116 review, round 2): where a listed worktree may be: T3's worktrees folder (`~/.t3/worktrees`) and the bots' one. */
+  botWorktreeRoots: string[];
+  /** fork (#116 review, round 2): the user's home folder, which no listed worktree may hold. */
+  home: string;
 };
 
 /**
@@ -270,17 +274,35 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
     botWorktrees: path.join(p.threebotHome, "bin", BOT_WORKTREES_NAME),
+    botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
+    home: p.home,
   };
+}
+
+const isInside = (parent: string, child: string) => child.startsWith(parent + path.sep);
+
+/**
+ * fork (#116 review, round 2): a folder the wrapper may count as a bot's worktree. The list is the switch between the owner's
+ * session and a bot's: a bot that had `$HOME` put on it (a `gitdir` it wrote in its `.git/worktrees`) would have every session of
+ * the owner's run as a bot's, their memory and hooks gone. So only a folder inside `botWorktreeRoots`, never one of them, and never
+ * one that holds the home folder, the bots' folder or a project a bot was made from. Paths resolved through their links.
+ */
+export function botWorktreeAllowed(plan: IsolationPlan, dir: string): boolean {
+  if (!path.isAbsolute(dir) || /[\r\n]/.test(dir)) return false;
+  const at = canonicalPath(dir);
+  if (!plan.botWorktreeRoots.some((root) => isInside(canonicalPath(root), at))) return false;
+  const held = [plan.home, plan.botsRoot, ...plan.adoptedProjects].map((folder) => canonicalPath(folder));
+  return !held.some((folder) => folder === at || isInside(at, folder));
 }
 
 /**
  * fork (#116 review): writes the worktrees of the bots' repositories the gateway knows of for the wrapper (`BOT_WORKTREES_NAME`),
- * resolved, one a line; a path with a line break in it is left out (the wrapper reads lines).
+ * resolved, one a line. Only the ones `botWorktreeAllowed` takes: one from an older list that fails it is dropped.
  */
 export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Iterable<string>): Promise<string[]> {
-  const lines = [...new Set([...worktrees].map((dir) => canonicalPath(dir)))]
-    .filter((dir) => path.isAbsolute(dir) && !/[\r\n]/.test(dir))
-    .toSorted();
+  const lines = [
+    ...new Set([...worktrees].filter((dir) => botWorktreeAllowed(plan, dir)).map((dir) => canonicalPath(dir))),
+  ].toSorted();
   await fs.mkdir(path.dirname(plan.botWorktrees), { recursive: true });
   await replaceFile(plan.botWorktrees, lines.map((line) => line + "\n").join(""), 0o644);
   return lines;
@@ -423,6 +445,8 @@ export function renderWrapper({
     userSettings: canonicalPath(plan.userSettings),
     botUserSettings: canonicalPath(plan.botUserSettings),
     botWorktrees: canonicalPath(plan.botWorktrees),
+    botWorktreeRoots: real(plan.botWorktreeRoots),
+    home: canonicalPath(plan.home),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [

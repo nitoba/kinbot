@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -47,6 +48,8 @@ import {
   resolveClaude,
   ruleAbsolute,
   writeBotWorktrees,
+  botWorktreeAllowed,
+  readBotWorktrees,
   WRAPPER_NAME,
   wrapperName,
   type IsolationPaths,
@@ -1366,7 +1369,7 @@ test(
       mkdirSync(repo, { recursive: true });
       git(repo, "init", "-q", "-b", "main");
       git(repo, "commit", "-q", "--allow-empty", "-m", "first");
-      const at = path.join(l.root, "worktrees", name);
+      const at = path.join(l.paths.home, ".t3", "worktrees", name); // where T3 puts them (`botWorktreeRoots`)
       git(repo, "worktree", "add", "-q", at, "-b", `wt-${name}`);
       return at;
     };
@@ -1493,4 +1496,34 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
     !JSON.stringify(adopted.permissions.deny).includes("ai-memory"),
     "neither the server nor the store is denied",
   );
+});
+
+// fork (#116 review, round 2): a bot wrote its owner's home into `.git/worktrees/x/gitdir`; `git worktree list` put `$HOME` on the
+// wrapper's list, kept for good, and every owner session under it ran as a bot's (probe `wt`).
+test("the worktree list takes only folders inside T3's worktrees or the bots' folder, and drops an old entry that isn't", async (t) => {
+  const l = layout(t);
+  const plan = isolationPlan(l.paths);
+  const t3Worktrees = path.join(l.paths.home, ".t3", "worktrees");
+  const good = path.join(t3Worktrees, "kinbot", "alpha-1");
+  mkdirSync(good, { recursive: true });
+  assert.equal(botWorktreeAllowed(plan, good), true);
+  for (const bad of [
+    l.paths.home,
+    path.dirname(l.paths.home),
+    path.join(l.paths.home, "projects"),
+    t3Worktrees,
+    l.paths.botsRoot,
+    "relative/path",
+    `${good}\nx`,
+  ])
+    assert.equal(botWorktreeAllowed(plan, bad), false, bad);
+  // A link inside T3's worktrees that leads to the home folder is the home folder.
+  symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
+  assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
+  // An older list that has the home folder on it loses it at the next write.
+  mkdirSync(path.dirname(plan.botWorktrees), { recursive: true });
+  writeFileSync(plan.botWorktrees, `${l.paths.home}\n${good}\n`);
+  const written = await writeBotWorktrees(plan, [...(await readBotWorktrees(plan))]);
+  assert.deepEqual(written, [realpathSync(good)]);
+  assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\n`);
 });

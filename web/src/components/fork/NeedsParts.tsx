@@ -9,6 +9,7 @@ import {
   ChevronUp,
   CircleHelp,
   Hand,
+  Hourglass,
   MessageSquare,
   Shield,
   TriangleAlert,
@@ -23,13 +24,14 @@ import { respondRequest, sendMessage, toast, useApp } from "../../store";
 import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
 
-export const KIND_LABEL = { approval: "Approval", question: "Question", failed: "Failed" } as const;
+export const KIND_LABEL = { approval: "Approval", question: "Question", failed: "Failed", stuck: "Stuck" } as const;
 export const DEFAULT_TITLE = {
   approval: "Wants your approval",
   question: "Has a question",
   failed: "Run failed",
+  stuck: "May be stuck",
 } as const;
-const KIND_ICON = { approval: Shield, question: CircleHelp, failed: TriangleAlert } as const;
+const KIND_ICON = { approval: Shield, question: CircleHelp, failed: TriangleAlert, stuck: Hourglass } as const;
 
 export const domId = (id: string) => `needs-${id}`;
 
@@ -90,7 +92,12 @@ export function KindBadge({ kind, size = 16 }: { kind: NeedsKind; size?: number 
 export function KindFace({ item, size }: { item: Pick<NeedsItem, "bot" | "kind">; size: number }) {
   return (
     <span className="relative shrink-0" style={{ width: size, height: size }}>
-      <StatusFace bot={item.bot} status={item.kind === "failed" ? "failed" : "waiting"} size={size} badge={false} />
+      <StatusFace
+        bot={item.bot}
+        status={item.kind === "failed" ? "failed" : item.kind === "stuck" ? "stuck" : "waiting"}
+        size={size}
+        badge={false}
+      />
       <KindBadge kind={item.kind} size={Math.max(14, Math.round(size * 0.46))} />
     </span>
   );
@@ -138,6 +145,7 @@ export function NeedsRow({
             <span className="sr-only">{KIND_LABEL[item.kind]}: </span>
             {info?.title ?? DEFAULT_TITLE[item.kind]}
           </span>
+          {item.detail && <span className="block truncate text-[12.5px] leading-[18px] text-muted">{item.detail}</span>}
           {info?.detail && (
             <span
               className={clsx(
@@ -278,7 +286,7 @@ export function ContextBar({
     <>
       <span className="min-w-0 flex-1 truncate">
         <span className="font-display font-semibold text-bot-text">{item.bot.name}</span> · {item.thread} ·{" "}
-        {item.kind === "failed" ? "failed" : "asked"} {timeAgo(item.at, now)}
+        {item.kind === "failed" ? "failed" : item.kind === "stuck" ? "started" : "asked"} {timeAgo(item.at, now)}
       </span>
       {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">Earlier messages hidden</span>}
       {onOpen && <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />}

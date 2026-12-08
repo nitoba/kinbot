@@ -6,14 +6,16 @@ import { requestQuestions } from "../runtimeRequests.ts";
 import type { Bot, ThreadShell, TurnItem } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { isDismissed, useDismissed, type Dismissed } from "./needsDismissed.ts";
+import { isStuckSignal, type StuckMap } from "./watchdog.ts";
 
-export type NeedsKind = "approval" | "question" | "failed";
+export type NeedsKind = "approval" | "question" | "failed" | "stuck";
 export type NeedsFilter = "all" | NeedsKind;
 export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "approval", label: "Approvals" },
   { id: "question", label: "Questions" },
   { id: "failed", label: "Failed" },
+  { id: "stuck", label: "Stuck" },
 ];
 
 const DAY = 86_400_000;
@@ -34,6 +36,8 @@ export type NeedsItem = {
   inApp: boolean;
   /** The routine a failed run came from, so "Try again" can run it again; null for anything else. */
   taskId: string | null;
+  /** What the watchdog saw ("No progress for over an hour"), for a stuck item; null for anything else. */
+  detail?: string | null;
 };
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
@@ -64,13 +68,17 @@ export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "ar
 /**
  * What a Work row waits on you for, or null when it doesn't: everything in the overview's `needs` group (an approval
  * or a question), and a run of any kind that failed in the last week and wasn't archived. This is the one meaning of
- * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`.
+ * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`. A run the
+ * watchdog says is stuck (#57) waits on you too: it is still "working", but it is not going anywhere, and only you can
+ * stop it or send it again.
  */
 export function needsKindOf(
   row: WorkRow,
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
+  stuck: StuckMap = NO_STUCK,
 ): NeedsKind | null {
+  if (row.group === "working" && row.inApp && isStuckSignal(stuck[row.id])) return "stuck";
   // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
   if (row.group === "needs") return row.requestKind ?? "question";
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
@@ -86,25 +94,37 @@ export function needsKindOf(
   return null;
 }
 
+const NO_STUCK: StuckMap = {};
+
 /** Everything waiting on you, newest first; its length is the count every badge shows. */
 export function needsItems(
   rows: readonly WorkRow[],
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
+  stuck: StuckMap = NO_STUCK,
 ): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
-    const kind = needsKindOf(row, now, dismissed);
-    if (!kind || row.group === "working") return [];
+    const kind = needsKindOf(row, now, dismissed, stuck);
+    if (!kind || (row.group === "working" && kind !== "stuck")) return [];
     const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
     const taskId = kind === "failed" && row.facts?.kind === "routine" ? (row.facts.taskId ?? null) : null;
-    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp, taskId }];
+    const detail = kind === "stuck" ? (stuck[row.id]?.detail ?? null) : null;
+    // A run that is still going has no end to date it by: the item says since when it ran.
+    const at = row.at ?? new Date(now).toISOString();
+    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at, requestId, inApp: row.inApp, taskId, detail }];
   });
   return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
   const count = (kind: NeedsKind) => items.filter((item) => item.kind === kind).length;
-  return { all: items.length, approval: count("approval"), question: count("question"), failed: count("failed") };
+  return {
+    all: items.length,
+    approval: count("approval"),
+    question: count("question"),
+    failed: count("failed"),
+    stuck: count("stuck"),
+  };
 }
 
 export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {

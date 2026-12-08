@@ -1965,6 +1965,10 @@ button.kin-draw-card:hover {
   background: var(--face-badge-waiting);
   color: var(--face-badge-waiting-fg);
 }
+.kin-face-badge[data-kind="stuck"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
 .kin-face-badge[data-kind="failed"] {
   background: var(--face-badge-failed);
   color: var(--face-badge-failed-fg);

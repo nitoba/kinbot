@@ -373,12 +373,12 @@ test("a completion push quotes only this run's own reply", async () => {
 
   next = { role: "assistant", text: "  The review is ready.  ", at: "2026-11-10T09:59:30.000Z" };
   assert.deepEqual(await finish("main", "completed", run), ["The review is ready."]);
-  // The newest item is the user's own prompt: the run wrote nothing to quote.
+  // The newest item is the user's own prompt: the run wrote nothing to quote, which is said (never "Finished", #57).
   next = { role: "user", text: "Review the PR please", at: "2026-11-10T09:59:30.000Z" };
-  assert.deepEqual(await finish("main", "completed", run), ["Finished"]);
+  assert.deepEqual(await finish("main", "completed", run), ["Finished without replying. Open the chat to try again."]);
   // A reply from before this run started.
   next = { role: "assistant", text: "Yesterday's answer", at: "2026-11-09T18:00:00.000Z" };
-  assert.deepEqual(await finish("main", "completed", run), ["Finished"]);
+  assert.deepEqual(await finish("main", "completed", run), ["Finished without replying. Open the chat to try again."]);
   next = null;
   assert.deepEqual(await finish("main", "completed", run), ["Finished"]);
   notifier.stop();

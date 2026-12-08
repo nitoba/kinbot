@@ -8,7 +8,11 @@ const activeTool = (item: Item) => ['pending', 'running', 'in_progress'].include
 const isTool = (item: Item) => ['dynamic_tool', 'command_execution', 'file_change', 'tool_call'].includes(item.type ?? '');
 const isCard = (item: Item) => ['approval_request', 'user_input_request', 'command_approval_request', 'file_change_approval_request'].includes(item.type ?? '');
 
-export function detectStuckThread(projection: Projection, now = Date.now()): WatchdogSignal | null {
+/** fork: how long a run may be silent before it is "quiet" (#57: the limit is the person's to set, `KINBOT_STUCK_MINUTES`). */
+export const QUIET_MS = 60 * 60_000;
+const quietWords = (ms: number) => ms === QUIET_MS ? 'an hour' : ms % 60_000 === 0 && ms >= 120 * 60_000 ? `${ms / 3_600_000} hours` : `${Math.round(ms / 60_000)} minutes`;
+
+export function detectStuckThread(projection: Projection, now = Date.now(), quietMs = QUIET_MS): WatchdogSignal | null {
   const run = [...(projection.runs ?? [])].reverse().find((r) => ['running', 'preparing', 'starting', 'waiting'].includes(String(r.status)));
   if (!run?.id) return null;
   const rows = projection.turnItems?.length ? projection.turnItems : (projection.visibleTurnItems ?? []).map((row) => row.item);
@@ -33,6 +37,6 @@ export function detectStuckThread(projection: Projection, now = Date.now()): Wat
   // A parent waiting on a delegated child that is still working is not idle.
   if ((projection.subagents ?? []).some((agent) => !agent.remoteChild?.stoppedThere && ['running', 'pending', 'starting', 'queued', 'preparing', 'waiting', 'in_progress'].includes(String(agent.status)))) return null;
   const lastProgress = Math.max(time(run.startedAt) || time(run.requestedAt), ...items.map((item) => Math.max(time(item.updatedAt), time(item.completedAt), time(item.startedAt))));
-  if (lastProgress > 0 && now - lastProgress >= 60 * 60_000) return { signal: 'quiet', detail: 'No progress for over an hour' };
+  if (lastProgress > 0 && now - lastProgress >= quietMs) return { signal: 'quiet', detail: `No progress for over ${quietWords(quietMs)}` }; // fork: the limit is configurable
   return null;
 }

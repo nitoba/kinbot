@@ -31,3 +31,12 @@ test('a parent waiting on a working delegated child is not quiet', () => {
   // A remote child stopped on its machine can still read running; it isn't work in progress.
   assert.equal(detectStuckThread({ ...projection([]), subagents: [{ status: 'running', remoteChild: { stoppedThere: true } }] }, now)?.signal, 'quiet');
 });
+
+// fork (#57): a run that has said nothing for longer than the person's limit is stuck, and the notice names that limit.
+test('the silence limit is configurable: ten minutes of nothing is stuck at a ten-minute limit and fine at the default', () => {
+  const tenMinutes = new Date(now - 10 * 60_000).toISOString();
+  const recent = { runs: [{ ...run, startedAt: tenMinutes }], turnItems: [] };
+  assert.equal(detectStuckThread(recent, now), null, 'the default is an hour');
+  assert.deepEqual(detectStuckThread(recent, now, 10 * 60_000), { signal: 'quiet', detail: 'No progress for over 10 minutes' });
+  assert.equal(detectStuckThread(recent, now, 11 * 60_000), null);
+});

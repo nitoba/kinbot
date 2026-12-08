@@ -88,3 +88,16 @@ export function useStuckThreads(enabled = true): StuckMap {
   const map = useSyncExternalStore(enabled ? subscribe : unsubscribed, snapshot, serverSnapshot);
   return enabled ? map : EMPTY;
 }
+
+/**
+ * What the watchdog says about a thread that is the bot's to answer for: a loop, repeated failures, an hour of silence.
+ * A "card" waiting long is a reminder that the answer is the person's, so it is not stuck.
+ */
+export const isStuckSignal = (signal: StuckSignal | undefined): signal is StuckSignal =>
+  !!signal && signal.signal !== "card";
+
+/** The stuck signal of one thread, for its face (#57): null when it is fine, or when nobody can say which thread. */
+export function useStuckFace(threadId: string | null | undefined): StuckSignal | null {
+  const found = useStuckThreads(!!threadId)[threadId ?? ""];
+  return isStuckSignal(found) ? found : null;
+}

@@ -8,6 +8,7 @@ import { fold } from "./chatSearch";
 import { botChats, groupChats, type ChatRow } from "./chats";
 import { chatLive, type ChatLive } from "./chatStatus";
 import { useQuietPass } from "./useQuietPass";
+import { isStuckSignal, useStuckThreads } from "./watchdog";
 
 /**
  * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
@@ -34,14 +35,17 @@ export function useBotChats(bot: Bot, query = "") {
   const groups = useMemo(() => groupChats(main, open), [main, open]);
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
   const quiet = useQuietPass();
+  const stuck = useStuckThreads(); // fork: a working chat the watchdog flagged (#57)
   const lives = useMemo(() => {
     const result: Record<string, ChatLive> = {};
     for (const chat of [...(main ? [main] : []), ...open, ...archived]) {
       const shell = all[chat.threadId];
-      result[chat.threadId] = chatLive(shell, undefined, !!shell && quiet(shell as ThreadShell)); // a quiet pass is no news
+      const live = chatLive(shell, undefined, !!shell && quiet(shell as ThreadShell)); // a quiet pass is no news
+      result[chat.threadId] =
+        live.kind === "working" && isStuckSignal(stuck[chat.threadId]) ? { ...live, stuck: true } : live;
     }
     return result;
-  }, [all, main, open, archived, quiet]);
+  }, [all, main, open, archived, quiet, stuck]);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   // Archived chats live outside the live shell: read them for the count when the list mounts (the page remounts it per

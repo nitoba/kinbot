@@ -220,8 +220,15 @@ export function createSkillsRoutes({
       const [, rawSlug, updates, rawName, diff] = bot!;
       const slug = decodeURIComponent(rawSlug);
       const target = await localBot(slug);
-      if (method === "GET" && !rawName && !updates)
-        return (send(res, 200, { skills: await store.installed(slug, target.workspaceRoot) }, noStore), true);
+      if (method === "GET" && !rawName && !updates) {
+        // A "Never" rule made after a skill that pre-approves tools was added doesn't take it out: the list says which go around it.
+        const never = await hasNeverRule(slug);
+        const list = (await store.installed(slug, target.workspaceRoot)).map((skill) => ({
+          ...skill,
+          bypassesNever: never && skill.allowedTools !== null,
+        }));
+        return (send(res, 200, { skills: list }, noStore), true);
+      }
       if (method === "GET" && updates) return (send(res, 200, { updates: await store.updates(slug) }, noStore), true);
       if (!rawName) return false;
       const name = decodeURIComponent(rawName);

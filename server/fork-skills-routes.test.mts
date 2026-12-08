@@ -72,7 +72,10 @@ async function serve(
         })),
       installed: async (_slug: string, cwd: string) => {
         if (cwd.includes("boom")) throw new Error("spawn bun ENOENT /home/owner/secret");
-        return [{ name: "pdf", cwd }];
+        return [
+          { name: "pdf", cwd, allowedTools: null },
+          { name: "git", cwd, allowedTools: "Bash" },
+        ];
       },
       updates: async () => [],
       diff: async (_slug: string, _cwd: string, name: string, to: string | null) => ({ name, to }),
@@ -238,13 +241,24 @@ test("a job can be read and cancelled by its id; an unknown one is 404", async (
 
 test("a bot's skills: listed, checked for updates, diffed, removed; another machine's bot says 'not yet' on all of it", async (t) => {
   const s = await serve(t);
-  assert.deepEqual((await s.call("GET", "/api/bots/atlas/skills")).body.skills, [{ name: "pdf", cwd: "/bots/atlas" }]);
+  assert.deepEqual((await s.call("GET", "/api/bots/atlas/skills")).body.skills, [
+    { name: "pdf", cwd: "/bots/atlas", allowedTools: null, bypassesNever: false },
+    { name: "git", cwd: "/bots/atlas", allowedTools: "Bash", bypassesNever: false },
+  ]);
   assert.deepEqual((await s.call("GET", "/api/bots/atlas/skills/updates")).body, { updates: [] });
   assert.deepEqual((await s.call("GET", `/api/bots/atlas/skills/pdf/diff?to=${SHA}`)).body, { name: "pdf", to: SHA });
   assert.equal((await s.call("GET", "/api/bots/atlas/skills/pdf/diff?to=main")).status, 400);
   assert.deepEqual((await s.call("DELETE", "/api/bots/atlas/skills/pdf")).body, { removed: true });
   assert.deepEqual(s.removed, ["/bots/atlas:pdf"]);
   assert.deepEqual(s.changed, ["atlas"]);
+  // A Never rule made after the add: the skill that pre-approves tools is flagged, the other one isn't.
+  const ruled = await serve(t, { never: ["atlas"] });
+  assert.deepEqual(
+    (await ruled.call("GET", "/api/bots/atlas/skills")).body.skills.map(
+      (skill: { bypassesNever: boolean }) => skill.bypassesNever,
+    ),
+    [false, true],
+  );
   for (const [method, path] of [
     ["GET", "/api/bots/vps/skills"],
     ["GET", "/api/bots/vps/skills/updates"],

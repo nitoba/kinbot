@@ -143,6 +143,7 @@ import { createSkillsRunner } from "./fork-skills-runner.mts"; // fork (#120): t
 import { createSkillsCatalog } from "./fork-skills-catalog.mts"; // fork
 import { createSkillsStore } from "./fork-skills-store.mts"; // fork
 import { createSkillsJobs } from "./fork-skills-bots.mts"; // fork
+import { createSkillsPlacer } from "./fork-skills-placer.mts"; // fork
 import { createSkillRecords } from "./fork-skills-records.mts"; // fork
 import { createSkillsRoutes } from "./fork-skills-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
@@ -165,7 +166,7 @@ import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
-import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
@@ -1886,16 +1887,19 @@ const accessRoutes = createAccessRoutes({
 // fork (#120): the skills store. The `skills` package runs in a worker of its own with a clean environment (fork-skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
 const skillsCatalog = createSkillsCatalog({ dataRoot, runner: skillsRunner });
-// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (fork-isolation.mts); so does the staging an add goes through.
+// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (fork-isolation.mts); so do the reviewed copies an add comes from.
 const skillsRecords = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
-const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog, records: skillsRecords });
+// A copy into a bot (and a removal) runs inside that bot's own sandbox while bots are isolated (fork-skills-placer.mts).
+const skillsPlacer = createSkillsPlacer({ dataRoot, isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
+const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog, records: skillsRecords, placer: skillsPlacer });
 const skillsRoutes = createSkillsRoutes({
   store: skillsStore,
   catalog: skillsCatalog,
   jobs: createSkillsJobs({
-    runner: skillsRunner,
+    // An add copies the copy the person reviewed, checked against its hash: never a second clone.
+    review: skillsStore.reviewed,
+    placer: skillsPlacer,
     records: skillsRecords,
-    stagingRoot: path.join(dataRoot, "skills-cache", "staging"),
     // Tell T3 to look at the bot's folder again (the same call the Skills dialog's refresh makes). A T3 that can't be reached
     // doesn't undo the add: the skill is in the folder, and T3 finds it on the bot's next message.
     tellT3: async (slug) => {

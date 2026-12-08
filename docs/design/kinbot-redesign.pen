@@ -559894,7 +559894,7 @@
                       "name": "Appearance Nav",
                       "width": "fill_container",
                       "height": 34,
-                      "fill": "$tint-selected",
+                      "fill": "#00000000",
                       "cornerRadius": "$radius-md",
                       "gap": 10,
                       "padding": [
@@ -559911,7 +559911,7 @@
                           "height": 15,
                           "icon": "palette",
                           "library": "lucide",
-                          "fill": "$text"
+                          "fill": "$text-muted"
                         },
                         {
                           "type": "text",
@@ -559921,7 +559921,7 @@
                           "content": "Appearance",
                           "fontFamily": "$body",
                           "fontSize": 13.5,
-                          "fontWeight": "500"
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -563665,7 +563665,7 @@
                       "name": "Appearance Nav",
                       "width": "fill_container",
                       "height": 34,
-                      "fill": "$tint-selected",
+                      "fill": "#00000000",
                       "cornerRadius": "$radius-md",
                       "gap": 10,
                       "padding": [
@@ -563682,7 +563682,7 @@
                           "height": 15,
                           "icon": "palette",
                           "library": "lucide",
-                          "fill": "$text"
+                          "fill": "$text-muted"
                         },
                         {
                           "type": "text",
@@ -563692,7 +563692,7 @@
                           "content": "Appearance",
                           "fontFamily": "$body",
                           "fontSize": 13.5,
-                          "fontWeight": "500"
+                          "fontWeight": "normal"
                         }
                       ]
                     },

@@ -539314,86 +539314,377 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "cjCUl",
+                          "id": "cdrC9",
                           "name": "PT",
                           "fill": "$text",
-                          "content": "Adding “pdf”",
+                          "content": "Adding “pdf” to Atlas",
                           "fontFamily": "$body",
                           "fontSize": 15,
                           "fontWeight": "600"
                         },
                         {
                           "type": "frame",
-                          "id": "u9hQqj",
-                          "name": "Atlas Progress",
+                          "id": "cGha5",
+                          "name": "Learner",
                           "width": "fill_container",
                           "fill": "$fill-1",
                           "cornerRadius": 8,
-                          "layout": "vertical",
-                          "gap": 6,
+                          "gap": 10,
                           "padding": [
                             8,
                             10
                           ],
+                          "alignItems": "center",
                           "children": [
                             {
                               "type": "frame",
-                              "id": "qbsog",
-                              "name": "PR",
-                              "width": "fill_container",
-                              "gap": 10,
-                              "alignItems": "center",
+                              "id": "nJo8o",
+                              "name": "Atlas Character",
+                              "width": 28,
+                              "height": 28,
+                              "layout": "none",
                               "children": [
                                 {
                                   "type": "ellipse",
-                                  "id": "zfKxC",
-                                  "name": "Face",
-                                  "fill": "#00C972",
-                                  "width": 22,
-                                  "height": 22
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "X2UXdw",
-                                  "name": "Book",
-                                  "width": 18,
-                                  "height": 18,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
+                                  "id": "jzNtt",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Body",
+                                  "fill": {
+                                    "type": "gradient",
+                                    "gradientType": "radial",
+                                    "enabled": true,
+                                    "rotation": 0,
+                                    "size": {
+                                      "width": 1.5,
+                                      "height": 1.5
+                                    },
+                                    "colors": [
+                                      {
+                                        "color": "#8AF7C6",
+                                        "position": 0
+                                      },
+                                      {
+                                        "color": "#00C972",
+                                        "position": 0.62
+                                      },
+                                      {
+                                        "color": "#00C972",
+                                        "position": 1
+                                      }
+                                    ],
+                                    "center": {
+                                      "x": 0.34,
+                                      "y": 0.26
+                                    }
+                                  },
+                                  "width": 32,
+                                  "height": 32,
+                                  "effect": [
                                     {
-                                      "type": "icon",
-                                      "id": "uEKyY",
-                                      "name": "BI",
-                                      "width": 14,
-                                      "height": 14,
-                                      "icon": "book-open",
-                                      "library": "lucide",
-                                      "fill": "$accent"
+                                      "type": "shadow",
+                                      "shadowType": "inner",
+                                      "color": "#00000038",
+                                      "offset": {
+                                        "x": 0,
+                                        "y": -2.24
+                                      },
+                                      "blur": 4.48
+                                    },
+                                    {
+                                      "type": "shadow",
+                                      "shadowType": "inner",
+                                      "color": "#FFFFFF59",
+                                      "offset": {
+                                        "x": 0,
+                                        "y": 1.6
+                                      },
+                                      "blur": 1.92
                                     }
                                   ]
                                 },
                                 {
+                                  "type": "path",
+                                  "id": "xqpuw",
+                                  "x": 8.448,
+                                  "y": 14.080000000000002,
+                                  "name": "Eye L",
+                                  "geometry": "M0 8q8-8 16 0",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    16,
+                                    8
+                                  ],
+                                  "width": 6.144,
+                                  "height": 2.688,
+                                  "stroke": "#0B0D10",
+                                  "strokeWidth": 1.76,
+                                  "strokeLinecap": "round"
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "ZLvfl",
+                                  "x": 17.408,
+                                  "y": 14.080000000000002,
+                                  "name": "Eye R",
+                                  "geometry": "M0 8q8-8 16 0",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    16,
+                                    8
+                                  ],
+                                  "width": 6.144,
+                                  "height": 2.688,
+                                  "stroke": "#0B0D10",
+                                  "strokeWidth": 1.76,
+                                  "strokeLinecap": "round"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "icon",
+                              "id": "lqRBn",
+                              "name": "Book",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "book-open",
+                              "library": "lucide",
+                              "fill": "$accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "M64ni",
+                              "name": "LT",
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 90,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "$text-muted",
+                                    "position": 0
+                                  },
+                                  {
+                                    "color": "$text",
+                                    "position": 0.5
+                                  },
+                                  {
+                                    "color": "$text-muted",
+                                    "position": 1
+                                  }
+                                ]
+                              },
+                              "content": "Atlas is learning…",
+                              "fontFamily": "$body",
+                              "fontSize": 12.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qBQ4F",
+                              "name": "Spacer",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "text",
+                              "id": "B1ozc",
+                              "name": "LP",
+                              "fill": "$text-muted",
+                              "content": "3 of 5",
+                              "fontFamily": "$mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TdPuH",
+                          "name": "Fetched from GitHub Step",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "padding": [
+                            2,
+                            4
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "mYjBb",
+                              "name": "Dot",
+                              "width": 18,
+                              "height": 18,
+                              "fill": "$green-a3",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "tMEoX",
+                                  "name": "DI",
+                                  "width": 11,
+                                  "height": 11,
+                                  "icon": "check",
+                                  "library": "lucide",
+                                  "fill": "$success-text"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "p4jpD",
+                              "name": "ST",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 1,
+                              "children": [
+                                {
                                   "type": "text",
-                                  "id": "P3ANO",
-                                  "name": "BN",
+                                  "id": "ksSeQ",
+                                  "name": "SL",
                                   "fill": "$text",
-                                  "content": "Atlas",
+                                  "content": "Fetched from GitHub",
                                   "fontFamily": "$body",
                                   "fontSize": 12.5,
                                   "fontWeight": "normal"
                                 },
                                 {
-                                  "type": "frame",
-                                  "id": "C9db85",
-                                  "name": "Spacer",
-                                  "width": "fill_container",
-                                  "height": 1
+                                  "type": "text",
+                                  "id": "rqoXx",
+                                  "name": "SD",
+                                  "fill": "$text-muted",
+                                  "content": "anthropics/skills @ 3f9c2a1",
+                                  "fontFamily": "$mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "SEbNH",
+                          "name": "Checked Step",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "padding": [
+                            2,
+                            4
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "MEHfT",
+                              "name": "Dot",
+                              "width": 18,
+                              "height": 18,
+                              "fill": "$green-a3",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "m8RJIQ",
+                                  "name": "DI",
+                                  "width": 11,
+                                  "height": 11,
+                                  "icon": "check",
+                                  "library": "lucide",
+                                  "fill": "$success-text"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Dyspt",
+                              "name": "ST",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 1,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "zYj4p",
+                                  "name": "SL",
+                                  "fill": "$text",
+                                  "content": "Checked",
+                                  "fontFamily": "$body",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "normal"
                                 },
                                 {
                                   "type": "text",
-                                  "id": "Ov3ma",
-                                  "name": "BS",
+                                  "id": "oOGbn",
+                                  "name": "SD",
+                                  "fill": "$text-muted",
+                                  "content": "no links, no duplicates, 14 files",
+                                  "fontFamily": "$mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ZccO0",
+                          "name": "Copying into Atlas's folders Step",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "padding": [
+                            2,
+                            4
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "jFSR7",
+                              "name": "Dot",
+                              "width": 18,
+                              "height": 18,
+                              "fill": "$accent-soft",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "aniph",
+                                  "name": "DI",
+                                  "width": 11,
+                                  "height": 11,
+                                  "icon": "circle-dot",
+                                  "library": "lucide",
+                                  "fill": "$accent"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BKzfL",
+                              "name": "ST",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 1,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "hOn8p",
+                                  "name": "SL",
                                   "fill": {
                                     "type": "gradient",
                                     "gradientType": "linear",
@@ -539417,138 +539708,20 @@
                                       }
                                     ]
                                   },
-                                  "content": "Learning… copying 14 files",
-                                  "fontFamily": "$body",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "kEPys",
-                              "name": "Bar",
-                              "width": "fill_container",
-                              "height": 4,
-                              "fill": "$fill-2",
-                              "cornerRadius": 2,
-                              "layout": "none",
-                              "children": [
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "Zdp7z",
-                                  "x": 0,
-                                  "y": 0,
-                                  "name": "Fill",
-                                  "fill": "$accent",
-                                  "width": 236,
-                                  "height": 4
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
-                          "id": "fgEBK",
-                          "name": "Dev Progress",
-                          "width": "fill_container",
-                          "fill": "$fill-1",
-                          "cornerRadius": 8,
-                          "layout": "vertical",
-                          "gap": 6,
-                          "padding": [
-                            8,
-                            10
-                          ],
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "B4OVZ0",
-                              "name": "PR",
-                              "width": "fill_container",
-                              "gap": 10,
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "ellipse",
-                                  "id": "p4wBvU",
-                                  "name": "Face",
-                                  "fill": "#3B82F6",
-                                  "width": 22,
-                                  "height": 22
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "H83l13",
-                                  "name": "Book",
-                                  "width": 18,
-                                  "height": 18,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "PYOXh",
-                                      "name": "BI",
-                                      "width": 14,
-                                      "height": 14,
-                                      "icon": "book",
-                                      "library": "lucide",
-                                      "fill": "$text-placeholder"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "jhqjB",
-                                  "name": "BN",
-                                  "fill": "$text",
-                                  "content": "Dev",
+                                  "content": "Copying into Atlas's folders",
                                   "fontFamily": "$body",
                                   "fontSize": 12.5,
                                   "fontWeight": "normal"
                                 },
                                 {
-                                  "type": "frame",
-                                  "id": "Pv6n8",
-                                  "name": "Spacer",
-                                  "width": "fill_container",
-                                  "height": 1
-                                },
-                                {
                                   "type": "text",
-                                  "id": "nvcZE",
-                                  "name": "BS",
-                                  "fill": "$text-placeholder",
-                                  "content": "Waiting",
-                                  "fontFamily": "$body",
+                                  "id": "bTfSa",
+                                  "name": "SD",
+                                  "fill": "$text-muted",
+                                  "content": ".claude/skills/pdf · .agents/skills/pdf",
+                                  "fontFamily": "$mono",
                                   "fontSize": 11.5,
                                   "fontWeight": "normal"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "Swcro",
-                              "name": "Bar",
-                              "width": "fill_container",
-                              "height": 4,
-                              "fill": "$fill-2",
-                              "cornerRadius": 2,
-                              "layout": "none",
-                              "children": [
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "d0kl2g",
-                                  "x": 0,
-                                  "y": 0,
-                                  "name": "Fill",
-                                  "fill": "$accent",
-                                  "width": 0,
-                                  "height": 4
                                 }
                               ]
                             }
@@ -539556,7 +539729,141 @@
                         },
                         {
                           "type": "frame",
-                          "id": "q7Ela",
+                          "id": "uVuUM",
+                          "name": "Recording it Step",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "padding": [
+                            2,
+                            4
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "BOuzv",
+                              "name": "Dot",
+                              "width": 18,
+                              "height": 18,
+                              "fill": "$fill-1",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "d1zX1",
+                                  "name": "DI",
+                                  "width": 11,
+                                  "height": 11,
+                                  "icon": "circle",
+                                  "library": "lucide",
+                                  "fill": "$text-placeholder"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "z9uElm",
+                              "name": "ST",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 1,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qODC1",
+                                  "name": "SL",
+                                  "fill": "$text-subtle",
+                                  "content": "Recording it",
+                                  "fontFamily": "$body",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "yKeCg",
+                                  "name": "SD",
+                                  "fill": "$text-muted",
+                                  "content": "skills-lock.json",
+                                  "fontFamily": "$mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "V49Q52",
+                          "name": "Telling T3 about it Step",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "padding": [
+                            2,
+                            4
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Ru9YL",
+                              "name": "Dot",
+                              "width": 18,
+                              "height": 18,
+                              "fill": "$fill-1",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "w6QLW",
+                                  "name": "DI",
+                                  "width": 11,
+                                  "height": 11,
+                                  "icon": "circle",
+                                  "library": "lucide",
+                                  "fill": "$text-placeholder"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "QgVY9",
+                              "name": "ST",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 1,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "m5aPWc",
+                                  "name": "SL",
+                                  "fill": "$text-subtle",
+                                  "content": "Telling T3 about it",
+                                  "fontFamily": "$body",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "nH784",
+                                  "name": "SD",
+                                  "fill": "$text-muted",
+                                  "content": "so Atlas can use it in the next message",
+                                  "fontFamily": "$mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "dRp78",
                           "name": "Actions",
                           "width": "fill_container",
                           "gap": 8,
@@ -539564,15 +539871,15 @@
                           "children": [
                             {
                               "type": "frame",
-                              "id": "yODZg",
+                              "id": "uVt9n",
                               "name": "Spacer",
                               "width": "fill_container",
                               "height": 1
                             },
                             {
                               "type": "frame",
-                              "id": "iAtRk",
-                              "name": "Run in background Button",
+                              "id": "A0wQeW",
+                              "name": "Cancel Button",
                               "fill": "$fill-1",
                               "cornerRadius": 8,
                               "padding": [
@@ -539582,10 +539889,10 @@
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "aAXuq",
-                                  "name": "Run in background Label",
+                                  "id": "X9bucm",
+                                  "name": "CL",
                                   "fill": "$text",
-                                  "content": "Run in background",
+                                  "content": "Cancel",
                                   "fontFamily": "$body",
                                   "fontSize": 12.5,
                                   "fontWeight": "600"
@@ -539603,7 +539910,7 @@
                       "fill": "$text-subtle",
                       "textGrowth": "fixed-width",
                       "width": "fill_container",
-                      "content": "Each bot's face reacts: it reads, a book opens, and a spark when the skill lands.",
+                      "content": "The steps are the real ones: fetch the pinned commit from GitHub, check it, copy it into the bot's folders, record it, and tell T3. The bot's face reads while it learns.",
                       "fontFamily": "$body",
                       "fontSize": 12,
                       "fontWeight": "normal"
@@ -540926,6 +541233,185 @@
                       "fontWeight": "normal"
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "CbLZk",
+              "name": "Row 4",
+              "width": "fill_container",
+              "gap": 24,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "tLEZB",
+                  "name": "Couldn't add State",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 10,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Lwboj",
+                      "name": "State Name",
+                      "fill": "$text",
+                      "content": "Couldn't add",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "haiL0",
+                      "name": "Panel",
+                      "width": "fill_container",
+                      "fill": "$surface-raised",
+                      "cornerRadius": "$radius-lg",
+                      "stroke": "$border-strong",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "gap": 12,
+                      "padding": 18,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "zZTPS",
+                          "name": "PT",
+                          "fill": "$text",
+                          "content": "Couldn't add “pdf” to Atlas",
+                          "fontFamily": "$body",
+                          "fontSize": 15,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "LPY8F",
+                          "name": "Err",
+                          "width": "fill_container",
+                          "fill": "$red-a3",
+                          "cornerRadius": 8,
+                          "gap": 8,
+                          "padding": [
+                            8,
+                            10
+                          ],
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "cFdDf",
+                              "name": "EI",
+                              "width": 13,
+                              "height": 13,
+                              "icon": "circle-x",
+                              "library": "lucide",
+                              "fill": "$danger-text"
+                            },
+                            {
+                              "type": "text",
+                              "id": "TOb6k",
+                              "name": "ET",
+                              "fill": "$danger-text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "The skill has a link to a file outside itself, so it wasn't copied. Nothing was written.",
+                              "fontFamily": "$body",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "OVxic",
+                          "name": "Actions",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "q7wVId",
+                              "name": "Spacer",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vboLx",
+                              "name": "Close Button",
+                              "fill": "$fill-1",
+                              "cornerRadius": 8,
+                              "padding": [
+                                7,
+                                12
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ovG7E",
+                                  "name": "L",
+                                  "fill": "$text",
+                                  "content": "Close",
+                                  "fontFamily": "$body",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "600"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "H0odIC",
+                              "name": "Report it Button",
+                              "fill": "$primary",
+                              "cornerRadius": 8,
+                              "padding": [
+                                7,
+                                12
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "tAKrX",
+                                  "name": "L",
+                                  "fill": "$on-primary",
+                                  "content": "Report it",
+                                  "fontFamily": "$body",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "600"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "W0dPq",
+                      "name": "Caption",
+                      "fill": "$text-subtle",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "A check that fails stops before anything is written, and says why in plain words.",
+                      "fontFamily": "$body",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gikqK",
+                  "name": "Filler",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "frame",
+                  "id": "pRUsP",
+                  "name": "Filler",
+                  "width": "fill_container",
+                  "height": 1
                 }
               ]
             }

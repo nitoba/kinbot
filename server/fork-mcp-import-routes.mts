@@ -27,6 +27,7 @@ export function createMcpImportRoutes({
   existing,
   save,
   probe = probeOAuth,
+  remote = () => false,
   changed = () => {},
   send,
   readBody,
@@ -42,6 +43,8 @@ export function createMcpImportRoutes({
   save: (name: string, input: Record<string, unknown>) => Promise<unknown>;
   /** Asks an address whether it needs an OAuth sign-in (a test gives its own). */
   probe?: (url: unknown) => Promise<Probe>;
+  /** Whether the request comes from another device (a phone on the tailnet, a tunnel): it may not make this computer call an address. */
+  remote?: (req: IncomingMessage) => boolean;
   /** Told after something was saved, so other open pages read the list again. */
   changed?: () => void;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -68,6 +71,8 @@ export function createMcpImportRoutes({
       if (url.pathname === "/api/mcp/probe" && req.method === "POST") {
         // A POST that makes the gateway call an address: the app's own origin only, like every other change.
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        if (remote(req))
+          return (send(res, 403, { error: "Checking an address for a sign-in only works from this computer." }), true);
         requireJson(req);
         const body = await readBody(req, 8 * 1024);
         if (!body || typeof body.url !== "string") return (send(res, 400, { error: "Send the address as url." }), true);

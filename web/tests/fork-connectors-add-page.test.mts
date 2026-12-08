@@ -190,6 +190,9 @@ let gw: {
   probes: Record<string, unknown>;
   /** T3 has the Labs MCP Gateway, so a server can be signed in before a chat uses it. */
   gateway: boolean;
+  /** The list answers with an error, or the per-bot switches are refused. */
+  failList: boolean;
+  failProjects: boolean;
   signedIn: Set<string>;
   settings: Record<string, unknown>;
 };
@@ -237,6 +240,8 @@ beforeEach(() => {
     unresolved: [],
     probes: {},
     gateway: true,
+    failList: false,
+    failProjects: false,
     signedIn: new Set(),
     settings: CONNECTED,
   };
@@ -253,6 +258,8 @@ beforeEach(() => {
         backupAvailable: false,
         connections: [],
       });
+    if (path === "/api/mcp" && req.method === "GET" && gw.failList)
+      return reply(502, { error: "T3 Code isn't answering." });
     if (path === "/api/mcp" && req.method === "GET")
       return reply(200, {
         supported: true,
@@ -293,6 +300,7 @@ beforeEach(() => {
     const project = /^\/api\/mcp\/projects\/([^/]+)\/servers\/([^/]+)$/.exec(path);
     if (project) {
       const [, projectId, name] = project;
+      if (gw.failProjects) return reply(502, { error: "T3 Code didn't save that switch." });
       gw.projects[projectId] ??= {};
       if (req.method === "PUT") gw.projects[projectId][name] = req.body;
       else delete gw.projects[projectId][name];
@@ -908,7 +916,7 @@ test("a pasted URL is asked about once it is whole, shows a shimmer while it che
   );
   assert.equal(box()!.getAttribute("data-oauth"), "needed");
   assert.match(text(box()), /This server asks you to sign in/);
-  assert.match(text(box()), /auth\.elevenlabs\.example\.invalid's own page/);
+  assert.match(text(box()), /should open on auth\.elevenlabs\.example\.invalid's page/);
   assert.ok(button("Connect"));
   assert.ok(!$("[data-oauth-client]"), "no client fields when the platform registers apps itself");
 });
@@ -986,6 +994,7 @@ test("without T3's gateway nothing can sign a server in before a chat uses it: t
   assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1);
   assert.equal(calls("POST", "/api/mcp/gateway/start").length, 0);
   assert.match(text($("[data-oauth-later]")), /sign-in page opens there/);
+  assert.match(text(box()), /Added — sign in later/);
 });
 
 test("an address that needs no sign-in, wants a key, or can't be reached says which, in plain words", async () => {
@@ -1055,4 +1064,52 @@ test("By hand: the editor asks about the URL too and Connect adds the server fro
   await click(button("Finish sign-in"));
   assert.match(text(box()), /Connected/);
   assert.ok(button("Done"), "the editor's own save is replaced by Done");
+});
+
+test("Connect when the server is saved but a bot's switch fails: it is not saved twice, Try again redoes only the switch, and the sign-in follows", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await pasteUrl();
+  const choice = $("[data-bot-choice]")!;
+  await click($$("[role=tab]", choice)[1]);
+  await click($("[data-bot=dev]", choice));
+  gw.failProjects = true;
+  await click(button("Connect"));
+  // the server's own save, then applyBots' switch of it off for everyone (a write of the same server), then the failing per-bot switch
+  const afterFailure = calls("PUT", "/api/mcp/servers/elevenlabs").length;
+  assert.equal(
+    calls("PUT", "/api/mcp/servers/elevenlabs").filter((req) => req.body!.url === ELEVEN && req.body!.enabled === true)
+      .length,
+    1,
+  );
+  assert.equal(box()!.getAttribute("data-phase"), "failed");
+  assert.match(text($("[data-oauth-failed]")), /didn't save that switch/);
+  assert.equal(calls("POST", "/api/mcp/gateway/start").length, 0, "no sign-in for a server that isn't set up yet");
+  gw.failProjects = false;
+  await click(button("Try again"));
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, afterFailure, "not saved a second time");
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs-2").length, 0, "and never under a second name");
+  assert.ok(
+    calls("PUT", "/api/mcp/projects/p-dev/servers/elevenlabs").length >= 1,
+    "the switch was redone, under the saved name",
+  );
+  assert.equal(calls("POST", "/api/mcp/gateway/start")[0]?.body?.name, "elevenlabs");
+});
+
+test("when T3 can't be asked whether it can sign a server in, the box says so and offers Check again, not Add now", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await mount();
+  await openAdd("Paste JSON");
+  gw.failList = true;
+  await type($("textarea"), JSON.stringify({ mcpServers: { elevenlabs: { url: ELEVEN } } }));
+  await wait(650);
+  await settle();
+  assert.match(text($("[data-oauth-list-failed]")), /couldn't ask T3 Code/);
+  assert.ok(button("Check again"));
+  assert.ok(!button("Add now") && !button("Connect"));
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 0);
+  gw.failList = false;
+  await click(button("Check again"));
+  await settle();
+  assert.ok(button("Connect"), "after T3 answers");
+  assert.ok(!$("[data-oauth-list-failed]"));
 });

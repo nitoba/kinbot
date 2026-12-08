@@ -9,7 +9,7 @@
 // first chat that uses it. Nothing here can turn the Gateway on: T3 has no setting for it that Kinbot may write.
 import { clsx } from "clsx";
 import { Check, KeyRound, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { applyBots, signInHost, type BotsChoice, type Target } from "../../lib/fork/connectorsAdd";
 import { gatewaySignIn, mcpApi, notifyMcpChange, type McpServerInput } from "../../lib/mcp";
 import { Pill } from "../ui";
@@ -35,6 +35,7 @@ export const CONNECT_WORDS = {
   open: "No sign-in needed.",
   signing: "Signing in…",
   connected: "Connected",
+  addedLater: "Added — sign in later",
   later: "Added. This T3 Code can only sign a server in when a chat first uses it, so the sign-in page opens there.",
 } as const;
 
@@ -69,17 +70,21 @@ export function OAuthConnect({
   // Whether T3 here can sign a server in before a chat uses it. Asked once the server is known to want a sign-in.
   const oauth = view.kind === "result" && view.probe.status === "oauth";
   const [gateway, setGateway] = useState<boolean | null>(null);
+  // T3 didn't answer the question: that is not "no", so it says so and offers Check again instead of the plain Add now.
+  const [listFailed, setListFailed] = useState(false);
+  // How far Connect got, so Try again picks up where it stopped: saved once (under the name it was saved with), the bots once, announced once.
+  const progress = useRef({ saved: null as string | null, bots: false, announced: false });
+  const askT3 = useCallback(
+    () =>
+      mcpApi.list(environmentId).then(
+        (list) => setGateway(list.gateway?.supported === true),
+        () => setListFailed(true),
+      ),
+    [environmentId],
+  );
   useEffect(() => {
-    if (!oauth) return;
-    let live = true;
-    mcpApi.list(environmentId).then(
-      (list) => live && setGateway(list.gateway?.supported === true),
-      () => live && setGateway(false),
-    );
-    return () => {
-      live = false;
-    };
-  }, [oauth, environmentId]);
+    if (oauth) void askT3();
+  }, [oauth, askT3]);
 
   if (view.kind === "idle") return null;
   if (view.kind === "checking")
@@ -128,17 +133,30 @@ export function OAuthConnect({
       return;
     }
     setPhase({ kind: "saving" });
+    const done = progress.current;
     try {
-      const body = build(manual ? { clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) } : undefined);
-      await mcpApi.save(name, body, environmentId);
-      setSaved(name);
-      if (choice.mode !== "all") await applyBots(name, choice, targets, environmentId);
-      onAdded([name]);
-      notifyMcpChange();
+      if (!done.saved) {
+        const body = build(
+          manual ? { clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) } : undefined,
+        );
+        await mcpApi.save(name, body, environmentId);
+        done.saved = name;
+        setSaved(name);
+      }
+      // From here on the server is in the list: its own panel name would read `name-2`, so only `done.saved` is used.
+      if (!done.bots) {
+        if (choice.mode !== "all") await applyBots(done.saved, choice, targets, environmentId);
+        done.bots = true;
+      }
+      if (!done.announced) {
+        done.announced = true;
+        notifyMcpChange();
+        onAdded([done.saved]);
+      }
       setPhase(canSignIn ? { kind: "signing" } : { kind: "later" });
-      if (!canSignIn) onDone(name);
+      if (!canSignIn) onDone(done.saved);
     } catch (error) {
-      setPhase({ kind: "failed", reason: words(error, "Couldn't add it."), saved: false });
+      setPhase({ kind: "failed", reason: words(error, "Couldn't add it."), saved: done.saved !== null });
     }
   };
   const afterSignIn = async () => {
@@ -157,8 +175,6 @@ export function OAuthConnect({
       });
     }
   };
-  // Saved already: Try again goes straight to the sign-in.
-  const retry = () => setPhase({ kind: "signing" });
   const failedAfterSaving = phase.kind === "failed" && phase.saved;
 
   return (
@@ -176,21 +192,36 @@ export function OAuthConnect({
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-semibold">
-            {phase.kind === "connected" ? CONNECT_WORDS.connected : "This server asks you to sign in"}
+            {phase.kind === "connected"
+              ? CONNECT_WORDS.connected
+              : phase.kind === "later"
+                ? CONNECT_WORDS.addedLater
+                : "This server asks you to sign in"}
           </p>
-          <p className="text-[12.5px] leading-[18px] text-text-subtle">
+          <p
+            {...(phase.kind === "later" ? { role: "status", "data-oauth-later": "" } : {})}
+            className="text-[12.5px] leading-[18px] text-text-subtle"
+          >
             {phase.kind === "connected"
               ? `Signed in with ${host}. It is added, and bots can use it now.`
-              : `You sign in on ${host}'s own page. Kinbot never sees your password.`}
+              : phase.kind === "later"
+                ? CONNECT_WORDS.later
+                : `The sign-in should open on ${host}'s page. Kinbot never sees your password.`}
           </p>
         </div>
         {phase.kind === "idle" || phase.kind === "failed" ? (
           <Pill
-            onClick={() => (failedAfterSaving ? retry() : void connect())}
-            disabled={gateway === null}
+            onClick={() => {
+              if (listFailed && phase.kind === "idle") {
+                setListFailed(false);
+                setGateway(null);
+                void askT3();
+              } else void connect();
+            }}
+            disabled={gateway === null && !listFailed}
             className="max-md:h-11"
           >
-            {phase.kind === "failed" ? "Try again" : canSignIn ? "Connect" : "Add now"}
+            {phase.kind === "failed" ? "Try again" : listFailed ? "Check again" : canSignIn ? "Connect" : "Add now"}
           </Pill>
         ) : null}
       </div>
@@ -234,7 +265,12 @@ export function OAuthConnect({
           />
         </div>
       )}
-      {gateway === false && phase.kind === "idle" && (
+      {listFailed && phase.kind === "idle" && (
+        <p data-oauth-list-failed className="text-[12.5px] leading-[18px] text-warn-text">
+          Kinbot couldn't ask T3 Code whether it can sign this server in now. Check again, then Connect.
+        </p>
+      )}
+      {gateway === false && !listFailed && phase.kind === "idle" && (
         <p data-oauth-limit className="text-[12.5px] leading-[18px] text-warn-text">
           This T3 Code can't start a sign-in before a chat uses the server. Kinbot adds it now; the sign-in page opens
           in the first chat that needs it.
@@ -248,11 +284,6 @@ export function OAuthConnect({
         >
           <Skeleton width={14} height={14} radius={5} />
           {phase.kind === "saving" ? "Adding it…" : CONNECT_WORDS.signing}
-        </p>
-      )}
-      {phase.kind === "later" && (
-        <p role="status" data-oauth-later className="text-[12.5px] leading-[18px] text-text-subtle">
-          {CONNECT_WORDS.later}
         </p>
       )}
       {phase.kind === "failed" && (

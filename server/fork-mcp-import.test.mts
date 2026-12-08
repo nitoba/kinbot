@@ -12,11 +12,15 @@ import {
   leftOut,
   nameFor,
   normalizeEntry,
+  maskedSummary,
   parsePaste,
+  scanArgs,
+  scanUrl,
   stripJsonc,
   toInput,
 } from "../shared/fork-mcp-import.mts";
 import { PRESETS, needLine, presetInput, presetOf, searchPresets } from "../shared/fork-mcp-presets.mts";
+import { effectiveStdio, planStdio, renderCodexToml } from "./fork-codex-mcp.mts";
 import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts";
 import { MASK, importServers, readSource, readSources, sourceFile, viewSources } from "./fork-mcp-sources.mts";
 import { parseToml } from "./fork-toml-lite.mts";
@@ -973,4 +977,76 @@ test("Import is unavailable for a profile of its own: a plain message, nothing r
   });
   assert.equal(post.status, 403);
   assert.deepEqual(saved, []);
+});
+
+// ---------- security round 3 ----------
+
+const BARE_TOKEN = joined("tok", "en-0123456789abcdef");
+const BEARER = `Bearer ${BARE_TOKEN}`;
+
+test("a secret passed as an HTTP header in a command (mcp-remote's --header, -H, --header=) is found and never leaves the gateway", () => {
+  const forms: string[][] = [
+    ["-y", "mcp-remote", "https://x.example.invalid/mcp", "--header", `Authorization: ${BEARER}`],
+    ["-y", "mcp-remote", "https://x.example.invalid/mcp", "-H", `Authorization:${BEARER}`],
+    ["-y", "mcp-remote", "https://x.example.invalid/mcp", `--header=Authorization: ${BEARER}`],
+    ["-y", "mcp-remote", "https://x.example.invalid/mcp", "--header", "X-Api-Key: plain-looking-0123"],
+    // not behind a flag: still a header line with a credential's name or an authorization scheme
+    ["serve", `X-Api-Key: plain-looking-0123`],
+    ["serve", `Authorization:${BEARER}`],
+    ["serve", "Authorization: Basic dXNlcjpwYXNz"],
+  ];
+  for (const args of forms) {
+    const scan = scanArgs(args);
+    assert.ok(scan.secrets.length > 0, JSON.stringify(args));
+    const everything = JSON.stringify([scan.masked, scan.stripped]);
+    for (const leaked of [BARE_TOKEN, "plain-looking-0123", "dXNlcjpwYXNz"])
+      assert.ok(!everything.includes(leaked), `${leaked} in ${JSON.stringify(args)}`);
+    assert.ok(!scan.stripped.some((arg) => /^--?H(eaders?)?$|^--header/i.test(arg)), "the flag goes with its value");
+    // the summary the app is shown
+    const summary = maskedSummary({ transport: "stdio", command: "npx", args });
+    assert.ok(!summary.includes(BARE_TOKEN) && !summary.includes("plain-looking-0123"));
+    // the entry is read with it named, and what is saved lacks it
+    const entry = normalizeEntry("remote", { command: "npx", args });
+    assert.ok("transport" in entry && entry.argSecrets.length > 0);
+    assert.ok(!JSON.stringify(toInput(entry as never, { secrets: "copy" })).includes("plain-looking-0123"));
+    // and a Codex bot's file: a server like this is not written at all
+    const [server] = effectiveStdio(
+      { servers: { remote: { enabled: true, command: "npx", args, env: {} } }, projects: {} },
+      null,
+    );
+    assert.equal(server!.keyInArgs, true);
+    const plan = planStdio([server!], { path: "/usr/bin", exists: () => true });
+    assert.deepEqual(plan.stdio, []);
+    const toml = renderCodexToml({}, plan.stdio);
+    assert.ok(!toml.includes("Authorization") && !toml.includes(BARE_TOKEN));
+  }
+  // what is only a reference, or not a credential, stays
+  assert.deepEqual(scanArgs(["--header", "Authorization: Bearer ${AUTH_TOKEN}"]).secrets, []);
+  assert.deepEqual(scanArgs(["https://x.example.invalid/mcp", "--transport", "http-only"]).secrets, []);
+  assert.deepEqual(scanArgs(["serve", "Accept: application/json"]).secrets, []);
+});
+
+test("a key in an address's path or fragment is found, masked and left out of what is saved", () => {
+  const SEGMENT = joined("tok", "enAbCdEf0123456789xyzQRS");
+  const inPath = scanUrl(`https://hooks.example.invalid/s/${SEGMENT}/mcp?region=eu`);
+  assert.ok(inPath.secrets.length > 0);
+  assert.ok(!inPath.masked.includes(SEGMENT) && !inPath.stripped.includes(SEGMENT));
+  assert.equal(inPath.masked, "https://hooks.example.invalid/s/••••••••/mcp?region=eu");
+  assert.equal(inPath.stripped, "https://hooks.example.invalid/s/mcp?region=eu");
+  const fragment = scanUrl("https://x.example.invalid/mcp#access_token=abcdef123456&view=full");
+  assert.ok(fragment.secrets.length > 0);
+  assert.ok(!fragment.masked.includes("abcdef123456") && !fragment.stripped.includes("abcdef123456"));
+  assert.equal(fragment.stripped, "https://x.example.invalid/mcp#view=full");
+  // ordinary paths are left alone
+  for (const ordinary of [
+    "https://api.githubcopilot.com/mcp/",
+    "https://mcp.context7.com/mcp",
+    "https://x.example.invalid/v1/servers/filesystem",
+  ])
+    assert.deepEqual(scanUrl(ordinary).secrets, [], ordinary);
+  // through the server's own reading: shown masked, saved without
+  const entry = normalizeEntry("zap", { url: `https://hooks.example.invalid/s/${SEGMENT}/` });
+  assert.ok("transport" in entry && entry.argSecrets.length > 0);
+  assert.ok(!maskedSummary(entry as never).includes(SEGMENT));
+  assert.ok(!JSON.stringify(toInput(entry as never, { secrets: "copy" })).includes(SEGMENT));
 });

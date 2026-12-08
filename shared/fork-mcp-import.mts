@@ -101,6 +101,19 @@ export function freeName(base: string, taken: ReadonlySet<string>): string {
 const FLAG = /^--?[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const FLAG_VALUE = /^(--?[A-Za-z0-9][A-Za-z0-9_-]*)=([\s\S]*)$/;
 const URL_LIKE = /^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/i;
+/** `--header`, `--headers`, `-H`: what follows is an HTTP header line, which is where `mcp-remote` and `curl`-style commands put a token. */
+const HEADER_FLAG = /^(--headers?|-H)$/;
+/** `Name: value`, with or without a space after the colon. */
+const HEADER_LINE = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(\S[\s\S]*)$/;
+const AUTH_SCHEME = /^(bearer|basic|digest|token)\s*\S/i;
+/** An argument shaped like a header whose name is a credential's, or whose value is one (`Bearer …`, `Basic …`, a random string). */
+const secretHeader = (arg: string) => {
+  const line = HEADER_LINE.exec(arg);
+  if (!line || URL_LIKE.test(arg) || blank(line[2]!)) return false;
+  return CREDENTIAL.test(line[1]!) || AUTH_SCHEME.test(line[2]!) || looksSecretValue(line[2]!.trim());
+};
+const tailOf = (query: string[], hash: string[]) =>
+  `${query.length ? `?${query.join("&")}` : ""}${hash.length ? `#${hash.join("&")}` : ""}`;
 const blank = (value: string) => value.trim() === "" || REFERENCE.test(value) || PLACEHOLDER.test(value.trim());
 
 export type UrlScan = { masked: string; stripped: string; secrets: string[] };
@@ -126,13 +139,43 @@ export function scanUrl(address: string): UrlScan {
     maskedQuery.push(`${encodeURIComponent(key)}=${secret ? MASK : encodeURIComponent(value)}`);
     if (!secret) keptQuery.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
   }
+  // A path segment that is a long random string is a key (Zapier's `/s/<secret>/`, many webhook addresses); so are the credential keys in
+  // a fragment (`#access_token=…`). They are found, masked and left out of what is saved, like a query key.
+  const segments = url.pathname.split("/");
+  const secretSegment = segments.map((segment) => {
+    let decoded = segment;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      // not valid percent-encoding: read as it is
+    }
+    return decoded.length >= 24 && !blank(decoded) && looksRandom(decoded);
+  });
+  if (secretSegment.some(Boolean)) secrets.push("a key in the address path");
+  const maskedFragment: string[] = [];
+  const keptFragment: string[] = [];
+  const fragment = url.hash.replace(/^#/, "");
+  if (fragment) {
+    for (const part of fragment.split("&")) {
+      const [key = "", ...rest] = part.split("=");
+      const value = rest.join("=");
+      const secret = rest.length > 0 && !blank(value) && (CREDENTIAL.test(key) || looksSecretValue(value));
+      if (secret) secrets.push(`${key} in the address fragment`);
+      maskedFragment.push(secret ? `${key}=${MASK}` : part);
+      if (!secret) keptFragment.push(part);
+    }
+  }
   if (secrets.length === 0) return none;
-  const origin = (userinfo: string) => `${url.protocol}//${userinfo}${url.host}${url.pathname}`;
-  const tail = (query: string[]) => `${query.length ? `?${query.join("&")}` : ""}${url.hash}`;
+  const path = (hide: "mask" | "drop") =>
+    segments
+      .flatMap((segment, index) => (secretSegment[index] ? (hide === "mask" ? [MASK] : []) : [segment]))
+      .join("/");
+  const origin = (userinfo: string, pathname: string) => `${url.protocol}//${userinfo}${url.host}${pathname}`;
   return {
     masked:
-      origin(user ? `${user}${hasPassword ? `:${MASK}` : ""}@` : hasPassword ? `:${MASK}@` : "") + tail(maskedQuery),
-    stripped: origin(user ? `${user}@` : "") + tail(keptQuery),
+      origin(user ? `${user}${hasPassword ? `:${MASK}` : ""}@` : hasPassword ? `:${MASK}@` : "", path("mask")) +
+      tailOf(maskedQuery, maskedFragment),
+    stripped: origin(user ? `${user}@` : "", path("drop")) + tailOf(keptQuery, keptFragment),
     secrets,
   };
 }
@@ -151,7 +194,20 @@ export function scanArgs(args: readonly string[]): ArgScan {
   for (const [index, arg] of args.entries()) {
     const previous = index > 0 ? args[index - 1]! : "";
     const assigned = FLAG_VALUE.exec(arg);
-    if (assigned && CREDENTIAL.test(assigned[1]!) && !blank(assigned[2]!)) {
+    if (assigned && HEADER_FLAG.test(assigned[1]!) && !blank(assigned[2]!)) {
+      masked.push(`${assigned[1]}=${MASK}`);
+      stripped.push(null);
+      secrets.push(`a header in the command (${assigned[1]})`);
+    } else if (HEADER_FLAG.test(previous) && !blank(arg)) {
+      masked.push(MASK);
+      stripped[index - 1] = null;
+      stripped.push(null);
+      secrets.push(`a header in the command (${previous})`);
+    } else if (!URL_LIKE.test(arg) && secretHeader(arg)) {
+      masked.push(`${HEADER_LINE.exec(arg)![1]}: ${MASK}`);
+      stripped.push(null);
+      secrets.push("a header in the command");
+    } else if (assigned && CREDENTIAL.test(assigned[1]!) && !blank(assigned[2]!)) {
       masked.push(`${assigned[1]}=${MASK}`);
       stripped.push(null);
       secrets.push(`${assigned[1]} in the command`);

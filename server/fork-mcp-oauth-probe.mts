@@ -10,12 +10,23 @@
 //   4. How the client gets its id: `client_id_metadata_document_supported` (Client ID Metadata Documents), else `registration_endpoint`
 //      (Dynamic Client Registration, deprecated since 2026-07-28 but still the common one), else the person must bring one
 //      registered on the platform (pre-registration): the one case where the add dialog asks for a Client ID.
-// The probe sends no credentials, follows no redirect, reads at most 256 KB per answer and waits at most 8 s. It goes to the address the
-// person typed and, to follow the spec, to the sign-in details that address names: those must be https and public (never a private,
-// loopback or link-local address), unless the typed address is itself a loopback one (a server being developed here), in which case
-// only loopback addresses are allowed. Not guarded: a name that answers publicly now and privately a moment later (DNS rebinding).
+// What it sends and where. No credentials, no redirect followed, at most 256 KB per answer, 8 s per request and 20 s in all, and at most
+// 3 authorization servers. Every request goes to an address resolved HERE, checked, and then connected to by that very IP (the Host
+// header and the TLS server name stay the host's), so a name that answers publicly for the check and privately for the connection
+// (DNS rebinding) never gets a connection. The address the person typed may be on the local network or this computer, but never
+// link-local, cloud metadata or the unspecified address. The sign-in details that address names must be https and public (every
+// IPv6 spelling of a private IPv4 included, `shared/fork-ip-address.mts`), unless the typed address is on this computer: then only
+// addresses on this computer are allowed.
+import http from "node:http";
+import https from "node:https";
 import { lookup as dnsLookup } from "node:dns/promises";
 import net from "node:net";
+import {
+  isLinkLocalOrMetadata,
+  isLoopbackAddress,
+  isMetadataHost,
+  isPublicAddress,
+} from "../shared/fork-ip-address.mts";
 
 export type Registration = "cimd" | "dynamic" | "manual";
 export type Probe =
@@ -25,7 +36,10 @@ export type Probe =
   | { status: "unreachable"; reason: string };
 
 const TIMEOUT_MS = 8_000;
+const DEADLINE_MS = 20_000;
 const MAX_BYTES = 256 * 1024;
+const MAX_AUTHORIZATION_SERVERS = 3;
+const MAX_SCOPE_CHARS = 100;
 
 const INITIALIZE = JSON.stringify({
   jsonrpc: "2.0",
@@ -38,100 +52,150 @@ type Lookup = (host: string) => Promise<string[]>;
 const defaultLookup: Lookup = async (host) => (await dnsLookup(host, { all: true })).map((entry) => entry.address);
 
 /** Loopback, private, link-local, unique-local, carrier-grade NAT, unspecified and multicast: addresses a public service has no business at. */
-export function isPrivateAddress(address: string): boolean {
-  const ip = address.replace(/^\[|\]$/g, "").toLowerCase();
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number) as [number, number];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224
-    );
-  }
-  if (net.isIPv6(ip)) {
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-    if (mapped) return isPrivateAddress(mapped[1]!);
-    return ip === "::" || ip === "::1" || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith("ff");
-  }
-  return false;
-}
-const isLoopbackAddress = (address: string) => {
-  const ip = address.replace(/^\[|\]$/g, "").toLowerCase();
-  return net.isIPv4(ip) ? ip.startsWith("127.") : ip === "::1" || ip === "::ffff:127.0.0.1";
-};
+export const isPrivateAddress = (address: string) => !isPublicAddress(address);
 
 class Refused extends Error {}
 
-type Options = { fetch?: typeof fetch; lookup?: Lookup; timeoutMs?: number };
+/** One answer, already read (up to the cap). */
+export type Reply = { status: number; headers: Record<string, string | undefined>; body: Buffer; tooBig: boolean };
+/** Sends a request to `address` (an IP the caller validated), keeping the URL's host for Host and TLS. A test gives its own. */
+export type Transport = (request: {
+  url: URL;
+  address: string;
+  method: "GET" | "POST";
+  headers: Record<string, string>;
+  body?: string;
+  signal: AbortSignal;
+}) => Promise<Reply>;
 
-/** Whether a discovered address may be fetched, given where the person's own address is. Throws `Refused` with the reason. */
-async function allow(target: string, anchorLoopback: boolean, lookup: Lookup): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(target);
-  } catch {
-    throw new Refused("A sign-in address it named isn't an address.");
-  }
-  if (url.username || url.password) throw new Refused("A sign-in address it named has a password in it.");
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = net.isIP(host) ? [host] : await lookup(host).catch(() => []);
-  if (addresses.length === 0) throw new Refused(`Kinbot couldn't find ${host}.`);
-  if (anchorLoopback) {
-    if (!addresses.every(isLoopbackAddress) || !/^https?:$/.test(url.protocol))
-      throw new Refused("A server on this computer may only name sign-in addresses on this computer.");
-    return url;
-  }
-  if (url.protocol !== "https:") throw new Refused("A sign-in address it named isn't https.");
-  if (addresses.some(isPrivateAddress))
-    throw new Refused("A sign-in address it named points inside a private network.");
-  return url;
-}
-
-async function readLimited(response: Response): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > MAX_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new Refused("A sign-in document it named is too big.");
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function getJson(
-  target: URL,
-  anchorLoopback: boolean,
-  { fetch: doFetch = fetch, lookup = defaultLookup, timeoutMs = TIMEOUT_MS }: Options,
-) {
-  const url = await allow(target.href, anchorLoopback, lookup);
-  const response = await doFetch(url, {
-    method: "GET",
-    redirect: "manual",
-    headers: { accept: "application/json" },
-    credentials: "omit",
-    signal: AbortSignal.timeout(timeoutMs),
+const nodeTransport: Transport = ({ url, address, method, headers, body, signal }) =>
+  new Promise((resolve, reject) => {
+    const secure = url.protocol === "https:";
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const request = (secure ? https : http).request(
+      {
+        host: address,
+        port: url.port || (secure ? 443 : 80),
+        method,
+        path: url.pathname + url.search,
+        headers: { ...headers, host: url.host },
+        ...(secure && !net.isIP(host) ? { servername: host } : {}),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let tooBig = false;
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_BYTES) {
+            tooBig = true;
+            request.destroy();
+            resolve({
+              status: response.statusCode ?? 0,
+              headers: lowered(response.headers),
+              body: Buffer.alloc(0),
+              tooBig,
+            });
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: lowered(response.headers),
+            body: Buffer.concat(chunks),
+            tooBig,
+          }),
+        );
+        response.on("error", reject);
+      },
+    );
+    const abort = () => request.destroy(new Error("aborted"));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    request.on("error", reject);
+    request.on("close", () => signal.removeEventListener("abort", abort));
+    if (body !== undefined) request.write(body);
+    request.end();
   });
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    return null;
+
+const lowered = (headers: http.IncomingHttpHeaders) =>
+  Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), Array.isArray(value) ? value.join(", ") : value]),
+  );
+
+type Options = {
+  transport?: Transport;
+  lookup?: Lookup;
+  /** Per request. */
+  timeoutMs?: number;
+  /** For the whole probe. */
+  deadlineMs?: number;
+};
+
+type Policy = { kind: "typed" } | { kind: "discovered"; loopbackOnly: boolean };
+
+/** Lets a promise end early with the signal (a lookup that never answers must not outlive the deadline). */
+function until<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(
+      (value) => (signal.removeEventListener("abort", abort), resolve(value)),
+      (error) => (signal.removeEventListener("abort", abort), reject(error)),
+    );
+  });
+}
+
+/** Resolves a URL's host once and checks every address against the policy; returns the address to connect to. Throws `Refused`. */
+async function resolved(
+  url: URL,
+  policy: Policy,
+  lookup: Lookup,
+  signal: AbortSignal,
+): Promise<{ address: string; all: string[] }> {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (policy.kind === "typed" && isMetadataHost(host)) throw new Refused("Kinbot doesn't ask that kind of address.");
+  const all = net.isIP(host)
+    ? [host]
+    : await until(lookup(host), signal).catch((error) => {
+        if (signal.aborted) throw error;
+        return [] as string[];
+      });
+  if (all.length === 0) throw new Refused("Kinbot couldn't find that address.");
+  if (policy.kind === "typed") {
+    if (all.some(isLinkLocalOrMetadata)) throw new Refused("Kinbot doesn't ask that kind of address.");
+  } else if (policy.loopbackOnly) {
+    if (!all.every(isLoopbackAddress) || !/^https?:$/.test(url.protocol))
+      throw new Refused("A server on this computer may only name sign-in addresses on this computer.");
+  } else {
+    if (url.protocol !== "https:") throw new Refused("A sign-in address it named isn't https.");
+    if (!all.every(isPublicAddress)) throw new Refused("A sign-in address it named points inside a private network.");
   }
+  return { address: all[0]!, all };
+}
+
+type Send = (
+  url: URL,
+  method: "GET" | "POST",
+  policy: Policy,
+  headers: Record<string, string>,
+  body?: string,
+  /** An address already resolved and checked for this very request: it is not looked up again. */
+  pinned?: string,
+) => Promise<Reply>;
+
+async function getJson(send: Send, target: URL, loopbackOnly: boolean) {
+  if (target.username || target.password) throw new Refused("A sign-in address it named has a password in it.");
+  const reply = await send(target, "GET", { kind: "discovered", loopbackOnly }, { accept: "application/json" });
+  if (reply.status < 200 || reply.status >= 300) return null;
+  if (reply.tooBig) throw new Refused("A sign-in document it named is too big.");
   try {
-    const parsed: unknown = JSON.parse(await readLimited(response));
+    const parsed: unknown = JSON.parse(reply.body.toString("utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
-  } catch (error) {
-    if (error instanceof Refused) throw error;
+  } catch {
     return null;
   }
 }
@@ -207,37 +271,51 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
   const endpoint = parseEndpoint(address);
   if (!endpoint)
     return { status: "unreachable", reason: "That isn't a web address (it starts with http:// or https://)." };
-  const { fetch: doFetch = fetch, lookup = defaultLookup, timeoutMs = TIMEOUT_MS } = options;
-  const anchorHost = endpoint.hostname.replace(/^\[|\]$/g, "");
-  const anchorLoopback = net.isIP(anchorHost) ? isLoopbackAddress(anchorHost) : anchorHost === "localhost";
+  const {
+    transport = nodeTransport,
+    lookup = defaultLookup,
+    timeoutMs = TIMEOUT_MS,
+    deadlineMs = DEADLINE_MS,
+  } = options;
+  const deadline = AbortSignal.timeout(deadlineMs);
+  const send: Send = async (url, method, policy, headers, body, pinned) => {
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(timeoutMs)]);
+    const ip = pinned ?? (await resolved(url, policy, lookup, signal)).address;
+    return transport({ url, address: ip, method, headers, ...(body === undefined ? {} : { body }), signal });
+  };
+  const slow: Probe = { status: "unreachable", reason: "It didn't answer in time." };
+  const unreachable: Probe = { status: "unreachable", reason: "Couldn't reach it." };
 
-  let response: Response;
+  let reply: Reply;
+  let loopbackOnly = false;
   try {
-    response = await doFetch(endpoint, {
-      method: "POST",
-      redirect: "manual",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: INITIALIZE,
-      credentials: "omit",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    // Where the typed address is decides what its sign-in details may be: on this computer, only here.
+    const first = await resolved(endpoint, { kind: "typed" }, lookup, deadline);
+    loopbackOnly = first.all.every(isLoopbackAddress);
+    reply = await send(
+      endpoint,
+      "POST",
+      { kind: "typed" },
+      { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      INITIALIZE,
+      first.address,
+    );
   } catch (error) {
-    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return { status: "unreachable", reason: timedOut ? "It didn't answer in time." : "Kinbot couldn't reach it." };
+    if (error instanceof Refused) return { status: "unreachable", reason: error.message };
+    return deadline.aborted || (error instanceof Error && /abort/i.test(error.message)) ? slow : unreachable;
   }
-  await response.body?.cancel().catch(() => {});
-  if (response.status >= 300 && response.status < 400)
+  if (reply.status >= 300 && reply.status < 400)
     return { status: "unreachable", reason: "It sends you to another address. Use the address it ends on." };
-  if (response.ok) return { status: "open" };
-  if (response.status !== 401)
-    return response.status === 403
+  if (reply.status >= 200 && reply.status < 300) return { status: "open" };
+  if (reply.status !== 401)
+    return reply.status === 403
       ? {
           status: "credentials",
           reason: "It refused without asking for a sign-in: it likely wants a key or token as a header.",
         }
-      : { status: "unreachable", reason: `It answered ${response.status}, which isn't how an MCP server answers.` };
+      : unreachable;
 
-  const { resourceMetadata, scope } = challengeParams(response.headers.get("www-authenticate"));
+  const { resourceMetadata, scope } = challengeParams(reply.headers["www-authenticate"] ?? null);
   const noDetails: Probe = {
     status: "credentials",
     reason: "It asks for a key or token but not for a sign-in: add it as a header.",
@@ -255,14 +333,15 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
     candidates.push(...resourceMetadataCandidates(endpoint));
     let resource: Record<string, unknown> | null = null;
     for (const candidate of candidates) {
-      resource = await getJson(candidate, anchorLoopback, { fetch: doFetch, lookup, timeoutMs });
+      resource = await getJson(send, candidate, loopbackOnly);
       if (resource && Array.isArray(resource.authorization_servers) && sameResource(resource.resource, endpoint)) break;
       resource = null;
     }
     if (!resource) return noDetails;
-    const servers = (resource.authorization_servers as unknown[]).filter(
-      (entry): entry is string => typeof entry === "string",
-    );
+    // However long the list is, only the first few are asked: the work is bounded by what the typed address can make us do.
+    const servers = (resource.authorization_servers as unknown[])
+      .filter((entry): entry is string => typeof entry === "string")
+      .slice(0, MAX_AUTHORIZATION_SERVERS);
 
     // Authorization Server Metadata, for the first authorization server whose metadata is valid.
     for (const server of servers) {
@@ -273,7 +352,7 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
         continue;
       }
       for (const candidate of authorizationServerCandidates(issuer)) {
-        const metadata = await getJson(candidate, anchorLoopback, { fetch: doFetch, lookup, timeoutMs });
+        const metadata = await getJson(send, candidate, loopbackOnly);
         if (!metadata || typeof metadata.issuer !== "string" || !sameIssuer(metadata.issuer, issuer)) continue;
         if (typeof metadata.authorization_endpoint !== "string" && typeof metadata.token_endpoint !== "string")
           continue;
@@ -286,7 +365,9 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
         const advertised = Array.isArray(resource.scopes_supported)
           ? resource.scopes_supported.filter((entry): entry is string => typeof entry === "string")
           : [];
-        const wanted = scope ? scope.split(/\s+/).filter(Boolean) : advertised;
+        const wanted = (scope ? scope.split(/\s+/).filter(Boolean) : advertised).map((entry) =>
+          entry.slice(0, MAX_SCOPE_CHARS),
+        );
         return {
           status: "oauth",
           registration,
@@ -301,6 +382,7 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
     };
   } catch (error) {
     if (error instanceof Refused) return { status: "credentials", reason: error.message };
+    if (deadline.aborted || (error instanceof Error && /abort/i.test(error.message))) return slow;
     return { status: "credentials", reason: "It asks you to sign in, but Kinbot couldn't read how." };
   }
 }

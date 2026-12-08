@@ -2114,6 +2114,7 @@ const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
   unavailable: () => (secondaryProfile ? "Import isn't available in a profile: it would read the other apps of the person who owns this computer." : null),
   existing: async () => { const list = await mcpServers().list(); return list.supported ? list.servers : {}; },
   save: (name, input) => mcpServers().save(name, input as never),
+  remote: (req) => requestIsRemote(req) || onTailnet(req, exposure), // fork: a device that is not this computer can't make it call an address
   changed: () => { events.emit("mcp", { action: "changed", scope: "environment" }); scheduleCodexRefresh(); },
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 }));

@@ -115,13 +115,16 @@ test("the form sends the three kinds as the gateway takes them, and the key only
     model: "jev-latest",
     placement: { in: "header", name: "x-api-key", scheme: "raw" },
   });
-  assert.deepEqual(draftOf({ ...custom, scheme: "prefix", prefix: " Api-Key " }).placement, {
-    in: "header",
-    name: "x-api-key",
-    scheme: "prefix",
-    prefix: "Api-Key",
-  });
-  assert.deepEqual(draftOf({ ...custom, where: "query", name: "key" }).placement, {
+  assert.deepEqual(
+    (draftOf({ ...custom, scheme: "prefix", prefix: " Api-Key " }) as { placement: unknown }).placement,
+    {
+      in: "header",
+      name: "x-api-key",
+      scheme: "prefix",
+      prefix: "Api-Key",
+    },
+  );
+  assert.deepEqual((draftOf({ ...custom, where: "query", name: "key" }) as { placement: unknown }).placement, {
     in: "query",
     name: "key",
     scheme: "raw",
@@ -211,8 +214,9 @@ test("editing a saved provider opens its own form, key blank", () => {
   assert.equal(keysLink(blankForm("custom")), null);
 });
 
+const ids = (options: { id: string }[]) => options.map((option) => option.id);
+
 test("the room's menu offers the router only once a decision model is set up, and says when it is paused", () => {
-  const ids = (options: { id: string }[]) => options.map((option) => option.id);
   assert.deepEqual(ids(responderOptions({ leadName: "Atlas", router: null, current: "lead" })), [
     "lead",
     "everyone",
@@ -256,6 +260,14 @@ test("what each bot is good at starts from the room's lines, then the bot's role
   assert.equal(startLines(members, undefined, { dev: "x".repeat(300) }).dev.length, 160);
   assert.equal(changedLines(start, { ...start }), null);
   assert.deepEqual(changedLines(start, { ...start, dev: "Code and CI" }), { dev: "Code and CI" });
+});
+
+const turn = (over: object = {}) => ({
+  status: "running",
+  text: "Is the disk full again?",
+  mentions: [],
+  runs: [],
+  ...over,
 });
 
 test("the faces glance only while a person's message that names nobody waits for the router", () => {

@@ -16,7 +16,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { createSkillsJobs, guardBotFolders, readLock, type Job } from "./fork-skills-bots.mts";
+import { createSkillsJobs, guardBotFolders, type Job } from "./fork-skills-bots.mts";
+import { createSkillRecords } from "./fork-skills-records.mts";
 import { createSkillsCatalog } from "./fork-skills-catalog.mts";
 import { commitRepo, skillMd } from "./fork-skills-fixtures.mts";
 import { createSkillsRunner, workerEnv } from "./fork-skills-runner.mts";
@@ -30,6 +31,7 @@ function lab(t: TestContext) {
   const dataRoot = path.join(root, "data");
   const env = {
     ...process.env,
+    KINBOT_SKILLS_FIXTURE: "1",
     KINBOT_SKILLS_GIT_BASE: pathToFileURL(base).href,
     GITHUB_TOKEN: "owner-token",
     GH_TOKEN: "owner-token-2",
@@ -40,13 +42,15 @@ function lab(t: TestContext) {
     runner,
     fetchImpl: (async () => Response.json({}, { status: 503 })) as typeof fetch,
   });
-  const store = createSkillsStore({ dataRoot, runner, catalog });
+  const records = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
+  const store = createSkillsStore({ dataRoot, runner, catalog, records });
+  const jobs = () => createSkillsJobs({ runner, records, stagingRoot: path.join(dataRoot, "skills-cache", "staging") });
   const bot = (slug: string) => {
     const dir = path.join(root, "bots", slug);
     mkdirSync(dir, { recursive: true });
     return { slug, cwd: dir };
   };
-  return { root, base, dataRoot, runner, catalog, store, bot };
+  return { root, base, dataRoot, runner, catalog, store, bot, records, jobs };
 }
 
 const PDF = {
@@ -111,9 +115,7 @@ test("a skill is installed into both of a bot's folders at the pinned commit, an
   const sha = commitRepo(l.base, "anthropics/skills", { pdf: PDF });
   const alpha = l.bot("alpha");
   const beta = l.bot("beta");
-  const events: string[] = [];
-  const jobs = createSkillsJobs({ runner: l.runner });
-  void events;
+  const jobs = l.jobs();
   const job = await finished(jobs, jobs.start({ repo: "anthropics/skills", skill: "pdf", sha, bots: [alpha, beta] }));
   assert.equal(job.status, "done", job.error ?? "");
   assert.deepEqual(
@@ -121,12 +123,12 @@ test("a skill is installed into both of a bot's folders at the pinned commit, an
     ["added", "added"],
   );
   assert.deepEqual(Object.values(job.steps), ["done", "done", "done", "done", "done"]);
-  for (const { cwd } of [alpha, beta]) {
+  for (const { slug, cwd } of [alpha, beta]) {
     for (const folder of [".claude/skills/pdf", ".agents/skills/pdf"]) {
       assert.ok(existsSync(path.join(cwd, folder, "SKILL.md")), folder);
       assert.ok(!lstatSync(path.join(cwd, folder)).isSymbolicLink(), `${folder} is a copy, not a link`);
     }
-    const lock = (await readLock(cwd)).pdf;
+    const lock = (await l.records.get(slug)).pdf;
     assert.equal(lock.commit, sha);
     assert.equal(lock.source, "anthropics/skills", "the lock names the repository, mirror or not");
     assert.ok(lock.computedHash);
@@ -134,7 +136,11 @@ test("a skill is installed into both of a bot's folders at the pinned commit, an
   assert.deepEqual(job.bots[0].folders.toSorted(), [".agents/skills/pdf", ".claude/skills/pdf"]);
   // Contract with the package: the hash Kinbot recomputes to spot an edit is the one the package wrote in the lock.
   for (const folder of [".claude/skills/pdf", ".agents/skills/pdf"])
-    assert.equal(await folderHash(path.join(alpha.cwd, folder)), (await readLock(alpha.cwd)).pdf.computedHash, folder);
+    assert.equal(
+      await folderHash(path.join(alpha.cwd, folder)),
+      (await l.records.get("alpha")).pdf.computedHash,
+      folder,
+    );
   // Nothing went anywhere else: the worker's HOME holds no skills folders.
   assert.ok(!existsSync(path.join(l.dataRoot, "skills-cache", "home", ".claude", "skills")));
   assert.ok(!existsSync(path.join(l.dataRoot, "skills-cache", "home", ".agents", "skills")));
@@ -146,7 +152,7 @@ test("a skill with a link in it is refused before anything is written, in plain 
     sneaky: { files: { "SKILL.md": skillMd("sneaky", "Has a link.") }, links: { "outside.txt": "/etc/passwd" } },
   });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   const job = await finished(jobs, jobs.start({ repo: "evil/skills", skill: "sneaky", sha, bots: [alpha] }));
   assert.equal(job.status, "failed");
   assert.match(job.error ?? "", /link to a file outside itself/);
@@ -162,7 +168,7 @@ test("two folders claiming one skill name refuse the install instead of guessing
     two: { files: { "SKILL.md": skillMd("same", "Second.") } },
   });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   const job = await finished(jobs, jobs.start({ repo: "dup/skills", skill: "same", sha, bots: [alpha] }));
   assert.equal(job.status, "failed");
   assert.match(job.error ?? "", /same skill name/);
@@ -172,7 +178,7 @@ test("an unknown skill, a commit that isn't there and a short sha each fail with
   const l = lab(t);
   const sha = commitRepo(l.base, "a/skills", { pdf: PDF });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   const missing = await finished(jobs, jobs.start({ repo: "a/skills", skill: "nope", sha, bots: [alpha] }));
   assert.equal(missing.status, "failed");
   assert.match(missing.error ?? "", /isn't in this repository/);
@@ -195,7 +201,7 @@ test("a bot that made its skills folder a link gets nothing written through it",
   mkdirSync(path.join(alpha.cwd, ".claude"));
   symlinkSync(target, path.join(alpha.cwd, ".claude", "skills"));
   await assert.rejects(guardBotFolders(alpha.cwd, "pdf"), /link or not a folder/);
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   const job = await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [alpha] }));
   assert.equal(job.status, "failed");
   assert.deepEqual((await import("node:fs")).readdirSync(target), [], "nothing landed in the link's target");
@@ -213,7 +219,7 @@ test("cancelling stops the job before it writes and says so", async (t) => {
   const l = lab(t);
   const sha = commitRepo(l.base, "a/skills", { pdf: PDF });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   const job = jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [alpha] });
   assert.equal(jobs.cancel(job.id), true);
   const done = await finished(jobs, job);
@@ -254,7 +260,7 @@ test("installed lists store skills, edits made in the bot, and skills put there 
     xlsx: { files: { "SKILL.md": skillMd("xlsx", "Spreadsheets.") } },
   });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   for (const skill of ["pdf", "xlsx"])
     assert.equal((await finished(jobs, jobs.start({ repo: "a/skills", skill, sha, bots: [alpha] }))).status, "done");
   mkdirSync(path.join(alpha.cwd, ".claude", "skills", "emitir-nfse"), { recursive: true });
@@ -266,7 +272,7 @@ test("installed lists store skills, edits made in the bot, and skills put there 
     path.join(alpha.cwd, ".claude", "skills", "xlsx", "SKILL.md"),
     skillMd("xlsx", "Spreadsheets, edited here."),
   );
-  const list = await l.store.installed(alpha.cwd);
+  const list = await l.store.installed("alpha", alpha.cwd);
   const by = Object.fromEntries(list.map((skill) => [skill.name, skill]));
   assert.deepEqual(Object.keys(by).toSorted(), ["emitir-nfse", "pdf", "xlsx"]);
   assert.equal(by.pdf.origin, "store");
@@ -275,7 +281,7 @@ test("installed lists store skills, edits made in the bot, and skills put there 
   assert.equal(by.xlsx.modified, true, "edited after it was added");
   assert.equal(by["emitir-nfse"].origin, "hand");
   assert.equal(by["emitir-nfse"].repo, null);
-  const changes = await l.store.diff(alpha.cwd, "xlsx", null);
+  const changes = await l.store.diff("alpha", alpha.cwd, "xlsx", null);
   assert.deepEqual(
     changes.files.map((file) => [file.path, file.change]),
     [["SKILL.md", "changed"]],
@@ -289,13 +295,13 @@ test("an update is offered only when the repository moved and the skill's folder
     xlsx: { files: { "SKILL.md": skillMd("xlsx", "Spreadsheets.") } },
   });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   for (const skill of ["pdf", "xlsx"])
     assert.equal(
       (await finished(jobs, jobs.start({ repo: "a/skills", skill, sha: first, bots: [alpha] }))).status,
       "done",
     );
-  assert.deepEqual(await l.store.updates(alpha.cwd), []);
+  assert.deepEqual(await l.store.updates("alpha"), []);
   // The repository moves on: pdf is untouched, xlsx changes and gains a script that fetches things.
   const second = commitRepo(
     l.base,
@@ -316,9 +322,9 @@ test("an update is offered only when the repository moved and the skill's folder
     runner: l.runner,
     fetchImpl: (async () => Response.json({}, { status: 503 })) as typeof fetch,
   });
-  const store = createSkillsStore({ dataRoot: l.dataRoot, runner: l.runner, catalog: fresh });
-  assert.deepEqual(await store.updates(alpha.cwd), [{ name: "xlsx", to: second, toShort: second.slice(0, 7) }]);
-  const diff = await store.diff(alpha.cwd, "xlsx", second);
+  const store = createSkillsStore({ dataRoot: l.dataRoot, runner: l.runner, catalog: fresh, records: l.records });
+  assert.deepEqual(await store.updates("alpha"), [{ name: "xlsx", to: second, toShort: second.slice(0, 7) }]);
+  const diff = await store.diff("alpha", alpha.cwd, "xlsx", second);
   assert.equal(diff.shortFrom, first.slice(0, 7));
   assert.deepEqual(
     diff.files.map((file) => [file.path, file.change]),
@@ -333,9 +339,9 @@ test("an update is offered only when the repository moved and the skill's folder
   // Updating is an add at the new commit; the lock moves with it.
   const done = await finished(jobs, jobs.start({ repo: "a/skills", skill: "xlsx", sha: second, bots: [alpha] }));
   assert.equal(done.status, "done", done.error ?? "");
-  assert.equal((await readLock(alpha.cwd)).xlsx.commit, second);
+  assert.equal((await l.records.get("alpha")).xlsx.commit, second);
   assert.ok(existsSync(path.join(alpha.cwd, ".claude", "skills", "xlsx", "scripts", "pivot.py")));
-  assert.deepEqual(await store.updates(alpha.cwd), []);
+  assert.deepEqual(await store.updates("alpha"), []);
 });
 
 test("remove takes the skill out of both folders and the lock, and nothing else", async (t) => {
@@ -345,15 +351,15 @@ test("remove takes the skill out of both folders and the lock, and nothing else"
     xlsx: { files: { "SKILL.md": skillMd("xlsx", "Spreadsheets.") } },
   });
   const alpha = l.bot("alpha");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   for (const skill of ["pdf", "xlsx"])
     await finished(jobs, jobs.start({ repo: "a/skills", skill, sha, bots: [alpha] }));
-  assert.deepEqual(await l.store.remove(alpha.cwd, "pdf"), { removed: true });
+  assert.deepEqual(await l.store.remove("alpha", alpha.cwd, "pdf"), { removed: true });
   for (const folder of [".claude/skills/pdf", ".agents/skills/pdf"])
     assert.ok(!existsSync(path.join(alpha.cwd, folder)), folder);
   for (const folder of [".claude/skills/xlsx", ".agents/skills/xlsx"])
     assert.ok(existsSync(path.join(alpha.cwd, folder, "SKILL.md")), folder);
-  const lock = await readLock(alpha.cwd);
+  const lock = await l.records.get("alpha");
   assert.deepEqual(Object.keys(lock), ["xlsx"]);
   assert.match(readFileSync(path.join(alpha.cwd, "skills-lock.json"), "utf8"), /xlsx/);
 });
@@ -363,7 +369,7 @@ test("where tells, per bot, whether it has the skill and at which commit", async
   const first = commitRepo(l.base, "a/skills", { pdf: PDF });
   const alpha = l.bot("alpha");
   const beta = l.bot("beta");
-  const jobs = createSkillsJobs({ runner: l.runner });
+  const jobs = l.jobs();
   await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha: first, bots: [alpha] }));
   const second = commitRepo(l.base, "a/skills", { pdf: PDF }, "second");
   const found = await l.store.where("a/skills", "pdf", second, [alpha, beta]);

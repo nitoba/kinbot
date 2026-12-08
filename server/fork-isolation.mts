@@ -213,6 +213,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const readOnlyDirs = [
     path.join(p.threebotHome, "bin"),
     path.join(p.threebotHome, "runtime"),
+    // fork (#120): the skills store's cache: the folder its worker starts in (a `bunfig.toml` there would run code outside the
+    // sandbox), the audits and the commits it trusts, the copies it shows, and what it recorded for each bot. Only the gateway writes it.
+    path.join(p.threebotHome, "skills-cache"),
     userdata,
     // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
     path.join(p.home, ".t3", "bin"),
@@ -563,6 +566,8 @@ export async function makeHiddenPaths(p: IsolationPaths) {
   for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   // fork (#120): `~/.agents` is read-only in the wrapper only where it exists; an absent one a bot made first would be a global skills folder of its own.
   await fs.mkdir(path.join(p.home, ".agents"), { recursive: true });
+  // fork (#120): the skills store's cache is read-only in the wrapper only where it exists, so it is made before a bot can make it.
+  await fs.mkdir(path.join(p.threebotHome, "skills-cache"), { recursive: true });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
     await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
   // fork (#88): read-only, not hidden (see READ_ONLY_PLACEHOLDERS).

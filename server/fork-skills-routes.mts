@@ -40,6 +40,7 @@ export function createSkillsRoutes({
   getBot,
   listBots,
   isRemote,
+  hasNeverRule = async () => false,
   send,
   readBody,
   requireJson,
@@ -52,6 +53,8 @@ export function createSkillsRoutes({
   getBot: (slug: string) => Promise<Bot | null>;
   listBots: () => Promise<Bot[]>;
   isRemote: (bot: Bot) => Promise<boolean>;
+  /** Whether a bot has a "Never" rule (#62): a skill that pre-approves tools would go around it. */
+  hasNeverRule?: (slug: string) => Promise<boolean>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -98,12 +101,36 @@ export function createSkillsRoutes({
       else chosen.push(bot);
     }
     if (chosen.length === 0) throw fail(409, "Skills for bots on another machine come later.", { code: "remote" });
-    // The same two confirmations the app asks for, enforced here too so another client can't skip them.
-    const reasons: { kind: "codex" | "risk"; slug?: string; verdict?: string }[] = [];
+    // Only a commit the store itself showed (the repository's own default branch at some point) is added: never a commit of a fork.
+    if (!(await catalog.wasOffered(repo, body.sha)))
+      throw fail(409, "That version isn't one Kinbot has shown you. Open the skill's page again.", {
+        code: "stale-commit",
+      });
+    // What the skill can do beyond reading: hooks, and tools its header pre-approves. Pre-approved tools go around a Never rule (#62/#110).
+    const power = await store.permissionsOf(repo, body.skill, body.sha);
+    if (power.allowedTools) {
+      for (const bot of chosen)
+        if (await hasNeverRule(bot.slug))
+          throw fail(
+            409,
+            `${bot.name} has a "Never" rule, and this skill pre-approves tools (${power.allowedTools}), which would go around it. It wasn't added.`,
+            { code: "never-rules" },
+          );
+    }
+    // The same confirmations the app asks for, enforced here too so another client can't skip them.
+    const reasons: {
+      kind: "codex" | "risk" | "permissions";
+      slug?: string;
+      verdict?: string;
+      hooks?: boolean;
+      allowedTools?: string | null;
+    }[] = [];
     for (const bot of chosen) if (driverOf(bot) === "codex") reasons.push({ kind: "codex", slug: bot.slug });
     const audit = await catalog.audit(repo, body.skill);
     if (audit && (audit.verdict === "medium" || audit.verdict === "high"))
       reasons.push({ kind: "risk", verdict: audit.verdict });
+    if (power.hooks || power.allowedTools)
+      reasons.push({ kind: "permissions", hooks: power.hooks, allowedTools: power.allowedTools });
     if (reasons.length && body?.confirm !== true)
       throw fail(409, "This one needs a yes first.", { code: "confirm", reasons });
     const job = jobs.start({
@@ -126,7 +153,13 @@ export function createSkillsRoutes({
       if (skills) {
         const name = skills[1];
         if (name === "search" && method === "GET") return (send(res, 200, await search(url), noStore), true);
-        if (name === "detail" && method === "GET")
+        if (name === "detail" && method === "GET") {
+          const asked = url.searchParams.get("sha");
+          const repoId = parseGithubSource(url.searchParams.get("repo")).repoId;
+          if (asked && !(await catalog.wasOffered(repoId, asked)))
+            throw fail(409, "That version isn't one Kinbot has shown you. Open the skill's page again.", {
+              code: "stale-commit",
+            });
           return (
             send(
               res,
@@ -140,6 +173,7 @@ export function createSkillsRoutes({
             ),
             true
           );
+        }
         if (name === "repo" && method === "GET")
           return (send(res, 200, await store.repoSkills(url.searchParams.get("link")), noStore), true);
         if (name === "where" && method === "GET") {
@@ -187,18 +221,19 @@ export function createSkillsRoutes({
       const slug = decodeURIComponent(rawSlug);
       const target = await localBot(slug);
       if (method === "GET" && !rawName && !updates)
-        return (send(res, 200, { skills: await store.installed(target.workspaceRoot) }, noStore), true);
-      if (method === "GET" && updates)
-        return (send(res, 200, { updates: await store.updates(target.workspaceRoot) }, noStore), true);
+        return (send(res, 200, { skills: await store.installed(slug, target.workspaceRoot) }, noStore), true);
+      if (method === "GET" && updates) return (send(res, 200, { updates: await store.updates(slug) }, noStore), true);
       if (!rawName) return false;
       const name = decodeURIComponent(rawName);
+      // After decoding: `..%2F` and the like are no skill's name.
+      if (!isSkillName(name)) throw fail(400, "That skill's name isn't one Kinbot can use.");
       if (method === "GET" && diff) {
         const to = url.searchParams.get("to");
         if (to && !isCommitSha(to)) throw fail(400, "A skill is only compared at a full commit.");
-        return (send(res, 200, await store.diff(target.workspaceRoot, name, to || null), noStore), true);
+        return (send(res, 200, await store.diff(slug, target.workspaceRoot, name, to || null), noStore), true);
       }
       if (method === "DELETE" && !diff) {
-        const result = await store.remove(target.workspaceRoot, name);
+        const result = await store.remove(slug, target.workspaceRoot, name);
         changed(slug);
         return (send(res, 200, result, noStore), true);
       }

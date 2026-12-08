@@ -151,3 +151,20 @@ export function scriptLanguage(files: readonly string[]): string | null {
 const NETWORK_PATTERN =
   /\b(?:(?:import|from) requests\b|requests\.(?:get|post|put|delete|request|Session)|urllib|httpx|aiohttp|http\.client|socket\.|curl\s|wget\s|fetch\(|XMLHttpRequest|axios|Invoke-WebRequest|net\/http)|https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 export const usesNetwork = (text: string) => NETWORK_PATTERN.test(text);
+
+/** `owner/repo`, exactly: what a lock, a record or a request must hold before it names a repository. Anything else (a URL, an ssh address) is no source. */
+export function repoIdOrNull(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(value)) return null;
+  try {
+    return parseGithubSource(value).repoId === value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The mirrors and short cache lifetimes the fixture and the tests set (KINBOT_SKILLS_GIT_BASE, the skills.sh addresses, the TTLs)
+ * count only when KINBOT_SKILLS_FIXTURE=1 is there too: a real install never reads them, whatever its environment holds.
+ */
+export const fixtureEnv = (env: NodeJS.ProcessEnv, name: string): string | undefined =>
+  env.KINBOT_SKILLS_FIXTURE === "1" ? env[name] || undefined : undefined;

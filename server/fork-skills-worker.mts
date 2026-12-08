@@ -9,6 +9,7 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import path from "node:path";
+import { isSkillName, repoIdOrNull } from "./fork-skills-source.mts";
 import { mkdir } from "node:fs/promises";
 
 export type WorkerRequest =
@@ -16,9 +17,7 @@ export type WorkerRequest =
   | { op: "head"; repo: string }
   | { op: "repo"; repo: string; sha: string }
   | { op: "stage"; repo: string; sha: string; skill: string; stageDir: string }
-  | { op: "install"; repo: string; sha: string; skill: string; bots: { slug: string; cwd: string }[] }
-  | { op: "list"; cwds: string[] }
-  | { op: "remove"; cwd: string; names: string[] };
+  | { op: "install"; repo: string; sha: string; skill: string; bots: { slug: string; cwd: string }[] };
 
 export type WorkerEvent =
   | {
@@ -39,8 +38,28 @@ const emit = (event: WorkerEvent) => process.stdout.write(`${JSON.stringify(even
 
 /** The `owner/repo` shorthand, or a base for a mirror (a fixture's local repositories, `file:///...`) when one is given. */
 function sourceFor(repo: string): string {
+  // Only `owner/repo` of GitHub goes anywhere near the package: never a URL, an ssh address or a path.
+  const id = repoIdOrNull(repo);
+  if (!id)
+    throw Object.assign(new Error("Only GitHub repositories (owner/repo) can be used."), {
+      code: "SKILLS_BAD_REQUEST",
+    });
   const base = process.env.KINBOT_SKILLS_GIT_BASE;
-  return base ? `${base.replace(/\/$/, "")}/${repo}` : repo;
+  return base ? `${base.replace(/\/$/, "")}/${id}` : id;
+}
+
+const bad = (message: string) => Object.assign(new Error(message), { code: "SKILLS_BAD_REQUEST" });
+
+/** Checks a request before anything runs: its repository, its skill's name and where it writes. */
+function check(request: WorkerRequest) {
+  if ("repo" in request) sourceFor(request.repo);
+  if ("skill" in request && !isSkillName(request.skill)) throw bad("That skill's name isn't one Kinbot can use.");
+  if (request.op === "search" && request.owner !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(request.owner))
+    throw bad("That owner isn't one Kinbot can use.");
+  if (request.op === "stage" && !path.isAbsolute(request.stageDir))
+    throw bad("A skill is staged in a folder of Kinbot's own.");
+  if (request.op === "install" && request.bots.some((bot) => !path.isAbsolute(bot.cwd)))
+    throw bad("A skill is staged in a folder of Kinbot's own.");
 }
 
 function failure(error: unknown): { code: string; message: string } {
@@ -52,7 +71,7 @@ function failure(error: unknown): { code: string; message: string } {
 }
 
 function lsRemoteHead(repo: string, signal: AbortSignal): Promise<string> {
-  const url = process.env.KINBOT_SKILLS_GIT_BASE ? sourceFor(repo) : `https://github.com/${repo}.git`;
+  const url = process.env.KINBOT_SKILLS_GIT_BASE ? sourceFor(repo) : `https://github.com/${sourceFor(repo)}.git`;
   return new Promise((resolve, reject) => {
     execFile(
       "git",
@@ -86,6 +105,7 @@ const STRICT = {
 
 export async function handle(request: WorkerRequest, signal: AbortSignal): Promise<unknown> {
   // Imported here, not at the top: a test that only wants the protocol never loads the package.
+  check(request);
   const skills = await import("skills");
   const onWarning = (warning: { code?: string; message?: string }) =>
     emit({ type: "warning", code: String(warning.code ?? "SKILLS_WARNING"), message: String(warning.message ?? "") });
@@ -100,37 +120,6 @@ export async function handle(request: WorkerRequest, signal: AbortSignal): Promi
     return { skills: found.skills.map((hit) => ({ name: hit.name, source: hit.source, installs: hit.installs ?? 0 })) };
   }
   if (request.op === "head") return { sha: await lsRemoteHead(request.repo, signal) };
-  if (request.op === "list") {
-    const out: Record<string, unknown> = {};
-    for (const cwd of request.cwds) {
-      const listed = await skills.listSkills({ cwd, scope: "project", signal, config: STRICT.config });
-      out[cwd] = listed.skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        status: skill.status,
-        source: skill.source ?? null,
-        lock: skill.lock ?? null,
-        paths: skill.targets.map((target) => target.path),
-      }));
-    }
-    return { bots: out };
-  }
-  if (request.op === "remove") {
-    const result = await skills.removeSkills(request.names, {
-      cwd: request.cwd,
-      scope: "project",
-      telemetry: false,
-      signal,
-      onWarning,
-      config: STRICT.config,
-    });
-    return {
-      removed: result.removed,
-      notFound: result.notFound,
-      failed: result.failed.map((item) => ({ skill: item.skill, ...failure(item) })),
-    };
-  }
-
   // repo, stage and install fetch the repository at a commit. `ref` is always a full SHA, so the content is GitHub's at that
   // commit, never the skills.sh snapshot a call without a ref may use.
   if (request.op !== "repo" && request.op !== "stage" && request.op !== "install")

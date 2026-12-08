@@ -124,7 +124,8 @@ test('portrait frames, wheel units, held keys, and disconnect preserve correct i
   assert.equal(socket.readyState, 3);
 });
 
-test('read-only capability never claims control; frame load acknowledges only the current socket', async () => {
+// fork: frames are acked on arrival, not on load (#119); fork-computer-stream.test.mts covers the pacing.
+test('read-only capability never claims control; frames are acknowledged only on the current socket', async () => {
   await render(); await control('unclaimed', false);
   assert.equal(socket.messages.length, 0);
   assert.equal(host.querySelector('input'), null);
@@ -132,7 +133,7 @@ test('read-only capability never claims control; frame load acknowledges only th
   URL.createObjectURL = () => 'blob:test-frame'; URL.revokeObjectURL = url => revoked.push(url);
   try {
     await settle(() => socket.onmessage({ data: new Blob(['frame'], { type: 'image/jpeg' }) }));
-    assert.equal(socket.messages.length, 0);
+    assert.deepEqual(socket.messages, [{ type: 'ack' }]);
     await settle(() => image.onload());
     assert.deepEqual(socket.messages, [{ type: 'ack' }]);
     await settle(() => root.unmount());

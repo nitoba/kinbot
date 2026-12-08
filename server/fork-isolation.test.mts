@@ -29,7 +29,9 @@ import {
   findCloudflared,
   pinnedCloudflared,
 } from "./remote-access.mts";
+import { ownerMemoryDirs } from "./fork-owner-memory.mts";
 import {
+  BOT_SETTINGS_NAME,
   bwrapStatus,
   applyClaudeHardening,
   hardeningRecordFile,
@@ -1221,4 +1223,117 @@ test("a bot with a Never rule on commands has Claude's auto-allow of sandboxed B
   assert.equal(settings.sandbox.enabled, true, "the sandbox itself stays on");
   const normal = applyClaudeHardening({}, OPTIONS) as { settings: any };
   assert.equal(normal.settings.sandbox.autoAllowBashIfSandboxed, true);
+});
+
+// fork (#111): the owner's ai-memory store (and its master token) and their Claude settings, hooks included, are out of reach
+// in a bot's session; the owner's own sessions on the same wrapper keep both.
+test(
+  "in a bot's session the wrapper hides the owner's ai-memory store and their Claude settings",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const xdg = path.join(l.root, "xdg-data");
+    const stores = [
+      path.join(l.paths.home, ".local", "share", "ai-memory"),
+      path.join(xdg, "ai-memory"),
+      path.join(l.paths.home, "Library", "Application Support", "ai-memory"),
+    ];
+    for (const store of stores) {
+      mkdirSync(store, { recursive: true });
+      writeFileSync(path.join(store, "auth-token"), "aim_root_token_55");
+    }
+    const owner = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"ai-memory hook"}]}]}}';
+    writeFileSync(path.join(l.paths.home, ".claude", "settings.json"), owner);
+    const plan = isolationPlan({ ...l.paths, ownerMemoryDirs: ownerMemoryDirs(l.paths.home, { XDG_DATA_HOME: xdg }) });
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done\nprintf 'list=%s\\n' "$(ls -A "$1" 2>/dev/null; ls -A "$(dirname "$1")" 2>/dev/null | grep -c ai-memory)"\n`,
+    );
+    chmodSync(l.fake, 0o755);
+    const binDir = path.join(l.paths.threebotHome, "bin");
+    const wrapper = installWrapper({
+      binDir,
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    const files = [
+      ...stores.map((store) => path.join(store, "auth-token")),
+      path.join(l.paths.home, ".claude", "settings.json"),
+    ];
+    const session = (cwd: string) => {
+      const result = spawnSync(wrapper, files, {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+      const seen = Object.fromEntries(
+        result.stdout
+          .split("\n")
+          .filter((line) => line.includes("="))
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      );
+      return { ...result, seen };
+    };
+    const bot = session(path.join(l.botDir));
+    assert.equal(bot.status, 0, bot.stderr);
+    for (const store of stores)
+      assert.equal(bot.seen[path.join(store, "auth-token")], "", `${store} reads as empty in a bot`);
+    assert.equal(
+      bot.seen[path.join(l.paths.home, ".claude", "settings.json")],
+      "{}",
+      "no hooks of the owner's run in a bot",
+    );
+    // A folder inside the bot's is still the bot's.
+    mkdirSync(path.join(l.botDir, "work"));
+    assert.equal(session(path.join(l.botDir, "work")).seen[files[0]], "");
+    // The owner's own session (an adopted project here, any folder outside the bots' one) keeps both.
+    const own = session(path.join(l.root, "project"));
+    assert.equal(own.status, 0, own.stderr);
+    for (const store of stores) assert.equal(own.seen[path.join(store, "auth-token")], "aim_root_token_55");
+    assert.equal(own.seen[path.join(l.paths.home, ".claude", "settings.json")], owner);
+    // The host's files are as they were.
+    assert.equal(readFileSync(files[0], "utf8"), "aim_root_token_55");
+    // Without the stand-in for the owner's settings, a bot's session doesn't start rather than run their hooks.
+    rmSync(path.join(binDir, BOT_SETTINGS_NAME));
+    const refused = session(l.botDir);
+    assert.equal(refused.status, 126);
+    assert.match(refused.stderr, /would run your own Claude hooks/);
+    assert.equal(session(path.join(l.root, "project")).status, 0);
+  },
+);
+
+test("the ai-memory part goes in every bot with isolation off, comes out only when asked, and isolation keeps it", async (t) => {
+  const l = layout(t);
+  const plan = isolationPlan(l.paths);
+  const botDir = path.join(l.paths.botsRoot, "gamma");
+  mkdirSync(path.join(botDir, ".claude"), { recursive: true });
+  const file = path.join(botDir, ".claude", "settings.local.json");
+  writeFileSync(file, '{"model":"mine"}\n');
+  const recordFile = hardeningRecordFile(l.paths.threebotHome, botDir);
+  const sync = (enabled: boolean, privacy: boolean) =>
+    syncClaudeHardening({ enabled, privacy, plan, botDir, recordFile, guard: "guard" });
+  const privacyOnly = {
+    model: "mine",
+    disableAllHooks: true,
+    deniedMcpServers: [{ serverName: "ai-memory" }],
+    permissions: { deny: ["mcp__ai-memory"] },
+  };
+  assert.equal(await sync(false, true), "done");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), privacyOnly);
+  await sync(false, true);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), privacyOnly, "converges");
+  // Isolation on: the sandbox and the T3 tool guard (a hook), the server still denied; the wrapper takes the owner's hooks.
+  await sync(true, true);
+  const on = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(on.disableAllHooks, undefined);
+  assert.equal(on.sandbox.enabled, true);
+  assert.deepEqual(on.deniedMcpServers, [{ serverName: "ai-memory" }]);
+  assert.ok(on.permissions.deny.includes("mcp__ai-memory"));
+  assert.ok(on.permissions.deny.some((rule: string) => rule.includes("ai-memory/**") && rule.startsWith("Read(")));
+  assert.equal(on.hooks.PreToolUse.length, 1);
+  await sync(false, true);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), privacyOnly, "off again: back to the ai-memory part only");
+  // A project's own file (an adopted bot) or a release: everything Kinbot put there comes out.
+  await sync(false, false);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { model: "mine" });
+  assert.equal(existsSync(recordFile), false);
 });

@@ -204,6 +204,10 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 
 **Lacuna:** o que o wrapper esconde arquivo por arquivo é o que existe quando o `claude` sobe. Arquivo trocado por rename **de fora** depois disso (medido: o `mount` do bwrap sobre um arquivo se solta quando algo de fora renomeia outro por cima) volta a aparecer, e arquivo criado depois não é escondido. De dentro, o bot já não consegue: o arquivo e as pastas de cima são pontos de montagem. Pastas escondidas ou somente leitura não têm esse problema; arquivos soltos têm. As chaves do Kinbot (segredo de sessão, chave do cookie de dispositivo, hash da senha, chaves de push), que são trocadas em rotações, ficam por isso numa pasta escondida inteira, `~/.config/kinbot/keys/`. Os outros arquivos sensíveis quase nunca são reescritos (a chave do cofre, nunca; `vault.enc` só tem texto cifrado), mas o `t3-token` é trocado em rotações. A correção é a fatia 2.
 
+## O ai-memory do dono (issue #111)
+
+Numa sessão de bot (o `cwd` dentro de `<botsRoot>`), o wrapper esconde o store do ai-memory do dono e o token mestre (`~/.local/share/ai-memory`, `$XDG_DATA_HOME/ai-memory`, `~/Library/Application Support/ai-memory`, `$AI_MEMORY_DATA_DIR`; `isolationPlan().botHideDirs`) e monta `$THREEBOT_HOME/bin/kinbot-bot-settings.json` (`{}`) sobre `~/.claude/settings.json`, para os hooks do dono não rodarem; sem esse arquivo a sessão do bot não sobe. As sessões do próprio dono no mesmo wrapper ficam como estão. O resto (servidor MCP negado por nome, `disableAllHooks` com o isolamento desligado, Codex) está no `FORK.md`, seção "Bots never reach the owner's ai-memory".
+
 ## O que não está coberto
 
 O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:

@@ -13,6 +13,7 @@ import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
 import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
+import { loadApprovalRules, receiveApprovalRules } from "../lib/fork/approvalRules"; // fork: Always allow and Never rules (#62)
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -270,6 +271,7 @@ function startRuntime() {
     onMcp: notifyMcpChange,
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
     onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
+    onApprovalRules: receiveApprovalRules, // fork: a rule saved on another device
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
@@ -277,8 +279,10 @@ function startRuntime() {
       notifyMcpChange();
       void loadOnboarding(); // fork: a change while the stream was out
       void loadDismissed(); // fork
+      void loadApprovalRules(); // fork
     },
   });
+  void loadApprovalRules(); // fork: the bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
   runtimeStarted = true;
 }
 

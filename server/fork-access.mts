@@ -10,6 +10,7 @@ import {
   parseAccessLevel,
   type AccessLevel,
 } from "../shared/access-level.mts";
+import { modeUnderRules, type ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 import { isT3Timeout } from "./t3rpc.mts";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -248,6 +249,7 @@ export function createAccessReconciler({
   onPendingChange = () => {},
   log = () => {},
   isRemote,
+  rules = async () => [],
 }: {
   store: AccessLevelStore;
   bots: () => Promise<BotRef[]>;
@@ -277,6 +279,12 @@ export function createAccessReconciler({
    * bot's mode without a write here (that thread isn't in this T3, so the write would fail and mark the bot pending).
    */
   isRemote?: (slug: string) => Promise<boolean>;
+  /**
+   * The bot's approval rules (issue #62). A bot with a "Never" rule runs at T3's `approval-required` mode whatever its
+   * level, because T3 asks nothing in Full access and the gateway can only decline what T3 asks about; the gateway then
+   * answers for the level (fork-approval-enforcer.mts). Read each time a mode is chosen, so a rule saved a moment ago counts.
+   */
+  rules?: (slug: string) => Promise<readonly ApprovalRule[]>;
 }) {
   const queues = new Map<string, Promise<unknown>>();
   /**
@@ -324,7 +332,7 @@ export function createAccessReconciler({
     });
   /** The mode the saved level (else the global default) gives this bot, read now. */
   const modeFor = async (slug: string) =>
-    effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings()));
+    modeUnderRules(effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings())), await rules(slug));
   const exists = async (slug: string) => (await bots()).some((bot) => bot.slug === slug);
   const find = async (slug: string) => {
     const bot = (await bots()).find((candidate) => candidate.slug === slug);
@@ -579,6 +587,8 @@ export function createAccessReconciler({
         await reconcile(slug);
       }),
     withThreadAccess,
+    /** The bot's rules changed: its threads are brought to the mode the rules and its level give, in its queue. */
+    reapply: (slug: string) => serial(slug, () => reconcile(slug)),
     /**
      * Puts a thread of the bot at its saved mode and resolves with that mode once T3 acknowledged it. The app calls
      * this before it sends to a thread whose mode it saw drift. Only the bot's main thread and chats qualify.

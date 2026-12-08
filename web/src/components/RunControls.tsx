@@ -59,7 +59,10 @@ export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; thr
       if (entry.kind === "secret" && entry.item.id === requestId && secretStatus(entry.item) === "pending") {
         return [<SecretCard key={entry.id} entry={entry} threadId={threadId} />];
       }
-      if ((entry.kind !== "approval" && entry.kind !== "question") || (entry.request?.id ?? entry.item.requestId) !== requestId || requestStatus(entry.item, entry.request) !== "pending") return [];
+      if ((entry.kind !== "approval" && entry.kind !== "question") || (entry.request?.id ?? entry.item.requestId) !== requestId) return [];
+      // fork (#63): an approval T3 can't take an answer for is still drawn, with its Dismiss: hiding it left Needs you with a row and nothing to do.
+      const status = requestStatus(entry.item, entry.request);
+      if (status !== "pending" && !(entry.kind === "approval" && status === "unavailable")) return [];
       return [entry.kind === "approval" ? <ApprovalCard key={entry.id} entry={entry} threadId={threadId} /> : <QuestionCard key={entry.id} entry={entry} threadId={threadId} />];
     });
   }, [bot, data, requestId, threadId]);

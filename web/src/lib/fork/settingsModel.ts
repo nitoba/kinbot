@@ -161,10 +161,15 @@ export const SECTIONS: readonly SettingsSection[] = [
     group: "bots",
     label: "Permissions",
     subtitle:
-      "How much each bot can do before it asks you. Your Always ask rules go to every bot as instructions; T3 doesn't enforce them.",
+      "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
     rows: [
       row("permissions.default", "Approvals", "The default for new bots: provider approval checks before actions run."),
       row("permissions.per-bot", "Access per bot", "Ask first, Auto-review or Full access, one bot at a time."),
+      row(
+        "permissions.bot-rules",
+        "Rules per bot",
+        "Always allow and Never allow rules for each bot. Kinbot enforces them, Full access included.",
+      ),
       row(
         "permissions.always-ask",
         "Always ask",

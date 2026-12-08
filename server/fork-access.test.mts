@@ -15,6 +15,7 @@ import {
   withLevels,
   withoutLevel,
 } from "./fork-access.mts";
+import type { ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { createAccessRoutes } from "./fork-access-routes.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { deliverBrief, launchMain } from "./provisioner.mts";
@@ -263,7 +264,10 @@ async function world(
   };
   /** Runs after T3 created a thread: throw to make the answer get lost. */
   let lostAck: (command: Record<string, any>) => Promise<void> = noDelay;
+  /** fork: each bot's approval rules (issue #62). */
+  const ruleSets = new Map<string, ApprovalRule[]>();
   const reconciler = createAccessReconciler({
+    rules: async (slug) => ruleSets.get(slug) ?? [],
     store,
     bots: async () => bots,
     settings: async () => settings,
@@ -287,6 +291,7 @@ async function world(
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
   return {
+    ruleSets,
     remoteSlugs,
     store,
     rooms,
@@ -1952,4 +1957,55 @@ test("a level of its own can't be saved for a bot on another machine, because no
   // The same level on a bot here is applied as ever.
   await w.reconciler.setLevel("beta", "ask-first");
   assert.equal(await w.store.get("beta"), "ask-first");
+});
+
+// fork: issue #62. T3 asks nothing in Full access, so a "Never" rule can only be enforced if T3 is made to ask.
+const blockRule: ApprovalRule = {
+  id: "r1",
+  effect: "never",
+  scope: { type: "command", prefix: "rm -rf" },
+  createdAt: "2026-12-07T00:00:00Z",
+};
+const allowRule: ApprovalRule = {
+  id: "r2",
+  effect: "allow",
+  scope: { type: "command", prefix: "git status" },
+  createdAt: "2026-12-07T00:00:00Z",
+};
+
+test("a bot with a Never rule runs at approval-required in every level, and goes back when the rule goes", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("alpha", "full-access", { confirmFullAccess: true });
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
+  w.ruleSets.set("alpha", [blockRule]);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(
+    w.modes(["main-alpha", "chat-alpha", "room-alpha"]),
+    ["approval-required", "approval-required", "approval-required"],
+    "T3 asks about everything, so the gateway can decline what a Never rule covers",
+  );
+  assert.equal(await w.memberMode("alpha"), "approval-required");
+  assert.deepEqual(w.modes(["main-beta"]), ["auto"], "another bot is untouched");
+  w.ruleSets.set("alpha", []);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(
+    w.modes(["main-alpha", "chat-alpha"]),
+    ["full-access", "full-access"],
+    "no Never rule: the level's own mode again",
+  );
+});
+
+test("an Always allow rule alone does not change the mode, and a Never rule holds when a chat is made", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("alpha", "auto-review");
+  w.ruleSets.set("alpha", [allowRule]);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(w.modes(["main-alpha"]), ["auto"], "an allow rule asks for nothing T3 wasn't already asking");
+  w.ruleSets.set("alpha", [allowRule, blockRule]);
+  const { threadId } = await w.reconciler.createChat("alpha");
+  assert.equal(
+    w.threads.find((thread) => thread.id === threadId)!.runtimeMode,
+    "approval-required",
+    "a new chat is born where T3 asks",
+  );
 });

@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { Check, ShieldAlert } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { expiryState } from "../../../../shared/fork-approval-expiry.mts";
 import { approvalTitle, expiresLabel, optionLabel, optionRole } from "../../lib/fork/approvalCard";
 import { useEnterApproves } from "../../lib/fork/useEnterApproves";
 import { botOfProject } from "../../lib/fork/access";
@@ -30,6 +31,9 @@ export function ApprovalFrame({
   always,
   feedback,
   expiresAt,
+  rule,
+  ruleNote,
+  old,
 }: {
   threadId: string;
   requestKind: string | undefined;
@@ -51,6 +55,12 @@ export function ApprovalFrame({
   feedback: ReactNode;
   /** When the request stops waiting, if T3 says: "expires in 28 min" at the row's end. */
   expiresAt?: string | null;
+  /** fork (#62): the scope the card would remember, with "Always allow" and "Never allow". Shown while the card waits. */
+  rule?: ReactNode;
+  /** fork (#62): what the gateway answered for the person, in words ("Blocked by your Never rule: ..."). Shown once it answered. */
+  ruleNote?: ReactNode;
+  /** fork (#63): the card has waited so long the bot may have moved on; says so and offers Dismiss. */
+  old?: ReactNode;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const headline = approvalTitle(bot?.name, requestKind);
@@ -83,8 +93,10 @@ export function ApprovalFrame({
   const enterHint = useEnterApproves(inConversation && !keys && pending && !!yesDecision && !!noDecision, () => {
     if (!latest.current.disabled && yesDecision) void latest.current.onAct(yesDecision);
   });
-  const now = useNow(pending && !!expiresAt, 30_000);
+  // fork (#63): the time left ticks every 10 s inside the last minutes, and turns to the warning colour with a sentence, not only a colour.
+  const now = useNow(pending && !!expiresAt, 10_000);
   const expires = pending ? expiresLabel(expiresAt, now) : null;
+  const expiry = pending ? expiryState(expiresAt, now) : "none";
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
@@ -165,7 +177,17 @@ export function ApprovalFrame({
           Can't reach T3 Code. Approve when it's back: answers aren't queued.
         </p>
       )}
+      {!pending && ruleNote && (
+        <p
+          role="status"
+          data-rule-note=""
+          className="kin-approval-rule-note border-t border-line px-3.5 py-2 text-[12.5px] text-muted"
+        >
+          {ruleNote}
+        </p>
+      )}
       {bar}
+      {old}
       {pending && !slot && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-3 max-sm:gap-2.5">
           <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:w-full max-sm:flex-nowrap">
@@ -176,9 +198,31 @@ export function ApprovalFrame({
             {other.map(button)}
             {always}
           </div>
-          {expires && <span className="tabular ml-auto shrink-0 text-[12px] text-muted">{expires}</span>}
+          {expires && (
+            <span
+              role="status"
+              data-expiry={expiry}
+              className={clsx(
+                "tabular ml-auto shrink-0 text-[12px]",
+                expiry === "soon" ? "kin-expiry-soon font-medium text-warn-text" : "text-muted",
+              )}
+            >
+              {expires}
+              {expiry === "soon" && " · answer soon"}
+            </span>
+          )}
+          {expiry === "expired" && (
+            <span
+              role="status"
+              data-expiry="expired"
+              className="ml-auto shrink-0 text-[12px] font-medium text-danger-text"
+            >
+              Expired. T3 may not take an answer now.
+            </span>
+          )}
         </div>
       )}
+      {pending && !slot && rule}
       {feedback}
     </section>
   );

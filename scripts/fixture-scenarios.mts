@@ -82,7 +82,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'approval-rules', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -917,8 +917,10 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
 // fork: the Needs you page (delivery 4). Alpha asks to run a command, Beta asks a question, Gamma's run failed,
 // and Alpha's "Backups" chat asks to delete files: the four kinds of thing that wait on someone. Beta also has
 // a chat that is still working, for the all-clear screen. Answering a request resolves it, like the work scenario.
-export function seedNeedsYou({ threads, items, runs, model }: {
+export function seedNeedsYou({ threads, items, runs, model, rules = false }: {
   threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+  /** fork: the approval-rules scenario adds the requests the rules, the expiry warning, Dismiss and "waiting on another bot" need. */
+  rules?: boolean;
 }) {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const byId = (id: string) => threads.find((thread) => thread.id === id)!;
@@ -959,6 +961,27 @@ export function seedNeedsYou({ threads, items, runs, model }: {
   const healthTask = { id: 'needs-brief', title: 'Daily brief', prompt: 'Summarise the day.', projectId: routineThread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
   items.set(routineThread.id, [{ id: 'needs-brief-message', threadId: routineThread.id, runId: healthRun.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: healthRun.startedAt, completedAt: healthRun.startedAt, updatedAt: healthRun.startedAt, text: 'Summarise the day.', scheduledTaskId: healthTask.id }]);
   present(chat('thread-chat-papers', 'beta', 'Reading 12 papers'), 'Reading 12 papers', 'running', 8);
+  if (rules) {
+    const commandOptions = [{ decision: 'accept', label: 'Approve and run' }, { decision: 'decline', label: 'Decline' }];
+    // Beta runs at Full access: a Never rule is the only thing that can stop this one (the gateway makes T3 ask, then declines).
+    ask(chat('thread-chat-temp', 'beta', 'Clean the temp folder'), 'Clean the temp folder', 4, 'command', { requestKind: 'command', title: 'Delete the old temp files', prompt: 'rm -rf ./tmp-old', options: commandOptions });
+    // A request with a deadline: four minutes left, so the card is in its warning state.
+    const soon = chat('thread-chat-release', 'alpha', 'Release prep');
+    ask(soon, 'Release prep', 3, 'command', { requestKind: 'command', title: 'Check the working tree', prompt: 'git status', options: commandOptions, expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() });
+    Object.assign(soon.pendingRuntimeRequest as object, { expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() });
+    // Old and dead requests: three days old, and one whose run ended (T3 can't take an answer any more).
+    const old = chat('thread-chat-old', 'alpha', 'Deploy from last week');
+    ask(old, 'Deploy from last week', 3 * 24 * 60, 'command', { requestKind: 'command', title: 'Deploy the site', prompt: 'deploy --site marketing', options: commandOptions });
+    const dead = chat('thread-chat-dead', 'gamma', 'Export the inventory');
+    ask(dead, 'Export the inventory', 6 * 24 * 60, 'command', { requestKind: 'command', title: 'Write the export', prompt: 'inventory export --all', options: commandOptions });
+    requests.get(dead.id)![0].responseCapability = { type: 'not_resumable' };
+    // A helper's question that its own bot answers: waiting on another bot, not on you.
+    const helper = { ...byId('thread-alpha'), id: 'thread-helper-alpha', title: 'Compare the two deploy tools', tags: [] as string[], pendingRuntimeRequest: null,
+      lineage: { parentThreadId: 'thread-alpha', relationshipToParent: 'subagent', rootThreadId: 'thread-alpha' } };
+    threads.push(helper);
+    items.set(helper.id, []);
+    ask(helper, 'Compare the two deploy tools', 9, 'user_input', { questions: [{ id: 'tool', question: 'Which deploy tool should I compare first?', options: [{ label: 'deploy' }, { label: 'ship' }], allowCustomAnswer: false }] });
+  }
   const calls: { threadId: string; requestId: string; decision?: unknown }[] = [];
   return {
     requests, tasks: [healthTask], inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,

@@ -54,11 +54,27 @@ const requestKind = (thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefi
   requestKindOf(thread?.pendingRuntimeRequest?.kind);
 
 /**
+ * A helper's question that its own bot answers (issue #63): T3 sends a subagent's (or a delegated task's) question to the bot that
+ * started it, and only a question `userOnly` (a secret, a sign-in) or an approval is the person's. Such a thread is waiting on
+ * another bot, not on you, so it isn't in Needs you; the page lists it apart so nothing waits without being seen.
+ */
+export function waitsOnBot(
+  shell: Pick<ThreadShell, "pendingRuntimeRequest" | "lineage" | "delegatedFrom" | "archivedAt"> | undefined,
+): boolean {
+  const request = shell?.pendingRuntimeRequest;
+  if (!shell || !request || shell.archivedAt || request.kind !== "user_input" || request.userOnly === true)
+    return false;
+  return shell.lineage?.relationshipToParent === "subagent" || !!shell.delegatedFrom;
+}
+
+/**
  * What a Work row says about the shell it came from: the kind of request and whether the thread is archived. A row
  * carries it, so a thread on another machine (not in the local store) is classified by its own shell.
  */
-export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt"> | undefined) {
-  return { requestKind: requestKind(shell), archived: !!shell?.archivedAt };
+export function workFacts(
+  shell: Pick<ThreadShell, "pendingRuntimeRequest" | "archivedAt" | "lineage" | "delegatedFrom"> | undefined,
+) {
+  return { requestKind: requestKind(shell), archived: !!shell?.archivedAt, waitsOnBot: waitsOnBot(shell) };
 }
 
 /**
@@ -72,7 +88,12 @@ export function needsKindOf(
   dismissed: Dismissed = useDismissed.getState().dismissed,
 ): NeedsKind | null {
   // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
-  if (row.group === "needs") return row.requestKind ?? "question";
+  if (row.group === "needs") {
+    // Waiting on another bot is not waiting on you (#63). A request the person dismissed (an old one, or one that can't be
+    // answered any more) is history until the thread has news, like a dismissed failure.
+    if (row.waitsOnBot || isDismissed(dismissed, row.id, row.at)) return null;
+    return row.requestKind ?? "question";
+  }
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
   // One the person dismissed is history too (needsDismissed.ts), until the chat fails again.
   if (
@@ -100,6 +121,19 @@ export function needsItems(
     return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp, taskId }];
   });
   return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+export type WaitingOnBot = { id: string; bot: Bot; title: string; at: string; inApp: boolean };
+
+/** What waits on another bot rather than on you (see `waitsOnBot`): its own short list, newest first. */
+export function waitingOnBots(rows: readonly WorkRow[]): WaitingOnBot[] {
+  return rows
+    .flatMap<WaitingOnBot>((row) =>
+      row.group === "needs" && row.waitsOnBot
+        ? [{ id: row.id, bot: row.bot, title: row.title, at: row.at, inApp: row.inApp }]
+        : [],
+    )
+    .toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {

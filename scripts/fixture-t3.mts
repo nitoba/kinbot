@@ -93,7 +93,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' || scenario === 'fresh-install' /* fork */ ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'approval-rules' /* fork */ || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' || scenario === 'fresh-install' /* fork */ ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -259,7 +259,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const activity = scenario === 'activity' ? seedActivity({ threads, items, runs, model: MODEL }) : null;
   // fork: the Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
   for (const sample of samples) if (sample.accessLevel) for (const thread of threads) if (thread.projectId === `project-${sample.slug}`) thread.runtimeMode = ACCESS_MODES[sample.accessLevel];
-  const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' ? seedNeedsYou({ threads, items, runs, model: MODEL }) : null;
+  const needsYou = scenario === 'needs-you' || scenario === 'per-bot-access' || scenario === 'approval-rules' ? seedNeedsYou({ threads, items, runs, model: MODEL, rules: scenario === 'approval-rules' }) : null; // fork: approval-rules adds the rule, expiry, stale and waiting-on-a-bot requests
   if (scenario === 'all-chats') seedAllChats({ threads, items }); // fork: the All chats page and ⌘K
   if (scenario === 'bot-map') seedBotMap({ threads, items }); // fork: Bot-to-Bot messages the gateway counts for the Bot map
   const home = scenario === 'home' ? seedHome({ threads, items, runs, model: MODEL }) : null; // fork: the Home page
@@ -542,7 +542,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');

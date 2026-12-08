@@ -139,6 +139,11 @@ import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.m
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
+import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
+import { createExpiryWarner } from "./fork-approval-expiry.mts"; // fork (#63)
+import { createApprovalEnforcer, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
+import { effectiveAccessLevel } from "../shared/access-level.mts"; // fork
+import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
@@ -960,6 +965,10 @@ const mainBots = createMainBotRegistry({
 const accessLevels = createAccessLevelStore({ file: path.join(appDir, "access-levels.json") });
 // The bots whose level has not reached T3 yet (the reconciler fills it and keeps retrying); the Bot view says so.
 const accessPending = new Set<string>();
+// fork: "Always allow" and "Never allow" rules (#62): operator state like the level. A change moves the bot to or from T3's
+// `approval-required` mode (a Never rule needs T3 to ask) and judges what is waiting now again. Both are defined below.
+const approvalRules = createApprovalRuleStore({ file: path.join(appDir, "approval-rules.json"), onChange: (slug) => { events.emit("approval-rules", { slug }); void approvalRulesChanged(slug); } });
+const approvalDecisions = createDecisionLog({ file: path.join(appDir, "approval-decisions.json") });
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
@@ -1713,7 +1722,41 @@ const accessReconciler = createAccessReconciler({
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
   isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
+  rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
 });
+// fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when it is its main
+// thread, one of its chats, a room thread, or a subagent of one of those; the person's own conversations in an adopted project are not.
+const approvalEnforcer = createApprovalEnforcer({
+  rules: (slug) => approvalRules.get(slug),
+  owner: async (thread) => {
+    const shell = thread as ApprovalShellThread & { tags?: string[]; lineage?: { parentThreadId?: string | null; sideChat?: boolean; workflowStep?: boolean } };
+    const roster = await mainBots.roster();
+    const bot = roster.find((candidate) => !!candidate.projectId && candidate.projectId === shell.projectId);
+    if (!bot) return null;
+    const root = shell.lineage?.rootThreadId;
+    const roomThreads = new Set((await rooms.list()).flatMap((room) => room.members.flatMap((member) => (member.slug === bot.slug && member.threadId ? [member.threadId] : []))));
+    const own = (id: string | null | undefined) => !!id && (id === bot.mainThreadId || roomThreads.has(id));
+    const tagged = isTaggedChat(bot, { id: shell.id, projectId: shell.projectId, tags: shell.tags, lineage: shell.lineage } as Parameters<typeof isTaggedChat>[1]);
+    if (!own(shell.id) && !tagged && !own(root) && !(root && root !== shell.id && (await shellThreads(false)).some((candidate) => candidate.id === root && isTaggedChat(bot, candidate)))) return null;
+    return { slug: bot.slug, level: effectiveAccessLevel(await accessLevels.get(bot.slug), globalRuntimeMode(await settingsOrDefaults())) };
+  },
+  approval: async (threadId, requestId) => {
+    const projection = await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
+    const rows: unknown[] = projection?.turnItems ?? projection?.visibleTurnItems ?? [];
+    return rows.map((row) => (row as { item?: unknown })?.item ?? row).find((item) => {
+      const found = item as { type?: string; requestId?: unknown };
+      return found?.type === "approval_request" && typeof found.requestId === "string" && (found.requestId === requestId || found.requestId.endsWith(requestId) || requestId.endsWith(found.requestId));
+    });
+  },
+  respond: async (threadId, requestId, decision) => (await t3rpc()).dispatch({ type: "runtime-request.respond", threadId, requestId, decision }, { timeoutMs: 15_000 }),
+  record: (requestId, effect, scope) => approvalDecisions.record(requestId, effect, scope),
+  log: (line) => console.log(line),
+});
+async function approvalRulesChanged(slug: string) {
+  await accessReconciler.reapply(slug).catch((error) => console.warn(`[approvals] couldn't apply ${slug}'s rules to its chats: ${error?.message ?? error}`));
+  approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
+}
+const approvalRuleRoutes = createApprovalRuleRoutes({ store: approvalRules, decisions: approvalDecisions, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), knowsBot: async (slug) => (await mainBots.roster()).some((bot) => bot.slug === slug), isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); } });
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);
@@ -2427,6 +2470,7 @@ const server = http.createServer(async (req, res) => {
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
+    if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
@@ -2745,6 +2789,12 @@ refreshAllAgentsMd().catch((e) => console.error("refreshing AGENTS.md failed", e
 startMemoryWatcher();
 startMachineMonitor();
 
+// fork (#63): a push before a request with a deadline expires. Silent until T3 sends a deadline.
+const expiryWarner = createExpiryWarner({
+  owner: async (thread) => { const bot = (await listBots()).find((candidate) => !!candidate.projectId && candidate.projectId === thread.projectId); return bot ? { slug: bot.slug, name: bot.name, mainThreadId: bot.mainThreadId } : null; },
+  send: (payload) => pushStore.send(payload),
+  log: (line) => console.log(line),
+});
 // Web Push: one shell subscription, one push per Bot transition. It reconnects if T3 restarts.
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
@@ -2758,7 +2808,7 @@ const pushNotifier = createPushNotifier({
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
   answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
-  onShell: (event) => { accessReconciler.noticeShell(event); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
+  onShell: (event) => { accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 if (!remoteOnly) pushNotifier.start();
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // fork: what a stopped gateway left held is sent when no desktop is active

@@ -144,7 +144,7 @@ export type ThreadShell = {
   runtimeMode: string;
   /** Optional: older shells omit it. */
   interactionMode?: string;
-  pendingRuntimeRequest: { id: string; kind: string; blocking: boolean } | null;
+  pendingRuntimeRequest: { id: string; kind: string; blocking: boolean; /** fork: a question only the person can answer (a secret); any other question of a helper goes to the bot that started it. */ userOnly?: boolean; expiresAt?: string | null } | null;
   latestVisibleMessage: { id: string; role: string; text: string; updatedAt: string } | null;
   latestUserMessageAt: string | null;
   lineage: { parentThreadId: string | null; relationshipToParent: string | null; rootThreadId: string; sideChat?: boolean; workflowStep?: boolean };
@@ -233,6 +233,8 @@ export type RuntimeRequest = {
   kind: string;
   status: "pending" | "resolved" | "expired" | "cancelled";
   responseCapability?: { type: string };
+  /** fork: when T3 raised the request (an old one is offered Dismiss). */
+  createdAt?: string;
 };
 
 export type ProviderOptionChoice = { id: string; label: string; description?: string; isDefault?: boolean };

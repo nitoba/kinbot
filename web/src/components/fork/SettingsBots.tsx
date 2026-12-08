@@ -18,6 +18,7 @@ import { ModelPicker } from "../ModelPicker";
 import { UsagePanel } from "../UsagePanel";
 import { Pill } from "../ui";
 import { AccessPerBot, AccessSection, LevelCards } from "./AccessLevel";
+import { ApprovalRulesPerBot } from "./ApprovalRulesList";
 import { RuleRows } from "./SettingsRules";
 import { Group, Panel } from "./SettingsKit";
 import { Select } from "../SettingsParts";
@@ -163,6 +164,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
           <LevelCards />
         </>
       )}
+      <ApprovalRulesPerBot />
       <Rules
         id="permissions.always-ask"
         title="Always ask"
@@ -189,7 +191,8 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
         <IsolationSetting />
       </SettingsCard>
       <p className="permissions-boundary">
-        Rules are instructions for your Bots. Provider approval policies determine which actions require confirmation.
+        Kinbot enforces the Always allow and Never allow rules above: it answers T3's approval requests with them. The
+        lists below are instructions in each bot's prompt: a bot follows them, and nothing stops one that doesn't.
       </p>
     </>
   );

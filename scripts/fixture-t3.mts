@@ -273,10 +273,10 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const routinesBase = scenario === 'routines' || scenario === 'spend' ? seedRoutines({ threads, items, runs, model: MODEL, withDigest: scenario === 'routines' }) : null; // fork: the Routines page
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
-  const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
+  const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
-  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
+  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? neverSilent ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
@@ -562,7 +562,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation' || scenario === 'memory-review') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');

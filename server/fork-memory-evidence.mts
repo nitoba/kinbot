@@ -290,7 +290,8 @@ export function combineEvidence(threads: readonly ((Evidence & { live: boolean; 
 export function sourceFromEvidence(evidence: Evidence, now: string): MemorySource {
   const origin = evidence.origin;
   const quote = origin?.quote ?? null;
-  const outside = evidence.outside[0];
+  // The most telling source first: a page, an email or a file says more than "a tool it didn't know".
+  const outside = evidence.outside.find((item) => item.outside !== "other") ?? evidence.outside[0];
   if (outside) {
     return {
       kind: "outside",
@@ -327,14 +328,17 @@ export function createEvidenceProvider({
   routineTitle,
   now = Date.now,
 }: {
-  /** The bot's own threads that are running or finished a moment ago, newest first, with their titles. */
-  threadsOf: (slug: string) => Promise<{ id: string; title?: string | null }[]>;
+  /**
+   * The bot's own threads that are running or finished a moment ago, running ones first, with their titles. A running thread has to
+   * be readable (the save may come from it); one that only finished lately is best effort.
+   */
+  threadsOf: (slug: string) => Promise<{ id: string; title?: string | null; live?: boolean }[]>;
   projection: (threadId: string) => Promise<Projection | null>;
   routineTitle?: (taskId: string) => string | null;
   now?: () => number;
 }): EvidenceProvider {
   return async (slug) => {
-    let threads: { id: string; title?: string | null }[];
+    let threads: { id: string; title?: string | null; live?: boolean }[];
     try {
       threads = await threadsOf(slug);
     } catch {
@@ -345,10 +349,10 @@ export function createEvidenceProvider({
         try {
           const found = await projection(thread.id);
           // A projection that isn't there is a thread that can't be read, which is not the same as a quiet one.
-          if (!found) return "unreadable" as const;
+          if (!found) return thread.live === false ? null : ("unreadable" as const);
           return readThreadEvidence(found, { now: now(), threadTitle: thread.title ?? null, routineTitle });
         } catch {
-          return "unreadable" as const;
+          return thread.live === false ? null : ("unreadable" as const);
         }
       }),
     );

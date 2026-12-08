@@ -1823,9 +1823,9 @@ const memoryReview = createMemoryReview({
       const recent = Date.now() - EVIDENCE_WINDOW_MS;
       return all
         .filter((thread) => !thread.archivedAt && ownsThread(bot, thread as Parameters<typeof ownsThread>[1], { roomThreads, byId: (id) => byId.get(id) as never, underRules: true }))
-        .filter((thread) => ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? "") || Date.parse(thread.updatedAt ?? "") > recent)
-        .sort((a, b) => Date.parse(b.updatedAt ?? "") - Date.parse(a.updatedAt ?? ""))
-        .map((thread) => ({ id: thread.id, title: thread.title ?? null }));
+        .map((thread) => ({ id: thread.id, title: thread.title ?? null, live: ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? ""), at: Date.parse(thread.updatedAt ?? "") || 0 }))
+        .filter((thread) => thread.live || thread.at > recent)
+        .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
     },
     projection: async (threadId) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
   }),

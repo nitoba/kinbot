@@ -1,5 +1,5 @@
 import { useWatchSpend } from "./lib/fork/spendStore"; // fork
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx"; // fork
 import { usePresence } from "./lib/fork/presence"; // fork: the details panel slides in and out
 import { Avatar } from "./components/Avatar";
@@ -7,6 +7,9 @@ import { BotMapPage as BotMap } from "./components/fork/BotMapPage"; // fork: th
 import { Chat } from "./components/Chat";
 import { RemoteThread } from "./components/RemoteThread";
 import { Details } from "./components/Details";
+import { BrowserFloat, BrowserFull, BrowserSide } from "./components/fork/BrowserPlaces"; // fork: T3's browser beside the chat, floating, in a window (#119)
+import { parseWindowHash } from "./lib/fork/browserPlace";
+import { useSurface } from "./lib/fork/browserSurface";
 import { ConnectApps } from "./components/ConnectApps";
 import { RenameBotDialog } from "./components/NewBotDialog";
 import { SearchDialog } from "./components/SearchDialog"; // fork: ⌘K opens at once (and is one chunk with the app)
@@ -31,7 +34,7 @@ import { HomePage } from "./components/fork/Home"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
-import { boot, botMainThreadKey, botStatus, mainThread, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
+import { boot, botMainThreadKey, botStatus, mainThread, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, watchThread, type MainBotIntent } from "./store";
 import { appBadgeCount, syncAppBadge } from "./lib/notification";
 import { threadDot } from "./lib/notificationDots";
 import { api } from "./lib/api";
@@ -102,6 +105,7 @@ export default function App() {
   useFavicon(picture); // fork: the tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
   useShortcuts();
+  const browserWindow = useMemo(() => parseWindowHash(location.hash), []); // fork
   useEffect(() => {
     boot();
   }, []);
@@ -109,6 +113,7 @@ export default function App() {
   if (auth === "error") return <div className="grid h-full place-items-center bg-app"><div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center"><h1 className="text-[22px] font-medium">Couldn't load Bot</h1><p role="alert" className="mt-2 text-[13.5px] text-muted">Check your connection and try again.</p><Pill className="mt-5 h-10 w-full text-[14px]" onClick={() => { void boot(); }}>Try again</Pill><a href={`${location.pathname}${location.search}`} className="mt-3 text-[13.5px] text-muted underline">Reload page</a></div></div>;
   if (auth === "access") return <AccessLogin />;
   if (auth === "password") return <Login />;
+  if (browserWindow) return <ErrorBoundary><BrowserWindow slug={browserWindow.slug} threadId={browserWindow.threadId} /></ErrorBoundary>; // fork: the separate window of the Browser view (#119)
   return (
     <ErrorBoundary>
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
@@ -118,6 +123,15 @@ export default function App() {
       <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>
   );
+}
+
+/** fork: the Browser view in a window of its own: the same app, opened on one Bot's browser, with no chat around it. */
+function BrowserWindow({ slug, threadId }: { slug: string; threadId: string }) {
+  const bot = useApp((s) => s.bots[slug]);
+  useEffect(() => watchThread(threadId), [threadId]); // the window has no chat to keep the thread's items
+  useEffect(() => { if (bot) document.title = `${bot.name}’s browser`; }, [bot]);
+  if (!bot) return <div className="grid h-full place-items-center bg-app text-muted" role="status">Opening the browser…</div>;
+  return <BrowserFull bot={bot} threadId={threadId} windowed />;
 }
 
 /** fork: the one place that watches spend for the whole app; faces, chats and Needs you read what it keeps. */
@@ -170,7 +184,8 @@ function Shell() {
   const selected = useApp((s) => s.selected);
   const historicalBots = useApp((s) => s.historicalBots);
   const detailsOpen = useApp((s) => s.detailsOpen);
-  const detailsPresence = usePresence(detailsOpen, 190); // fork
+  const surface = useSurface(); // fork: where the Browser view is open (#119)
+  const detailsWidth = useApp((s) => s.detailsWidth);
   const sidebarCompact = useApp((s) => s.sidebarCompact);
   const selectedThreadId = useApp((s) => s.selectedThreadId);
   const settings = useApp((s) => s.settings);
@@ -180,6 +195,10 @@ function Shell() {
   const selectedRoom = useApp((s) => s.selectedRoom);
   const bot = selected ? bots[selected] ?? historicalBots[selected] : undefined;
   const activeThreadId = selectedThreadId ?? (bot ? botMainThreadKey(bot) : null);
+  // fork (#119): the Browser view beside the chat takes the place of Details; floating it sits over the chat.
+  const browserOpen = !!bot && surface.open?.slug === bot.slug ? surface.open : null;
+  const sideOpen = !!browserOpen && surface.place === "beside";
+  const detailsPresence = usePresence(detailsOpen || sideOpen, 190);
   // A thread on a machine Threebot reaches only through T3's link reads over the gateway.
   const remoteLinked = useApp((s) => { const route = machineOf(activeThreadId, s.machines)?.route; return route === "linked" || route === "none"; });
   const narrow = useNarrow();
@@ -229,8 +248,9 @@ function Shell() {
             {/* fork: the panel stays mounted for its leave (it slides out; on a phone its dim fades out) */}
             {detailsPresence.mounted && <div data-leaving={detailsPresence.leaving ? "" : undefined} className={clsx("kin-details-wrap", narrow ? "fixed inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents")} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
               {!narrow && <ColumnDivider key="divider" column="details" />}
-              <Details key="details" bot={bot} threadId={remoteLinked ? botMainThreadKey(bot) : activeThreadId} />
+              {sideOpen && browserOpen ? <BrowserSide key="browser" bot={bot} threadId={browserOpen.threadId} width={detailsWidth} /> : <Details key="details" bot={bot} threadId={remoteLinked ? botMainThreadKey(bot) : activeThreadId} />}
             </div>}
+            {!narrow && surface.place === "floating" && browserOpen && <BrowserFloat key={browserOpen.threadId} bot={bot} threadId={browserOpen.threadId} />}
           </ErrorBoundary>
         ) : settings ? (
           <Welcome />

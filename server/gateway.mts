@@ -109,6 +109,7 @@ import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-pr
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
+import { createThemeRoutes, createThemeStore, lookProblem } from "./fork-themes.mts"; // fork: your own themes (#118)
 import { applyChatPermissions } from "./chat-permissions.mts";
 import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { withTimeout } from "./timeout.mts";
@@ -119,6 +120,8 @@ import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIden
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
+import { createPreviewGate, createStreamRegistry, previewHttpRoute, previewRequest, streamKey } from "./fork-preview-gate.mts"; // fork
+import { createProfileClear } from "./fork-preview-clear.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -884,6 +887,10 @@ const DEFAULT_SETTINGS = {
   palette: DEFAULT_PALETTE, // fork: was Threebot's AMOLED
   paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
+  themeId: "", // fork: one of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
+  corners: "soft", // fork: Sharp, Soft or Round, for every device
+  font: "geist", // fork: Geist, Inter or the system font
+  uiScale: 100, // fork: Interface size as a zoom: 90, 100, 110 or 125
   timezone: "",
   autoReview: true,
   // Requests relayed from the user's other chats and Bots carry their permission (see chat-permissions.mts).
@@ -1729,6 +1736,35 @@ async function environmentForThread(threadId: string): Promise<string | null> {
   return environmentForRoomPayload({ threadId });
 }
 const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment });
+// fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
+/** The most a stream download may carry through the gateway: a page, a PDF or a spreadsheet, not a disk image. */
+const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+/** Who a request is, for what must stay with one session (control of a tab, a clear token): a hash of its login, never the login. */
+function sessionKeyOf(req: IncomingMessage): string {
+  const jar = cookies(req);
+  return createHash("sha256").update(jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none").digest("hex").slice(0, 32);
+}
+const previewStreams = createStreamRegistry();
+const profileClear = createProfileClear({
+  gate: (...args) => previewGate(...args),
+  tabProfile: async (environmentId, threadId, tabId) => {
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string; profileId?: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    return (listed?.sessions ?? []).find((session) => session.runtime === "server" && session.tabId === tabId)?.profileId ?? null;
+  },
+  clear: async (environmentId, profileId) => { await environmentPool.call(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.clearProfile", { profileId }, 30_000); },
+});
+const previewGate = createPreviewGate({
+  ownsThread: async (environmentId, threadId) => {
+    const key = !environmentId || environmentId === readLocalEnvironmentId.last() ? "local" : environmentId;
+    const bots = (await botsByEnvironment()).get(key) ?? [];
+    const thread = (await shellThreads(false, key)).find((candidate) => candidate.id === threadId);
+    return !!thread && !!botThreadOwner(bots)(thread);
+  },
+  serverTabs: async (environmentId, threadId) => {
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    return (listed?.sessions ?? []).filter((session) => session.runtime === "server").map((session) => session.tabId);
+  },
+});
 
 const projectTools = {
   tools: PROJECT_TOOLS,
@@ -2002,6 +2038,16 @@ const spendGuard = createSpendGuard({
   // A pass older than two minutes may have missed recent turns: start one and wait at most 2 s for it (the app asks again every 20 s).
   beforeView: async () => { if (Date.now() - usagePass.lastPassAt > 120_000) await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
   log: (line) => console.log(line),
+});
+// fork: your own themes are files in the keys' folder, out of a bot's reach (#118); a theme that is removed while in use falls back to its preset
+const themeStore = createThemeStore({ dir: path.join(keysDir, "themes"), beforeWrite: checkKeys });
+const themeRoutes = createThemeRoutes({
+  store: themeStore, send, readBody, requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  afterRemove: (id) => withFileLock(settingsPath, async () => {
+    const current = await getSettings();
+    if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
+  }),
 });
 const spendRoutes = createSpendRoutes({
   guard: spendGuard, send, readBody, requireJson,
@@ -2321,6 +2367,11 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
     }
+    // fork (#119): clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
+    if (p === "/api/preview/clear-profile" && req.method === "POST") {
+      const result = await profileClear.handle(await readBody(req, 4096), sessionKeyOf(req));
+      return send(res, result.status, result.body, { "cache-control": "no-store" });
+    }
     if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), { "cache-control": "no-store" });
     if (p === "/api/events" && req.method === "GET") {
       events.handle(req, res);
@@ -2328,7 +2379,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
-      return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
+      // fork (#119): the stream's HTTP routes are exactly two, and each is as much a Bot's own tab's as its frames are. Any other
+      // spelling of the stream's path is a 404 here, and T3 never sees it.
+      const stream = previewHttpRoute(route.path);
+      let maxBytes: number | undefined;
+      if (stream === "deny") return send(res, 404, { error: "Not found" });
+      const target = await resolveEnvironment(route.environmentId);
+      if (stream === "gate") {
+        const request = previewRequest(url.searchParams, false);
+        const verdict = request ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
+        if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
+        // An upload answers a file picker only a person in control can see: no control stream says "you", no upload.
+        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.heldBy(streamKey(target.baseUrl, request!), sessionKeyOf(req)))) return send(res, 403, { error: "Take control of the browser first." });
+        if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
+        maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
+      }
+      return await proxyT3(req, res, route.path + url.search, target, { maxBytes });
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
@@ -2539,6 +2605,8 @@ const server = http.createServer(async (req, res) => {
       const patch = await readBody(req);
       return await withFileLock(settingsPath, async () => {
         const current = await getSettings();
+        const lookError = await lookProblem(patch, themeStore); // fork: palette, theme, accent, corners, font, size and themeId are checked (#118)
+        if (lookError) return send(res, 400, { error: lookError });
         const next = { ...current, ...patch };
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
@@ -2632,6 +2700,7 @@ const server = http.createServer(async (req, res) => {
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
+    if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
     if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
@@ -2744,7 +2813,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams, sessionOf: sessionKeyOf });
 });
 
 // ---------- machines ----------

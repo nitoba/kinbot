@@ -115,7 +115,11 @@ export function createExecutorProxy({
   let generation = 0;
   const botGenerations = new Map<string, number>();
   const generationOf = (slug: string) => `${generation}:${botGenerations.get(slug) ?? 0}`;
-  /** `Mcp-Session-Id` → the bot whose request opened (or first used) it: another bot's request with it is refused. */
+  /**
+   * `Mcp-Session-Id` → the bot Executor issued it to (its answer to that bot's request, a success): any other request with it, and
+   * one with an id this map doesn't hold (Kinbot restarted, a revoke forgot it, another bot's guess), gets a 404, so the client
+   * starts a new session as MCP says (#101 review, round 2: an unknown id used to be bound to the first bot that sent it).
+   */
   const sessions = new Map<string, string>();
   const bindSession = (id: string, slug: string) => {
     sessions.delete(id);
@@ -141,7 +145,7 @@ export function createExecutorProxy({
     const slug = auth.botSlug;
     if (!allowed(slug)) return sendJson(403, { error: "This bot doesn't have Executor." });
     const sessionId = typeof req.headers["mcp-session-id"] === "string" ? req.headers["mcp-session-id"] : undefined;
-    if (sessionId !== undefined && (sessions.get(sessionId) ?? slug) !== slug)
+    if (sessionId !== undefined && sessions.get(sessionId) !== slug)
       return sendJson(404, { error: "Unknown session." });
     if (openFor(slug) >= maxOpenPerBot)
       return sendJson(429, { error: "Too many Executor requests open for this bot." }, { "retry-after": "1" });
@@ -199,7 +203,6 @@ export function createExecutorProxy({
       if (typeof value === "string") headers[name] = value;
     }
     Object.assign(headers, target.headers);
-    if (sessionId !== undefined) bindSession(sessionId, slug);
 
     const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
     let upstream: Response;
@@ -235,8 +238,9 @@ export function createExecutorProxy({
       release();
       return sendJson(502, { error: "Executor answered with another bot's session." });
     }
-    if (issued !== null) bindSession(issued, slug);
-    if (req.method === "DELETE" && sessionId !== undefined && upstream.status < 300) sessions.delete(sessionId);
+    if (upstream.ok && issued !== null) bindSession(issued, slug);
+    else if (upstream.ok && sessionId !== undefined && req.method !== "DELETE") bindSession(sessionId, slug); // most recent last
+    if (req.method === "DELETE" && sessionId !== undefined && upstream.ok) sessions.delete(sessionId);
     const out: Record<string, string> = {};
     for (const name of FORWARDED_RESPONSE) {
       const value = upstream.headers.get(name);

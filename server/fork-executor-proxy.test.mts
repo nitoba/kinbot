@@ -19,7 +19,7 @@ async function fakeExecutor(t: TestContext) {
   const seen: Seen[] = [];
   const waiting = new Map<string, () => void>();
   const streams = new Set<http.ServerResponse>();
-  const state = { status: 0, location: "" };
+  const state = { status: 0, location: "", sessions: 0 };
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -28,6 +28,10 @@ async function fakeExecutor(t: TestContext) {
     if (state.status === 401) {
       res.writeHead(401, { "www-authenticate": 'Bearer resource_metadata="https://executor.example/.well-known"' });
       return void res.end(`bad token ${REAL}`);
+    }
+    if (state.status === 500) {
+      res.writeHead(500, { "content-type": "application/json", "mcp-session-id": "sess-refused" });
+      return void res.end("{}");
     }
     if (state.status === 302) {
       res.writeHead(302, { location: state.location });
@@ -43,7 +47,8 @@ async function fakeExecutor(t: TestContext) {
     }
     const message = JSON.parse(body);
     if (message.method === "initialize") {
-      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "sess-1" });
+      // A new session for every initialize, as a real server: sess-1, sess-2, ...
+      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": `sess-${++state.sessions}` });
       return void res.end(
         JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", capabilities: {} } }),
       );
@@ -54,7 +59,10 @@ async function fakeExecutor(t: TestContext) {
       return void res.writeHead(202).end();
     }
     if (message.method === "tools/call") {
-      res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "sess-1" });
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "mcp-session-id": String(req.headers["mcp-session-id"]),
+      });
       res.write(
         `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "ask-1", method: "elicitation/create", params: { message: "Allow it?" } })}\n\n`,
       );
@@ -114,11 +122,21 @@ function proxyServer(t: TestContext, executor: { origin: string }, options: { co
 const rpc = (id: number | string, method: string, params: unknown = {}) =>
   JSON.stringify({ jsonrpc: "2.0", id, method, params });
 const JSON_AND_SSE = { "content-type": "application/json", accept: "application/json, text/event-stream" };
-const sessionHeaders = (bot: string) => ({
+const sessionHeaders = (bot: string, session = "sess-1") => ({
   ...JSON_AND_SSE,
   authorization: `Bearer ${bot}`,
-  "mcp-session-id": "sess-1",
+  "mcp-session-id": session,
 });
+/** `initialize` for a bot, no session yet: the session id Executor gave it. */
+async function initialize(url: string, bot: string, id: number) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { ...JSON_AND_SSE, authorization: `Bearer ${bot}` },
+    body: rpc(id, "initialize"),
+  });
+  assert.equal(response.status, 200);
+  return response.headers.get("mcp-session-id")!;
+}
 
 /** Reads an SSE response until `done` likes what came so far, it ends, or the connection is cut (what the bot's client sees). */
 async function readUntil(response: Response, done: (text: string) => boolean) {
@@ -236,19 +254,20 @@ test("Disconnect and Replace token take effect on the next request, and cut the 
   const gateway = proxyServer(t, executor);
   await gateway.ready;
   // Replace token: the next request carries the new one, whatever the bot's file says.
-  await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A), body: rpc(1, "initialize") });
+  const sessionA = await initialize(gateway.url(), BOT_A, 1);
+  const sessionB = await initialize(gateway.url(), BOT_B, 1);
   gateway.replaceToken("replaced-token-9876543210");
-  await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A), body: rpc(2, "initialize") });
+  await initialize(gateway.url(), BOT_A, 2);
   assert.deepEqual(
     executor.seen.map((entry) => entry.headers.authorization),
-    [`Bearer ${REAL}`, "Bearer replaced-token-9876543210"],
+    [`Bearer ${REAL}`, `Bearer ${REAL}`, "Bearer replaced-token-9876543210"],
   );
   // The server's own stream of each bot is open when the setup changes.
   const streamA = await fetch(gateway.url(), {
-    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_A}`, "mcp-session-id": "sess-1" },
+    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_A}`, "mcp-session-id": sessionA },
   });
   const streamB = await fetch(gateway.url(), {
-    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}`, "mcp-session-id": "sess-2" },
+    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}`, "mcp-session-id": sessionB },
   });
   assert.equal(streamA.status, 200);
   const endedA = readUntil(streamA, () => false);
@@ -273,7 +292,7 @@ test("Disconnect and Replace token take effect on the next request, and cut the 
   await endedB;
   const after = await fetch(gateway.url(), {
     method: "POST",
-    headers: sessionHeaders(BOT_B),
+    headers: { ...JSON_AND_SSE, authorization: `Bearer ${BOT_B}` },
     body: rpc(3, "initialize"),
   });
   assert.equal(after.status, 503);
@@ -455,8 +474,9 @@ test("a session belongs to the bot that opened it, and a change in the list cuts
   const streamA = await fetch(gateway.url(), {
     headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_A}`, "mcp-session-id": "sess-1" },
   });
+  const sessionB = await initialize(gateway.url(), BOT_B, 4);
   const streamB = await fetch(gateway.url(), {
-    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}`, "mcp-session-id": "sess-b" },
+    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}`, "mcp-session-id": sessionB },
   });
   assert.deepEqual([streamA.status, streamB.status], [200, 200]);
   for (let tries = 0; tries < 50 && gateway.proxy.inFlight() < 2; tries++)
@@ -465,4 +485,83 @@ test("a session belongs to the bot that opened it, and a change in the list cuts
   assert.equal(gateway.proxy.revokeDenied(), 1);
   assert.equal(gateway.proxy.inFlight(), 1, "bot a's stream stays");
   await Promise.all([streamA, streamB].map((response) => response.body!.cancel().catch(() => {})));
+});
+
+// fork (#101 review, round 2): a session id the proxy never saw Executor issue used to be bound to the first bot that sent it, before
+// Executor answered. Now it is refused (404, so the client starts over, as after a restart), and an id only counts once Executor
+// accepted the request that got it.
+test("an unknown session id gets a 404 and reaches nothing; a session is bound only once Executor accepts it", async (t) => {
+  const executor = await fakeExecutor(t);
+  const gateway = proxyServer(t, executor);
+  await gateway.ready;
+  for (const method of ["POST", "GET", "DELETE"]) {
+    const response = await fetch(gateway.url(), {
+      method,
+      headers: sessionHeaders(BOT_A, "never-issued"),
+      body: method === "POST" ? rpc(1, "tools/list") : undefined,
+    });
+    assert.equal(response.status, 404, method);
+  }
+  assert.equal(executor.seen.length, 0, "nothing reached Executor");
+  // Bot a sent it first; it binds to nobody, so bot b gets the same 404 and no session is a's by squatting.
+  assert.equal(
+    (await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_B, "never-issued"), body: rpc(2, "x") }))
+      .status,
+    404,
+  );
+  // A session id on a failed answer isn't bound either.
+  executor.state.status = 500;
+  assert.equal(
+    (
+      await fetch(gateway.url(), {
+        method: "POST",
+        headers: { ...JSON_AND_SSE, authorization: `Bearer ${BOT_A}` },
+        body: rpc(3, "initialize"),
+      })
+    ).status,
+    500,
+  );
+  executor.state.status = 0;
+  assert.equal(
+    (await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A, "sess-refused"), body: rpc(3, "x") }))
+      .status,
+    404,
+  );
+  // After a restart (a new proxy, the same Executor), the old id is unknown: 404, and a new initialize works.
+  const session = await initialize(gateway.url(), BOT_A, 4);
+  assert.equal(
+    (
+      await fetch(gateway.url(), {
+        method: "POST",
+        headers: sessionHeaders(BOT_A, session),
+        body: rpc(5, "tools/list"),
+      })
+    ).status,
+    202,
+  );
+  const restarted = proxyServer(t, executor);
+  await restarted.ready;
+  const seen = executor.seen.length;
+  assert.equal(
+    (
+      await fetch(restarted.url(), {
+        method: "POST",
+        headers: sessionHeaders(BOT_A, session),
+        body: rpc(6, "tools/list"),
+      })
+    ).status,
+    404,
+  );
+  assert.equal(executor.seen.length, seen);
+  const fresh = await initialize(restarted.url(), BOT_A, 7);
+  assert.equal(
+    (
+      await fetch(restarted.url(), {
+        method: "POST",
+        headers: sessionHeaders(BOT_A, fresh),
+        body: rpc(8, "tools/list"),
+      })
+    ).status,
+    202,
+  );
 });

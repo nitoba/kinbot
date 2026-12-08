@@ -18,6 +18,7 @@ const PASSWORD = 'fake-gateway-password';
 const json = (res: http.ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 
 async function fakeExecutor(t: TestContext) {
+  let sessions = 0;
   const state: { requests: { path: string; method: string; body: string; authorization?: string }[]; linked: boolean; status: string; unauthorized: boolean } = { requests: [], linked: false, status: 'pending', unauthorized: false };
   const account = { id: 'acct_fixture', label: 'Generic account', credentialsFingerprint: 'never-return-this' };
   const app = { id: 'app_fixture', slug: 'sample', name: 'Sample', requirements: { accounts: { service: { scope: 'user', definition: { name: 'Sample service' }, cardinality: 'many' } } } };
@@ -29,6 +30,8 @@ async function fakeExecutor(t: TestContext) {
     // fork (#101): Executor's MCP, which the gateway serves to the bots; GET is the server's own stream, left open.
     if (req.url!.startsWith('/org/workspace/mcp')) {
       if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': open\n\n'); return; }
+      // A new session for each, as Executor gives one: the gateway lets a bot use only an id it saw issued to it.
+      res.setHeader('mcp-session-id', `s${++sessions}`);
       return json(res, 200, { jsonrpc: '2.0', id: 1, result: {} });
     }
     const route = req.url!.replace('/api/organizations/workspace', '');
@@ -226,9 +229,10 @@ test('Disconnect and Replace token reach a chat that is running, with no restart
   const settings = { backend: 'self-hosted', url: upstream.origin, organization: 'workspace' };
   const saved = await app.request('/api/executor/settings', 'PUT', { ...settings, token: TOKEN });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.equal((await asBot(app, 'alpha')).status, 200);
+  const opened = await asBot(app, 'alpha');
+  assert.equal(opened.status, 200);
   // A chat's own stream, open when the token is replaced: it is cut, and the next request carries the new token.
-  const stream = await asBot(app, 'alpha', 'GET', { accept: 'text/event-stream', 'mcp-session-id': 's1' });
+  const stream = await asBot(app, 'alpha', 'GET', { accept: 'text/event-stream', 'mcp-session-id': opened.headers.get('mcp-session-id')! });
   assert.equal(stream.status, 200);
   const reader = stream.body!.getReader();
   const cut = (async () => { try { for (;;) if ((await reader.read()).done) return 'ended'; } catch { return 'cut'; } })();

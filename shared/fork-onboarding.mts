@@ -153,6 +153,10 @@ export function parseState(input: unknown): Parsed<OnboardingState> {
     if (!isStep(key) || (value !== "done" && value !== "skipped")) return { ok: false, error: "Bad outcome." };
     kept[key] = value;
   }
+  // A guide saved before `connect` existed (six steps) and already past it never saw that step: it counts as skipped, so
+  // "N steps left" doesn't count a step the person can no longer reach from where they are.
+  const later = STEPS.slice(stepIndex("connect") + 1);
+  if (!kept.connect && (stepIndex(at) > stepIndex("connect") || later.some((id) => kept[id]))) kept.connect = "skipped";
   if (botSlug === undefined) return { ok: true, value: { status, at, outcomes: kept, updatedAt } };
   if (typeof botSlug !== "string" || !BOT_SLUG.test(botSlug)) return { ok: false, error: "Bad bot." };
   return { ok: true, value: { status, at, outcomes: kept, botSlug, updatedAt } };

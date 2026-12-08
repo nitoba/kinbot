@@ -10,13 +10,28 @@
 export const SERVER_NAME = /^[a-z][a-z0-9_-]{0,47}$/;
 const RESERVED = new Set(["t3-code", "t3-code-direct"]);
 
+/** Keys that would reach `Object.prototype` through a plain assignment: a config that names one is refused wherever it is read. */
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+export const isForbidden = (key: string) => FORBIDDEN_KEYS.has(key);
+/** A property of the object itself, never one it inherits (`own({}, "toString")` is undefined). */
+export function own<T>(map: Readonly<Record<string, T>> | null | undefined, key: string): T | undefined {
+  return map && typeof map === "object" && Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 /** Names that mean "a credential": the same rule the editor uses to tick "Secret" for a variable. */
-const CREDENTIAL = /auth|token|key|secret|passw|cookie|bearer/i;
+export const CREDENTIAL = /auth|token|key|secret|passw|cookie|bearer/i;
 /** A value that holds a credential whatever its name: a password in a URL, a token's well-known prefix, a long random string. */
 const SECRET_VALUE =
-  /:\/\/[^/\s:@]+:[^/\s@]+@|^(sk-|ghp_|gho_|ghu_|github_pat_|xox[abprs]-|AKIA|AIza|ya29\.|BSA|glpat-|pat-)/;
+  /:\/\/[^/\s:@]+:[^/\s@]+@|^(sk-|sk_live_|rk_live_|ghp_|gho_|ghu_|github_pat_|xox[abprse]-|xapp-|AKIA|ASIA|AIza|ya29\.|BSA|glpat-|pat-)|^Bearer\s+\S{8,}/;
 const looksRandom = (value: string) =>
   value.length >= 24 && /^[A-Za-z0-9_\-+/=.]+$/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
+/** The same for an argument: a path is not a token, so a value with a slash is never "random". */
+const looksRandomToken = (value: string) => !value.includes("/") && looksRandom(value);
+/** Whether a value is a credential whatever it is called. */
+export const looksSecretValue = (value: string) => SECRET_VALUE.test(value) || looksRandomToken(value);
+/** A name that means a credential, or a value that is one: what never goes into a bot's file in plain text. */
+export const looksCredential = (name: string, value: string) => CREDENTIAL.test(name) || looksSecretValue(value);
+const MASK = "••••••••";
 /** `${VAR}`, `${env:VAR}`, `$VAR`: the value is where to find it, not the value. */
 const REFERENCE = /\$\{[^}]+\}|^\$[A-Za-z_][A-Za-z0-9_]*$/;
 /** What a README puts where the person's own value goes. */
@@ -46,6 +61,8 @@ export type ImportedServer = {
   /** The tool turned it off in its own config. */
   disabled: boolean;
   warnings: string[];
+  /** Credentials inside the command's arguments or the address (never in a variable): named, never copied, never shown. */
+  argSecrets: string[];
 };
 
 export type Skipped = { name: string; reason: string };
@@ -79,12 +96,123 @@ export function freeName(base: string, taken: ReadonlySet<string>): string {
   return `${base.slice(0, 40)}-${Date.now() % 100000}`;
 }
 
+// ---------- credentials inside arguments and addresses ----------
+
+const FLAG = /^--?[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const FLAG_VALUE = /^(--?[A-Za-z0-9][A-Za-z0-9_-]*)=([\s\S]*)$/;
+const URL_LIKE = /^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/i;
+const blank = (value: string) => value.trim() === "" || REFERENCE.test(value) || PLACEHOLDER.test(value.trim());
+
+export type UrlScan = { masked: string; stripped: string; secrets: string[] };
+
+/** What an address holds that is a credential: a password, or a query value that is called one or looks like one. */
+export function scanUrl(address: string): UrlScan {
+  const none = { masked: address, stripped: address, secrets: [] as string[] };
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return none;
+  }
+  const secrets: string[] = [];
+  const user = url.username ? decodeURIComponent(url.username) : "";
+  const hasPassword = url.password !== "";
+  if (hasPassword) secrets.push("a password in the address");
+  const maskedQuery: string[] = [];
+  const keptQuery: string[] = [];
+  for (const [key, value] of url.searchParams) {
+    const secret = !blank(value) && (CREDENTIAL.test(key) || looksSecretValue(value));
+    if (secret) secrets.push(`${key} in the address`);
+    maskedQuery.push(`${encodeURIComponent(key)}=${secret ? MASK : encodeURIComponent(value)}`);
+    if (!secret) keptQuery.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+  }
+  if (secrets.length === 0) return none;
+  const origin = (userinfo: string) => `${url.protocol}//${userinfo}${url.host}${url.pathname}`;
+  const tail = (query: string[]) => `${query.length ? `?${query.join("&")}` : ""}${url.hash}`;
+  return {
+    masked:
+      origin(user ? `${user}${hasPassword ? `:${MASK}` : ""}@` : hasPassword ? `:${MASK}@` : "") + tail(maskedQuery),
+    stripped: origin(user ? `${user}@` : "") + tail(keptQuery),
+    secrets,
+  };
+}
+
+export type ArgScan = { masked: string[]; stripped: string[]; secrets: string[] };
+
+/**
+ * The credentials among a command's arguments: `--api-key=VALUE`, the value after `--token`, an address with a password or a key in
+ * it, a value with a token's well-known shape. `masked` is for showing, `stripped` is what may be saved (the pair or the value is
+ * left out; an address keeps its host and path), `secrets` says what was found in words.
+ */
+export function scanArgs(args: readonly string[]): ArgScan {
+  const masked: string[] = [];
+  const stripped: (string | null)[] = [];
+  const secrets: string[] = [];
+  for (const [index, arg] of args.entries()) {
+    const previous = index > 0 ? args[index - 1]! : "";
+    const assigned = FLAG_VALUE.exec(arg);
+    if (assigned && CREDENTIAL.test(assigned[1]!) && !blank(assigned[2]!)) {
+      masked.push(`${assigned[1]}=${MASK}`);
+      stripped.push(null);
+      secrets.push(`${assigned[1]} in the command`);
+    } else if (FLAG.test(previous) && CREDENTIAL.test(previous) && !arg.startsWith("-") && !blank(arg)) {
+      masked.push(MASK);
+      stripped[index - 1] = null;
+      stripped.push(null);
+      secrets.push(`${previous} in the command`);
+    } else if (URL_LIKE.test(arg) && scanUrl(arg).secrets.length > 0) {
+      const scan = scanUrl(arg);
+      masked.push(scan.masked);
+      stripped.push(scan.stripped);
+      secrets.push(...scan.secrets.map((what) => `${what} (in the command)`));
+    } else if (!arg.startsWith("-") && !blank(arg) && looksSecretValue(arg)) {
+      masked.push(MASK);
+      stripped.push(null);
+      secrets.push("a key in the command");
+    } else {
+      masked.push(arg);
+      stripped.push(arg);
+    }
+  }
+  return { masked, stripped: stripped.filter((arg): arg is string => arg !== null), secrets: [...new Set(secrets)] };
+}
+
+/** The command line or the address as it may be shown: no credential in it. */
+export function maskedSummary(server: Pick<ImportedServer, "transport" | "command" | "args" | "url">): string {
+  return server.transport === "stdio"
+    ? [server.command, ...scanArgs(server.args ?? []).masked].join(" ")
+    : scanUrl(server.url ?? "").masked;
+}
+
+/** Variables that change how a program starts, so it can run code of its own: shown highlighted before anything is imported. */
+export const RISKY_VARIABLE =
+  /^(NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_[A-Z_]+|PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|RUBYOPT|PERL5OPT|BASH_ENV|ENV|GIT_SSH_COMMAND|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|CLASSPATH)$/i;
+
+/** Things in a server that change what runs, or how, beyond its command: said in words so the person decides with them in view. */
+export function risksOf(server: Pick<ImportedServer, "transport" | "command" | "args" | "variables">): string[] {
+  const risks: string[] = [];
+  if (server.transport !== "stdio") return risks;
+  const command = (server.command ?? "").split(/[\\/]/).at(-1)!.toLowerCase();
+  if (
+    /^(sh|bash|zsh|dash|fish|cmd|cmd\.exe|powershell|pwsh)$/.test(command) &&
+    (server.args ?? []).some((arg) => /^(-c|\/c|-command)$/i.test(arg))
+  )
+    risks.push("It runs through a shell, so it can run anything.");
+  if ((server.args ?? []).some((arg) => /\b(curl|wget)\b[^|]*\|\s*(sh|bash)/.test(arg)))
+    risks.push("It downloads and runs a script.");
+  for (const entry of server.variables) {
+    if (RISKY_VARIABLE.test(entry.name))
+      risks.push(`${entry.name} changes how the program starts and can run code of its own.`);
+  }
+  return risks;
+}
+
 function variable(name: string, raw: unknown): ImportedVariable {
   const value = typeof raw === "string" ? raw : typeof raw === "number" || typeof raw === "boolean" ? String(raw) : "";
   const reference = REFERENCE.test(value);
   const missing = !reference && (value.trim() === "" || PLACEHOLDER.test(value.trim()));
   // A header such as `Authorization: Bearer ${TOKEN}` names a credential but holds none.
-  const secret = !reference && !missing && (CREDENTIAL.test(name) || SECRET_VALUE.test(value) || looksRandom(value));
+  const secret = !reference && !missing && looksCredential(name, value);
   return { name, value, secret: secret || (!reference && CREDENTIAL.test(name)), reference, missing };
 }
 
@@ -94,8 +222,11 @@ function variablesOf(source: unknown, what: string, warnings: string[]): Importe
     warnings.push(`${what} should be name and value pairs; ignored.`);
     return [];
   }
+  const refused = Object.keys(source).filter((name) => isForbidden(name.trim()));
+  if (refused.length)
+    warnings.push(`${what} named ${refused.map((name) => `“${name}”`).join(", ")}: not allowed, left out.`);
   return Object.entries(source)
-    .filter(([name]) => name.trim() !== "")
+    .filter(([name]) => name.trim() !== "" && !isForbidden(name.trim()))
     .map(([name, value]) => variable(name.trim(), value));
 }
 
@@ -109,6 +240,7 @@ function splitCommand(line: string): string[] {
 
 /** One server as JSON, in any of the shapes the tools use; a skipped one says why in plain words. */
 export function normalizeEntry(original: string, entry: unknown): ImportedServer | Skipped {
+  if (isForbidden(original.trim())) return { name: original, reason: "That name isn't allowed." };
   const name = nameFor(original);
   if (!record(entry))
     return { name: original, reason: "It isn't a server: expected an object with a command or a URL." };
@@ -138,6 +270,7 @@ export function normalizeEntry(original: string, entry: unknown): ImportedServer
       args = words.slice(1);
       warnings.push("The command had spaces: Kinbot split it into a program and its arguments.");
     }
+    const scan = scanArgs(args);
     return {
       name,
       original,
@@ -146,7 +279,8 @@ export function normalizeEntry(original: string, entry: unknown): ImportedServer
       args,
       variables: variablesOf(entry.env ?? entry.environment, "Its environment", warnings),
       disabled,
-      warnings,
+      warnings: scan.secrets.length ? [...warnings, keyNote("command line", scan.secrets)] : warnings,
+      argSecrets: scan.secrets,
     };
   }
   if (url) {
@@ -156,6 +290,7 @@ export function normalizeEntry(original: string, entry: unknown): ImportedServer
       warnings.push(
         "It is an SSE server. Kinbot saves it as a URL server; if it doesn't connect, look for its /mcp address.",
       );
+    const address = scanUrl(url);
     return {
       name,
       original,
@@ -163,11 +298,16 @@ export function normalizeEntry(original: string, entry: unknown): ImportedServer
       url,
       variables: variablesOf(entry.headers, "Its headers", warnings),
       disabled,
-      warnings,
+      warnings: address.secrets.length ? [...warnings, keyNote("address", address.secrets)] : warnings,
+      argSecrets: address.secrets,
     };
   }
   return { name: original, reason: "It has neither a command nor a URL." };
 }
+
+/** What is said when a key sits in the command line or the address: it can't be kept safely there, so it isn't saved. */
+const keyNote = (where: string, secrets: readonly string[]) =>
+  `A key in the ${where} (${secrets.join(", ")}) isn't saved: it would sit in plain text in the bots' files. Put it in ${where === "address" ? "a header" : "an environment variable"} instead.`;
 
 const isServer = (value: ImportedServer | Skipped): value is ImportedServer => "transport" in value;
 
@@ -177,6 +317,7 @@ export function normalizeMap(map: unknown): Normalized {
   const skipped: Skipped[] = [];
   const taken = new Set<string>();
   if (!record(map)) return { servers, skipped };
+  // Object.entries lists the object's own keys only; a key like `__proto__` is refused by name in normalizeEntry.
   for (const [original, entry] of Object.entries(map)) {
     const result = normalizeEntry(original, entry);
     if (!isServer(result)) {
@@ -313,29 +454,35 @@ export function toInput(
     enabled,
   }: { secrets?: SecretMode; overrides?: Record<string, string>; enabled?: boolean } = {},
 ) {
-  const values: Record<string, string | { secret: string }> = {};
+  const values = new Map<string, string | { secret: string }>();
   for (const entry of server.variables) {
-    const typed = overrides[entry.name];
+    if (isForbidden(entry.name)) continue;
+    const typed = own(overrides, entry.name);
     const value = typed !== undefined ? typed : entry.value;
     const secret = typed !== undefined ? CREDENTIAL.test(entry.name) && !REFERENCE.test(typed) : entry.secret;
     if (value.trim() === "" || (typed === undefined && entry.missing)) continue;
     if (secret) {
-      if (secrets === "copy" || typed !== undefined) values[entry.name] = { secret: value };
-    } else values[entry.name] = value;
+      if (secrets === "copy" || typed !== undefined) values.set(entry.name, { secret: value });
+    } else values.set(entry.name, value);
   }
   const on = enabled ?? !server.disabled;
+  // A key inside the arguments or the address is never saved: T3 keeps secrets only in variables, and anything else would sit in
+  // plain text in T3's settings and in every bot's file.
+  const map = Object.fromEntries(values);
   return server.transport === "stdio"
-    ? { enabled: on, command: server.command!, args: server.args ?? [], env: values }
-    : { enabled: on, url: server.url!, headers: values };
+    ? { enabled: on, command: server.command!, args: scanArgs(server.args ?? []).stripped, env: map }
+    : { enabled: on, url: scanUrl(server.url!).stripped, headers: map };
 }
 
 /** The variables a server would be saved without: secrets the person didn't copy, and values a README left as a placeholder. */
 export function leftOut(server: ImportedServer, secrets: SecretMode, overrides: Record<string, string> = {}): string[] {
-  return server.variables
+  const variables = server.variables
     .filter(
       (entry) =>
-        overrides[entry.name] === undefined &&
+        !isForbidden(entry.name) &&
+        own(overrides, entry.name) === undefined &&
         (entry.missing || (entry.secret && secrets === "omit" && entry.value.trim() !== "")),
     )
     .map((entry) => entry.name);
+  return [...variables, ...server.argSecrets];
 }

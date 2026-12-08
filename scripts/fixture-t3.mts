@@ -141,6 +141,11 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     threads.push(chat('thread-chat-trip', 'Trip to Floripa', '4-day plan saved to your Library.', '2025-12-28T10:00:00.000Z', { pinnedAt: '2025-12-28T10:00:00.000Z' }));
     threads.push(chat('thread-chat-tv', 'Black Friday TV deals', 'Bought the LG C4 55".', '2025-11-29T18:00:00.000Z', { archivedAt: '2025-12-01T09:00:00.000Z' }));
   }
+  // fork: connectors has the plain project and a thread too (the one adopted bot of the Executor test); adopt has all of it.
+  if (scenario === 'connectors') {
+    projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
+    threads.push({ ...makeThread('alpha'), id: 'thread-app-1', projectId: 'project-app', title: 'Fix the sample login form', lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-app-1' } });
+  }
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
@@ -276,6 +281,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
   let nextAttachment = 0;
   let sequence = 0;
+  let settingsDown = false; // fork: connectors, see /fixture/mcp-settings
   // T3 projections carry user messages beside turn items; Threebot counts them for PR chips.
   // Remote tasks show up on the local parent the way T3 records them: a subagent with remoteChild.
   const remoteTasks = (threadId: string) => (links ?? []).flatMap((link) => (link.tasks ?? []).filter((task) => task.parentThreadId === threadId).map((task) => ({
@@ -403,6 +409,16 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       }
       if (url.pathname === '/fixture/commands' && req.method === 'GET') return json(res, 200, { commands }); // fork: every command the gateway or the app sent, in order
       if (interactions && url.pathname === '/fixture/interactions' && req.method === 'GET') return json(res, 200, interactions.inspect());
+      // fork: connectors. T3's MCP settings changed from outside the gateway (T3's own screen, another tool), and T3 not answering about them.
+      if (scenario === 'connectors' && interactions && url.pathname === '/fixture/mcp-settings' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        for await (const buffer of req) chunks.push(buffer);
+        let body: any;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid fixture control body.' }); }
+        if (typeof body?.down === 'boolean') settingsDown = body.down;
+        if (body?.patch) interactions.respond('server.updateSettings', { patch: body.patch });
+        return json(res, 200, { fixtureOnly: true, down: settingsDown });
+      }
       if (interactions && url.pathname === '/fixture/interactions/fail-once' && req.method === 'POST') {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -486,6 +502,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }
+        if (settingsDown && (tag === 'server.getSettings' || tag === 'tools.list')) return fail(ws, id, 'T3 is not answering (fixture).'); // fork: connectors
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);

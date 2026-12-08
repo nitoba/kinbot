@@ -23,8 +23,9 @@ export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab
     if (remote) return;
     const request = new AbortController();
     importApi.sources(request.signal).then(
-      (sources) => {
-        const withNew = sources
+      ({ sources, unavailable }) => {
+        // A profile of its own never offers the owner's other apps' servers: Import is off there, with its reason in the dialog.
+        const withNew = (unavailable ? [] : sources)
           .map((source) => ({ label: source.label, count: importable(source).length }))
           .filter((entry) => entry.count > 0);
         const total = withNew.reduce((sum, entry) => sum + entry.count, 0);

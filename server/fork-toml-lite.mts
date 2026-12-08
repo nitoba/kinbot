@@ -3,7 +3,10 @@
 // numbers, booleans, dates (kept as text), arrays (over several lines, with comments) and inline tables. It only reads: Kinbot
 // never writes the user's Codex file. A file it can't read throws, and the caller says so in words.
 
+/** Every table has no prototype: a key can never reach `Object.prototype`, and a lookup never finds an inherited property. */
 type Table = { [key: string]: unknown };
+const table = (): Table => Object.create(null) as Table;
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
 class Reader {
   at = 0;
@@ -50,6 +53,7 @@ function keyPath(r: Reader): string[] {
       if (r.at === start) r.fail("expected a key");
       parts.push(r.source.slice(start, r.at));
     }
+    if (FORBIDDEN.has(parts.at(-1)!)) r.fail(`the key "${parts.at(-1)}" isn't allowed`);
     r.blanks();
     if (r.peek() === ".") r.at++;
     else return parts;
@@ -114,18 +118,18 @@ function value(r: Reader): unknown {
   }
   if (char === "{") {
     r.at++;
-    const table: Table = {};
+    const inline: Table = table();
     for (;;) {
       r.blanks();
       if (r.peek() === "}") {
         r.at++;
-        return table;
+        return inline;
       }
       const path = keyPath(r);
       r.blanks();
       if (r.peek() !== "=") r.fail("expected =");
       r.at++;
-      assign(table, path, value(r), r);
+      assign(inline, path, value(r), r);
       r.blanks();
       if (r.peek() === ",") r.at++;
       else if (r.peek() !== "}") r.fail("expected , or }");
@@ -144,11 +148,11 @@ function value(r: Reader): unknown {
   return r.fail(`didn't understand the value "${word.slice(0, 20)}"`);
 }
 
-function assign(table: Table, path: string[], item: unknown, r: Reader) {
-  let holder = table;
+function assign(target: Table, path: string[], item: unknown, r: Reader) {
+  let holder = target;
   for (const part of path.slice(0, -1)) {
     const next = holder[part];
-    if (next === undefined) holder = holder[part] = {} as Table;
+    if (next === undefined) holder = holder[part] = table();
     else if (Array.isArray(next)) holder = next[next.length - 1] as Table;
     else if (next && typeof next === "object") holder = next as Table;
     else r.fail(`"${part}" is already a value`);
@@ -159,7 +163,7 @@ function assign(table: Table, path: string[], item: unknown, r: Reader) {
 /** Parses TOML text into plain objects, arrays and values. */
 export function parseToml(source: string): Table {
   const r = new Reader(source);
-  const root: Table = {};
+  const root: Table = table();
   let current = root;
   for (;;) {
     r.space();
@@ -175,16 +179,16 @@ export function parseToml(source: string): Table {
       let holder = parent;
       for (const part of path.slice(0, -1)) {
         const next = holder[part];
-        if (next === undefined) holder = holder[part] = {} as Table;
+        if (next === undefined) holder = holder[part] = table();
         else holder = (Array.isArray(next) ? next[next.length - 1] : next) as Table;
       }
       const last = path[path.length - 1]!;
       if (array) {
         const list = (holder[last] ??= []) as Table[];
-        const entry: Table = {};
+        const entry: Table = table();
         list.push(entry);
         current = entry;
-      } else current = (holder[last] ??= {}) as Table;
+      } else current = (holder[last] ??= table()) as Table;
     } else {
       const path = keyPath(r);
       r.blanks();

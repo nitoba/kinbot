@@ -2,7 +2,8 @@
 // user is signed in.
 //   GET  /api/mcp/import/sources   the servers found in Claude Code, Codex, Claude Desktop and Cursor on this machine, with no
 //                                  secret value in the answer, and which are already added
-//   POST /api/mcp/import           { items: [{ key, name?, copySecrets? }] } -> { results }: saves each chosen server. The files
+//   POST /api/mcp/import           { items: [{ key, fingerprint, name?, copySecrets? }] } -> { results }: a server whose fingerprint (of what
+//                                  was shown) no longer matches its file is refused; saves each chosen server. The files
 //                                  are read again here; a secret goes along only for an item whose `copySecrets` is true.
 // Nothing here writes to any tool's own config.
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -18,6 +19,7 @@ const MAX_ITEMS = 100;
 
 export function createMcpImportRoutes({
   context,
+  unavailable = () => null,
   existing,
   save,
   changed = () => {},
@@ -27,6 +29,8 @@ export function createMcpImportRoutes({
   checkOrigin,
 }: {
   context: () => SourceContext;
+  /** Why Import can't be used here, or null. A profile of its own never reads the owner's other apps' files. */
+  unavailable?: () => string | null;
   /** The servers T3 already has, by name. */
   existing: () => Promise<Record<string, ExistingServer>>;
   /** The gateway's own save of one server (it words its errors and keeps secrets out of them). */
@@ -42,6 +46,8 @@ export function createMcpImportRoutes({
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname === "/api/mcp/import/sources" && req.method === "GET") {
+        const why = unavailable();
+        if (why) return (send(res, 200, { sources: [], unavailable: why }, noStore), true);
         const found = await readSources(context());
         let servers: Record<string, ExistingServer> = {};
         try {
@@ -54,6 +60,8 @@ export function createMcpImportRoutes({
       }
       if (url.pathname === "/api/mcp/import" && req.method === "POST") {
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        const why = unavailable();
+        if (why) return (send(res, 403, { error: why }), true);
         requireJson(req);
         const body = await readBody(req, 64 * 1024);
         const items = body && typeof body === "object" && Array.isArray(body.items) ? body.items : null;
@@ -71,9 +79,10 @@ export function createMcpImportRoutes({
           // Saving checks names itself.
         }
         const results = await importServers(
-          items.map((item: { key: string; name?: unknown; copySecrets?: unknown }) => ({
+          items.map((item: { key: string; name?: unknown; copySecrets?: unknown; fingerprint?: unknown }) => ({
             key: item.key,
             ...(typeof item.name === "string" ? { name: item.name } : {}),
+            ...(typeof item.fingerprint === "string" ? { fingerprint: item.fingerprint } : {}),
             copySecrets: item.copySecrets === true,
           })),
           context(),

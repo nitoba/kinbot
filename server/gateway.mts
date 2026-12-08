@@ -62,7 +62,7 @@ import { executorConfiguration, executorMcpDefinition, publicExecutorConfigurati
 import { createExecutorClient } from "./executor-client.mts";
 import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
 import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
-import { effectiveStdio, planStdio, renderCodexToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
+import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
 import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
@@ -1051,27 +1051,29 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
 
-// fork: the command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst
-// of bot rewrites (a refresh writes every bot), and a T3 that doesn't answer in time gives none: the URL servers still go out.
-let stdioList: { at: number; list: Promise<ListView | null> } | null = null;
-async function codexStdioFor(projectId?: string | null, environmentId?: string | null): Promise<CodexStdio[]> {
+// fork: the command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst of bot
+// rewrites; a T3 that doesn't answer in time keeps what the bot's file already holds (never "no servers"); and a change made in T3
+// itself is found by a look every 45 s, since it doesn't pass through the gateway's routes. A running Codex session keeps its config.
+const stdioSource = createStdioSource({
+  list: () => Promise.race([mcpServers().list().then((value) => (value.supported ? (value as unknown as ListView) : null)), new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000))]),
+});
+async function codexStdioFor(projectId: string | null | undefined, environmentId: string | null | undefined, folder: string): Promise<CodexStdio[]> {
   if (!projectId) return [];
-  const remote = environmentId && environmentId !== "local" ? environmentId : undefined;
-  if (remote) return []; // another machine's T3 writes its own bots' files
-  if (!stdioList || Date.now() - stdioList.at > 3_000) {
-    stdioList = { at: Date.now(), list: Promise.race([mcpServers().list().then((value) => (value.supported ? (value as unknown as ListView) : null)), new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000))]).catch(() => null) };
-  }
-  const list = await stdioList.list;
-  return list ? planStdio(effectiveStdio(list, projectId)).stdio : [];
+  if (environmentId && environmentId !== "local") return []; // another machine's T3 writes its own bots' files
+  const servers = await stdioSource.for(projectId);
+  if (servers === null) return stdioInToml(await fs.readFile(path.join(folder, CONFIG_FILES.codex), "utf8").catch(() => ""));
+  return planStdio(servers).stdio;
 }
 /** fork: a change to the MCP servers writes every bot's config again, once things have settled. */
 let codexRefresh: ReturnType<typeof setTimeout> | undefined;
 function scheduleCodexRefresh() {
-  stdioList = null;
+  stdioSource.forget();
   clearTimeout(codexRefresh);
   codexRefresh = setTimeout(() => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)), 1_500);
   codexRefresh.unref?.();
 }
+// fork: the fixture asks for a short interval (KINBOT_MCP_POLL_MS) so a test needn't wait 45 s.
+setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000)).unref();
 
 const botMcpFingerprints = new Map<string, string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
@@ -1108,7 +1110,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       }
     }
   }
-  if (adoption) return writeAdoptedMcpConfig(adoption, servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId));
+  if (adoption) return writeAdoptedMcpConfig(adoption, servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, adoption.path));
   const mcpPath = path.join(dir, ".mcp.json");
   // fork: a new bot's settings start over: what a running session planted between the folder and these writes stays out.
   const fresh = freshBotDirs.delete(path.resolve(dir));
@@ -1119,7 +1121,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId)), 0o600); // fork: stdio servers too
+  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir)), 0o600); // fork: stdio servers too
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
@@ -1749,8 +1751,9 @@ const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   codexUnresolved: async () => {
     const list = await mcpServers().list();
     if (!list.supported) return [];
-    const commands = Object.entries(list.servers).flatMap(([name, server]) => (server.command === undefined ? [] : [{ name, command: server.command, args: [], env: {}, envVars: [] }]));
-    return planStdio(commands).unresolved;
+    // Every command server, on or off: the page says why one can't reach Codex whichever bot has it.
+    const all = Object.fromEntries(Object.entries(list.servers).map(([name, server]) => [name, { ...server, enabled: true }]));
+    return planStdio(effectiveStdio({ servers: all, projects: {} } as unknown as ListView, null)).unresolved;
   },
   changed: () => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)),
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
@@ -2096,6 +2099,8 @@ const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
 const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
   context: () => ({ home: homedir() }),
+  // fork: a profile of its own shares the owner's home, so it must not read the owner's other apps' files
+  unavailable: () => (secondaryProfile ? "Import isn't available in a profile: it would read the other apps of the person who owns this computer." : null),
   existing: async () => { const list = await mcpServers().list(); return list.supported ? list.servers : {}; },
   save: (name, input) => mcpServers().save(name, input as never),
   changed: () => { events.emit("mcp", { action: "changed", scope: "environment" }); scheduleCodexRefresh(); },

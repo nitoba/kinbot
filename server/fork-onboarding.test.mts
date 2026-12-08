@@ -51,8 +51,18 @@ test("Connect your apps is optional: skipping it lands on the same step as compl
   assert.equal(skipped.at, "app");
   assert.deepEqual([done.outcomes.connect, skipped.outcomes.connect], ["done", "skipped"]);
   // A guide saved before the step existed, with no outcome for it, still reads back whole.
-  const old = parseState({ status: "active", at: "app", outcomes: { t3: "done", bot: "done" }, updatedAt: 1 });
+  const old = parseState({
+    status: "paused",
+    at: "app",
+    outcomes: { t3: "done", providers: "done", bot: "done" },
+    updatedAt: 1,
+  });
   assert.ok(old.ok);
+  // ...and a six-step guide past `connect` counts it as skipped, so "steps left" isn't one too many
+  assert.equal(old.ok && old.value.outcomes.connect, "skipped");
+  assert.equal(old.ok && stepsLeft(old.value), 3, "app, notify and ready are left");
+  const early = parseState({ status: "paused", at: "bot", outcomes: { t3: "done" }, updatedAt: 1 });
+  assert.equal(early.ok && early.value.outcomes.connect, undefined, "a guide before connect still has it ahead");
   assert.equal(
     parseState({ status: "active", at: "connect", outcomes: { connect: "skipped" }, updatedAt: 1 }).ok,
     true,

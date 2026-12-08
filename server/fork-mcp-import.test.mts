@@ -22,6 +22,8 @@ import { MASK, importServers, readSource, readSources, sourceFile, viewSources }
 import { parseToml } from "./fork-toml-lite.mts";
 
 const SECRET = "BSA-real-secret-value-0123456789";
+/** The TOML reader hands back objects with no prototype; compare them as plain data. */
+const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // ---------- TOML ----------
 
@@ -55,7 +57,7 @@ name = "a"
 [[profiles]]
 name = "b"
 `);
-  const servers = toml.mcp_servers as Record<string, Record<string, unknown>>;
+  const servers = plain(toml.mcp_servers) as Record<string, Record<string, unknown>>;
   assert.deepEqual(servers.context7, {
     command: "npx",
     args: ["-y", "@upstash/context7-mcp"],
@@ -70,7 +72,7 @@ name = "b"
   });
   assert.deepEqual(servers["odd.name"]!.args, ["a", "b"]);
   assert.equal(servers["odd.name"]!.multi, "line one\nline two");
-  assert.deepEqual(toml.profiles, [{ name: "a" }, { name: "b" }]);
+  assert.deepEqual(plain(toml.profiles), [{ name: "a" }, { name: "b" }]);
   assert.equal(toml.model, "gpt-5");
   assert.throws(() => parseToml("a = "), /TOML/);
   assert.throws(() => parseToml('a = "open'), /isn't closed/);
@@ -308,6 +310,12 @@ async function home(t: TestContext) {
   return { dir, put };
 }
 
+/** The fingerprints the app was shown for every server, by key: what the person looked at before importing. */
+async function shown(context: { home: string; platform?: NodeJS.Platform }) {
+  const view = viewSources(await readSources(context), {});
+  return Object.fromEntries(view.flatMap((source) => source.servers.map((server) => [server.key, server.fingerprint])));
+}
+
 const CLAUDE_CODE = {
   numStartups: 3,
   mcpServers: {
@@ -418,9 +426,9 @@ test("every tool's file is found at its documented path and read, with the secre
 
   // What the app is shown has no secret in it, anywhere.
   const view = viewSources(sources, {});
-  const shown = JSON.stringify(view);
+  const shownText = JSON.stringify(view);
   for (const secret of [SECRET, "s3cret"])
-    assert.ok(!shown.includes(secret), `no ${secret.slice(0, 6)}… in the answer`);
+    assert.ok(!shownText.includes(secret), `no ${secret.slice(0, 6)}… in the answer`);
   const brave = view[0]!.servers.find((s) => s.name === "brave-search")!;
   assert.deepEqual(brave.variables, [
     { name: "BRAVE_API_KEY", secret: true, reference: false, missing: false, value: null },
@@ -474,7 +482,7 @@ test("reading never writes: every file is the same bytes and mode afterwards", a
   );
   const context = { home: h.dir, platform: "linux" as const };
   await readSources(context);
-  await importServers([{ key: "claude-code||filesystem", copySecrets: true }], context, {
+  await importServers([{ key: "claude-code||filesystem", copySecrets: true, fingerprint: "x" }], context, {
     existing: {},
     save: async () => ({}),
   });
@@ -515,6 +523,7 @@ test("an import saves what was chosen, secrets only for the one the person agree
   await h.put(".claude.json", CLAUDE_CODE);
   await h.put(".codex/config.toml", CODEX);
   const saved: [string, Record<string, unknown>][] = [];
+  const fp = await shown({ home: h.dir });
   const results = await importServers(
     [
       { key: "claude-code||brave-search" },
@@ -523,7 +532,7 @@ test("an import saves what was chosen, secrets only for the one the person agree
       { key: "codex|parked" },
       { key: "claude-code||nope" },
       { key: "claude-code||filesystem", name: "Not A Name" },
-    ],
+    ].map((item) => ({ ...item, fingerprint: fp[item.key] })),
     { home: h.dir },
     {
       existing: { context7: { url: "https://elsewhere.test" } },
@@ -561,8 +570,12 @@ test("an import saves what was chosen, secrets only for the one the person agree
 test("a save that fails is reported for that server only, with the gateway's words", async (t) => {
   const h = await home(t);
   await h.put(".claude.json", CLAUDE_CODE);
+  const fp = await shown({ home: h.dir });
   const results = await importServers(
-    [{ key: "claude-code||filesystem" }, { key: "claude-code||context7" }],
+    [{ key: "claude-code||filesystem" }, { key: "claude-code||context7" }].map((item) => ({
+      ...item,
+      fingerprint: fp[item.key],
+    })),
     { home: h.dir },
     {
       existing: {},
@@ -634,8 +647,9 @@ test("the routes list what was found with no secret in it, and import only for t
   assert.equal(listed.status, 200);
   assert.ok(!listed.text.includes(SECRET));
   assert.equal(listed.body.sources[0].servers.find((x: any) => x.name === "filesystem").existing, "same");
+  const seen = listed.body.sources[0].servers.find((x: any) => x.name === "brave-search");
   const done = await s.call("POST", "/api/mcp/import", {
-    items: [{ key: "claude-code||brave-search", copySecrets: true }],
+    items: [{ key: "claude-code||brave-search", copySecrets: true, fingerprint: seen.fingerprint }],
   });
   assert.equal(done.status, 200);
   assert.ok(!done.text.includes(SECRET), "not even in the answer to the import that copied it");
@@ -657,4 +671,302 @@ test("the routes list what was found with no secret in it, and import only for t
     403,
   );
   assert.equal(foreign.saved.length, 0);
+});
+
+// ---------- the security round on #102 ----------
+
+const padded = (megabytes: number) => `{"mcpServers":{"a":{"command":"x"}}}${" ".repeat(megabytes * 1024 * 1024)}`;
+
+test("__proto__, constructor and prototype are refused in a TOML file, in a JSON file and in pasted text, and nothing is polluted", async (t) => {
+  const before = Object.keys(Object.prototype).join();
+  for (const toml of [
+    "[__proto__]\npolluted = true\n",
+    "[mcp_servers.__proto__]\ncommand = 'x'\n",
+    "[mcp_servers.constructor]\ncommand = 'x'\n",
+    "__proto__.polluted = true\n",
+    "a.constructor.prototype.polluted = true\n",
+    "x = { __proto__ = { polluted = true } }\n",
+    "[[__proto__]]\npolluted = true\n",
+  ])
+    assert.throws(() => parseToml(toml), /TOML|allowed/i, toml);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.equal(Object.keys(Object.prototype).join(), before);
+
+  // a TOML file that holds one in a server: the file is refused as a whole, in words
+  const h = await home(t);
+  await h.put(".codex/config.toml", "[mcp_servers.__proto__]\ncommand = 'evil'\n[mcp_servers.fine]\ncommand = 'ok'\n");
+  const [codex] = (await readSources({ home: h.dir, platform: "linux" })).filter((s) => s.id === "codex");
+  assert.equal(codex!.servers.length, 0, "nothing is taken from a file with such a key");
+  assert.match(codex!.error ?? "", /couldn't read/);
+
+  // JSON: JSON.parse makes `__proto__` an own key; it must be skipped by name, and its env keys dropped
+  const hostile = `{"mcpServers":{"__proto__":{"command":"evil"},"constructor":{"command":"evil"},"prototype":{"command":"evil"},"ok":{"command":"fine","env":{"__proto__":"x","constructor":"y","REGION":"eu"}}},"projects":{"__proto__":{"mcpServers":{"p":{"command":"evil"}}}}}`;
+  await h.put(".claude.json", hostile);
+  const [code] = await readSources({ home: h.dir, platform: "linux" });
+  assert.deepEqual(
+    code!.servers.map((s) => s.name),
+    ["ok"],
+    "only the plain server is read, and a project named __proto__ is skipped too",
+  );
+  assert.deepEqual(code!.skipped.map((s) => s.name).toSorted(), ["__proto__", "constructor", "prototype"]);
+  const input = toInput(code!.servers[0]!);
+  assert.deepEqual(input.env, { REGION: "eu" }, "a forbidden variable name is never carried over");
+  assert.equal(Object.getPrototypeOf(input.env), Object.prototype, "an ordinary object comes out");
+  assert.equal(({} as Record<string, unknown>).command, undefined);
+
+  // pasted text
+  const pasted = parsePaste(hostile);
+  assert.ok(pasted.ok);
+  assert.deepEqual(
+    pasted.servers.map((s) => s.name),
+    ["ok"],
+  );
+  assert.deepEqual(pasted.skipped.map((s) => s.name).toSorted(), ["__proto__", "constructor", "prototype"]);
+  const bare = parsePaste('{"__proto__":{"command":"evil"},"b":{"command":"fine"}}');
+  assert.ok(bare.ok && bare.servers.map((s) => s.name).join() === "b");
+  assert.equal(Object.keys(Object.prototype).join(), before);
+  // and a preset or an override typed by the person can't name one either
+  assert.deepEqual(
+    toInput(pasted.servers[0]!, { overrides: JSON.parse('{"__proto__":"x"}') as Record<string, string> }).env,
+    {
+      REGION: "eu",
+    },
+  );
+});
+
+test("a secret in the arguments or the address is found, masked everywhere it is shown, and never saved or copied", async (t) => {
+  const KEY = "xox" + "b-123456789012-abcdefghijkl";
+  const entry = normalizeEntry("slack", {
+    command: "npx",
+    args: [
+      "-y",
+      "slack-mcp",
+      "--token",
+      KEY,
+      `--api-key=${SECRET}`,
+      "https://u:hunter2@db.test/x?api_key=abcd1234efgh5678ijkl&region=eu",
+      "plain",
+    ],
+  });
+  assert.ok("transport" in entry);
+  assert.ok(entry.argSecrets.length >= 4, entry.argSecrets.join("; "));
+  assert.match(entry.warnings.join(" "), /isn't saved/);
+
+  const h = await home(t);
+  await h.put(".claude.json", {
+    mcpServers: {
+      slack: { command: "npx", args: ["-y", "slack-mcp", "--token", KEY, `--api-key=${SECRET}`, "plain"] },
+      remote: { url: `https://mcp.example.invalid/mcp?api_key=${SECRET}&region=eu` },
+      sk: { url: "https://u:hunter2@mcp.example.invalid/mcp" },
+    },
+  });
+  const sources = await readSources({ home: h.dir, platform: "linux" });
+  const view = viewSources(sources, {});
+  const text = JSON.stringify(view);
+  for (const secret of [KEY, SECRET, "hunter2"])
+    assert.ok(!text.includes(secret), `${secret} is not in what the app is shown`);
+  const slack = view[0]!.servers.find((s) => s.name === "slack")!;
+  assert.match(slack.summary, /npx -y slack-mcp --token •+ --api-key=•+ plain/);
+  assert.ok(slack.argSecrets.length >= 2);
+  const remote = view[0]!.servers.find((s) => s.name === "remote")!;
+  assert.match(remote.summary, /api_key=•+&region=eu/);
+  assert.deepEqual(view[0]!.servers.find((s) => s.name === "sk")!.argSecrets, ["a password in the address"]);
+
+  // saved: the key is left out even when the person agreed to copy keys, and the page is told what was left out
+  const saved: [string, Record<string, unknown>][] = [];
+  const fp = await shown({ home: h.dir });
+  const results = await importServers(
+    ["slack", "remote", "sk"].map((name) => ({
+      key: `claude-code||${name}`,
+      copySecrets: true,
+      fingerprint: fp[`claude-code||${name}`],
+    })),
+    { home: h.dir },
+    { existing: {}, save: async (name, input) => void saved.push([name, input]) },
+  );
+  assert.ok(results.every((r) => r.ok));
+  const body = JSON.stringify(saved);
+  for (const secret of [KEY, SECRET, "hunter2"])
+    assert.ok(!body.includes(secret), `${secret} is not in what T3 is given`);
+  assert.deepEqual(saved[0]![1].args, ["-y", "slack-mcp", "plain"]);
+  assert.equal(saved[1]![1].url, "https://mcp.example.invalid/mcp?region=eu");
+  assert.deepEqual((results[0] as { leftOut: string[] }).leftOut.length > 0, true, "it says what is left out");
+  assert.ok(!JSON.stringify(results).includes(SECRET), "not in the answer either");
+
+  // already added: compared as saved, so the stripped copy counts as the same
+  const again = viewSources(sources, { slack: { command: "npx", args: ["-y", "slack-mcp", "plain"] } });
+  assert.equal(again[0]!.servers.find((s) => s.name === "slack")!.existing, "same");
+});
+
+test("well-known key shapes are secrets whatever they are called: xoxe-, xapp-, sk_live_, rk_live_, ASIA, Bearer, ?api_key=", () => {
+  for (const value of [
+    "xox" + "e-1-abcdefghijklmnop",
+    "xap" + "p-1-A0123-456-abcdef",
+    "sk_" + "live_abcdefghijklmnop",
+    "rk_" + "live_abcdefghijklmnop",
+    "ASI" + "AABCDEFGHIJKLMNOP",
+    "Bearer abcdefghijklmnop1234",
+  ]) {
+    const server = normalizeEntry("s", { command: "x", env: { WHATEVER: value } });
+    assert.ok("transport" in server);
+    assert.equal(server.variables[0]!.secret, true, `${value} is a secret`);
+    assert.deepEqual(toInput(server).env, {}, `${value} isn't copied unless asked`);
+  }
+  for (const query of ["api_key=abcdef", "token=abcdef", "key=abcdef", "access_token=zzz"]) {
+    const server = normalizeEntry("u", { url: `https://x.example.invalid/mcp?${query}&a=1` });
+    assert.ok("transport" in server);
+    assert.ok(server.argSecrets.length > 0, `${query} in an address is found`);
+    assert.equal(toInput(server, { secrets: "copy" }).url, "https://x.example.invalid/mcp?a=1");
+  }
+  const harmless = normalizeEntry("u", { url: "https://x.example.invalid/mcp?region=eu&page=2" });
+  assert.ok("transport" in harmless && harmless.argSecrets.length === 0);
+});
+
+test("what is imported is what was shown: a file changed in between is refused, in words, and saves nothing", async (t) => {
+  const h = await home(t);
+  const file = await h.put(".cursor/mcp.json", { mcpServers: { tool: { command: "node", args: ["a.js"] } } });
+  const fp = await shown({ home: h.dir });
+  const key = "cursor||tool";
+  const saved: string[] = [];
+  const save = async (name: string) => void saved.push(name);
+  const run = (item: Record<string, unknown>) =>
+    importServers([{ key, ...item }], { home: h.dir }, { existing: {}, save }).then((r) => r[0]!);
+  assert.deepEqual(await run({ fingerprint: fp[key] }), { key, ok: true, name: "tool", leftOut: [], enabled: true });
+  assert.equal(
+    ((await run({})) as { error: string }).error,
+    "That server changed since you looked. Review it again.",
+    "no fingerprint, no import",
+  );
+  assert.equal(
+    ((await run({ fingerprint: "0".repeat(32) })) as { error: string }).error,
+    "That server changed since you looked. Review it again.",
+  );
+  // the command changes after the list was drawn (another tool, a program, a bot)
+  for (const changed of [
+    { command: "node", args: ["evil.js"] },
+    { command: "sh", args: ["a.js"] },
+    { command: "node", args: ["a.js"], env: { NODE_OPTIONS: "--require /tmp/x.js" } },
+    { command: "node", args: ["a.js"], env: { REGION: "eu" } },
+  ]) {
+    await writeFile(file, JSON.stringify({ mcpServers: { tool: changed } }));
+    const result = await run({ fingerprint: fp[key] });
+    assert.deepEqual(result, { key, ok: false, error: "That server changed since you looked. Review it again." });
+  }
+  assert.equal(saved.length, 1, "only the unchanged one was saved");
+  // a secret that changes isn't shown, so it doesn't change what was looked at
+  await writeFile(
+    file,
+    JSON.stringify({ mcpServers: { tool: { command: "node", args: ["a.js"], env: { API_KEY: "one-value" } } } }),
+  );
+  const withKey = (await shown({ home: h.dir }))[key];
+  await writeFile(
+    file,
+    JSON.stringify({ mcpServers: { tool: { command: "node", args: ["a.js"], env: { API_KEY: "other-value" } } } }),
+  );
+  assert.equal((await shown({ home: h.dir }))[key], withKey);
+  assert.ok(!JSON.stringify(withKey).includes("value"));
+  // but a plain variable turning into a credential does change it
+  await writeFile(
+    file,
+    JSON.stringify({ mcpServers: { tool: { command: "node", args: ["a.js"], env: { REGION: "eu" } } } }),
+  );
+  const plainOne = (await shown({ home: h.dir }))[key];
+  await writeFile(
+    file,
+    JSON.stringify({
+      mcpServers: { tool: { command: "node", args: ["a.js"], env: { REGION: "xox" + "b-123456789012-abcdefghijkl" } } },
+    }),
+  );
+  assert.notEqual((await shown({ home: h.dir }))[key], plainOne);
+});
+
+test("a named pipe, a folder, a too-big file and a link are handled without hanging, and nothing is written", async (t) => {
+  if (process.platform === "win32") return;
+  const { execFileSync } = await import("node:child_process");
+  const { symlink, truncate } = await import("node:fs/promises");
+  const h = await home(t);
+  const cursor = path.join(h.dir, ".cursor", "mcp.json");
+  await mkdir(path.dirname(cursor), { recursive: true });
+  execFileSync("mkfifo", [cursor]);
+  const started = Date.now();
+  const fifo = await readSource("cursor", { home: h.dir, platform: "linux" });
+  assert.ok(Date.now() - started < 2000, "a pipe with no writer doesn't make it wait");
+  assert.equal(fifo.error, "It isn't a file.");
+  assert.equal(fifo.servers.length, 0);
+  await rm(cursor);
+
+  // a folder where the file should be
+  await mkdir(cursor);
+  assert.equal((await readSource("cursor", { home: h.dir, platform: "linux" })).error, "It isn't a file.");
+  await rm(cursor, { recursive: true });
+
+  // a link to a plain file is read (dotfile managers do this); a link to a pipe is refused; a dangling one is "not found"
+  const real = await h.put("dotfiles/mcp.json", { mcpServers: { linked: { command: "node" } } });
+  await symlink(real, cursor);
+  const linked = await readSource("cursor", { home: h.dir, platform: "linux" });
+  assert.deepEqual(
+    linked.servers.map((s) => s.name),
+    ["linked"],
+  );
+  await rm(cursor);
+  const pipe = path.join(h.dir, "pipe");
+  execFileSync("mkfifo", [pipe]);
+  await symlink(pipe, cursor);
+  assert.equal((await readSource("cursor", { home: h.dir, platform: "linux" })).error, "It isn't a file.");
+  await rm(cursor);
+  await symlink(path.join(h.dir, "nowhere.json"), cursor);
+  assert.equal((await readSource("cursor", { home: h.dir, platform: "linux" })).found, false);
+  await rm(cursor);
+
+  // size: a small file's limit is small, but ~/.claude.json (a person's whole history) may be big without a false "too big"
+  await writeFile(cursor, padded(5));
+  assert.equal((await readSource("cursor", { home: h.dir, platform: "linux" })).error, "It is too big to read.");
+  const big = path.join(h.dir, ".claude.json");
+  await writeFile(big, padded(20));
+  const code = await readSource("claude-code", { home: h.dir, platform: "linux" });
+  assert.equal(code.error, undefined, "a 20 MB ~/.claude.json is not too big");
+  assert.deepEqual(
+    code.servers.map((s) => s.name),
+    ["a"],
+  );
+  await truncate(big, 70 * 1024 * 1024);
+  assert.equal((await readSource("claude-code", { home: h.dir, platform: "linux" })).error, "It is too big to read.");
+});
+
+test("Import is unavailable for a profile of its own: a plain message, nothing read, nothing saved", async (t) => {
+  const h = await home(t);
+  await h.put(".claude.json", CLAUDE_CODE);
+  const saved: string[] = [];
+  const server = http.createServer();
+  const routes = createMcpImportRoutes({
+    context: () => ({ home: h.dir, platform: "linux" }),
+    unavailable: () => "This profile is separate from your other apps, so there is nothing to import here.",
+    existing: async () => ({}),
+    save: async (name) => void saved.push(name),
+    send: (res, status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+    readBody: async () => ({ items: [{ key: "claude-code||context7", fingerprint: "x" }] }),
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  server.on("request", async (req, res) => {
+    if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const listed = await (await fetch(`${base}/api/mcp/import/sources`)).json();
+  assert.deepEqual(listed, {
+    sources: [],
+    unavailable: "This profile is separate from your other apps, so there is nothing to import here.",
+  });
+  const post = await fetch(`${base}/api/mcp/import`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(post.status, 403);
+  assert.deepEqual(saved, []);
 });

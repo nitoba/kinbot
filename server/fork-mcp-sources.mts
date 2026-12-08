@@ -14,15 +14,21 @@
 //   Cursor          ~/.cursor/mcp.json, `mcpServers` with `command`/`args`/`env` or `url`/`headers`: cursor.com/docs/context/mcp
 //   Codex           ~/.codex/config.toml, `[mcp_servers.<name>]` with `command`/`args`/`env`/`env_vars` or `url`/
 //                   `bearer_token_env_var`/`http_headers`/`env_http_headers`, `enabled`: developers.openai.com/codex/mcp
-import { promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
   SERVER_NAME,
   freeName,
+  isForbidden,
   leftOut,
+  maskedSummary,
   normalizeMap,
+  own,
+  risksOf,
+  scanArgs,
   toInput,
   type ImportedServer,
   type Skipped,
@@ -37,7 +43,13 @@ const LABEL: Record<SourceId, string> = {
   "claude-desktop": "Claude Desktop",
   cursor: "Cursor",
 };
-const MAX_BYTES = 4 * 1024 * 1024;
+// `~/.claude.json` keeps a person's whole history, so a heavy user's is large; every other file is small.
+const MAX_BYTES: Record<SourceId, number> = {
+  "claude-code": 64 * 1024 * 1024,
+  codex: 4 * 1024 * 1024,
+  "claude-desktop": 4 * 1024 * 1024,
+  cursor: 4 * 1024 * 1024,
+};
 export const MASK = "••••••••";
 
 export type SourceContext = { home: string; platform?: NodeJS.Platform; env?: Record<string, string | undefined> };
@@ -86,13 +98,18 @@ const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The file's text, or null when it isn't there. Opens it for reading only, and refuses anything that isn't a plain file. */
-async function readText(file: string): Promise<{ text: string } | { missing: true } | { error: string }> {
+async function readText(
+  file: string,
+  limit: number,
+): Promise<{ text: string } | { missing: true } | { error: string }> {
   let handle: FileHandle | undefined;
   try {
-    handle = await fs.open(file, "r"); // O_RDONLY: this module never opens a file for writing
+    // O_RDONLY: this module never opens a file for writing. O_NONBLOCK: opening a named pipe someone put there returns at once (and
+    // is then refused below) instead of waiting for a writer that never comes.
+    handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     const stat = await handle.stat();
     if (!stat.isFile()) return { error: "It isn't a file." };
-    if (stat.size > MAX_BYTES) return { error: "It is too big to read." };
+    if (stat.size > limit) return { error: "It is too big to read." };
     return { text: await handle.readFile("utf8") };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -137,7 +154,7 @@ function codexEntry(table: Record<string, unknown>): { entry: Record<string, unk
 function fromCodex(text: string): { servers: SourceServer[]; skipped: Skipped[] } {
   const config = parseToml(text);
   const tables = record(config.mcp_servers) ? config.mcp_servers : {};
-  const map: Record<string, unknown> = {};
+  const map: Record<string, unknown> = Object.create(null);
   const notes = new Map<string, string[]>();
   for (const [name, table] of Object.entries(tables)) {
     if (!record(table)) continue;
@@ -194,7 +211,8 @@ function fromClaudeCode(json: Record<string, unknown>): { servers: SourceServer[
   };
   add(json.mcpServers, undefined);
   if (record(json.projects))
-    for (const [project, value] of Object.entries(json.projects)) if (record(value)) add(value.mcpServers, project);
+    for (const [project, value] of Object.entries(json.projects))
+      if (record(value) && !isForbidden(project)) add(value.mcpServers, project);
   for (const [server, count] of more) if (server.scope) server.scope = `${server.scope} +${count}`;
   return { servers, skipped };
 }
@@ -211,7 +229,7 @@ function fromJsonMap(id: SourceId, json: Record<string, unknown>): { servers: So
 export async function readSource(id: SourceId, context: SourceContext): Promise<SourceRead> {
   const { file, shown } = sourceFile(id, context);
   const base = { id, label: LABEL[id], shown, servers: [], skipped: [] };
-  const read = await readText(file);
+  const read = await readText(file, MAX_BYTES[id]);
   if ("missing" in read) return { ...base, found: false };
   if ("error" in read) return { ...base, found: true, error: read.error };
   try {
@@ -246,22 +264,47 @@ export type ServerView = {
   warnings: string[];
   /** Its variables: plain ones with their value, credentials only with a mask. */
   variables: { name: string; secret: boolean; reference: boolean; missing: boolean; value: string | null }[];
+  /** Credentials inside its command line or address, named. They are never copied, and not in `summary`. */
+  argSecrets: string[];
+  /** What changes how it runs beyond the command, in words. */
+  risks: string[];
+  /** Of what is shown: the import is refused if the file no longer says this. */
+  fingerprint: string;
   /** The same server is already added (same command or address), or the name is taken by another. */
   existing: "same" | "name" | null;
 };
 
 export type SourceView = Omit<SourceRead, "servers"> & { servers: ServerView[] };
 
-const summaryOf = (server: ImportedServer) =>
-  server.transport === "stdio" ? [server.command, ...(server.args ?? [])].join(" ") : (server.url ?? "");
+/**
+ * A digest of what the person is shown for a server: what it runs, the visible values, which variables are credentials. Sent back with
+ * the import, so a file changed in between (a tool, a program, a bot) is refused instead of imported as something else.
+ */
+export function fingerprintOf(server: ImportedServer): string {
+  const shown = {
+    transport: server.transport,
+    summary: maskedSummary(server),
+    disabled: server.disabled,
+    // The hash of a credential would let it be guessed, so only that it is one, and its name, is in it.
+    variables: server.variables.map((variable) => [
+      variable.name,
+      variable.secret,
+      variable.secret ? null : variable.value,
+    ]),
+    argSecrets: server.argSecrets,
+  };
+  return createHash("sha256").update(JSON.stringify(shown)).digest("hex").slice(0, 32);
+}
 
 function existingOf(server: ImportedServer, existing: Record<string, ExistingServer>): "same" | "name" | null {
+  // Compared as it would be saved: without a key in the arguments, which is never saved.
   const sameKind = (other: ExistingServer) =>
     server.transport === "stdio"
-      ? other.command === server.command && JSON.stringify(other.args ?? []) === JSON.stringify(server.args ?? [])
-      : other.url === server.url;
+      ? other.command === server.command &&
+        JSON.stringify(other.args ?? []) === JSON.stringify(scanArgs(server.args ?? []).stripped)
+      : other.url !== undefined && toInput(server).url === other.url;
   if (Object.values(existing).some(sameKind)) return "same";
-  return existing[server.name] ? "name" : null;
+  return own(existing, server.name) ? "name" : null;
 }
 
 /** The sources as the app is shown them: no secret value in any of it. */
@@ -273,7 +316,7 @@ export function viewSources(sources: SourceRead[], existing: Record<string, Exis
       name: server.name,
       original: server.original,
       transport: server.transport,
-      summary: summaryOf(server),
+      summary: maskedSummary(server),
       ...(server.scope ? { scope: server.scope } : {}),
       disabled: server.disabled,
       warnings: server.warnings,
@@ -284,6 +327,9 @@ export function viewSources(sources: SourceRead[], existing: Record<string, Exis
         missing: variable.missing,
         value: variable.secret ? null : variable.value,
       })),
+      argSecrets: server.argSecrets,
+      risks: risksOf(server),
+      fingerprint: fingerprintOf(server),
       existing: existingOf(server, existing),
     })),
   }));
@@ -291,7 +337,7 @@ export function viewSources(sources: SourceRead[], existing: Record<string, Exis
 
 // ---------- importing ----------
 
-export type ImportItem = { key: string; name?: string; copySecrets?: boolean };
+export type ImportItem = { key: string; name?: string; copySecrets?: boolean; fingerprint?: string };
 export type ImportResult =
   | { key: string; ok: true; name: string; leftOut: string[]; enabled: boolean }
   | { key: string; ok: false; error: string };
@@ -320,6 +366,11 @@ export async function importServers(
     const server = byKey.get(item.key);
     if (!server) {
       results.push({ key: item.key, ok: false, error: "That server isn't in its file any more. Scan again." });
+      continue;
+    }
+    // What the person saw must be what is imported: a server that changed since the list was drawn is not.
+    if (item.fingerprint !== fingerprintOf(server)) {
+      results.push({ key: item.key, ok: false, error: "That server changed since you looked. Review it again." });
       continue;
     }
     const wanted = typeof item.name === "string" && item.name ? item.name : server.name;

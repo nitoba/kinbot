@@ -5,7 +5,16 @@
 import { clsx } from "clsx";
 import { Check, KeyRound } from "lucide-react";
 import { useMemo, useState } from "react";
-import { freeName, leftOut, parsePaste, toInput, type ImportedServer } from "../../../../shared/fork-mcp-import.mts";
+import {
+  freeName,
+  isForbidden,
+  leftOut,
+  maskedSummary,
+  own,
+  parsePaste,
+  toInput,
+  type ImportedServer,
+} from "../../../../shared/fork-mcp-import.mts";
 import type { BotsChoice } from "../../lib/fork/connectorsAdd";
 import { AddFoot, RunView, type PanelProps } from "./AddParts";
 import { Notice } from "./ConnectorParts";
@@ -13,10 +22,9 @@ import { useAdder } from "./useAdder";
 
 const MASK = "••••••••";
 
-/** What a server is, in a few words: "URL · signs in when used", "Command · npx @brave/…". */
+/** What a server is, in a few words: "URL · https://…", "Command · npx @brave/…". A key inside it is masked, never shown. */
 function lineOf(server: ImportedServer): string {
-  if (server.transport === "http") return `URL · ${server.url}`;
-  return `Command · ${[server.command, ...(server.args ?? [])].join(" ")}`;
+  return `${server.transport === "http" ? "URL" : "Command"} · ${maskedSummary(server)}`;
 }
 
 export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: PanelProps) {
@@ -32,7 +40,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
     if (!parsed?.ok) return [];
     const used = new Set(taken);
     return parsed.servers.map((server) => {
-      const wanted = names[server.name]?.trim();
+      const wanted = own(names, server.name)?.trim();
       const name = freeName(wanted && /^[a-z][a-z0-9_-]{0,47}$/.test(wanted) ? wanted : server.name, used);
       used.add(name);
       return { server, name, bad: wanted !== undefined && wanted !== "" && !/^[a-z][a-z0-9_-]{0,47}$/.test(wanted) };
@@ -44,7 +52,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
     void adder.run(
       entries.map(({ server, name }) => ({
         name,
-        input: toInput(server, { secrets: "copy", overrides: typed[server.name] ?? {} }),
+        input: toInput(server, { secrets: "copy", overrides: own(typed, server.name) ?? {} }),
       })),
       choice,
     );
@@ -56,7 +64,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
     );
 
   const count = entries.length;
-  const blank = entries.some(({ server }) => leftOut(server, "copy", typed[server.name] ?? {}).length > 0);
+  const blank = entries.some(({ server }) => leftOut(server, "copy", own(typed, server.name) ?? {}).length > 0);
   return (
     <div data-panel="paste" className="flex min-h-0 flex-col gap-3">
       <p className="text-[13px] leading-5 text-text-subtle">
@@ -98,7 +106,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                   </span>
                   <input
                     aria-label={`Name for ${server.original}`}
-                    value={names[server.name] ?? name}
+                    value={own(names, server.name) ?? name}
                     onChange={(event) => setNames({ ...names, [server.name]: event.target.value })}
                     spellCheck={false}
                     className={clsx(
@@ -107,56 +115,56 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                     )}
                   />
                 </div>
-                <span className="truncate pl-[26px] font-mono text-[12px] text-text-subtle" title={lineOf(server)}>
-                  {lineOf(server)}
-                </span>
+                <span className="pl-[26px] font-mono text-[12px] break-all text-text-subtle">{lineOf(server)}</span>
                 {bad && (
                   <span className="pl-[26px] text-[12px] text-danger-text">
                     Lowercase letters, digits, - and _, starting with a letter. {name} is used instead.
                   </span>
                 )}
-                {server.variables.map((variable) => {
-                  const value = typed[server.name]?.[variable.name];
-                  return (
-                    <div key={variable.name} className="flex flex-wrap items-center gap-2 pl-[26px] text-[12px]">
-                      <span className="font-mono text-text-subtle">{variable.name}</span>
-                      {variable.missing && value === undefined ? (
-                        <input
-                          type={/key|token|secret|pass/i.test(variable.name) ? "password" : "text"}
-                          aria-label={`Value for ${variable.name} in ${name}`}
-                          placeholder="needs a value"
-                          autoComplete="off"
-                          spellCheck={false}
-                          onChange={(event) =>
-                            setTyped({
-                              ...typed,
-                              [server.name]: { ...typed[server.name], [variable.name]: event.target.value },
-                            })
-                          }
-                          className="settings-input h-8 w-44 font-mono text-[12px]"
-                        />
-                      ) : (
-                        <span className="font-mono text-text-subtle">
-                          {variable.secret || (value !== undefined && /key|token|secret|pass/i.test(variable.name))
-                            ? MASK
-                            : variable.reference
-                              ? variable.value
-                              : (value ?? variable.value)}
-                        </span>
-                      )}
-                      {variable.secret && !variable.missing && (
-                        <span className="ml-auto inline-flex items-center gap-1 text-text-subtle">
-                          <KeyRound size={11} aria-hidden="true" /> goes to T3's secret store
-                        </span>
-                      )}
-                      {variable.reference && (
-                        <span className="ml-auto text-text-subtle">
-                          a variable of this computer: set it where Kinbot runs
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                {server.variables
+                  .filter((variable) => !isForbidden(variable.name))
+                  .map((variable) => {
+                    const value = own(own(typed, server.name), variable.name);
+                    return (
+                      <div key={variable.name} className="flex flex-wrap items-center gap-2 pl-[26px] text-[12px]">
+                        <span className="font-mono text-text-subtle">{variable.name}</span>
+                        {variable.missing && value === undefined ? (
+                          <input
+                            type={/key|token|secret|pass/i.test(variable.name) ? "password" : "text"}
+                            aria-label={`Value for ${variable.name} in ${name}`}
+                            placeholder="needs a value"
+                            autoComplete="off"
+                            spellCheck={false}
+                            onChange={(event) =>
+                              setTyped({
+                                ...typed,
+                                [server.name]: { ...typed[server.name], [variable.name]: event.target.value },
+                              })
+                            }
+                            className="settings-input h-8 w-44 font-mono text-[12px]"
+                          />
+                        ) : (
+                          <span className="font-mono text-text-subtle">
+                            {variable.secret || (value !== undefined && /key|token|secret|pass/i.test(variable.name))
+                              ? MASK
+                              : variable.reference
+                                ? variable.value
+                                : (value ?? variable.value)}
+                          </span>
+                        )}
+                        {variable.secret && !variable.missing && (
+                          <span className="ml-auto inline-flex items-center gap-1 text-text-subtle">
+                            <KeyRound size={11} aria-hidden="true" /> goes to T3's secret store
+                          </span>
+                        )}
+                        {variable.reference && (
+                          <span className="ml-auto text-text-subtle">
+                            a variable of this computer: set it where Kinbot runs
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 {server.warnings.map((warning) => (
                   <span key={warning} className="pl-[26px] text-[12px] text-warn-text">
                     {warning}

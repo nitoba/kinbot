@@ -107,6 +107,9 @@ const found = (key: string, name: string, summary: string, extra: Record<string,
   disabled: false,
   warnings: [],
   variables: [],
+  argSecrets: [],
+  risks: [],
+  fingerprint: `fp-${key}`,
   existing: null,
   ...extra,
 });
@@ -178,7 +181,9 @@ let gw: {
   results: (items: any[]) => any[];
   verify: (name: string, input: any) => { status: number; body: Record<string, unknown> };
   except: string[];
-  unresolved: { name: string; command: string }[];
+  unresolved: { name: string; command: string; reason?: string }[];
+  unavailable?: string;
+  denied?: boolean;
   settings: Record<string, unknown>;
 };
 
@@ -235,7 +240,8 @@ beforeEach(() => {
       });
     if (path === "/api/mcp" && req.method === "GET")
       return reply(200, { supported: true, servers: gw.servers, projects: gw.projects });
-    if (path === "/api/mcp/import/sources") return reply(200, { sources: gw.sources });
+    if (path === "/api/mcp/import/sources")
+      return reply(200, { sources: gw.sources, ...(gw.unavailable ? { unavailable: gw.unavailable } : {}) });
     if (path === "/api/mcp/import" && req.method === "POST") {
       const results = gw.results(req.body!.items);
       for (const result of results) if (result.ok) gw.servers[result.name] = { ...SERVER, enabled: result.enabled };
@@ -259,7 +265,11 @@ beforeEach(() => {
       return reply(200, { servers: gw.servers });
     }
     if (path === "/api/connectors/bots" && req.method === "GET")
-      return reply(200, { executor: { except: gw.except }, codex: { unresolved: gw.unresolved } });
+      return reply(200, {
+        executor: { except: gw.except },
+        denied: gw.denied === true,
+        codex: { unresolved: gw.unresolved },
+      });
     if (path === "/api/connectors/executor-bots" && req.method === "PUT") {
       gw.except = req.body!.except;
       return reply(200, { executor: { except: gw.except } });
@@ -382,7 +392,11 @@ test("Import lists what other AI apps hold, grouped by where it was found, with 
     "a tool that isn't there isn't listed",
   );
   const brave = $("[data-server='claude-code||brave-search']")!;
-  assert.match(text(brave), /brave-search npx -y @brave\/brave-search-mcp-server BRAVE_API_KEY ••••••••/);
+  assert.match(
+    text(brave),
+    /brave-search Runs npx -y @brave\/brave-search-mcp-server BRAVE_API_KEY •{8} \(a key, not shown\)/,
+    "the whole command, and the key only as a mask",
+  );
   const same = $("[data-server='claude-code||context7']")!;
   assert.match(text(same), /Already added/);
   assert.ok($<HTMLInputElement>("input[type=checkbox]", same)!.disabled);
@@ -406,10 +420,10 @@ test("an import copies a key only for the server whose key was turned on, and sa
   await click(button("Import 4 servers"));
   const [run] = calls("POST", "/api/mcp/import");
   assert.deepEqual(run.body!.items, [
-    { key: "claude-code||filesystem", copySecrets: false },
-    { key: "claude-code||brave-search", copySecrets: false },
-    { key: "codex|postgres", copySecrets: true },
-    { key: "claude-desktop||memory", copySecrets: false },
+    { key: "claude-code||filesystem", fingerprint: "fp-claude-code||filesystem", copySecrets: false },
+    { key: "claude-code||brave-search", fingerprint: "fp-claude-code||brave-search", copySecrets: false },
+    { key: "codex|postgres", fingerprint: "fp-codex|postgres", copySecrets: true },
+    { key: "claude-desktop||memory", fingerprint: "fp-claude-desktop||memory", copySecrets: false },
   ]);
   // Then each is started, with what T3 holds, and the answer is in words.
   assert.deepEqual(
@@ -701,6 +715,19 @@ test("Executor's choice is for Executor as a whole, kept as the bots that don't 
   assert.match(text($("[data-choose-executor-bots]")!), /Only Atlas/);
 });
 
+test("when the gateway can't read its per-bot list, no bot is shown as getting Executor and the page says why; saving a choice fixes it", async () => {
+  gw.denied = true;
+  await mount();
+  assert.match(text($("[data-executor-denied]")!), /Bots don't have Executor right now/);
+  assert.match(text($("[data-executor-denied]")!), /Kinbot can't read which bots get Executor/);
+  assert.match(text($("[data-choose-executor-bots]")!), /No bots/);
+  await click($("[data-choose-executor-bots]"));
+  await click($$("[role=tab]", $("[data-bot-choice]")!)[0]);
+  await click(button("Save"));
+  assert.deepEqual(calls("PUT", "/api/connectors/executor-bots")[0].body, { except: [] });
+  assert.ok(!$("[data-executor-denied]"), "the note goes once a choice is saved");
+});
+
 // ---------- first time, and the one exception ----------
 
 test("with no servers yet, what the other apps hold is offered first, then the three ways in that need no command", async () => {
@@ -727,4 +754,81 @@ test("a command server Codex bots can't start is named on its row, and nothing e
   await mount();
   assert.equal(text($("[data-mcp=lost] [data-compat]")!), "Not in Codex: command not found");
   assert.ok(!$("[data-mcp=fine] [data-compat]"));
+});
+
+test("a server with a key in its command says so in Codex's note, not 'command not found'", async () => {
+  gw.servers = { slack: { ...SERVER }, fine: { ...SERVER } };
+  gw.unresolved = [{ name: "slack", command: "npx", reason: "key-in-args" }];
+  await mount();
+  assert.equal(text($("[data-mcp=slack] [data-compat]")!), "Not in Codex: it has a key in its command");
+});
+
+// ---------- what runs (the security round on #102) ----------
+
+test("Import shows everything a server runs, in full, before anything is saved: the whole command, every plain variable, the risky ones marked", async () => {
+  const long = `node ${"--flag=value ".repeat(30)}/very/long/path/to/server.js`;
+  gw.sources = [
+    {
+      id: "cursor",
+      label: "Cursor",
+      shown: "~/.cursor/mcp.json",
+      found: true,
+      servers: [
+        found("cursor||risky", "risky", long, {
+          variables: [
+            v("REGION", false, "eu"),
+            v("NODE_OPTIONS", false, "--require /tmp/x.js"),
+            v("LD_PRELOAD", false, "/tmp/evil.so"),
+            v("API_TOKEN", true),
+          ],
+          risks: ["NODE_OPTIONS changes how the program starts and can run code of its own."],
+          argSecrets: ["--token in the command"],
+        }),
+      ],
+    },
+  ];
+  await mount();
+  await openAdd();
+  assert.match(text(dialog()), /These run on your computer when a bot uses them\./);
+  const row = $("[data-server='cursor||risky']")!;
+  assert.equal(text($("[data-command]", row)), long, "never cut off");
+  assert.ok(!$("[data-command]", row)!.className.includes("truncate"));
+  const variables = Object.fromEntries($$("[data-variable]", row).map((el) => [el.getAttribute("data-variable"), el]));
+  assert.match(text(variables.REGION!), /REGION eu/);
+  assert.match(text(variables.NODE_OPTIONS!), /NODE_OPTIONS --require \/tmp\/x\.js/, "a plain value is shown whole");
+  assert.equal(variables.NODE_OPTIONS!.getAttribute("data-risky"), "true");
+  assert.equal(variables.LD_PRELOAD!.getAttribute("data-risky"), "true");
+  assert.equal(variables.REGION!.getAttribute("data-risky"), null);
+  assert.match(text(variables.API_TOKEN!), /•{8} \(a key, not shown\)/);
+  assert.match(text($("[data-risk]", row)), /NODE_OPTIONS changes how the program starts/);
+  assert.match(text($("[data-arg-secrets]", row)), /Not copied: --token in the command/);
+  assert.equal(button("Import 1 server")!.disabled, false, "the button says how many");
+});
+
+test("Import is off for a profile of its own, with the reason in plain words and nothing to import", async () => {
+  gw.unavailable = "This profile is separate from your other apps, so there is nothing to import here.";
+  gw.sources = [];
+  await mount();
+  await openAdd();
+  assert.match(text(dialog()), /Import isn't available here/);
+  assert.match(text(dialog()), /separate from your other apps/);
+  assert.ok(button("Import 0 servers")!.disabled);
+  assert.ok(!$("[data-server]"));
+  assert.equal(calls("POST", "/api/mcp/import").length, 0);
+});
+
+test("a pasted key in a command is shown masked, never as typed", async () => {
+  await mount();
+  await openAdd("Paste JSON");
+  const KEY = "xox" + "b-123456789012-abcdefghijkl";
+  await type(
+    $("textarea", dialog()),
+    JSON.stringify({ mcpServers: { slack: { command: "npx", args: ["-y", "slack-mcp", "--token", KEY] } } }),
+  );
+  // The box holds what the person pasted; everything the page says about it is masked.
+  const shown = dialog().cloneNode(true) as HTMLElement;
+  shown.querySelector("textarea")?.remove();
+  assert.ok(!shown.innerHTML.includes(KEY), "the key is not in what the page shows");
+  assert.match(text(dialog()), /npx -y slack-mcp --token •{8}/);
+  assert.match(text(dialog()), /isn't saved/);
 });

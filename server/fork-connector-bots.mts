@@ -11,7 +11,7 @@
 //                                            `unresolved` are command servers whose command the gateway can't find, so Codex bots
 //                                            don't get them: the page says "Not in Codex" for those, the one real exception
 //   PUT /api/connectors/executor-bots        { except: string[] } -> the same; every bot's tool config is written again
-import { promises as fs } from "node:fs";
+import { lstatSync, promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readPrivate } from "./fork-executor-saved.mts";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -29,44 +29,86 @@ export function parseConnectorBots(raw: unknown): ConnectorBots {
   return { executor: { except: list.toSorted() } };
 }
 
+/** The file's state: absent (nobody chose yet), readable, or there but refused (a link, not private, not ours, broken). */
+function readState(file: string): { kind: "missing" } | { kind: "ok"; value: ConnectorBots } | { kind: "refused" } {
+  const text = readPrivate(file);
+  if (text === null) return lstatSync(file, { throwIfNoEntry: false }) ? { kind: "refused" } : { kind: "missing" };
+  try {
+    return { kind: "ok", value: parseConnectorBots(JSON.parse(text)) };
+  } catch {
+    return { kind: "refused" };
+  }
+}
+
+/**
+ * The per-bot list never fails open: when the file is there but refused (mode 644, a link, broken), the last list read is kept,
+ * and with none known nobody gets Executor (`denied`) until the file is fixed or a new choice is saved. Only a file that is not
+ * there at all means "every bot gets every connector".
+ */
 export function createConnectorBotsStore(
   file: string,
   { beforeWrite, warn = console.warn }: { beforeWrite?: () => void; warn?: (message: string) => void } = {},
 ) {
-  let cache: ConnectorBots | undefined;
-  const read = (): ConnectorBots => {
-    if (cache) return cache;
-    try {
-      const text = readPrivate(file);
-      cache = parseConnectorBots(text === null ? null : JSON.parse(text));
-    } catch {
-      cache = parseConnectorBots(null);
-      warn("Connectors: the per-bot choice file can't be read, so every bot gets every connector.");
+  let lastKnown: ConnectorBots | undefined;
+  let denied = false;
+  let warned = false;
+  const read = (): ConnectorBots & { denied: boolean } => {
+    const state = readState(file);
+    if (state.kind === "ok") {
+      lastKnown = state.value;
+      denied = warned = false;
+    } else if (state.kind === "missing") {
+      lastKnown = parseConnectorBots(null);
+      denied = warned = false;
+    } else {
+      denied = !lastKnown;
+      if (!warned) {
+        warned = true;
+        warn(
+          lastKnown
+            ? "Connectors: the per-bot choice file is not a private file of yours, so the last list is kept."
+            : "Connectors: the per-bot choice file is not a private file of yours, so no bot gets Executor until it is fixed.",
+        );
+      }
     }
-    return cache;
+    return { ...(lastKnown ?? parseConnectorBots(null)), denied };
+  };
+  // One change at a time: read, change, write, so two saves can't undo each other.
+  let queue: Promise<unknown> = Promise.resolve();
+  const locked = <T,>(job: () => Promise<T>): Promise<T> => {
+    const run = queue.then(job, job);
+    queue = run.catch(() => undefined);
+    return run;
   };
   const write = async (next: ConnectorBots) => {
     beforeWrite?.();
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
-    cache = next;
+    lastKnown = next;
+    denied = warned = false;
     return next;
   };
   return {
     read,
     /** Whether the bot's tool config carries Executor. */
-    executorFor: (slug: string) => !read().executor.except.includes(slug),
-    setExecutorExcept: (except: string[]) => write(parseConnectorBots({ executor: { except } })),
-    /** A bot that was deleted takes its entry with it. */
-    async forget(slug: string) {
+    executorFor(slug: string) {
       const now = read();
-      if (!now.executor.except.includes(slug)) return;
-      await write({ executor: { except: now.executor.except.filter((entry) => entry !== slug) } });
+      return !now.denied && !now.executor.except.includes(slug);
     },
-    async clear() {
-      beforeWrite?.();
-      await fs.rm(file, { force: true });
-      cache = parseConnectorBots(null);
-    },
+    setExecutorExcept: (except: string[]) => locked(() => write(parseConnectorBots({ executor: { except } }))),
+    /** A bot that was deleted takes its entry with it. A refused file is left alone: it can't be changed from a guess. */
+    forget: (slug: string) =>
+      locked(async () => {
+        const now = read();
+        if (now.denied || !now.executor.except.includes(slug)) return;
+        await write({ executor: { except: now.executor.except.filter((entry) => entry !== slug) } });
+      }),
+    clear: () =>
+      locked(async () => {
+        beforeWrite?.();
+        await fs.rm(file, { force: true });
+        lastKnown = parseConnectorBots(null);
+        denied = warned = false;
+      }),
   };
 }
 export type ConnectorBotsStore = ReturnType<typeof createConnectorBotsStore>;

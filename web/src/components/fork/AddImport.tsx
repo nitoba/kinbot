@@ -19,10 +19,9 @@ import { notifyMcpChange } from "../../lib/mcp";
 import { Skeleton } from "./Shimmer";
 import { Checkbox } from "./Checkbox";
 import { Notice } from "./ConnectorParts";
+import { RUNS_LINE, ServerDetails } from "./ServerDetails";
 import { AddFoot, RunView, type PanelProps } from "./AddParts";
 import { useAdder, type Outcome } from "./useAdder";
-
-const MASK = "••••••••";
 
 /** A copy of the set with the key in it, or out of it when it was in. */
 function toggled(set: Set<string>, key: string) {
@@ -68,18 +67,7 @@ function ServerRow({
             )}
             {server.disabled && <span className="shrink-0 text-[11.5px] font-normal text-text-subtle">off there</span>}
           </span>
-          <span className="block truncate font-mono text-[12px] text-text-subtle" title={server.summary}>
-            {server.summary}
-          </span>
-          {secrets.length > 0 && !already && (
-            <span className="mt-1 block text-[12px] text-text-subtle">
-              {secrets.map((variable) => (
-                <span key={variable.name} className="mr-2 inline-block font-mono">
-                  {variable.name} {MASK}
-                </span>
-              ))}
-            </span>
-          )}
+          <ServerDetails server={server} className="mt-1 text-text-subtle" />
           {server.existing === "name" && (
             <span className="mt-0.5 block text-[12px] text-warn-text">
               A different server has this name: it is added as {server.name}-2.
@@ -115,6 +103,7 @@ function ServerRow({
 
 export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelProps) {
   const [sources, setSources] = useState<FoundSource[] | null>(null);
+  const [unavailable, setUnavailable] = useState("");
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [copying, setCopying] = useState<Set<string>>(new Set());
@@ -125,8 +114,9 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
   useEffect(() => {
     const request = new AbortController();
     importApi.sources(request.signal).then(
-      (found) => {
+      ({ sources: found, unavailable: why }) => {
         setSources(found);
+        setUnavailable(why ?? "");
         // Everything that is new is ticked; what is already there never is.
         setPicked(new Set(found.flatMap((source) => importable(source).map((server) => server.key))));
       },
@@ -148,7 +138,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
     try {
       const items = all
         .filter((server) => picked.has(server.key) && server.existing !== "same")
-        .map((server) => ({ key: server.key, copySecrets: copying.has(server.key) }));
+        .map((server) => ({ key: server.key, fingerprint: server.fingerprint, copySecrets: copying.has(server.key) }));
       const results: ImportResult[] = await importApi.run(items);
       const saved = results.filter((result): result is Extract<ImportResult, { ok: true }> => result.ok);
       const failed: Outcome[] = results.flatMap((result, index) =>
@@ -188,8 +178,16 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
   return (
     <div data-panel="import" className="flex min-h-0 flex-col gap-3">
       <p className="text-[13px] leading-5 text-text-subtle">
-        MCP servers already set up in your other AI apps. Kinbot copies them and remembers where each came from.
+        MCP servers already set up in your other AI apps. Kinbot copies them and remembers where each came from.{" "}
+        <strong data-runs-line className="font-semibold text-fg">
+          {RUNS_LINE}
+        </strong>
       </p>
+      {unavailable && (
+        <Notice tone="warn" title="Import isn't available here">
+          {unavailable}
+        </Notice>
+      )}
       {error && (
         <Notice tone="bad" title="Couldn't look">
           {error}
@@ -212,7 +210,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
           ))}
         </div>
       )}
-      {sources && present.length === 0 && (
+      {sources && !unavailable && present.length === 0 && (
         <div data-empty className="flex flex-col gap-2.5">
           <Notice tone="warn" title="No other AI apps found">
             Kinbot looked in Claude Code, Claude Desktop, Cursor and Codex. Try Popular or Paste JSON.
@@ -226,7 +224,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
             ))}
         </div>
       )}
-      {picked && present.length > 0 && (
+      {picked && !unavailable && present.length > 0 && (
         <div className="scroll-thin max-h-[min(360px,45vh)] overflow-y-auto rounded-xl border border-line">
           {sources!.map((source) =>
             source.servers.length === 0 && !source.error ? null : (
@@ -268,7 +266,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
         primary={{
           label: busy ? "Importing…" : count === 1 ? "Import 1 server" : `Import ${count} servers`,
           onClick: () => void run(),
-          disabled: busy || count === 0,
+          disabled: busy || count === 0 || Boolean(unavailable),
         }}
       />
     </div>

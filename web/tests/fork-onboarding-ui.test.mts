@@ -32,6 +32,9 @@ let posted: unknown[];
 /** What the gateway finds in the other AI apps (issue #82), and what the guide asked it to import. */
 let foundSources: unknown[];
 let imports: any[];
+/** How the sources route answers: a number is a failing status; `unavailable` is a profile of its own. */
+let sourcesStatus: number;
+let sourcesUnavailable: string | undefined;
 let failPosts: boolean;
 let clock: number;
 /** What the gateway says the providers are. */
@@ -65,6 +68,8 @@ beforeEach(() => {
   posted = [];
   foundSources = [];
   imports = [];
+  sourcesStatus = 200;
+  sourcesUnavailable = undefined;
   failPosts = false;
   clock = 1_000;
   gateway = [];
@@ -81,7 +86,10 @@ beforeEach(() => {
       return json(200, { state: server });
     }
     if (url === "/api/providers") return json(200, { providers: gateway });
-    if (url === "/api/mcp/import/sources") return json(200, { sources: foundSources });
+    if (url === "/api/mcp/import/sources")
+      return sourcesStatus === 200
+        ? json(200, { sources: foundSources, ...(sourcesUnavailable ? { unavailable: sourcesUnavailable } : {}) })
+        : json(sourcesStatus, { error: "boom" });
     if (url === "/api/mcp/import" && method === "POST") {
       const items = JSON.parse(String(init.body)).items as { key: string }[];
       imports.push(items);
@@ -599,6 +607,19 @@ test("a finished guide shows no card", async () => {
 
 // ---------- Connect your apps (issue #82, part 2) ----------
 
+const tool = (key: string, name: string, summary: string, extra: Record<string, unknown> = {}) => ({
+  key,
+  name,
+  summary,
+  transport: "stdio",
+  variables: [],
+  argSecrets: [],
+  risks: [],
+  fingerprint: `fp-${key}`,
+  existing: null,
+  ...extra,
+});
+
 const foundTools = () => [
   {
     id: "claude-code",
@@ -606,15 +627,15 @@ const foundTools = () => [
     shown: "~/.claude.json",
     found: true,
     servers: [
-      { key: "claude-code||filesystem", name: "filesystem", summary: "npx x", variables: [], existing: null },
-      {
-        key: "claude-code||brave-search",
-        name: "brave-search",
-        summary: "npx y",
-        variables: [{ name: "BRAVE_API_KEY", secret: true }],
-        existing: null,
-      },
-      { key: "claude-code||context7", name: "context7", summary: "https://x", variables: [], existing: "same" },
+      tool("claude-code||filesystem", "filesystem", "npx -y @modelcontextprotocol/server-filesystem ~/Docs"),
+      tool("claude-code||brave-search", "brave-search", "npx y", {
+        variables: [
+          { name: "BRAVE_API_KEY", secret: true, value: null },
+          { name: "NODE_OPTIONS", secret: false, value: "--require /tmp/x.js" },
+        ],
+        risks: ["NODE_OPTIONS changes how the program starts and can run code of its own."],
+      }),
+      tool("claude-code||context7", "context7", "https://x", { existing: "same" }),
     ],
   },
   {
@@ -622,11 +643,11 @@ const foundTools = () => [
     label: "Codex",
     shown: "~/.codex/config.toml",
     found: true,
-    servers: [{ key: "codex|postgres", name: "postgres", summary: "uvx p", variables: [], existing: null }],
+    servers: [tool("codex|postgres", "postgres", "uvx p")],
   },
 ];
 
-test("after the first bot comes an optional step that offers the tools the other apps hold, ticked, with their keys left behind", async () => {
+test("after the first bot comes an optional step that offers the tools the other apps hold, none ticked, each one showing what it runs", async () => {
   foundSources = foundTools();
   await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
   assert.equal(title(), "Connect your apps");
@@ -639,7 +660,24 @@ test("after the first bot comes an optional step that offers the tools the other
     "what is already added is not offered",
   );
   assert.match(text(rows[1]), /brave-search\s*Claude Code · 1 key stays behind/);
-  assert.equal(primary().getAttribute("aria-label"), "Import 3 and continue");
+  // Nothing is ticked: what runs on this computer is chosen after looking at it.
+  const boxes = [...document.querySelectorAll<HTMLInputElement>("[data-found-server] input[type=checkbox]")];
+  assert.equal(boxes.length, 3);
+  assert.deepEqual(
+    boxes.map((box) => box.checked),
+    [false, false, false],
+  );
+  assert.equal(primary().getAttribute("aria-label"), "Continue", "nothing selected: the button doesn't import");
+  assert.match(text(document.querySelector("[data-runs-line]")), /These run on your computer when a bot uses them\./);
+  // Each one opens to show everything it runs: the whole command, every plain variable, the risky ones marked.
+  const brave = rows[1]!;
+  const details = brave.querySelector("details[data-what-it-runs]")!;
+  assert.ok(details, "an expandable section with what it runs");
+  assert.match(text(details.querySelector("[data-command]")), /npx y/);
+  assert.match(text(details.querySelector("[data-variable=NODE_OPTIONS]")), /NODE_OPTIONS\s*--require \/tmp\/x\.js/);
+  assert.equal(details.querySelector("[data-variable=NODE_OPTIONS]")!.getAttribute("data-risky"), "true");
+  assert.match(text(details.querySelector("[data-variable=BRAVE_API_KEY]")), /•{8} \(a key, not shown\)/);
+  assert.match(text(details.querySelector("[data-risk]")), /NODE_OPTIONS changes how the program starts/);
   assert.match(
     text(document.querySelector("[data-connect=executor]")),
     /Gmail, Calendar, Slack and more\s*Through Executor\. Takes a token you create once\./,
@@ -647,17 +685,24 @@ test("after the first bot comes an optional step that offers the tools the other
   assert.ok(buttonNamed("Skip this step"));
 });
 
-test("Import and continue imports what is ticked without copying any key, then moves on", async () => {
+test("Import and continue imports only what was ticked, with the fingerprint of what was shown, without copying any key, then moves on", async () => {
   foundSources = foundTools();
   await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
-  await click(document.querySelector("[aria-label='Import postgres']"));
-  assert.equal(primary().getAttribute("aria-label"), "Import 2 and continue");
+  await click(document.querySelector("[aria-label='Import filesystem']"));
+  assert.equal(primary().getAttribute("aria-label"), "Import 1 and continue");
+  await click(document.querySelector("[aria-label='Import brave-search']"));
+  assert.equal(primary().getAttribute("aria-label"), "Import 2 and continue", "the button says how many");
   await click(primary());
   await settle();
   assert.deepEqual(
     imports,
-    [[{ key: "claude-code||filesystem" }, { key: "claude-code||brave-search" }]],
-    "no key was asked to be copied",
+    [
+      [
+        { key: "claude-code||filesystem", fingerprint: "fp-claude-code||filesystem" },
+        { key: "claude-code||brave-search", fingerprint: "fp-claude-code||brave-search" },
+      ],
+    ],
+    "no key was asked to be copied, and postgres was never ticked",
   );
   assert.deepEqual(posted, [{ op: "complete", step: "connect" }]);
   assert.equal(title(), "Install the app");
@@ -683,6 +728,31 @@ test("with nothing to import the step says so and Continue just moves on", async
   await settle();
   assert.deepEqual(posted, [{ op: "skip", step: "connect" }]);
   assert.deepEqual(imports, []);
+});
+
+test("a search that failed says so and offers Try again; it is never 'Nothing to import yet'", async () => {
+  sourcesStatus = 500;
+  await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
+  const failed = document.querySelector("[data-connect=failed]")!;
+  assert.ok(failed, "the failure has its own state");
+  assert.match(text(failed), /The search for your other tools failed\./);
+  assert.ok(!document.querySelector("[data-connect=none]"));
+  assert.ok(!text(document.body).includes("Nothing to import yet"));
+  assert.equal(primary().getAttribute("aria-label"), "Continue", "it is never in the way");
+  sourcesStatus = 200;
+  foundSources = foundTools();
+  await click(buttonNamed("Try again"));
+  await settle();
+  assert.ok(document.querySelector("[data-connect=found]"), "the second try finds the tools");
+});
+
+test("a profile of its own says Import isn't available there, and offers nothing to tick", async () => {
+  sourcesUnavailable = "This profile is separate from your other apps, so there is nothing to import here.";
+  foundSources = foundTools();
+  await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
+  assert.match(text(document.querySelector("[data-connect=unavailable]")), /separate from your other apps/);
+  assert.ok(!document.querySelector("[data-found-server]"));
+  assert.equal(primary().getAttribute("aria-label"), "Continue");
 });
 
 test("Set up opens Executor's token form in the step, with the Cloud button and the paste field", async () => {

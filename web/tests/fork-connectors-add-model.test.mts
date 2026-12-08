@@ -105,6 +105,9 @@ const server = (existing: FoundServer["existing"], keys = 0): FoundServer => ({
   summary: "x",
   disabled: false,
   warnings: [],
+  argSecrets: [],
+  risks: [],
+  fingerprint: "fp",
   existing,
   variables: Array.from({ length: keys }, (_, index) => ({
     name: `KEY_${index}`,
@@ -133,4 +136,16 @@ test("only a real exception gets a note on a row", () => {
   assert.equal(compatNote("lost", [{ name: "lost" }]), "Not in Codex: command not found");
   assert.equal(compatNote("fine", [{ name: "lost" }]), null);
   assert.equal(compatNote("fine", []), null);
+});
+
+test("Codex's note says why: command not found, or a key in the command", () => {
+  const unresolved = [
+    { name: "lost", reason: "command" as const },
+    { name: "slack", reason: "key-in-args" as const },
+    { name: "older" },
+  ];
+  assert.equal(compatNote("lost", unresolved), "Not in Codex: command not found");
+  assert.equal(compatNote("slack", unresolved), "Not in Codex: it has a key in its command");
+  assert.equal(compatNote("older", unresolved), "Not in Codex: command not found", "a gateway that sends no reason");
+  assert.equal(compatNote("fine", unresolved), null);
 });

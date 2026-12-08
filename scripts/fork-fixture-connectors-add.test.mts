@@ -32,6 +32,8 @@ async function until<T>(read: () => T | Promise<T>, done: (value: T) => boolean,
 const inspect = async (fixture: { t3Port?: number }): Promise<Json> =>
   (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/interactions`)).json();
 const codexOf = (root: string, slug: string) => text(path.join(root, "bots", slug, ".codex", "config.toml"));
+/** A command server as T3 holds it. */
+const stdio = (command: string) => ({ enabled: true, transport: { type: "stdio", command, args: [], env: [] } });
 const toolFiles = (home: string) =>
   [".claude.json", ".codex/config.toml", ".config/Claude/claude_desktop_config.json", ".cursor/mcp.json"].map((file) =>
     path.join(home, file),
@@ -73,6 +75,14 @@ test(
       ]);
 
       // Import: brave without its key, postgres with it, the others as they are.
+      const fingerprints = Object.fromEntries(
+        sources.flatMap((source) => source.servers.map((server: Json) => [server.key, server.fingerprint])),
+      );
+      // Without the fingerprint of what was shown, nothing is imported.
+      const unseen = await fixture.request("/api/mcp/import", "POST", { items: [{ key: "claude-code||sentry" }] });
+      assert.deepEqual(unseen.body.results, [
+        { key: "claude-code||sentry", ok: false, error: "That server changed since you looked. Review it again." },
+      ]);
       const done = await fixture.request("/api/mcp/import", "POST", {
         items: [
           { key: "claude-code||brave-search" },
@@ -80,7 +90,7 @@ test(
           { key: "codex|postgres", copySecrets: true },
           { key: "claude-desktop||memory" },
           { key: "cursor||fetch" },
-        ],
+        ].map((item) => ({ ...item, fingerprint: fingerprints[item.key] })),
       });
       assert.equal(done.status, 200, JSON.stringify(done.body));
       assert.ok(
@@ -156,7 +166,7 @@ test(
             enabled: true,
             command: tool,
             args: ["--version"],
-            env: { REGION: "eu", MY_API_KEY: { secret: "s3cret-value-1234" } },
+            env: { REGION: "eu", MY_API_KEY: { secret: "s3cret-value-1234" }, GH_TOKEN: "plain-looking-token-5678" },
           })
         ).status,
         200,
@@ -175,7 +185,7 @@ test(
         () => codexOf(fixture.root, "alpha"),
         (value) => /mcp_servers\.mytool/.test(value),
       );
-      const servers = parseToml(alpha).mcp_servers as Record<string, Record<string, any>>;
+      const servers = JSON.parse(JSON.stringify(parseToml(alpha).mcp_servers)) as Record<string, Record<string, any>>;
       assert.deepEqual(
         Object.keys(servers).toSorted(),
         ["bot", "mytool"],
@@ -184,8 +194,13 @@ test(
       assert.equal(servers.mytool.command, tool, "an absolute path, not the PATH Codex starts with");
       assert.deepEqual(servers.mytool.args, ["--version"]);
       assert.deepEqual(servers.mytool.env, { REGION: "eu" });
-      assert.deepEqual(servers.mytool.env_vars, ["MY_API_KEY"], "a stored secret is a name to forward, never a value");
+      assert.deepEqual(
+        servers.mytool.env_vars.toSorted(),
+        ["GH_TOKEN", "MY_API_KEY"],
+        "a stored secret, and a value called a token even when T3 doesn't hold it as a secret, are names to forward, never values",
+      );
       assert.ok(!alpha.includes("s3cret-value-1234"));
+      assert.ok(!alpha.includes("plain-looking-token-5678"), "a credential-named value never reaches a bot's file");
       // Beta has its own switch off: the same list, not the same file.
       await sleep(500);
       assert.doesNotMatch(codexOf(fixture.root, "beta"), /mcp_servers\.mytool/);
@@ -198,7 +213,7 @@ test(
       );
       assert.deepEqual(
         compat.codex.unresolved.find((entry: Json) => entry.name === "lost"),
-        { name: "lost", command: "no-such-command-xyz" },
+        { name: "lost", command: "no-such-command-xyz", reason: "command" },
       );
       // Turn it back on for Beta: its file follows.
       assert.equal((await fixture.request("/api/mcp/projects/project-beta/servers/mytool", "DELETE")).status, 200);
@@ -286,3 +301,195 @@ test("Executor goes only to the bots chosen, and a bot made later gets it", { ti
     await fixture.close();
   }
 });
+
+test(
+  "a bot made from a project is held to the same list: left out, Executor leaves its files and T3's setting, put back it returns",
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      assert.equal(
+        (await fixture.request("/api/executor/settings", "PUT", { backend: "cloud", token: EXECUTOR_TOKEN })).status,
+        200,
+      );
+      const adopted = await fixture.request("/api/bots/adopt", "POST", {
+        projectId: "project-app",
+        threadId: "thread-app-1",
+        name: "App Keeper",
+        shape: "sphere",
+        color: "teal",
+      });
+      assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
+      const repo = adopted.body.workspaceRoot as string;
+      const files = () => [
+        text(path.join(repo, ".mcp.json")),
+        text(path.join(repo, ".pi", "mcp.json")),
+        text(path.join(repo, ".codex", "config.toml")),
+      ];
+      const t3 = (state: Json) =>
+        JSON.stringify(state.settings.projectSettingsOverrides?.["project-app"]?.mcpServers ?? {});
+      await until(files, (value) => value.every((file) => /acme-home/.test(file)));
+      for (const file of files()) assert.match(file, /acme-home/, "the adopted bot has Executor to begin with");
+      await until(
+        () => inspect(fixture),
+        (state) => /executor/.test(t3(state)),
+      );
+
+      assert.equal(
+        (await fixture.request("/api/connectors/executor-bots", "PUT", { except: ["app-keeper"] })).status,
+        200,
+      );
+      const left = await until(files, (value) => value.every((file) => !/acme-home|mcp\.executor\.sh/.test(file)));
+      for (const file of left) assert.doesNotMatch(file, /acme-home|mcp\.executor\.sh/, "no Executor, no token");
+      assert.match(left[0], /"bot"/, "its own tools stay");
+      assert.doesNotMatch(
+        t3(
+          await until(
+            () => inspect(fixture),
+            (state) => !/executor/.test(t3(state)),
+          ),
+        ),
+        /executor/,
+        "nor does T3's setting for its project",
+      );
+      // The bridge config the adopted bot keeps for Antigravity holds no Executor either.
+      assert.doesNotMatch(text(path.join(repo, ".bot", "mcp.json")), /acme-home|executor/);
+
+      // After a restart the list still holds, and putting the bot back restores it.
+      await fixture.restart();
+      assert.deepEqual((await fixture.request("/api/connectors/bots")).body.executor, { except: ["app-keeper"] });
+      for (const file of files()) assert.doesNotMatch(file, /acme-home/);
+      assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: [] })).status, 200);
+      const back = await until(files, (value) => value.every((file) => /acme-home/.test(file)));
+      for (const file of back) assert.match(file, /acme-home/);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "a refused connectors.json (mode 644) gives Executor to no bot, and the page is told, instead of giving it to all",
+  {
+    timeout: 120000,
+  },
+  async () => {
+    if (process.platform === "win32") return;
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      assert.equal(
+        (await fixture.request("/api/executor/settings", "PUT", { backend: "cloud", token: EXECUTOR_TOKEN })).status,
+        200,
+      );
+      const mcpOf = (slug: string) => text(path.join(fixture.root, "bots", slug, ".mcp.json"));
+      assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: ["beta"] })).status, 200);
+      await until(
+        () => mcpOf("beta"),
+        (value) => !value.includes("acme-home"),
+      );
+      const keys = path.join(fixture.root, "home", ".config", "kinbot", "keys");
+      const file = readdirSync(keys)
+        .map((install) => path.join(keys, install, "connectors.json"))
+        .find((candidate) => statSync(candidate, { throwIfNoEntry: false }))!;
+      await chmod(file, 0o644);
+      // A new process has no earlier list to keep: nobody gets Executor until the file is fixed, and the page says so.
+      await fixture.restart();
+      const answer = await fixture.request("/api/connectors/bots");
+      assert.equal(answer.body.denied, true);
+      for (const slug of ["alpha", "beta", "gamma"])
+        assert.doesNotMatch(
+          await until(
+            () => mcpOf(slug),
+            (value) => !value.includes("acme-home"),
+          ),
+          /acme-home/,
+          `${slug} is not handed Executor on a guess`,
+        );
+      assert.match(fixture.logs, /per-bot choice file is not a private file/);
+      // Saving a choice repairs it.
+      assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: ["beta"] })).status, 200);
+      assert.equal((await fixture.request("/api/connectors/bots")).body.denied, false);
+      assert.match(
+        await until(
+          () => mcpOf("alpha"),
+          (value) => value.includes("acme-home"),
+        ),
+        /acme-home/,
+      );
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "T3's MCP list changed outside the gateway reaches Codex bots; when T3 doesn't answer the last servers stay, never an empty list",
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      const tool = path.join(fixture.root, "bin", "mytool");
+      await mkdir(path.dirname(tool), { recursive: true });
+      await writeFile(tool, "#!/bin/sh\nexit 0\n");
+      await chmod(tool, 0o755);
+      const t3 = (body: unknown) =>
+        fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/mcp-settings`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      assert.equal(
+        (await fixture.request("/api/mcp/servers/mytool", "PUT", { enabled: true, command: tool, args: [], env: {} }))
+          .status,
+        200,
+      );
+      await until(
+        () => codexOf(fixture.root, "alpha"),
+        (value) => /mcp_servers\.mytool/.test(value),
+      );
+      // A server added in T3's own screen: no gateway route was called.
+      await t3({ patch: { mcpServers: { outside: stdio(tool) } } });
+      const withOutside = await until(
+        () => codexOf(fixture.root, "alpha"),
+        (value) => /mcp_servers\.outside/.test(value),
+        40,
+      );
+      assert.match(withOutside, /mcp_servers\.outside/, "the next look at T3's list picked it up");
+      assert.match(
+        await until(
+          () => codexOf(fixture.root, "gamma"),
+          (value) => /mcp_servers\.outside/.test(value),
+        ),
+        /mcp_servers\.outside/,
+        "every bot follows",
+      );
+
+      // T3 stops answering: a rewrite of the bots' files keeps what was written, it doesn't write no servers.
+      await t3({ down: true });
+      await fixture.request("/api/connectors/executor-bots", "PUT", { except: [] }); // rewrites every bot's tool config
+      await sleep(1500);
+      const kept = codexOf(fixture.root, "alpha");
+      assert.match(kept, /mcp_servers\.mytool/);
+      assert.match(kept, /mcp_servers\.outside/);
+      // Even a gateway that starts while T3 is silent keeps what its bots' files hold.
+      await fixture.restart();
+      await sleep(1500);
+      assert.match(codexOf(fixture.root, "alpha"), /mcp_servers\.mytool/);
+      // T3 back, and a server taken away there goes from the files.
+      await t3({ down: false, patch: { mcpServers: { outside: null } } });
+      const gone = await until(
+        () => codexOf(fixture.root, "alpha"),
+        (value) => !/mcp_servers\.outside/.test(value),
+        40,
+      );
+      assert.doesNotMatch(gone, /mcp_servers\.outside/);
+      assert.match(gone, /mcp_servers\.mytool/);
+    } finally {
+      await fixture.close();
+    }
+  },
+);

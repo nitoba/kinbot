@@ -181,7 +181,7 @@ async function seed(root: string, scenario = 'basic') {
     ? { userName: LANDING_USER, theme: 'dark', palette: 'kinbot', paletteVersion: 1, timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
-  if (scenario === 'adopt') await seedRepo(root);
+  if (scenario === 'adopt' || scenario === 'connectors') await seedRepo(root); // fork: connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
@@ -241,7 +241,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt', releases: scenario === 'release-notes', allowGlobalConfig });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt' || scenario === 'connectors', releases: scenario === 'release-notes', allowGlobalConfig });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -297,7 +297,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
       execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost',
         '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
       executor = await startFakeExecutor(0, { sample: true, org: 'acme-home', tls: { key: await readFile(key, 'utf8'), cert: await readFile(cert, 'utf8') } });
-      executorEnv = { NODE_EXTRA_CA_CERTS: cert, EXECUTOR_CLOUD_API_URL: executor.origin, EXECUTOR_CLOUD_PUBLIC_URL: executor.origin };
+      executorEnv = { NODE_EXTRA_CA_CERTS: cert, EXECUTOR_CLOUD_API_URL: executor.origin, EXECUTOR_CLOUD_PUBLIC_URL: executor.origin, KINBOT_MCP_POLL_MS: '500' }; // fork: and T3's MCP list is looked at every half second, not every 45
     }
     fake = await startFakeT3(root, 0, { scenario, executor: executor?.links, links });
     await fixture.restart();

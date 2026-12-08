@@ -1,11 +1,12 @@
 // fork: the onboarding's optional step "Connect your apps" (issue #82, part 2; `onboarding-connect-apps` in docs/design/connectors), after the
-// first bot. It finds the MCP servers already set up in Claude Code, Codex, Claude Desktop and Cursor and offers them, ticked, to import
-// (their keys stay where they are: Settings › Connectors copies one only when asked), and offers Executor for Gmail, Calendar, Slack and
-// more. It is never in the way: "Skip this step" is always there, and nothing found is just a line saying so. The crew cheers what is added.
+// first bot. It finds the MCP servers already set up in Claude Code, Codex, Claude Desktop and Cursor and offers them to import, none of
+// them ticked: each one opens to show everything it runs (their keys stay where they are: Settings › Connectors copies one only when
+// asked), and the button says how many are ticked. It also offers Executor for Gmail, Calendar, Slack and more. It is never in the way: "Skip this step" is always there, and nothing found is just a line saying so. The crew cheers what is added.
 import { Check } from "lucide-react";
 import { STEPS, stepIndex } from "../../../../shared/fork-onboarding.mts";
 import { useEffect, useMemo, useState } from "react";
 import { importApi, importable, keysLine, type FoundServer, type FoundSource } from "../../lib/fork/connectorsAdd";
+import { RUNS_LINE, ServerDetails } from "./ServerDetails";
 import { executorSetupApi, type ExecutorSettings } from "../../lib/fork/connectors";
 import { notifyMcpChange } from "../../lib/mcp";
 import { Pill } from "../ui";
@@ -20,8 +21,17 @@ type Row = FoundServer & { from: string };
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export function ConnectStep() {
+  // "Try again" starts the step over (a new look at the other apps), so the body is remounted rather than patched.
+  const [attempt, setAttempt] = useState(0);
+  return <ConnectBody key={attempt} onSearchAgain={() => setAttempt(attempt + 1)} />;
+}
+
+function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
   const step = useStep();
   const [sources, setSources] = useState<FoundSource[] | null>(null);
+  // The search failed (not "found nothing"): said as such, with a way to try again.
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [unavailable, setUnavailable] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [executor, setExecutor] = useState<ExecutorSettings | null>(null);
   const [settingUp, setSettingUp] = useState(false);
@@ -31,19 +41,32 @@ export function ConnectStep() {
   useEffect(() => {
     const request = new AbortController();
     importApi.sources(request.signal).then(
-      (found) => {
+      ({ sources: found, unavailable: why }) => {
         setSources(found);
-        setPicked(new Set(found.flatMap((source) => importable(source).map((server) => server.key))));
+        setUnavailable(why ?? "");
+        // Nothing is ticked: what runs on this computer is the person's to choose, after seeing it.
+        setPicked(new Set());
       },
-      () => !request.signal.aborted && setSources([]),
+      () => {
+        if (request.signal.aborted) return;
+        setSources([]);
+        setSearchFailed(true);
+      },
     );
+    return () => request.abort();
+  }, []);
+  useEffect(() => {
+    const request = new AbortController();
     executorSetupApi.get(request.signal).then(setExecutor, () => {});
     return () => request.abort();
   }, []);
 
   const rows: Row[] = useMemo(
-    () => (sources ?? []).flatMap((source) => importable(source).map((server) => ({ ...server, from: source.label }))),
-    [sources],
+    () =>
+      unavailable
+        ? []
+        : (sources ?? []).flatMap((source) => importable(source).map((server) => ({ ...server, from: source.label }))),
+    [sources, unavailable],
   );
   const count = rows.filter((row) => picked.has(row.key)).length;
   const where = useMemo(() => {
@@ -61,7 +84,9 @@ export function ConnectStep() {
     setFailure("");
     step.send({ type: "working" });
     try {
-      const results = await importApi.run(rows.filter((row) => picked.has(row.key)).map((row) => ({ key: row.key })));
+      const results = await importApi.run(
+        rows.filter((row) => picked.has(row.key)).map((row) => ({ key: row.key, fingerprint: row.fingerprint })),
+      );
       const added = results.filter((result) => result.ok).length;
       if (added) notifyMcpChange();
       if (added === 0) {
@@ -121,8 +146,11 @@ export function ConnectStep() {
         ) : rows.length > 0 ? (
           <Card data-connect="found">
             <div className="w-full">
-              <p className="mb-2 text-[13.5px] font-semibold">
+              <p className="mb-0.5 text-[13.5px] font-semibold">
                 Found {plural(rows.length, "tool")} in {where}
+              </p>
+              <p data-runs-line className="mb-2 text-[12.5px] text-text-subtle">
+                {RUNS_LINE} Open one to see what it runs, then tick the ones you want.
               </p>
               <ul className="flex flex-col">
                 {rows.map((row) => (
@@ -139,9 +167,28 @@ export function ConnectStep() {
                         {keysLine(row) ? ` · ${keysLine(row)} stays behind` : ""}
                       </span>
                     </label>
+                    <details data-what-it-runs className="pb-2 pl-[30px]">
+                      <summary className="cursor-pointer text-[12px] text-text-subtle select-none">
+                        What it runs
+                      </summary>
+                      <ServerDetails server={row} className="mt-1.5 text-text-subtle" />
+                    </details>
                   </li>
                 ))}
               </ul>
+            </div>
+          </Card>
+        ) : unavailable ? (
+          <Card data-connect="unavailable">
+            <div className="card-main text-[13.5px] text-text-subtle">{unavailable}</div>
+          </Card>
+        ) : searchFailed ? (
+          <Card data-connect="failed">
+            <div className="card-main flex flex-wrap items-center gap-3 text-[13.5px] text-text-subtle">
+              <span className="min-w-0 flex-1">The search for your other tools failed.</span>
+              <Pill variant="soft" onClick={onSearchAgain}>
+                Try again
+              </Pill>
             </div>
           </Card>
         ) : (

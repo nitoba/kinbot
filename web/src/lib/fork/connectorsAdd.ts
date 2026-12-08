@@ -25,6 +25,12 @@ export type FoundServer = {
   disabled: boolean;
   warnings: string[];
   variables: VariableView[];
+  /** Credentials found inside its command line or address, named. They are never copied. */
+  argSecrets: string[];
+  /** What changes how it runs beyond its command, in words (a shell, NODE_OPTIONS, PATH…). */
+  risks: string[];
+  /** Of what is shown: sent back with the import, which refuses the server if its file no longer says this. */
+  fingerprint: string;
   existing: "same" | "name" | null;
 };
 export type FoundSource = {
@@ -35,7 +41,7 @@ export type FoundSource = {
   error?: string;
   servers: FoundServer[];
 };
-export type ImportItem = { key: string; name?: string; copySecrets?: boolean };
+export type ImportItem = { key: string; fingerprint: string; name?: string; copySecrets?: boolean };
 export type ImportResult =
   | { key: string; ok: true; name: string; leftOut: string[]; enabled: boolean }
   | { key: string; ok: false; error: string };
@@ -54,12 +60,27 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** A server as an older gateway sent it: the fields the page now shows are there, empty. */
+const complete = (source: FoundSource): FoundSource => ({
+  ...source,
+  servers: (Array.isArray(source.servers) ? source.servers : []).map((server) => ({
+    ...server,
+    argSecrets: Array.isArray(server.argSecrets) ? server.argSecrets : [],
+    risks: Array.isArray(server.risks) ? server.risks : [],
+    fingerprint: typeof server.fingerprint === "string" ? server.fingerprint : "",
+  })),
+});
+
+export type FoundSources = { sources: FoundSource[]; unavailable?: string };
+
 export const importApi = {
   // An answer that isn't a list of sources is no sources: the page says nothing was found instead of failing.
-  sources: (signal?: AbortSignal) =>
-    call<{ sources?: FoundSource[] }>("/api/mcp/import/sources", { signal }).then((body) =>
-      Array.isArray(body.sources) ? body.sources : [],
-    ),
+  // `unavailable` is the plain reason Import can't be used here (a profile of its own).
+  sources: (signal?: AbortSignal): Promise<FoundSources> =>
+    call<{ sources?: FoundSource[]; unavailable?: unknown }>("/api/mcp/import/sources", { signal }).then((body) => ({
+      sources: Array.isArray(body.sources) ? body.sources.map(complete) : [],
+      ...(typeof body.unavailable === "string" && body.unavailable ? { unavailable: body.unavailable } : {}),
+    })),
   run: (items: ImportItem[]) =>
     call<{ results: ImportResult[] }>("/api/mcp/import", { method: "POST", body: JSON.stringify({ items }) }).then(
       (body) => body.results,
@@ -144,13 +165,16 @@ export async function applyBots(name: string, choice: BotsChoice, targets: reado
 
 export type ConnectorBots = {
   executor: { except: string[] };
-  codex: { unresolved: { name: string; command: string }[] };
+  /** The per-bot list can't be read (the file isn't a private file of yours): no bot gets Executor until it is fixed. */
+  denied: boolean;
+  codex: { unresolved: { name: string; command: string; reason?: "command" | "key-in-args" }[] };
 };
 
 export const connectorBotsApi = {
   get: (signal?: AbortSignal) =>
     call<Partial<ConnectorBots>>("/api/connectors/bots", { signal }).then((body): ConnectorBots => ({
       executor: { except: Array.isArray(body.executor?.except) ? body.executor.except : [] },
+      denied: body.denied === true,
       codex: { unresolved: Array.isArray(body.codex?.unresolved) ? body.codex.unresolved : [] },
     })),
   setExecutorExcept: (except: string[]) =>
@@ -168,6 +192,17 @@ export const executorBots = <B extends Pick<Bot, "slug">>(bots: readonly B[], ex
 export const connectorLabel = (on: readonly Pick<Bot, "name">[], total: number) => botsLabel(on, total);
 
 /** The compatibility note a server shows beside its name: only a real exception, never a list of providers. */
-export function compatNote(name: string, unresolved: readonly { name: string }[]): string | null {
-  return unresolved.some((entry) => entry.name === name) ? "Not in Codex: command not found" : null;
+export function compatNote(
+  name: string,
+  unresolved: readonly { name: string; reason?: "command" | "key-in-args" }[],
+): string | null {
+  const entry = unresolved.find((item) => item.name === name);
+  if (!entry) return null;
+  return entry.reason === "key-in-args"
+    ? "Not in Codex: it has a key in its command"
+    : "Not in Codex: command not found";
 }
+
+/** What the Executor screen says when the per-bot list can't be read, in plain words. */
+export const EXECUTOR_DENIED_NOTE =
+  "Kinbot can't read which bots get Executor, so no bot has it for now. Save your choice again to fix it.";

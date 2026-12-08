@@ -25,6 +25,7 @@ const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
   { id: "service", group: "kinbot", title: "Kinbot in the background" },
   { id: "t3", group: "kinbot", title: "T3 Code" },
   { id: "providers", group: "providers", title: "AI providers" },
+  { id: "address", group: "reach", title: "Kinbot's address" },
   { id: "push", group: "reach", title: "Notifications" },
   { id: "remote", group: "reach", title: "Using it away from this computer" },
   { id: "data-t3", group: "data", title: "T3 Code's data" },

@@ -21,6 +21,7 @@ export function createAddressSource({
   portless,
   ttlMs = 15_000,
   now = () => Date.now(),
+  userHome,
 }: {
   /** This gateway's THREEBOT_HOME (the primary's own, or a profile's). */
   dataRoot: string;
@@ -31,6 +32,8 @@ export function createAddressSource({
   portless?: () => Portless | null;
   ttlMs?: number;
   now?: () => number;
+  /** Where the record's keys folder is; the person's home by default. Bun's `os.homedir()` never follows a changed HOME. */
+  userHome?: string;
 }) {
   const make =
     portless ??
@@ -46,7 +49,7 @@ export function createAddressSource({
   /** The state of the name now (kept for `ttlMs`). Never rejects: a portless that fails to answer is "unknown", not an error page. */
   function report(): Promise<AddressReport> {
     if (cached && now() - cached.at < ttlMs) return Promise.resolve(cached.report);
-    inflight ??= addressReport({ kinbotHome: dataRoot, port, portless: make(), env })
+    inflight ??= addressReport({ kinbotHome: dataRoot, port, portless: make(), env, userHome })
       .catch((): AddressReport => ({
         configured: true,
         url: null,

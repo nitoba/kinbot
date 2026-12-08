@@ -1162,6 +1162,7 @@ test("the address source keeps its answer for a moment and never rejects", async
       portless: () => portless,
       ttlMs: 1000,
       now: () => clock,
+      userHome: home,
     });
     assert.equal((await source.report()).ready, true);
     clock = 500;
@@ -1176,6 +1177,7 @@ test("the address source keeps its answer for a moment and never rejects", async
       serverDir: here,
       env: {},
       portless: () => ({ ...portless, inspect: async () => Promise.reject(new Error("boom")) }),
+      userHome: home,
     });
     assert.equal((await broken.report()).ready, false);
   } finally {

@@ -732,9 +732,9 @@ export async function flushPendingOutbox() {
   })().finally(() => { outboxPass = undefined; });
 }
 
-export async function interrupt(threadId: string) {
+export async function interrupt(threadId: string, only?: string) { // fork: `only`: stop that run, never whichever is going by now (#57)
   const t = get().threads[threadId];
-  const runId = t?.activeRunId ?? t?.latestRunId;
+  const runId = only ?? t?.activeRunId ?? t?.latestRunId;
   if (runId) await threadClient(threadId).dispatch({ type: "run.interrupt", threadId: threadTarget(threadId).threadId, runId });
 }
 

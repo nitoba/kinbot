@@ -23,6 +23,8 @@ import { useAutoUpdateNotice } from "./components/RemoteAccess";
 import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the room beside its discussions
 import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Threebot's list (components/Work.tsx)
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
+import { HealthPage } from "./components/fork/HealthPage"; // fork: the Health page
+import { useWatchHealth } from "./lib/fork/health"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
 import { RoutinesPage } from "./components/fork/Routines"; // fork
 import { HomePage } from "./components/fork/Home"; // fork
@@ -121,6 +123,7 @@ export default function App() {
 /** fork: the one place that watches spend for the whole app; faces, chats and Needs you read what it keeps. */
 function SpendWatch() {
   useWatchSpend({ passive: true });
+  useWatchHealth({ passive: true }); // fork: the brand's link and Needs you only need to know what is wrong
   return null;
 }
 
@@ -205,6 +208,8 @@ function Shell() {
           <WorkPage onBack={narrow ? () => history.back() : undefined} />
         ) : page === "needs" ? ( // fork: the Needs you page
           <NeedsYouPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
+        ) : page === "health" ? ( // fork: the Health page
+          <ErrorBoundary key="health"><HealthPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "home" ? ( // fork: the Home page
           <ErrorBoundary key="home"><HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "chats" ? ( // fork: the All chats page

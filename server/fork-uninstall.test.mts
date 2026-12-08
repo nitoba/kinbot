@@ -122,3 +122,34 @@ test("the purge question is Portuguese, so it shows [s/N] and takes s and sim as
   for (const yes of ["s", "S", "sim", "Sim", " SIM ", "y", "yes", "Yes"]) assert.equal(isYes(yes), true, yes);
   for (const no of ["", "n", "não", "nao", "no", "ss", "simm", "yep", "sí"]) assert.equal(isYes(no), false, no);
 });
+
+test("uninstall takes the names away before the runtime folder goes, says what it did, and a failure there never stops it", async () => {
+  const m = install();
+  let sawRuntime: boolean | undefined;
+  await uninstallKinbot(
+    m.options({
+      removeAddress: async () => {
+        sawRuntime = existsSync(path.join(m.home, "runtime")); // the proxy's own copy of portless lives elsewhere; Kinbot's runtime is still there
+        return ["Removed the name kinbot.localhost."];
+      },
+    }),
+  );
+  assert.equal(sawRuntime, true);
+  assert.ok(m.said.includes("Removed the name kinbot.localhost."));
+  assert.equal(existsSync(path.join(m.home, "runtime")), false);
+
+  const failing = install();
+  const result = await uninstallKinbot(
+    failing.options({
+      removeAddress: async () => {
+        throw new Error("portless is gone");
+      },
+    }),
+  );
+  assert.equal(result.versionsRemoved, true);
+  assert.equal(failing.stopped(), 1);
+  assert.ok(
+    failing.said.some((line) => line.includes("Não consegui conferir o endereço https://kinbot.localhost")),
+    failing.said.join("\n"),
+  );
+});

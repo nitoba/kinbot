@@ -7,6 +7,7 @@ import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
 import { binary } from "./fork-binaries.mts";
 import { createDataWatch } from "./fork-data-watch.mts";
 import {
+  addressChecks,
   createHealth,
   providerChecks,
   pushChecks,
@@ -71,6 +72,7 @@ export function createGatewayHealth({
   providers,
   push,
   access,
+  address,
   send,
   readBody,
   requireJson,
@@ -95,6 +97,8 @@ export function createGatewayHealth({
   providers: () => Promise<Provider[]>;
   push: SourceDeps["push"];
   access: () => Promise<AccessReport>;
+  /** The name https://kinbot.localhost (issue #88). */
+  address?: SourceDeps["address"];
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -158,6 +162,7 @@ export function createGatewayHealth({
     providers,
     push,
     access,
+    address,
   };
 
   const sources: Source[] = [
@@ -169,6 +174,7 @@ export function createGatewayHealth({
       run: () => providerChecks(deps),
       fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
     },
+    fixed("address", "reach", "The address", () => addressChecks(deps)),
     fixed("push", "reach", "Notifications", () => pushChecks(deps)),
     fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
     {

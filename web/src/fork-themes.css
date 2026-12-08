@@ -1521,3 +1521,9 @@ html {
     animation: kin-fade-in var(--motion-in) ease-out both;
   }
 }
+
+/* The parts a theme's CSS never reaches (data-kin-trusted) also never inherit a colour it set on something around them:
+   the text colour starts again from the palette's own. */
+[data-kin-trusted] {
+  color: var(--fg);
+}

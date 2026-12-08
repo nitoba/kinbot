@@ -196,6 +196,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.threebotHome, "runtime", "backups"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
     keysRoot,
+    // fork (#112): Kinbot's own ai-memory, its data and its root token. The bots reach their memory through the gateway's tools.
+    path.join(p.threebotHome, "memory"),
     // fork (#88): portless's state folder holds the CA's private key (a copy of it signs a certificate for any name the CA may sign)
     // and the routes of the proxy that serves kinbot.localhost: a bot that could rewrite those could answer for that name.
     path.join(p.home, ".portless"),
@@ -547,6 +549,7 @@ export async function makeHiddenPaths(p: IsolationPaths) {
   const dirs = [
     path.join(p.threebotHome, "profiles"),
     path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
+    path.join(p.threebotHome, "memory"), // fork (#112): Kinbot's own ai-memory, so a bot can't make it first
     // fork (#88): the wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
     // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
     // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.

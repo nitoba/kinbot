@@ -26,6 +26,11 @@ uqr (https://github.com/unjs/uqr)
   Generates QR codes in the browser. Copyright (c) Project Nayuki and
   Copyright (c) 2023 Anthony Fu <https://github.com/antfu>, under the MIT license below.
 
+ai-memory (https://github.com/akitaonrails/ai-memory)
+  Bots search their memory through a pinned release of ai-memory, which Kinbot downloads, checks
+  against a SHA-256 and runs as its own process (see docs/design/MEMORY.md). Copyright (c) Fabio
+  Akita, MIT License, included in the release's own LICENSE file. Kinbot ships none of its code.
+
 Executor (https://executor.sh)
   Connected apps run through Executor when you set it up.
 

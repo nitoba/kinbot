@@ -32,6 +32,7 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
@@ -78,6 +79,7 @@ Usage: ${CLI_NAME} <command> [options]
   password           Set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
+  memory <install|status>     Memory search for the bots (ai-memory, a pinned release): download it, or say if it is there.
   address <setup|status|remove>   Open ${PRODUCT_NAME} at https://kinbot.localhost instead of a port number. \`setup\` asks for the
                        administrator password once (it adds a certificate and starts a small proxy), or reuses a portless proxy
                        that already runs, and undoes everything if a step fails. The old address, http://127.0.0.1:<port>, keeps
@@ -717,16 +719,19 @@ async function doctorCommand(flags: Flags) {
   const record = readRecord(home);
   const copy = record?.changes.unit ? copyState(dataDirOf()) : null; // the copy of portless the proxy's service runs
   const bunCopy = record?.changes.unit ? bunCopyState(dataDirOf()) : null; // and the copy of Bun that runs it
+  const memory = await memoryDoctor(home); // fork (#112)
   const problems: string[] = [];
   if (!h) problems.push(`${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`);
   if (address.configured && !address.ready) problems.push(`The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`);
   if (bunCopy === "changed" || bunCopy === "missing") problems.push(`The copy of Bun the proxy runs is ${bunCopy === "changed" ? "not the one Kinbot made" : "missing"}, so the proxy's service refuses to start. Type \`${CLI_NAME} address setup\` after \`${CLI_NAME} address remove\` to make it again.`);
   if (copy === "changed") problems.push(`The program the proxy runs was changed. It is put back from ${PRODUCT_NAME}'s own copy the next time the proxy starts; to do it now: \`${CLI_NAME} address verify-copy\`.`);
-  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, proxyProgram: copy, proxyBun: bunCopy, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
+  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, proxyProgram: copy, proxyBun: bunCopy, memorySearch: { pinned: memory.pinned, installed: memory.installed, off: memory.off }, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
   say(`${PRODUCT_NAME} ${currentVersion()}`);
   say(`Gateway:   ${h ? `running ${h.version} at ${fallbackUrl(portOf())}` : "not running"}`);
   say(`Service:   ${managed ? "installed" : "not installed"}`);
   sayAddress(address);
+  say(`Memory search: ${memory.line}`); // fork (#112): said, never a problem: the bots keep their files without it
+  if (memory.problem) say(`  ${memory.problem}`); // fork (#112)
   if (copy) say(`  Proxy program: ${copy === "ok" ? "as released" : copy === "changed" ? "CHANGED" : "missing"}${bunCopy ? `; its Bun: ${bunCopy === "ok" ? "as copied" : bunCopy === "changed" ? "CHANGED" : "missing"}` : ""}`);
   say(problems.length ? "\nWhat to do:" : "\nEverything looks fine.");
   for (const line of problems) say(`  - ${line}`);
@@ -903,6 +908,7 @@ try {
   else if (command === "password") await passwordCommand();
   else if (command === "isolation") await isolationCommand(args); // fork
   else if (command === "uninstall") await uninstallCommand(flags); // fork
+  else if (command === "memory") await memoryCommand(args[0] ?? "status", { home, say, fail, json: Boolean(flags.json), cli: CLI_NAME }); // fork (#112)
   else if (command === "address") await addressCommand(args, flags); // fork
   else if (command === "doctor") await doctorCommand(flags); // fork
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);

@@ -7,12 +7,15 @@ import { blockers, checkRoles, deriveRoles, fixRole, resolveRoles, warnings } fr
 import { PRESET_FACES, PRESET_IDS } from "../shared/fork-theme-presets.mts";
 import { ROLES, T3_KEYS } from "../shared/fork-theme-roles.mts";
 import {
+  exportText,
   exportTheme,
   makeReadable,
   MAX_FILE_BYTES,
+  newTheme,
   parseTheme,
   resolveFace,
   saveBlockers,
+  themeBytes,
   themeIdFromName,
   themeVars,
   type KinbotTheme,
@@ -179,7 +182,7 @@ test("Kinbot-only colours (success) and unknown keys: the first travel in the fi
 
 test("a theme whose css has remote parts keeps only the safe rules, scoped later", () => {
   const css =
-    '@import url("https://evil.example/x.css"); @font-face { font-family: X; src: url(https://evil.example/f.woff2) } .a { color: red; background: url(https://evil.example/i.png) }';
+    '@import url("https://evil.example/x.css"); @font-face { font-family: X; src: url(https://evil.example/f.woff2) } .a { color: red; background-image: url(https://evil.example/i.png) }';
   const result = parseTheme(JSON.stringify({ ...T3_FILE, css }));
   assert.ok(result.ok);
   if (!result.ok) return;
@@ -279,4 +282,111 @@ test("a theme's page colours are only what differs from its preset", () => {
   assert.equal(themeVars(withBackground, "dark")["--bg-chat"], "#0a0f0d");
   assert.ok(Object.keys(themeVars(withBackground, "dark")).length > 15);
   assert.equal(resolveRoles(PRESET_FACES.kinbot.dark!, {}, "dark").canvas, PRESET_FACES.kinbot.dark!.canvas);
+});
+
+// ---- Review of #118 ----
+
+const lcg = (seed: number) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+const hexOf = (rand: () => number) =>
+  `#${Math.floor(rand() * 0xffffff)
+    .toString(16)
+    .padStart(6, "0")}`;
+
+test("M2: the file from the review ends readable: a canvas given means the surfaces follow it, and the text moves", () => {
+  const result = parseTheme('{"appearance":"dark","canvas":"#60906a","accent":"#73bfa4"}');
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  assert.deepEqual(saveBlockers(makeReadable(result.theme).theme), []);
+});
+
+test("M2: whatever canvas and accent a file gives, and whatever surfaces and texts it sets by hand, makeReadable never leaves a blocker", () => {
+  const rand = lcg(118);
+  let repaired = 0;
+  for (let i = 0; i < 600; i += 1) {
+    const mode = rand() < 0.5 ? "dark" : "light";
+    const colors: Record<string, string> = {};
+    if (rand() < 0.4) colors.surface = hexOf(rand);
+    if (rand() < 0.4) colors.sidebar = hexOf(rand);
+    if (rand() < 0.3) colors.surfaceOverlay = hexOf(rand);
+    if (rand() < 0.5) colors.text = hexOf(rand);
+    if (rand() < 0.3) colors.messageSurface = hexOf(rand);
+    if (rand() < 0.3) colors.messageAction = hexOf(rand);
+    if (rand() < 0.3) colors.messageActionForeground = hexOf(rand);
+    const file: Record<string, unknown> = { name: "R", appearance: mode, colors };
+    if (rand() < 0.9) file.canvas = hexOf(rand);
+    if (rand() < 0.9) file.accent = hexOf(rand);
+    if (!file.canvas && !file.accent && !Object.keys(colors).length) continue;
+    const parsed = parseTheme(JSON.stringify(file));
+    assert.ok(parsed.ok, JSON.stringify(file));
+    if (!parsed.ok) continue;
+    if (saveBlockers(parsed.theme).length) repaired += 1;
+    const out = makeReadable(parsed.theme).theme;
+    assert.deepEqual(saveBlockers(out), [], JSON.stringify(file));
+    assert.ok(Object.keys(out.faces).length > 0);
+  }
+  assert.ok(repaired > 100, `the cases did exercise the repair (${repaired})`);
+});
+
+test("M2: the derived face reads on every canvas, in the middle too", () => {
+  for (let l = 0; l <= 255; l += 5) {
+    const grey = `#${l.toString(16).padStart(2, "0").repeat(3)}`;
+    for (const accent of ["#73bfa4", "#e0607e", "#3b2d8f"]) {
+      const roles = deriveRoles(grey, accent, "dark");
+      assert.deepEqual(blockers(checkRoles(roles)), [], `${grey} ${accent}`);
+    }
+  }
+});
+
+test("M4: custom properties in a theme's CSS are role colours, held to the contrast rules like any other", () => {
+  const css = ":root{--fg:#000;--bg-app:#000;--bg-chat:#000;--made-up:#fff} .a{color:red}";
+  const result = parseTheme(JSON.stringify({ name: "Css", appearance: "dark", canvas: "#101214", css }));
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  assert.equal(result.theme.faces.dark?.roles.text, "#000", "the colour became the text role");
+  assert.equal(result.theme.faces.dark?.roles.canvas, "#101214", "a colour the file set itself wins");
+  assert.equal(result.theme.faces.dark?.roles.app, "#000");
+  assert.equal(result.theme.css, ".a { color: red; }", "and it is not in the sheet");
+  assert.ok(saveBlockers(result.theme).length > 0, "black text on that canvas blocks Save");
+  assert.ok(result.report.cssRemoved.includes("1 setting"), "the made-up name was dropped");
+  assert.deepEqual(saveBlockers(makeReadable(result.theme).theme), []);
+  const hostile = parseTheme(
+    JSON.stringify({ name: "Css", colors: { text: "#fff" }, css: ":root{--fg:url(x);--bg-app:var(--x)}" }),
+  );
+  assert.ok(hostile.ok);
+  if (hostile.ok) assert.equal(hostile.theme.faces.dark?.roles.app, undefined);
+});
+
+test("a name has no direction overrides or invisible marks, and the cap counts bytes", () => {
+  const result = parseTheme(JSON.stringify({ name: "Safe‮exe.txt⁦x​‏y؜", colors: { text: "#fff" } }));
+  assert.ok(result.ok);
+  if (result.ok) assert.equal(result.theme.name, "Safeexe.txtxy");
+  const wide: KinbotTheme = { ...newTheme("\u{1F600}".repeat(48), "kinbot", "dark", "wide"), css: "" };
+  assert.equal(themeBytes(wide), new TextEncoder().encode(exportText(wide)).length);
+  assert.ok(themeBytes(wide) > exportText(wide).length, "an emoji is four bytes and two characters");
+});
+
+test("M1: a 256 KB file of adversarial text is read in well under 200 ms, in every way it can be bad", () => {
+  const cases: Record<string, string> = {
+    commas: `{"name":"x","colors":{"text":"#fff"},"a":[${"1,".repeat(120_000)}]`,
+    commasSpaced: `{"name":"x","colors":{"text":"#fff"},"a":[${"1 ,\n".repeat(60_000)}]`,
+    atRulesInCss: JSON.stringify({ name: "x", colors: { text: "#fff" }, css: "@a;".repeat(33_000) }),
+    importantInCss: JSON.stringify({
+      name: "x",
+      colors: { text: "#fff" },
+      css: `a{color:red${" ".repeat(90_000)}!important x}`,
+    }),
+    selectorsInCss: JSON.stringify({ name: "x", colors: { text: "#fff" }, css: `${"a,".repeat(49_000)}a{color:red}` }),
+    manyKeys: JSON.stringify({
+      name: "x",
+      colors: { text: "#fff", ...Object.fromEntries(Array.from({ length: 9_000 }, (_, i) => [`k${i}`, "#fff"])) },
+    }),
+    deep: `{"name":"x","colors":{"text":"#fff"},"a":${"[".repeat(5_000)}${"]".repeat(5_000)}}`,
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const input = text.slice(0, MAX_FILE_BYTES);
+    const start = performance.now();
+    parseTheme(input);
+    const took = performance.now() - start;
+    assert.ok(took < 200, `${name} took ${took.toFixed(0)} ms`);
+  }
 });

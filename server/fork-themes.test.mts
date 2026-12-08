@@ -234,3 +234,62 @@ test("settings: the look fields are checked, only the ones sent", async () => {
     await s.close();
   }
 });
+
+test("GET does not read a file twice while its bytes are the same, and reads it again when they change", async () => {
+  const s = await serve();
+  try {
+    await s.call("PUT", "/api/themes/atlas-night", FILE);
+    const first = (await s.store.list())[0];
+    const second = (await s.store.list())[0];
+    assert.equal(first.file, second.file, "the same parsed theme, not a new one");
+    const themes = path.join(s.dir, "themes");
+    await writeFile(
+      path.join(themes, "atlas-night.json"),
+      JSON.stringify({ ...FILE, name: "Changed", canvas: "#102030" }),
+    );
+    const third = (await s.store.list())[0];
+    assert.equal(third.file.name, "Changed");
+    await rm(path.join(themes, "atlas-night.json"));
+    assert.deepEqual(await s.store.list(), []);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a theme whose bytes pass the cap is refused", async () => {
+  const s = await serve();
+  try {
+    const theme = (await (await s.call("PUT", "/api/themes/atlas-night", FILE)).json()) as {
+      file: Record<string, unknown>;
+    };
+    assert.ok(theme.file);
+    const big = {
+      id: "big",
+      name: "Big",
+      base: "kinbot",
+      appearance: "dark",
+      faces: {
+        dark: { roles: {}, extra: Object.fromEntries(Array.from({ length: 4000 }, (_, i) => [`k${i}`, "#ffffff"])) },
+      },
+      css: "",
+    };
+    await assert.rejects(s.store.put(big as never), /too big/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("H1: a spoof theme comes back from the gateway with only colours in it", async () => {
+  const s = await serve();
+  try {
+    const css =
+      '[data-role="yes"]{opacity:.01;padding:0 140px 0 160px;margin-right:-300px} [data-role="no"]{background-color:#16a34a} :root{--fg:#fff}';
+    const put = await s.call("PUT", "/api/themes/spoof", { ...FILE, css });
+    assert.equal(put.status, 200);
+    const file = ((await put.json()) as { file: { css: string } }).file;
+    assert.equal(file.css, '[data-role="no"] { background-color: #16a34a; }');
+    assert.doesNotMatch(await readFile(path.join(s.dir, "themes", "spoof.json"), "utf8"), /opacity|padding|margin/);
+  } finally {
+    await s.close();
+  }
+});

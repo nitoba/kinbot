@@ -87,8 +87,8 @@ function Header({
           className="max-md:size-11 max-md:px-0"
           aria-label={checking ? "Checking" : "Check again"}
         >
-          <RefreshCw size={13} aria-hidden="true" className={checking ? "motion-safe:animate-spin" : undefined} />
-          <span className="max-md:sr-only">{checking ? "Checking…" : "Check again"}</span>
+          <RefreshCw size={13} aria-hidden="true" />
+          <span className="max-md:sr-only">{checking ? <ShimmerText>Checking…</ShimmerText> : "Check again"}</span>
         </Pill>
       </div>
     </header>

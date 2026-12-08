@@ -133,6 +133,8 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-08 — Roteador das salas (#125, boards `16 · Router · …`): opcional e invisível. Em Settings › Room router a pessoa adiciona um modelo de decisão (embutido só com a chave: TypeSafe/Jev, OpenRouter, Gemini, OpenAI; personalizado com endereço, protocolo, chave e onde a chave vai, com prévia do que é enviado; ou no computador, sem chave) e testa. Só então a sala ganha "The router picks" no menu "When nobody is @mentioned", ao lado de líder, todos e ninguém. Na conversa nada novo aparece: nem recibo, nem porcentagem, nem "por quê" — só responde o bot certo; @menção continua vencendo e qualquer falha volta ao líder em silêncio. O movimento é só o efeito: os rostos olham a mensagem e o escolhido se anima.
 
+- 2026-12-08 — Coerência dos boards 12–16 com o `Guide · Components`: botão secundário `fill-2`; segmented com fundo `fill-1`, padding 3, `radius-md` e item escolhido `fill-2`; item escolhido em menu `tint-selected`; faixas de status `success-bg`/`warn-bg`/`danger-bg` (os tints `*-a3` ficam só nas linhas de diff); divisórias `divider`; cartão de opção escolhido com borda `accent` de 2 px (tema, provedor), como o seletor de tema que já existia.
+
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.

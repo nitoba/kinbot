@@ -481194,7 +481194,7 @@
                           "type": "frame",
                           "id": "C0rSu4",
                           "name": "Live Pill",
-                          "fill": "$green-a3",
+                          "fill": "$success-bg",
                           "cornerRadius": 999,
                           "gap": 6,
                           "padding": [
@@ -482132,7 +482132,7 @@
                           "type": "frame",
                           "id": "eHOhm",
                           "name": "Take Control Button",
-                          "fill": "$fill-1",
+                          "fill": "$fill-2",
                           "cornerRadius": 7,
                           "gap": 6,
                           "padding": [
@@ -486767,7 +486767,7 @@
                       "name": "Panel Header",
                       "width": "fill_container",
                       "height": 56,
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -488669,7 +488669,7 @@
               "name": "Viewer Bar",
               "width": "fill_container",
               "height": 56,
-              "stroke": "$border",
+              "stroke": "$divider",
               "strokeWidth": {
                 "bottom": 1
               },
@@ -488684,7 +488684,7 @@
                   "type": "frame",
                   "id": "K5qa5",
                   "name": "Back Button",
-                  "fill": "$fill-1",
+                  "fill": "$fill-2",
                   "cornerRadius": 7,
                   "gap": 6,
                   "padding": [
@@ -488747,9 +488747,9 @@
                   "id": "M2piKq",
                   "name": "Place Switch",
                   "fill": "$fill-1",
-                  "cornerRadius": 8,
+                  "cornerRadius": "$radius-md",
                   "gap": 2,
-                  "padding": 2,
+                  "padding": 3,
                   "children": [
                     {
                       "type": "frame",
@@ -488789,7 +488789,7 @@
                       "type": "frame",
                       "id": "s4E53",
                       "name": "Beside the chat Option",
-                      "fill": "$surface-raised",
+                      "fill": "$fill-2",
                       "cornerRadius": 6,
                       "gap": 6,
                       "padding": [
@@ -490531,7 +490531,7 @@
                   "type": "frame",
                   "id": "RxyQl",
                   "name": "Live Pill",
-                  "fill": "$green-a3",
+                  "fill": "$success-bg",
                   "cornerRadius": 999,
                   "gap": 6,
                   "padding": [
@@ -490906,7 +490906,7 @@
               "id": "smjcI",
               "name": "Now Doing",
               "width": "fill_container",
-              "stroke": "$border",
+              "stroke": "$divider",
               "strokeWidth": {
                 "top": 1
               },
@@ -490994,7 +490994,7 @@
                   "name": "Take Control",
                   "width": "fill_container",
                   "height": 46,
-                  "fill": "$fill-1",
+                  "fill": "$fill-2",
                   "cornerRadius": 12,
                   "gap": 8,
                   "justifyContent": "center",
@@ -491211,7 +491211,7 @@
                   "type": "frame",
                   "id": "lmEZd",
                   "name": "Live Pill",
-                  "fill": "$green-a3",
+                  "fill": "$success-bg",
                   "cornerRadius": 999,
                   "gap": 6,
                   "padding": [
@@ -491586,7 +491586,7 @@
               "id": "MIftW",
               "name": "Now Doing",
               "width": "fill_container",
-              "stroke": "$border",
+              "stroke": "$divider",
               "strokeWidth": {
                 "top": 1
               },
@@ -491674,7 +491674,7 @@
                   "name": "Take Control",
                   "width": "fill_container",
                   "height": 46,
-                  "fill": "$fill-1",
+                  "fill": "$fill-2",
                   "cornerRadius": 12,
                   "gap": 8,
                   "justifyContent": "center",
@@ -491755,7 +491755,7 @@
                 44,
                 44
               ],
-              "stroke": "$border",
+              "stroke": "$divider",
               "strokeWidth": {
                 "top": 1
               },
@@ -496817,7 +496817,7 @@
                               "type": "frame",
                               "id": "WPmOj",
                               "name": "Live Pill",
-                              "fill": "$green-a3",
+                              "fill": "$success-bg",
                               "cornerRadius": 999,
                               "gap": 5,
                               "padding": [
@@ -497382,7 +497382,7 @@
                               "name": "Take control Button",
                               "width": 28,
                               "height": 28,
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "justifyContent": "center",
                               "alignItems": "center",
@@ -497405,7 +497405,7 @@
                               "name": "Stop Button",
                               "width": 28,
                               "height": 28,
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "justifyContent": "center",
                               "alignItems": "center",
@@ -501915,7 +501915,7 @@
                                       "type": "frame",
                                       "id": "IxBOe",
                                       "name": "Import Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -501950,7 +501950,7 @@
                                       "type": "frame",
                                       "id": "ccDTY",
                                       "name": "Export Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -502079,7 +502079,9 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "Q91LM8": {
-                                              "fill": "#0B0C0E"
+                                              "fill": "#0B0C0E",
+                                              "stroke": "$accent",
+                                              "strokeWidth": 2
                                             },
                                             "iBwPo": {
                                               "fill": "#0B0C0E"
@@ -502679,7 +502681,7 @@
                                   "id": "vLGpt",
                                   "name": "Interface size Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -502725,9 +502727,9 @@
                                       "id": "Eb9YG",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -502755,7 +502757,7 @@
                                           "type": "frame",
                                           "id": "E7cdD",
                                           "name": "100% Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -502827,7 +502829,7 @@
                                   "id": "Xk8Wy",
                                   "name": "Corners Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -502873,9 +502875,9 @@
                                       "id": "tmdby",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -502903,7 +502905,7 @@
                                           "type": "frame",
                                           "id": "YjPLH",
                                           "name": "Soft Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -502996,15 +502998,15 @@
                                       "id": "zmoId",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "dCqlS",
                                           "name": "Geist Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -503753,7 +503755,7 @@
                               "type": "frame",
                               "id": "VTjuo",
                               "name": "Choose file Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -503788,7 +503790,7 @@
                               "type": "frame",
                               "id": "kGP1y",
                               "name": "Paste JSON Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -503830,7 +503832,7 @@
                               "type": "frame",
                               "id": "wJgSZ",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -503995,7 +503997,7 @@
                               "type": "frame",
                               "id": "LSegB",
                               "name": "Choose file Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504030,7 +504032,7 @@
                               "type": "frame",
                               "id": "Uwpif",
                               "name": "Paste JSON Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504072,7 +504074,7 @@
                               "type": "frame",
                               "id": "NuvkS",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504266,7 +504268,7 @@
                               "type": "frame",
                               "id": "gZeVr",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504565,7 +504567,7 @@
                               "type": "frame",
                               "id": "U5zHb",
                               "name": "See the changes Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504597,7 +504599,7 @@
                               "type": "frame",
                               "id": "bp54B",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504742,7 +504744,7 @@
                           "id": "o0vAUD",
                           "name": "Error Row",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 10,
                           "padding": [
@@ -504796,7 +504798,7 @@
                           "id": "rdiwS",
                           "name": "Error Row",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 10,
                           "padding": [
@@ -504850,7 +504852,7 @@
                           "id": "LQin5",
                           "name": "Error Row",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 10,
                           "padding": [
@@ -504911,7 +504913,7 @@
                               "type": "frame",
                               "id": "PWbgV",
                               "name": "Choose another file Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -504953,7 +504955,7 @@
                               "type": "frame",
                               "id": "Iz1SU",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -505091,7 +505093,7 @@
                               "type": "frame",
                               "id": "drOfV",
                               "name": "Keep both Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -505481,7 +505483,7 @@
                           "id": "TUukE",
                           "name": "Copied Toast",
                           "width": "fill_container",
-                          "fill": "$green-a3",
+                          "fill": "$success-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -509452,7 +509454,7 @@
                                       "type": "frame",
                                       "id": "dSJGs",
                                       "name": "Import Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -509487,7 +509489,7 @@
                                       "type": "frame",
                                       "id": "WNRxo",
                                       "name": "Export Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -509616,7 +509618,9 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "Q91LM8": {
-                                              "fill": "#0B0C0E"
+                                              "fill": "#0B0C0E",
+                                              "stroke": "$accent",
+                                              "strokeWidth": 2
                                             },
                                             "iBwPo": {
                                               "fill": "#0B0C0E"
@@ -510216,7 +510220,7 @@
                                   "id": "J2Tuj",
                                   "name": "Interface size Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -510262,9 +510266,9 @@
                                       "id": "twVHn",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -510292,7 +510296,7 @@
                                           "type": "frame",
                                           "id": "THT52",
                                           "name": "100% Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -510364,7 +510368,7 @@
                                   "id": "B4zMJ",
                                   "name": "Corners Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -510410,9 +510414,9 @@
                                       "id": "d9Ubg3",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -510440,7 +510444,7 @@
                                           "type": "frame",
                                           "id": "rZLre",
                                           "name": "Soft Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -510533,15 +510537,15 @@
                                       "id": "a9fdVG",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "SOxzE",
                                           "name": "Geist Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -511403,16 +511407,16 @@
                                       "name": "Editor Tabs",
                                       "width": "fill_container",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "eN9xN",
                                           "name": "Simple Seg",
                                           "width": "fill_container",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             6,
@@ -511506,16 +511510,16 @@
                                           "name": "Face Switch",
                                           "width": "fill_container",
                                           "fill": "$fill-1",
-                                          "cornerRadius": 8,
+                                          "cornerRadius": "$radius-md",
                                           "gap": 2,
-                                          "padding": 2,
+                                          "padding": 3,
                                           "children": [
                                             {
                                               "type": "frame",
                                               "id": "N5b9I",
                                               "name": "Dark Seg",
                                               "width": "fill_container",
-                                              "fill": "$surface",
+                                              "fill": "$fill-2",
                                               "cornerRadius": 6,
                                               "padding": [
                                                 6,
@@ -511882,7 +511886,7 @@
                                       "id": "j4oE65",
                                       "name": "Contrast Summary",
                                       "width": "fill_container",
-                                      "fill": "$green-a3",
+                                      "fill": "$success-bg",
                                       "cornerRadius": 8,
                                       "gap": 8,
                                       "padding": [
@@ -511920,7 +511924,7 @@
                                   "id": "L08sd",
                                   "name": "Editor Foot",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "top": 1
                                   },
@@ -511935,7 +511939,7 @@
                                       "type": "frame",
                                       "id": "XOh0y",
                                       "name": "Reset Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 8,
                                       "gap": 6,
                                       "padding": [
@@ -511970,7 +511974,7 @@
                                       "type": "frame",
                                       "id": "R4JVd",
                                       "name": "Export Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 8,
                                       "gap": 6,
                                       "padding": [
@@ -516413,7 +516417,7 @@
                                       "type": "frame",
                                       "id": "Obzln",
                                       "name": "Import Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -516448,7 +516452,7 @@
                                       "type": "frame",
                                       "id": "V2q80",
                                       "name": "Export Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 7,
                                       "gap": 6,
                                       "padding": [
@@ -516577,7 +516581,9 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "Q91LM8": {
-                                              "fill": "#0B0C0E"
+                                              "fill": "#0B0C0E",
+                                              "stroke": "$accent",
+                                              "strokeWidth": 2
                                             },
                                             "iBwPo": {
                                               "fill": "#0B0C0E"
@@ -517177,7 +517183,7 @@
                                   "id": "gl7Vn",
                                   "name": "Interface size Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -517223,9 +517229,9 @@
                                       "id": "KkFfj",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -517253,7 +517259,7 @@
                                           "type": "frame",
                                           "id": "L06gC",
                                           "name": "100% Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -517325,7 +517331,7 @@
                                   "id": "y2sKK",
                                   "name": "Corners Row",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "bottom": 1
                                   },
@@ -517371,9 +517377,9 @@
                                       "id": "T24L3",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -517401,7 +517407,7 @@
                                           "type": "frame",
                                           "id": "NzTkh",
                                           "name": "Soft Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -517494,15 +517500,15 @@
                                       "id": "dYqST",
                                       "name": "Segmented",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "J32fAF",
                                           "name": "Geist Seg",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -518364,16 +518370,16 @@
                                       "name": "Editor Tabs",
                                       "width": "fill_container",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "n8wyO5",
                                           "name": "Simple Seg",
                                           "width": "fill_container",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             6,
@@ -518398,7 +518404,7 @@
                                           "id": "Hs8nf",
                                           "name": "Advanced Seg",
                                           "width": "fill_container",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             6,
@@ -518468,16 +518474,16 @@
                                           "name": "Face Switch",
                                           "width": "fill_container",
                                           "fill": "$fill-1",
-                                          "cornerRadius": 8,
+                                          "cornerRadius": "$radius-md",
                                           "gap": 2,
-                                          "padding": 2,
+                                          "padding": 3,
                                           "children": [
                                             {
                                               "type": "frame",
                                               "id": "O0GHa",
                                               "name": "Dark Seg",
                                               "width": "fill_container",
-                                              "fill": "$surface",
+                                              "fill": "$fill-2",
                                               "cornerRadius": 6,
                                               "padding": [
                                                 6,
@@ -518593,7 +518599,7 @@
                                           "type": "frame",
                                           "id": "RCooC",
                                           "name": "Issues Chip",
-                                          "fill": "$red-a3",
+                                          "fill": "$danger-bg",
                                           "cornerRadius": 7,
                                           "gap": 5,
                                           "padding": [
@@ -519178,7 +519184,7 @@
                                               "type": "frame",
                                               "id": "X8qzx",
                                               "name": "Contrast Badge",
-                                              "fill": "$amber-a3",
+                                              "fill": "$warn-bg",
                                               "cornerRadius": 6,
                                               "gap": 4,
                                               "padding": [
@@ -519484,7 +519490,7 @@
                                               "id": "P2Jf6s",
                                               "name": "Contrast Tip",
                                               "width": "fill_container",
-                                              "fill": "$amber-a3",
+                                              "fill": "$warn-bg",
                                               "cornerRadius": 7,
                                               "gap": 8,
                                               "padding": [
@@ -519737,7 +519743,7 @@
                                               "type": "frame",
                                               "id": "g49IQ",
                                               "name": "Contrast Badge",
-                                              "fill": "$red-a3",
+                                              "fill": "$danger-bg",
                                               "cornerRadius": 6,
                                               "gap": 4,
                                               "padding": [
@@ -519812,7 +519818,7 @@
                                   "id": "iOUou",
                                   "name": "Editor Foot",
                                   "width": "fill_container",
-                                  "stroke": "$border",
+                                  "stroke": "$divider",
                                   "strokeWidth": {
                                     "top": 1
                                   },
@@ -519827,7 +519833,7 @@
                                       "type": "frame",
                                       "id": "j8yjP",
                                       "name": "Reset Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 8,
                                       "gap": 6,
                                       "padding": [
@@ -519852,7 +519858,7 @@
                                       "type": "frame",
                                       "id": "E9tPpV",
                                       "name": "Export Button",
-                                      "fill": "$fill-1",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 8,
                                       "gap": 6,
                                       "padding": [
@@ -520529,9 +520535,9 @@
                   "name": "Mode Seg",
                   "width": "fill_container",
                   "fill": "$fill-1",
-                  "cornerRadius": 9,
+                  "cornerRadius": "$radius-md",
                   "gap": 2,
-                  "padding": 2,
+                  "padding": 3,
                   "children": [
                     {
                       "type": "frame",
@@ -520562,7 +520568,7 @@
                       "id": "vAlGK",
                       "name": "Dark Seg",
                       "width": "fill_container",
-                      "fill": "$surface",
+                      "fill": "$fill-2",
                       "cornerRadius": 7,
                       "padding": [
                         8,
@@ -520639,7 +520645,7 @@
                       "name": "upload Btn",
                       "width": 36,
                       "height": 36,
-                      "fill": "$fill-1",
+                      "fill": "$fill-2",
                       "cornerRadius": 9,
                       "justifyContent": "center",
                       "alignItems": "center",
@@ -520662,7 +520668,7 @@
                       "name": "plus Btn",
                       "width": 36,
                       "height": 36,
-                      "fill": "$fill-1",
+                      "fill": "$fill-2",
                       "cornerRadius": 9,
                       "justifyContent": "center",
                       "alignItems": "center",
@@ -520696,7 +520702,9 @@
                       "width": "fill_container",
                       "descendants": {
                         "Q91LM8": {
-                          "fill": "#0B0C0E"
+                          "fill": "#0B0C0E",
+                          "stroke": "$accent",
+                          "strokeWidth": 2
                         },
                         "iBwPo": {
                           "fill": "#0B0C0E"
@@ -521210,16 +521218,16 @@
                   "name": "Tabs",
                   "width": "fill_container",
                   "fill": "$fill-1",
-                  "cornerRadius": 9,
+                  "cornerRadius": "$radius-md",
                   "gap": 2,
-                  "padding": 2,
+                  "padding": 3,
                   "children": [
                     {
                       "type": "frame",
                       "id": "wdD69",
                       "name": "Simple Tab",
                       "width": "fill_container",
-                      "fill": "$surface",
+                      "fill": "$fill-2",
                       "cornerRadius": 7,
                       "padding": [
                         8,
@@ -521424,7 +521432,7 @@
                   "id": "O3G4Sx",
                   "name": "OK",
                   "width": "fill_container",
-                  "fill": "$green-a3",
+                  "fill": "$success-bg",
                   "cornerRadius": 10,
                   "gap": 8,
                   "padding": [
@@ -521740,16 +521748,16 @@
                   "name": "Tabs",
                   "width": "fill_container",
                   "fill": "$fill-1",
-                  "cornerRadius": 9,
+                  "cornerRadius": "$radius-md",
                   "gap": 2,
-                  "padding": 2,
+                  "padding": 3,
                   "children": [
                     {
                       "type": "frame",
                       "id": "uQ6nP",
                       "name": "Simple Tab",
                       "width": "fill_container",
-                      "fill": "$surface",
+                      "fill": "$fill-2",
                       "cornerRadius": 7,
                       "padding": [
                         8,
@@ -521954,7 +521962,7 @@
                   "id": "QWEfs",
                   "name": "OK",
                   "width": "fill_container",
-                  "fill": "$green-a3",
+                  "fill": "$success-bg",
                   "cornerRadius": 10,
                   "gap": 8,
                   "padding": [
@@ -522071,7 +522079,7 @@
                       "name": "Share… Option",
                       "width": "fill_container",
                       "height": 52,
-                      "fill": "$fill-1",
+                      "fill": "$fill-2",
                       "cornerRadius": 12,
                       "gap": 12,
                       "padding": [
@@ -522108,7 +522116,7 @@
                       "name": "Save to Files Option",
                       "width": "fill_container",
                       "height": 52,
-                      "fill": "$fill-1",
+                      "fill": "$fill-2",
                       "cornerRadius": 12,
                       "gap": 12,
                       "padding": [
@@ -522145,7 +522153,7 @@
                       "name": "Copy as text Option",
                       "width": "fill_container",
                       "height": 52,
-                      "fill": "$fill-1",
+                      "fill": "$fill-2",
                       "cornerRadius": 12,
                       "gap": 12,
                       "padding": [
@@ -522858,7 +522866,7 @@
                           "type": "frame",
                           "id": "EpRUU",
                           "name": "Add Button",
-                          "fill": "$fill-1",
+                          "fill": "$fill-2",
                           "cornerRadius": 7,
                           "gap": 4,
                           "padding": [
@@ -529773,7 +529781,7 @@
                       "id": "wVxKw",
                       "name": "Dialog Head",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -529932,9 +529940,9 @@
                           "id": "uPtln",
                           "name": "Tabs",
                           "fill": "$fill-1",
-                          "cornerRadius": 9,
+                          "cornerRadius": "$radius-md",
                           "gap": 2,
-                          "padding": 2,
+                          "padding": 3,
                           "children": [
                             {
                               "type": "frame",
@@ -529987,7 +529995,7 @@
                               "type": "frame",
                               "id": "BgHq6",
                               "name": "Store Tab",
-                              "fill": "$surface",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "gap": 6,
                               "padding": [
@@ -530091,15 +530099,15 @@
                           "id": "CouYN",
                           "name": "Filters",
                           "fill": "$fill-1",
-                          "cornerRadius": 9,
+                          "cornerRadius": "$radius-md",
                           "gap": 2,
-                          "padding": 2,
+                          "padding": 3,
                           "children": [
                             {
                               "type": "frame",
                               "id": "jG6WY",
                               "name": "Popular Filter",
-                              "fill": "$surface",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 6,
@@ -530183,8 +530191,10 @@
                           "type": "frame",
                           "id": "x2QT9j",
                           "name": "All Chip",
-                          "fill": "$text",
+                          "fill": "$fill-2",
                           "cornerRadius": 999,
+                          "stroke": "$border-strong",
+                          "strokeWidth": 1,
                           "padding": [
                             4,
                             10
@@ -530194,7 +530204,7 @@
                               "type": "text",
                               "id": "e2quEm",
                               "name": "All Chip Label",
-                              "fill": "$bg-app",
+                              "fill": "$text",
                               "content": "All",
                               "fontFamily": "$body",
                               "fontSize": 12,
@@ -530645,7 +530655,7 @@
                       "id": "gu7xV",
                       "name": "Store Foot",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "top": 1
                       },
@@ -537596,7 +537606,7 @@
                       "id": "C5xjSu",
                       "name": "Dialog Head",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -537755,9 +537765,9 @@
                           "id": "v124Iq",
                           "name": "Tabs",
                           "fill": "$fill-1",
-                          "cornerRadius": 9,
+                          "cornerRadius": "$radius-md",
                           "gap": 2,
-                          "padding": 2,
+                          "padding": 3,
                           "children": [
                             {
                               "type": "frame",
@@ -537810,7 +537820,7 @@
                               "type": "frame",
                               "id": "lVZdz",
                               "name": "Store Tab",
-                              "fill": "$surface",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "gap": 6,
                               "padding": [
@@ -538131,7 +538141,7 @@
                                           "id": "nkayq",
                                           "name": "8 scripts Item",
                                           "width": "fill_container",
-                                          "stroke": "$border",
+                                          "stroke": "$divider",
                                           "strokeWidth": {
                                             "bottom": 1
                                           },
@@ -538189,7 +538199,7 @@
                                           "id": "BTivp",
                                           "name": "No hooks Item",
                                           "width": "fill_container",
-                                          "stroke": "$border",
+                                          "stroke": "$divider",
                                           "strokeWidth": {
                                             "bottom": 1
                                           },
@@ -538247,7 +538257,7 @@
                                           "id": "PMjRK",
                                           "name": "No network access in its scripts Item",
                                           "width": "fill_container",
-                                          "stroke": "$border",
+                                          "stroke": "$divider",
                                           "strokeWidth": {
                                             "bottom": 1
                                           },
@@ -538307,7 +538317,7 @@
                                       "id": "oyhkl",
                                       "name": "Run Note",
                                       "width": "fill_container",
-                                      "fill": "$amber-a3",
+                                      "fill": "$warn-bg",
                                       "cornerRadius": 8,
                                       "gap": 8,
                                       "padding": [
@@ -538367,7 +538377,7 @@
                                       "id": "cQUaN",
                                       "name": "Source Fact",
                                       "width": "fill_container",
-                                      "stroke": "$border",
+                                      "stroke": "$divider",
                                       "strokeWidth": {
                                         "bottom": 1
                                       },
@@ -538412,7 +538422,7 @@
                                       "id": "sQY9W",
                                       "name": "Commit Fact",
                                       "width": "fill_container",
-                                      "stroke": "$border",
+                                      "stroke": "$divider",
                                       "strokeWidth": {
                                         "bottom": 1
                                       },
@@ -538457,7 +538467,7 @@
                                       "id": "XFxu6",
                                       "name": "License Fact",
                                       "width": "fill_container",
-                                      "stroke": "$border",
+                                      "stroke": "$divider",
                                       "strokeWidth": {
                                         "bottom": 1
                                       },
@@ -538502,7 +538512,7 @@
                                       "id": "XoHtV",
                                       "name": "Installs Fact",
                                       "width": "fill_container",
-                                      "stroke": "$border",
+                                      "stroke": "$divider",
                                       "strokeWidth": {
                                         "bottom": 1
                                       },
@@ -538547,7 +538557,7 @@
                                       "id": "iLSQY",
                                       "name": "Last audit Fact",
                                       "width": "fill_container",
-                                      "stroke": "$border",
+                                      "stroke": "$divider",
                                       "strokeWidth": {
                                         "bottom": 1
                                       },
@@ -538774,7 +538784,7 @@
                       "id": "n57WuV",
                       "name": "Store Foot",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "top": 1
                       },
@@ -539170,7 +539180,7 @@
                           "id": "K1fCq",
                           "name": "Risk",
                           "width": "fill_container",
-                          "fill": "$amber-a3",
+                          "fill": "$warn-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -539221,7 +539231,7 @@
                               "type": "frame",
                               "id": "SgQCH",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -539522,7 +539532,7 @@
                               "name": "Dot",
                               "width": 18,
                               "height": 18,
-                              "fill": "$green-a3",
+                              "fill": "$success-bg",
                               "cornerRadius": 9,
                               "justifyContent": "center",
                               "alignItems": "center",
@@ -539589,7 +539599,7 @@
                               "name": "Dot",
                               "width": 18,
                               "height": 18,
-                              "fill": "$green-a3",
+                              "fill": "$success-bg",
                               "cornerRadius": 9,
                               "justifyContent": "center",
                               "alignItems": "center",
@@ -539880,7 +539890,7 @@
                               "type": "frame",
                               "id": "A0wQeW",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -540038,7 +540048,7 @@
                               "type": "frame",
                               "id": "OeQe9",
                               "name": "Undo Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -540250,7 +540260,7 @@
                           "id": "zzXKP",
                           "name": "Audit",
                           "width": "fill_container",
-                          "fill": "$amber-a3",
+                          "fill": "$warn-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -540301,7 +540311,7 @@
                               "type": "frame",
                               "id": "aWxwN",
                               "name": "Not now Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -540465,7 +540475,7 @@
                               "type": "frame",
                               "id": "syQG9",
                               "name": "Got it Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -540602,7 +540612,7 @@
                           "id": "q1oWT6",
                           "name": "Codex Note",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -540653,7 +540663,7 @@
                               "type": "frame",
                               "id": "yAw6s",
                               "name": "Cancel Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -541123,7 +541133,7 @@
                           "id": "m1h27",
                           "name": "Banner",
                           "width": "fill_container",
-                          "fill": "$amber-a3",
+                          "fill": "$warn-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -541167,7 +541177,7 @@
                               "type": "frame",
                               "id": "TNIKF",
                               "name": "Try again Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -541289,7 +541299,7 @@
                           "id": "LPY8F",
                           "name": "Err",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -541339,7 +541349,7 @@
                               "type": "frame",
                               "id": "vboLx",
                               "name": "Close Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 7,
@@ -548293,7 +548303,7 @@
                       "id": "LSTXu",
                       "name": "Dialog Head",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -548452,15 +548462,15 @@
                           "id": "TrK8W",
                           "name": "Tabs",
                           "fill": "$fill-1",
-                          "cornerRadius": 9,
+                          "cornerRadius": "$radius-md",
                           "gap": 2,
-                          "padding": 2,
+                          "padding": 3,
                           "children": [
                             {
                               "type": "frame",
                               "id": "JqG3Q",
                               "name": "Installed Tab",
-                              "fill": "$surface",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "gap": 6,
                               "padding": [
@@ -548508,7 +548518,7 @@
                               "type": "frame",
                               "id": "VDw6q",
                               "name": "Store Tab",
-                              "fill": "$surface",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "gap": 6,
                               "padding": [
@@ -548614,7 +548624,7 @@
                       "id": "vGmys",
                       "name": "Store Foot",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "top": 1
                       },
@@ -548828,7 +548838,7 @@
                               "type": "frame",
                               "id": "tT9LA",
                               "name": "Remove Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 5,
@@ -548922,7 +548932,7 @@
                               "type": "frame",
                               "id": "j68bPi",
                               "name": "Remove Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 5,
@@ -549016,7 +549026,7 @@
                               "type": "frame",
                               "id": "PVdYk",
                               "name": "Badge",
-                              "fill": "$amber-a3",
+                              "fill": "$warn-bg",
                               "cornerRadius": 6,
                               "padding": [
                                 2,
@@ -549039,7 +549049,7 @@
                               "type": "frame",
                               "id": "M6hlFg",
                               "name": "See changes Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 5,
@@ -549062,7 +549072,7 @@
                               "type": "frame",
                               "id": "QMdds",
                               "name": "Remove Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 5,
@@ -549190,7 +549200,7 @@
                               "type": "frame",
                               "id": "bLIUP",
                               "name": "Open folder Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 7,
                               "padding": [
                                 5,
@@ -549519,9 +549529,9 @@
                   "name": "Tabs",
                   "width": "fill_container",
                   "fill": "$fill-1",
-                  "cornerRadius": 9,
+                  "cornerRadius": "$radius-md",
                   "gap": 2,
-                  "padding": 2,
+                  "padding": 3,
                   "children": [
                     {
                       "type": "frame",
@@ -549552,7 +549562,7 @@
                       "id": "cFyiW",
                       "name": "Store Tab",
                       "width": "fill_container",
-                      "fill": "$surface",
+                      "fill": "$fill-2",
                       "cornerRadius": 7,
                       "padding": [
                         8,
@@ -549875,7 +549885,7 @@
                       "id": "AsacL",
                       "name": "From Fact",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -549919,7 +549929,7 @@
                       "id": "Oo1Hs",
                       "name": "Commit Fact",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -549963,7 +549973,7 @@
                       "id": "J3o1Ki",
                       "name": "Runs Fact",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -550007,7 +550017,7 @@
                       "id": "YfDqF",
                       "name": "Audit Fact",
                       "width": "fill_container",
-                      "stroke": "$border",
+                      "stroke": "$divider",
                       "strokeWidth": {
                         "bottom": 1
                       },
@@ -555410,7 +555420,7 @@
               "width": "fill_container",
               "height": "fill_container",
               "fill": "$surface",
-              "stroke": "$border",
+              "stroke": "$divider",
               "strokeWidth": {
                 "top": 1,
                 "bottom": 1
@@ -556888,7 +556898,7 @@
                       "id": "LN1zd",
                       "name": "The router picks Option",
                       "width": "fill_container",
-                      "fill": "$fill-1",
+                      "fill": "$tint-selected",
                       "cornerRadius": 8,
                       "gap": 10,
                       "padding": [
@@ -560599,7 +560609,7 @@
                                   "type": "frame",
                                   "id": "RVGjz",
                                   "name": "Tested",
-                                  "fill": "$green-a3",
+                                  "fill": "$success-bg",
                                   "cornerRadius": 6,
                                   "gap": 5,
                                   "padding": [
@@ -560634,7 +560644,7 @@
                                   "type": "frame",
                                   "id": "s8v48U",
                                   "name": "Test Button",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 7,
                                   "padding": [
                                     6,
@@ -560657,7 +560667,7 @@
                                   "type": "frame",
                                   "id": "mWIcX",
                                   "name": "Edit Button",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 7,
                                   "padding": [
                                     6,
@@ -564309,9 +564319,9 @@
                               "name": "Kind",
                               "width": "fill_container",
                               "fill": "$fill-1",
-                              "cornerRadius": 9,
+                              "cornerRadius": "$radius-md",
                               "gap": 2,
-                              "padding": 2,
+                              "padding": 3,
                               "children": [
                                 {
                                   "type": "frame",
@@ -564354,7 +564364,7 @@
                                   "id": "N1Q8cH",
                                   "name": "Custom Kind",
                                   "width": "fill_container",
-                                  "fill": "$surface",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 7,
                                   "layout": "vertical",
                                   "gap": 1,
@@ -564493,15 +564503,15 @@
                                   "id": "Q7oLj",
                                   "name": "Proto",
                                   "fill": "$fill-1",
-                                  "cornerRadius": 8,
+                                  "cornerRadius": "$radius-md",
                                   "gap": 2,
-                                  "padding": 2,
+                                  "padding": 3,
                                   "children": [
                                     {
                                       "type": "frame",
                                       "id": "vZhdl",
                                       "name": "Jev (systemone)",
-                                      "fill": "$surface",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 6,
                                       "padding": [
                                         5,
@@ -564666,15 +564676,15 @@
                                       "id": "gOKsU",
                                       "name": "Seg",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
                                           "id": "c9AW4",
                                           "name": "Header",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -564786,9 +564796,9 @@
                                       "id": "RlRfp",
                                       "name": "Seg",
                                       "fill": "$fill-1",
-                                      "cornerRadius": 8,
+                                      "cornerRadius": "$radius-md",
                                       "gap": 2,
-                                      "padding": 2,
+                                      "padding": 3,
                                       "children": [
                                         {
                                           "type": "frame",
@@ -564816,7 +564826,7 @@
                                           "type": "frame",
                                           "id": "JCHRK",
                                           "name": "Just the key",
-                                          "fill": "$surface",
+                                          "fill": "$fill-2",
                                           "cornerRadius": 6,
                                           "padding": [
                                             5,
@@ -564926,7 +564936,7 @@
                               "id": "C3UDaV",
                               "name": "Test Row",
                               "width": "fill_container",
-                              "fill": "$green-a3",
+                              "fill": "$success-bg",
                               "cornerRadius": 8,
                               "gap": 10,
                               "padding": [
@@ -564971,7 +564981,7 @@
                                   "type": "frame",
                                   "id": "nUMBR",
                                   "name": "Test Button",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -565001,7 +565011,7 @@
                                   "type": "frame",
                                   "id": "Em7I5",
                                   "name": "Cancel",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -568960,7 +568970,7 @@
                               "type": "frame",
                               "id": "hxIRC",
                               "name": "Add Button",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "gap": 6,
                               "padding": [
@@ -572494,16 +572504,16 @@
                               "name": "Kind",
                               "width": "fill_container",
                               "fill": "$fill-1",
-                              "cornerRadius": 9,
+                              "cornerRadius": "$radius-md",
                               "gap": 2,
-                              "padding": 2,
+                              "padding": 3,
                               "children": [
                                 {
                                   "type": "frame",
                                   "id": "m9L59K",
                                   "name": "Built in Kind",
                                   "width": "fill_container",
-                                  "fill": "$surface",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 7,
                                   "layout": "vertical",
                                   "gap": 1,
@@ -572678,10 +572688,10 @@
                                   "id": "EuGWV",
                                   "name": "OpenRouter Choice",
                                   "width": "fill_container",
-                                  "fill": "$accent-soft",
+                                  "fill": "$bg-app",
                                   "cornerRadius": 10,
                                   "stroke": "$accent",
-                                  "strokeWidth": 1.5,
+                                  "strokeWidth": 2,
                                   "layout": "vertical",
                                   "gap": 6,
                                   "padding": 12,
@@ -572880,15 +572890,15 @@
                                   "id": "n1EW06",
                                   "name": "Model Seg",
                                   "fill": "$fill-1",
-                                  "cornerRadius": 8,
+                                  "cornerRadius": "$radius-md",
                                   "gap": 2,
-                                  "padding": 2,
+                                  "padding": 3,
                                   "children": [
                                     {
                                       "type": "frame",
                                       "id": "t3GSM",
                                       "name": "typesafe/jev-1.14",
-                                      "fill": "$surface",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 6,
                                       "padding": [
                                         5,
@@ -573109,7 +573119,7 @@
                                   "type": "frame",
                                   "id": "NE2X2",
                                   "name": "Test Button",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -573139,7 +573149,7 @@
                                   "type": "frame",
                                   "id": "k4li67",
                                   "name": "Cancel",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -576686,9 +576696,9 @@
                               "name": "Kind",
                               "width": "fill_container",
                               "fill": "$fill-1",
-                              "cornerRadius": 9,
+                              "cornerRadius": "$radius-md",
                               "gap": 2,
-                              "padding": 2,
+                              "padding": 3,
                               "children": [
                                 {
                                   "type": "frame",
@@ -576769,7 +576779,7 @@
                                   "id": "jjzHu",
                                   "name": "On this computer Kind",
                                   "width": "fill_container",
-                                  "fill": "$surface",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 7,
                                   "layout": "vertical",
                                   "gap": 1,
@@ -576909,15 +576919,15 @@
                                   "id": "RfWRV",
                                   "name": "Proto",
                                   "fill": "$fill-1",
-                                  "cornerRadius": 8,
+                                  "cornerRadius": "$radius-md",
                                   "gap": 2,
-                                  "padding": 2,
+                                  "padding": 3,
                                   "children": [
                                     {
                                       "type": "frame",
                                       "id": "puuxW",
                                       "name": "Jev (systemone)",
-                                      "fill": "$surface",
+                                      "fill": "$fill-2",
                                       "cornerRadius": 6,
                                       "padding": [
                                         5,
@@ -577069,7 +577079,7 @@
                               "id": "gsPfK",
                               "name": "Test Row",
                               "width": "fill_container",
-                              "fill": "$amber-a3",
+                              "fill": "$warn-bg",
                               "cornerRadius": 8,
                               "gap": 10,
                               "padding": [
@@ -577114,7 +577124,7 @@
                                   "type": "frame",
                                   "id": "e4lsuh",
                                   "name": "Test Button",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -577144,7 +577154,7 @@
                                   "type": "frame",
                                   "id": "yq5uS",
                                   "name": "Cancel",
-                                  "fill": "$fill-1",
+                                  "fill": "$fill-2",
                                   "cornerRadius": 8,
                                   "padding": [
                                     7,
@@ -577266,7 +577276,7 @@
                           "id": "j2fb1x",
                           "name": "Result",
                           "width": "fill_container",
-                          "fill": "$green-a3",
+                          "fill": "$success-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -577412,7 +577422,7 @@
                           "id": "B7JZTQ",
                           "name": "Result",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -577478,7 +577488,7 @@
                               "type": "frame",
                               "id": "PH9Tx",
                               "name": "Open OpenRouter keys",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -577508,7 +577518,7 @@
                               "type": "frame",
                               "id": "kNiFm",
                               "name": "Test again",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -577581,7 +577591,7 @@
                           "id": "ZJexq",
                           "name": "Result",
                           "width": "fill_container",
-                          "fill": "$amber-a3",
+                          "fill": "$warn-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -577654,7 +577664,7 @@
                               "type": "frame",
                               "id": "mgVCK",
                               "name": "Test again",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -577736,7 +577746,7 @@
                           "id": "NPsnC",
                           "name": "Result",
                           "width": "fill_container",
-                          "fill": "$red-a3",
+                          "fill": "$danger-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -577809,7 +577819,7 @@
                               "type": "frame",
                               "id": "gLylS",
                               "name": "Edit address",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -577882,7 +577892,7 @@
                           "id": "r9ofG",
                           "name": "Result",
                           "width": "fill_container",
-                          "fill": "$amber-a3",
+                          "fill": "$warn-bg",
                           "cornerRadius": 8,
                           "gap": 8,
                           "padding": [
@@ -577955,7 +577965,7 @@
                               "type": "frame",
                               "id": "xM4ou",
                               "name": "Test again",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -578065,7 +578075,7 @@
                               "type": "frame",
                               "id": "z7i1ju",
                               "name": "Keep it",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -578088,7 +578098,7 @@
                               "type": "frame",
                               "id": "BDkAa",
                               "name": "Remove",
-                              "fill": "$red-a3",
+                              "fill": "$danger-bg",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -578230,7 +578240,7 @@
                               "type": "frame",
                               "id": "dasoL",
                               "name": "Status",
-                              "fill": "$amber-a3",
+                              "fill": "$warn-bg",
                               "cornerRadius": 6,
                               "padding": [
                                 3,
@@ -578282,7 +578292,7 @@
                               "type": "frame",
                               "id": "Mol4t",
                               "name": "Try now",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -578465,7 +578475,7 @@
                               "type": "frame",
                               "id": "nj1xG",
                               "name": "Raise the limit",
-                              "fill": "$fill-1",
+                              "fill": "$fill-2",
                               "cornerRadius": 8,
                               "padding": [
                                 6,
@@ -578598,7 +578608,7 @@
                               "type": "frame",
                               "id": "FbwAU",
                               "name": "Status",
-                              "fill": "$red-a3",
+                              "fill": "$danger-bg",
                               "cornerRadius": 6,
                               "padding": [
                                 3,
@@ -579343,7 +579353,7 @@
                           "name": "Test",
                           "width": "fill_container",
                           "height": 40,
-                          "fill": "$fill-1",
+                          "fill": "$fill-2",
                           "cornerRadius": 10,
                           "justifyContent": "center",
                           "alignItems": "center",
@@ -579366,7 +579376,7 @@
                           "name": "Edit",
                           "width": "fill_container",
                           "height": 40,
-                          "fill": "$fill-1",
+                          "fill": "$fill-2",
                           "cornerRadius": 10,
                           "justifyContent": "center",
                           "alignItems": "center",
@@ -580298,7 +580308,7 @@
                       "name": "The router picks",
                       "width": "fill_container",
                       "height": 56,
-                      "fill": "$fill-1",
+                      "fill": "$tint-selected",
                       "cornerRadius": 12,
                       "gap": 12,
                       "padding": [

@@ -47,4 +47,4 @@ export function commitRepo(
 }
 
 export const skillMd = (name: string, description: string, extra = "") =>
-  `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\n# ${name}\n\nDo the thing.\n`;
+  `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n${extra}---\n\n# ${name}\n\nDo the thing.\n`;

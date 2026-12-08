@@ -16,6 +16,7 @@
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./fork-skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

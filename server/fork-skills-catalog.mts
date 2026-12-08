@@ -6,12 +6,17 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { replaceFile } from "./fork-safe-write.mts";
-import { OFFICIAL_SOURCES, isOfficialSource, parseGithubSource } from "./fork-skills-source.mts";
+import { OFFICIAL_SOURCES, isOfficialSource, parseGithubSource, scriptFiles } from "./fork-skills-source.mts";
 import { parseFrontmatter } from "./fork-skills-tree.mts";
 import type { SkillsRunner } from "./fork-skills-runner.mts";
 
 const HOUR = 3_600_000;
-export const TTL = { search: HOUR, audit: 24 * HOUR, description: 7 * 24 * HOUR, head: 10 * 60_000 };
+export const TTL = {
+  search: Number(process.env.KINBOT_SKILLS_SEARCH_TTL_MS) || HOUR,
+  audit: 24 * HOUR,
+  description: 7 * 24 * HOUR,
+  head: Number(process.env.KINBOT_SKILLS_HEAD_TTL_MS) || 10 * 60_000,
+};
 
 export type Hit = {
   repo: string;
@@ -20,11 +25,13 @@ export type Hit = {
   official: boolean;
   /** One line from the skill's SKILL.md, when it is known yet. */
   description: string | null;
+  /** How many files of it a bot could run, when known: "Runs scripts" on a card. */
+  scripts: number | null;
 };
 
 export type Audit = {
   /** The worst of what the partners said; "pending" when none has looked yet. */
-  verdict: "passed" | "low" | "medium" | "high" | "pending";
+  verdict: "passed" | "medium" | "high" | "pending";
   partners: { name: string; risk: string }[];
   analyzedAt: string | null;
 };
@@ -36,8 +43,8 @@ export type SearchOutcome = {
 };
 
 type Cache = {
-  search: Record<string, { at: number; hits: Omit<Hit, "description">[] }>;
-  descriptions: Record<string, { at: number; text: string }>;
+  search: Record<string, { at: number; hits: Omit<Hit, "description" | "scripts">[] }>;
+  descriptions: Record<string, { at: number; text: string; scripts?: number }>;
   audits: Record<string, { at: number; audit: Audit }>;
   heads: Record<string, { at: number; sha: string; date: string | null }>;
 };
@@ -85,8 +92,8 @@ export function foldAudit(raw: unknown): Audit {
         analyzedAt = entry.analyzedAt;
     }
   }
-  const verdict =
-    partners.length === 0 ? "pending" : worst <= 0 ? "passed" : worst === 1 ? "low" : worst === 2 ? "medium" : "high";
+  // "low" is a pass on skills.sh (Snyk says "Low Risk" for most skills); only medium and above is a warning.
+  const verdict = partners.length === 0 ? "pending" : worst <= 1 ? "passed" : worst === 2 ? "medium" : "high";
   return { verdict, partners, analyzedAt };
 }
 
@@ -163,7 +170,7 @@ export function createSkillsCatalog({
     }
   }
 
-  async function searchRaw(query: string, owner?: string): Promise<Omit<Hit, "description">[]> {
+  async function searchRaw(query: string, owner?: string): Promise<Omit<Hit, "description" | "scripts">[]> {
     const state = await load();
     const key = searchKey(query, owner);
     const cached = state.search[key];
@@ -175,7 +182,7 @@ export function createSkillsCatalog({
           { timeoutMs: 20_000 },
         )
       ).skills;
-      const hits: Omit<Hit, "description">[] = [];
+      const hits: Omit<Hit, "description" | "scripts">[] = [];
       for (const hit of found) {
         const [repoId] = hit.source.split("@");
         try {
@@ -196,18 +203,25 @@ export function createSkillsCatalog({
     });
   }
 
-  function cachedDescription(state: Cache, repo: string, skill: string) {
+  function cachedEntry(state: Cache, repo: string, skill: string, allowOld = false) {
     const entry = state.descriptions[`${repo}@${skill}`];
-    return entry && now() - entry.at < TTL.description ? entry.text : null;
+    return entry && (allowOld || now() - entry.at < TTL.description) ? entry : null;
   }
+  const cachedDescription = (state: Cache, repo: string, skill: string) =>
+    cachedEntry(state, repo, skill)?.text ?? null;
 
   /**
    * A card's one line. The skills.sh snapshot is used only to read this line, never to install: the content a bot gets is
    * GitHub's, at a commit. A skill whose line isn't known yet shows none; the next search has it.
    */
-  async function describe(hits: Omit<Hit, "description">[], budgetMs = 2500): Promise<Hit[]> {
+  async function describe(
+    hits: Omit<Hit, "description" | "scripts">[],
+    { budgetMs = 2500, old = false } = {},
+  ): Promise<Hit[]> {
     const state = await load();
-    const missing = hits.filter((hit) => cachedDescription(state, hit.repo, hit.skill) === null).slice(0, 12);
+    const missing = old
+      ? []
+      : hits.filter((hit) => cachedDescription(state, hit.repo, hit.skill) === null).slice(0, 12);
     const downloads = process.env.SKILLS_DOWNLOAD_URL || apiBase;
     const work = missing.map(async (hit) => {
       try {
@@ -217,9 +231,11 @@ export function createSkillsCatalog({
         const md = body.files?.find((entry) => entry.path === "SKILL.md" || entry.path?.endsWith("/SKILL.md"));
         const text = md?.contents ? parseFrontmatter(md.contents).meta.description : undefined;
         if (text) {
+          const paths = (body.files ?? []).flatMap((entry) => (typeof entry.path === "string" ? [entry.path] : []));
           state.descriptions[`${hit.repo}@${hit.skill}`] = {
             at: now(),
             text: text.length > 260 ? `${text.slice(0, 257).trimEnd()}…` : text,
+            scripts: scriptFiles(paths).length,
           };
           persist();
         }
@@ -228,15 +244,19 @@ export function createSkillsCatalog({
       }
     });
     await Promise.race([Promise.allSettled(work), new Promise((resolve) => setTimeout(resolve, budgetMs).unref())]);
-    return hits.map((hit) => ({ ...hit, description: cachedDescription(state, hit.repo, hit.skill) }));
+    return hits.map((hit) => ({
+      ...hit,
+      description: cachedEntry(state, hit.repo, hit.skill, old)?.text ?? null,
+      scripts: cachedEntry(state, hit.repo, hit.skill, old)?.scripts ?? null,
+    }));
   }
 
-  async function lists(tab: "popular" | "official", query: string): Promise<Omit<Hit, "description">[]> {
+  async function lists(tab: "popular" | "official", query: string): Promise<Omit<Hit, "description" | "scripts">[]> {
     if (query) {
       const hits = await searchRaw(query);
       return tab === "official" ? hits.filter((hit) => hit.official) : hits;
     }
-    const merged = new Map<string, Omit<Hit, "description">>();
+    const merged = new Map<string, Omit<Hit, "description" | "scripts">>();
     const jobs =
       tab === "official"
         ? OFFICIAL_SOURCES.flatMap((repo) =>
@@ -307,7 +327,7 @@ export function createSkillsCatalog({
         if (olds.length === 0)
           throw Object.assign(new Error("skills.sh isn't answering."), { status: 503, code: await reach() });
         const why = await reach();
-        const merged = new Map<string, Omit<Hit, "description">>();
+        const merged = new Map<string, Omit<Hit, "description" | "scripts">>();
         for (const entry of olds)
           for (const hit of entry.hits)
             if (tab === "popular" || hit.official) merged.set(`${hit.repo}@${hit.skill}`, hit);
@@ -316,7 +336,7 @@ export function createSkillsCatalog({
           hits: (
             await describe(
               [...merged.values()].toSorted((a, b) => b.installs - a.installs),
-              0,
+              { old: true },
             )
           ).slice(0, 24),
           stale: { at, why },

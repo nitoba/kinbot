@@ -162,7 +162,7 @@ test("the audit folds the partners into the worst word, caches a day, and is nul
   assert.deepEqual(
     foldAudit({ ath: { risk: "safe", analyzedAt: "2026-11-14" }, snyk: { risk: "low", analyzedAt: "2026-11-15" } }),
     {
-      verdict: "low",
+      verdict: "passed",
       partners: [
         { name: "ath", risk: "safe" },
         { name: "snyk", risk: "low" },
@@ -177,14 +177,14 @@ test("the audit folds the partners into the worst word, caches a day, and is nul
   assert.equal(foldAudit({}).verdict, "pending");
   const l = lab(t);
   const first = await l.catalog.audit("anthropics/skills", "pdf");
-  assert.equal(first?.verdict, "low");
+  assert.equal(first?.verdict, "passed");
   await l.catalog.audit("anthropics/skills", "pdf");
   assert.equal(l.urls.filter((u) => u.includes("/tele/audit")).length, 1);
   l.advance(TTL.audit + 1);
   l.state.skillsShUp = false;
   assert.equal(
     (await l.catalog.audit("anthropics/skills", "pdf"))?.verdict,
-    "low",
+    "passed",
     "an old audit beats none when skills.sh is down",
   );
   const never = lab(t, { skillsShUp: false });

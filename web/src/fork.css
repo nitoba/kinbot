@@ -15,6 +15,7 @@
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -2379,43 +2380,4 @@ button.kin-draw-card:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* ---- Memory search (#112): the Memory tab's search over what a bot remembers ---- */
-.kin-mem-field {
-  transition:
-    border-color var(--motion-in, 160ms) ease-out,
-    box-shadow var(--motion-in, 160ms) ease-out;
-}
-.kin-mem-field:focus-within {
-  border-color: var(--text-subtle);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-subtle) 18%, transparent);
-}
-.kin-mem-glass {
-  transition: transform var(--motion-in, 160ms) var(--ease-kin, ease-out);
-}
-.kin-mem-field:focus-within .kin-mem-glass {
-  transform: scale(1.12);
-}
-.kin-mem-results {
-  transition: opacity var(--motion-in, 160ms) ease-out;
-}
-.kin-mem-results[data-stale] {
-  opacity: 0.55;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .kin-mem-glass[data-busy] {
-    animation: kin-mem-look 900ms ease-in-out infinite;
-  }
-  .kin-mem-hit {
-    animation: kin-fade-in var(--motion-in, 160ms) ease-out var(--kin-line-delay, 0s) backwards;
-  }
-  .kin-mem-clear {
-    animation: kin-pop-in var(--motion-in, 160ms) var(--ease-kin, ease-out);
-  }
-}
-@keyframes kin-mem-look {
-  50% {
-    transform: translate(1px, -1px) scale(1.14);
-  }
 }

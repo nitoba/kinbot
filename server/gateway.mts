@@ -75,6 +75,8 @@ import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-not
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
+import { localName } from "./fork-local-names.mts"; // fork: the name a request came through (issue #88)
+import { createProfileNames } from "./fork-profile-names.mts"; // fork
 import { createFileOnce, holdsFolder, removeInside, unreadableFolder, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
@@ -117,7 +119,8 @@ import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIden
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createPreviewGate, previewRequest } from "./fork-preview-gate.mts"; // fork
+import { createPreviewGate, createStreamRegistry, previewHttpRoute, previewRequest, streamKey } from "./fork-preview-gate.mts"; // fork
+import { createProfileClear } from "./fork-preview-clear.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -142,6 +145,7 @@ import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
+import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
@@ -244,6 +248,8 @@ function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
 }
 let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
+// fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
+const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
@@ -961,7 +967,7 @@ async function syncProfileGatewaysNow() {
     catch (error) { console.error(`Could not read ${PRODUCT_NAME} profiles:`, error); } // fork
   } else if (!managedProfiles) return;
   if (managedProfiles) managedProfiles.sync(profiles);
-  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir });
+  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir, names: profileNames });
 }
 function botDir(slug: string) {
   if (!SLUG_RE.test(slug)) throw Object.assign(new Error("bad slug"), { status: 400 });
@@ -1717,6 +1723,17 @@ async function environmentForThread(threadId: string): Promise<string | null> {
 }
 const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment });
 // fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
+/** The most a stream download may carry through the gateway: a page, a PDF or a spreadsheet, not a disk image. */
+const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+const previewStreams = createStreamRegistry();
+const profileClear = createProfileClear({
+  gate: (...args) => previewGate(...args),
+  tabProfile: async (environmentId, threadId, tabId) => {
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string; profileId?: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    return (listed?.sessions ?? []).find((session) => session.runtime === "server" && session.tabId === tabId)?.profileId ?? null;
+  },
+  clear: async (environmentId, profileId) => { await environmentPool.call(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.clearProfile", { profileId }, 30_000); },
+});
 const previewGate = createPreviewGate({
   ownsThread: async (environmentId, threadId) => {
     const key = !environmentId || environmentId === readLocalEnvironmentId.last() ? "local" : environmentId;
@@ -1886,13 +1903,14 @@ const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
+const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // fork: https://kinbot.localhost (issue #88)
 // fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
 const gatewayHealth = createGatewayHealth({
   dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
   t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
-  access: accessStatus,
+  access: accessStatus, address: addressSource.report,
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
@@ -2280,6 +2298,11 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
     }
+    // fork (#119): clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
+    if (p === "/api/preview/clear-profile" && req.method === "POST") {
+      const result = await profileClear.handle(await readBody(req, 4096));
+      return send(res, result.status, result.body, { "cache-control": "no-store" });
+    }
     if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), { "cache-control": "no-store" });
     if (p === "/api/events" && req.method === "GET") {
       events.handle(req, res);
@@ -2287,13 +2310,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
-      // fork (#119): a download or an upload of the browser stream is as much a Bot's own tab's as its frames are.
-      if (route.path.startsWith("/api/preview-stream/")) {
+      // fork (#119): the stream's HTTP routes are exactly two, and each is as much a Bot's own tab's as its frames are. Any other
+      // spelling of the stream's path is a 404 here, and T3 never sees it.
+      const stream = previewHttpRoute(route.path);
+      let maxBytes: number | undefined;
+      if (stream === "deny") return send(res, 404, { error: "Not found" });
+      const target = await resolveEnvironment(route.environmentId);
+      if (stream === "gate") {
         const request = previewRequest(url.searchParams, false);
-        const verdict = request && ["/api/preview-stream/download", "/api/preview-stream/upload"].includes(route.path) ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Not a stream route." };
+        const verdict = request ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
         if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
+        // An upload answers a file picker only a person in control can see: no control stream says "you", no upload.
+        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.held(streamKey(target.baseUrl, request!)))) return send(res, 403, { error: "Take control of the browser first." });
+        if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
+        maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
       }
-      return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
+      return await proxyT3(req, res, route.path + url.search, target, { maxBytes });
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
@@ -2321,8 +2353,11 @@ const server = http.createServer(async (req, res) => {
       const id = profileRoute[1];
       const subAction = profileRoute[2];
       const local = isLocalProfileRequest(req, profileId, cfg.port);
+      // fork: through Kinbot's name, the profiles' links are names too (issue #88); through the old address they are as before.
+      const viaName = localName(req.headers.host);
       const directory = () => profileDirectory(readProfileList(), profileRootPort, profileId, profileRoot, {
         includeConnectionDetails: !secondaryProfile && local,
+        ...(viaName ? { named: (profile: string) => profileNames.origin(profile) } : {}),
       });
       if (!id && req.method === "GET") return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
       if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed })) return send(res, 403, { error: "Manage profiles from the default profile on this device" });
@@ -2704,7 +2739,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams });
 });
 
 // ---------- machines ----------

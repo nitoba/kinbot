@@ -51,6 +51,23 @@ export type BrowserAction = {
   recording: "start" | "stop" | null;
 };
 
+/** The keys whose names are shown; any other key is "a key". */
+const NAMED_KEYS: Record<string, string> = {
+  Enter: "Enter",
+  Tab: "Tab",
+  Escape: "Esc",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  Home: "Home",
+  End: "End",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`F${index + 1}`, `F${index + 1}`])),
+};
 const SKIPPED = new Set(["status", "list", "recording_status"]);
 const KINDS: Record<string, BrowserActionKind> = {
   open: "open",
@@ -67,7 +84,7 @@ const KINDS: Record<string, BrowserActionKind> = {
   recording_stop: "record",
 };
 
-const toolOf = (item: TurnItem) => shortToolName(String(item.toolName ?? item.tool ?? item.name ?? ""));
+export const toolOf = (item: TurnItem) => shortToolName(String(item.toolName ?? item.tool ?? item.name ?? ""));
 export const isBrowserItem = (item: TurnItem) =>
   (item.type === "dynamic_tool" || item.type === "mcp_tool_call") &&
   toolOf(item).startsWith("preview_") &&
@@ -95,23 +112,60 @@ export function domainOf(url: string): string | null {
     return null;
   }
 }
-/** "/EmissorNacional/Notas/Emitir" → "Notas › Emitir": the last two segments, as words. */
-function pathWords(url: string): string | null {
+/** What comes before a path segment that is a secret: `/reset/<token>`, `/invite/<code>`, `/auth/<ticket>`. */
+const SECRET_AFTER =
+  /^(reset|token|tokens|auth|oauth|invite|verify|confirm|password|magic|session|activate|unsubscribe|share|key|secret|code|redeem|recover|callback)$/i;
+/** Bits per character of a string's own letters: random tokens are high, words are low. */
+function entropy(text: string): number {
+  const counts = new Map<string, number>();
+  for (const char of text) counts.set(char, (counts.get(char) ?? 0) + 1);
+  let bits = 0;
+  for (const count of counts.values()) bits -= (count / text.length) * Math.log2(count / text.length);
+  return bits;
+}
+/** A path segment that looks like a token, an id or a one-time link, not like a place: it is never shown. */
+export function looksSecret(segment: string, previous?: string): boolean {
+  if (previous && SECRET_AFTER.test(previous)) return !/^[a-z]{1,12}$/.test(segment);
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment)) return true;
+  if (segment.length >= 24 && /^[A-Za-z0-9_\-+=.~%]+$/.test(segment)) return true;
+  if (segment.length >= 12 && /\d/.test(segment) && /[A-Za-z]/.test(segment) && entropy(segment) >= 3.2) return true;
+  return segment.length >= 8 && /^[0-9a-f]+$/i.test(segment) && /\d/.test(segment);
+}
+/** The path of a page with every secret-looking segment as `…`, and never the query or the fragment. */
+export function safePath(url: string): string | null {
   try {
     const path = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).pathname;
-    const parts = path
-      .split("/")
-      .filter(Boolean)
-      .slice(-2)
-      .map((part) =>
-        decodeURIComponent(part)
-          .replace(/[-_]+/g, " ")
-          .replace(/\.[a-z0-9]{2,5}$/i, ""),
-      );
-    return parts.length ? parts.join(" › ") : null;
+    const parts = path.split("/").filter(Boolean);
+    const shown = parts.map((part, index) => {
+      let decoded = part;
+      try {
+        decoded = decodeURIComponent(part);
+      } catch {
+        /* shown as it is, if it is not a secret */
+      }
+      let before: string | undefined;
+      try {
+        before = index > 0 ? decodeURIComponent(parts[index - 1]!) : undefined;
+      } catch {
+        before = parts[index - 1];
+      }
+      return looksSecret(decoded, before) ? "…" : decoded;
+    });
+    return shown.length ? `/${shown.join("/")}` : "";
   } catch {
     return null;
   }
+}
+/** "/EmissorNacional/Notas/Emitir" → "Notas › Emitir": the last two segments, as words. */
+function pathWords(url: string): string | null {
+  const path = safePath(url);
+  if (path === null) return null;
+  const parts = path
+    .split("/")
+    .filter(Boolean)
+    .slice(-2)
+    .map((part) => (part === "…" ? part : part.replace(/[-_]+/g, " ").replace(/\.[a-z0-9]{2,5}$/i, "")));
+  return parts.length ? parts.join(" › ") : null;
 }
 
 /** The page's url as a call reports it: the input of navigate, or `toolIcon.pageUrl` of any result. */
@@ -172,10 +226,11 @@ function words(
       const mods = Array.isArray(input.modifiers)
         ? input.modifiers.filter((m): m is string => typeof m === "string").map((m) => (m === "Control" ? "Ctrl" : m))
         : [];
-      const key = str(input.key);
+      // Only a named key is shown: a letter or a digit could be part of a password, so it is "a key".
+      const keyName = NAMED_KEYS[str(input.key)];
       return {
         w: { ing: "Pressing", ed: "Pressed", can: "press" },
-        target: key ? [...mods, key.length === 1 ? key.toUpperCase() : key].join("+") : "a key",
+        target: keyName ? [...mods, keyName].join("+") : "a key",
       };
     }
     case "select":

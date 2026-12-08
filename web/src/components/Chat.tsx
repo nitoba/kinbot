@@ -322,7 +322,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
         <WorkspaceFileContext value={workspace}>
-        <div className={clsx("chat-messages mx-auto flex w-full max-w-[960px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages */}
+        <div className={clsx("chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
           <ChatBanners bot={bot} threadId={threadId} data={data} isChild={isChild} offline={offline} skipLoading />{/* fork: the loading state below is the frames' */}
           {!data?.loaded && threadId && (data?.copyChecked && offline ? (
             // Nothing kept for this conversation, and no network to ask: say it instead of spinning.

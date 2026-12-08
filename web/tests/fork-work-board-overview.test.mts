@@ -258,8 +258,8 @@ test("the overview's rows say what each thread is, and the board puts them in th
   await render();
   assert.deepEqual(
     ids("needs"),
-    ["ask", "broken"],
-    "the approval, and the subagent that failed, as the Needs you page lists them",
+    ["broken", "ask"],
+    "the subagent that failed comes first, then the approval, as the Needs you page lists them",
   );
   assert.match(card("ask").textContent, /Wants your approval/);
   assert.deepEqual(

@@ -60,11 +60,14 @@ import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
+import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
+import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // fork: routineOwner, for spend caps
 import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
+import { presenceAllowed } from "./fork-push-quiet.mts"; // fork
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -232,7 +235,8 @@ let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
-const executorConfig = executorConfiguration();
+// fork: `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
+let executorConfig = executorConfiguration();
 // Bots reach their own tool server (the Vault) here, from this machine only.
 cfg.botMcpUrl = (process.env.BOT_MCP_URL ?? `http://127.0.0.1:${cfg.port}/mcp/bot`).replace(/\/$/, "");
 // Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
@@ -282,6 +286,10 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
+// wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
+const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
+executorConfig = executorConfigurationWith(executorSaved.read());
 // fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
@@ -468,13 +476,14 @@ const roomEngine = createRoomEngine({
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
       ...payload,
-      tag: payload.url,
+      tag: payload.tag ?? payload.url, // fork: a room's request has its own tag, so its "resolved" can close it
       ...await roomIdentity(bot),
       timestamp: Date.now(),
     });
   }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // fork: a bot that @mentions the person speaks to them even in a chat between bots
 });
 // fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
 const roomDiscussionFlow = createRoomDiscussionFlow({
@@ -1061,7 +1070,11 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       botToken,
       executor: execDef,
       previousFingerprint: botMcpFingerprints.get(key),
-    }).catch(() => ({ managedByT3: false as const }));
+    }).catch(() => {
+      // fork: never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
+      if (!execDef) console.warn(`Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`);
+      return { managedByT3: false as const };
+    });
     if (synced.managedByT3) {
       botMcpFingerprints.set(key, synced.fingerprint);
       if (process.env.THREEBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
@@ -1097,6 +1110,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const piPath = path.join(dir, ".pi", "mcp.json");
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
+  delete pi.mcpServers.executor; // fork: Executor going away (Disconnect) must take its token out of this file too
   for (const [name, definition] of Object.entries(servers)) {
     if (!definition.url) continue;
     pi.mcpServers[name] = {
@@ -1130,12 +1144,15 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   await fs.mkdir(path.dirname(bridgeConfig), { recursive: true });
   await fs.writeFile(`${bridgeConfig}.tmp`, JSON.stringify({ mcpServers: servers }, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(`${bridgeConfig}.tmp`, bridgeConfig);
-  await write(CONFIG_FILES.mcp, named("mcpServers", servers));
+  // fork: an Executor that is no longer configured is taken out of the files adoption wrote it in (an undefined value removes
+  // the key, and gives back the user's own `executor` server if the project had one), never left holding the old token.
+  const gone = servers.executor ? {} : { executor: undefined };
+  await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
   if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
-  await write(CONFIG_FILES.pi, named("mcpServers", Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
+  await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
-  }]))));
+  }])), ...gone }));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
     let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps.\n";
@@ -1700,6 +1717,17 @@ const accessReconciler = createAccessReconciler({
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);
+const executorSetupRoutes = createExecutorSetupRoutes({ // fork
+  store: executorSaved,
+  configuration: () => executorConfig,
+  // Every bot's tool config carries the Executor address and token, so each is written again with the new setup.
+  changed: () => {
+    executorConfig = executorConfigurationWith(executorSaved.read());
+    void refreshAllAgentsMd().catch((error) => console.warn("Executor: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+  },
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
+});
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
   send,
@@ -2341,6 +2369,9 @@ const server = http.createServer(async (req, res) => {
       requireJson(req);
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
+      // fork: a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
+      const registered = await pushStore.has(endpoint);
+      if (!registered) return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
         body: "Notifications work. This is a test.", // fork
@@ -2349,21 +2380,23 @@ const server = http.createServer(async (req, res) => {
         icon: "/icon-192.png",
         timestamp: Date.now(),
       }, { endpoint });
-      return send(res, 200, result, { "cache-control": "no-store" });
+      return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
       requireJson(req);
       const body = await readBody(req);
       // The worker renewing a rotated subscription names the one it replaces: if that device turned
       // push off (the gateway forgot it), the renewal is refused instead of quietly turning it back on.
-      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined);
+      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined, body?.device); // fork: phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/presence" && req.method === "POST") {
+      // fork: a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
+      if (!presenceAllowed(req, validSession(cookies(req)[COOKIE]))) return send(res, 403, { error: "presence comes from the app's own pages" });
       requireJson(req);
       const body = await readBody(req);
-      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread);
+      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // fork: the heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
@@ -2388,6 +2421,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
@@ -2723,9 +2757,11 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
+  answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
   onShell: (event) => { accessReconciler.noticeShell(event); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 if (!remoteOnly) pushNotifier.start();
+void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // fork: what a stopped gateway left held is sent when no desktop is active
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");

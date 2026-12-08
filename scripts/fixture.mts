@@ -76,7 +76,7 @@ if (bunWithoutSandbox && process.platform !== 'win32') console.error(`fixture: $
 
 // An allowlist, never {...process.env}: ignore production URLs, tokens, NODE_OPTIONS,
 // proxy settings, CF Access, executors, T3_CLI, and the user's actual HOME.
-export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, healthLimits }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; healthLimits?: string /* fork */ } = {}) {
+export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, executorEnv, healthLimits }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; executorEnv?: Record<string, string>; healthLimits?: string /* fork */ } = {}) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535)) throw new Error('Invalid local Executor fixture port');
   if (FIXTURE_ISOLATION === 'node-permissions' && !process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.'); // fork: only Node needs it
   const osSandbox = FIXTURE_ISOLATION === 'macos-sandbox';
@@ -119,6 +119,8 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       ...(releases ? { THREEBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}` } : {}),
       ...(executorPort === undefined ? {} : { EXECUTOR_BACKEND: 'self-hosted', EXECUTOR_URL: `http://127.0.0.1:${executorPort}`,
         EXECUTOR_PUBLIC_URL: `http://127.0.0.1:${executorPort}`, EXECUTOR_ORG: 'fixture', EXECUTOR_TOKEN: 'fixture-only' }),
+      // connectors: Executor Cloud's address points at the fake (over https, with its own certificate) and nothing is set up.
+      ...(executorEnv ?? {}),
     },
   };
 }
@@ -234,6 +236,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
   await writeFile(path.join(root, 'fixture.json'), JSON.stringify({ fixtureOnly: true, pid: process.pid, repo }) + '\n');
   let fake: Awaited<ReturnType<typeof startFakeT3>> | undefined;
   let executor: Awaited<ReturnType<typeof startFakeExecutor>> | undefined;
+  let executorEnv: Record<string, string> | undefined; // fork: connectors
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
   let closed = false;
   let logs = '';
@@ -255,7 +258,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, executor?.port, { git: scenario === 'adopt', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -304,6 +307,15 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
   try {
     await seed(root, scenario);
     if (scenario === 'executor') executor = await startFakeExecutor();
+    // fork: connectors (Settings › Connectors): a fake Executor Cloud over https with its own certificate, and nothing set up,
+    // so a person pastes the token (fixture-only) in the page. The gateway trusts only that certificate for it.
+    if (scenario === 'connectors') {
+      const key = path.join(root, 'executor-fixture-key.pem'), cert = path.join(root, 'executor-fixture-cert.pem');
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost',
+        '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
+      executor = await startFakeExecutor(0, { sample: true, org: 'acme-home', tls: { key: await readFile(key, 'utf8'), cert: await readFile(cert, 'utf8') } });
+      executorEnv = { NODE_EXTRA_CA_CERTS: cert, EXECUTOR_CLOUD_API_URL: executor.origin, EXECUTOR_CLOUD_PUBLIC_URL: executor.origin };
+    }
     fake = await startFakeT3(root, 0, { scenario, executor: executor?.links, links });
     await fixture.restart();
     return fixture;

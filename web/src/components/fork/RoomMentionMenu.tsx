@@ -38,7 +38,7 @@ export function RoomMentionMenu({
   /** The second line of a member: what it is doing, or Ready. */
   const statusOf = (slug: string) => {
     const member = members.find((candidate) => candidate.slug === slug);
-    return member ? memberStatus(member, rows, roomName).text : slug === "all" ? "Everyone in the room" : "";
+    return member ? memberStatus(member, rows, roomName).text : "";
   };
   const row = (bot: RoomMentionBot, index: number) => {
     const active = index === activeIndex;

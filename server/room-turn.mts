@@ -7,13 +7,14 @@ import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoo
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
 import { discussionHint } from "./fork-room-discussions.mts"; // fork
-import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
+import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_ADDRESS, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
+import { forUser, mentionsUser } from "../shared/fork-room-attention.mts"; // fork: bots talking to each other are not news
 
-export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[] };
+export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[]; };
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
-export type RoomNotification = { title: string; body: string; url: string; room: string; kind: "waiting" | "finished"; speaker?: string };
+export type RoomNotification = { title: string; body: string; url: string; room: string; kind: "waiting" | "finished" | "resolved"; speaker?: string; /** fork: a waiting notice and the "resolved" that closes it share this; the rest use the room's link. */ tag?: string };
 
 export type EngineRpc = RoomRpc & { dispatch(command: object): Promise<unknown> };
 
@@ -30,6 +31,8 @@ export type EngineDeps = {
   nowMs?: () => number;
   /** fork: every message to a member thread goes through this: the member's bot's saved mode is acknowledged by T3 and the message sent in the same turn of the bot's queue. */
   withAccess?: WithThreadAccess;
+  /** fork: how the person is named in a room (their name in Settings), so a reply that @mentions them is theirs even when bots wrote it to each other. */
+  userName?: () => string | undefined | Promise<string | undefined>;
 };
 
 type Projection = {
@@ -43,6 +46,8 @@ type ActiveTurn = { turnId: string; abort: boolean; threads: Map<string, string 
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
+/** fork: the tag of a room's "waiting for you" notice; its "resolved" carries the same one. Room ids and slugs have no colon. */
+export const roomWaitingTag = (roomId: string, slug: string) => `waiting:room:${roomId}:${slug}`;
 /** A member's part ended because the room was stopped before its message went out. */
 class StoppedError extends Error {}
 
@@ -110,7 +115,7 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
   const asked = message.text.trim()
     ? `${USER_MESSAGE}\n${message.text.trim()}`
     : files.length > 0 ? FILES_ONLY : "";
-  return [header, intro, about, mode, discussionHint(room), body, quote, attached, asked, turnLine(nameOf(member.slug))] // fork: one line on discussions
+  return [header, intro, USER_ADDRESS, about, mode, discussionHint(room), body, quote, attached, asked, turnLine(nameOf(member.slug))] // fork: one line on discussions
     .filter((part) => part !== "")
     .join("\n\n");
 }
@@ -146,7 +151,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess, userName }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -215,14 +220,14 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
 
   /**
    * Waits until the run behind `messageId` is terminal, the turn is stopped, or the deadline passes.
-   * `onWaiting` fires once if the member stops for an approval, a question or a secret.
+   * `onWaiting` fires if the member stops for an approval, a question or a secret, and `onResumed` (fork) when that wait is over.
    */
   async function waitForRun(
     threadId: string,
     messageId: string,
     deadline: number,
     aborted: () => boolean,
-    hooks: { onRun?: (runId: string) => void; onWaiting?: () => void; onSent?: (attachments: unknown[]) => void } = {},
+    hooks: { onRun?: (runId: string) => void; onWaiting?: () => void; onResumed?: () => void; onSent?: (attachments: unknown[]) => void } = {},
   ): Promise<{ status: string; runId: string | null; reply: { id: string; runId: string; text: string; at: string | null } | null; delegated: number }> {
     let runId: string | null = null;
     let waiting = false;
@@ -242,9 +247,14 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       }
       const resolved = run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
       const activeRuns = resolved?.chain.runIds ?? (run ? [run.id] : []);
-      if (!waiting && runs.some((candidate) => candidate.status === "waiting" && activeRuns.includes(candidate.id))) {
+      const stopped = runs.some((candidate) => candidate.status === "waiting" && activeRuns.includes(candidate.id));
+      if (!waiting && stopped) {
         waiting = true;
         hooks.onWaiting?.();
+      } else if (waiting && !stopped) {
+        // fork: answered (here, in T3 Code or on another device): the notice that asked is closed.
+        waiting = false;
+        hooks.onResumed?.();
       }
       const sent = items.find((item) => item.type === "user_message" && item.messageId === messageId);
       // T3 stores the message with its claimed copies before the run finishes; report them at once.
@@ -290,7 +300,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     /** Every time a member spoke in this turn, in order: a roundtable can bring a member back in. */
     const parts: RoomRun[] = [];
     /** What this turn has said so far, in order: the roundtable's shared floor. */
-    const spoken: { slug: string; text: string }[] = [];
+    const spoken: { slug: string; text: string; /** fork: the person was waiting for it, or it speaks to them */ forUser: boolean; part: RoomRun }[] = [];
     /**
      * The files each member's thread already claimed in this turn. A second dispatch to the same
      * member (a roundtable wave) resends those ids: T3 keeps them as they are, so the file is not
@@ -301,9 +311,10 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     let said = 0;
     let wave = 0;
 
-    const speakOne = async (candidate: RoomMember): Promise<void> => {
+    // fork: a reply brought this member in: the person is not waiting for it.
+    const speakOne = async (candidate: RoomMember, viaBot = false): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
-      const part: RoomRun = { slug: candidate.slug, runId: null };
+      const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
@@ -354,6 +365,13 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         // Each member gets its own wait. In a roundtable the fifth speaker must not inherit the
         // seconds the first four left from one shared deadline.
         const memberDeadline = Math.min(turnDeadline, nowMs() + memberTimeoutMs);
+        // fork: the room's request for the person, open until it is answered (or the run ends another way): then its notice is closed everywhere.
+        let askedFor = false;
+        const closeAsk = () => {
+          if (!askedFor) return;
+          askedFor = false;
+          void Promise.resolve(notify?.({ title: `#${room.name}`, body: "Answered", url: `/?room=${room.id}`, room: room.id, kind: "resolved", speaker: member.slug, tag: roomWaitingTag(room.id, member.slug) })).catch(() => {});
+        };
         const result = await waitForRun(member.threadId, messageId, memberDeadline, () => state.abort || active.get(roomId)?.turnId !== turn.id, {
           onRun: (runId) => {
             part.runId = runId;
@@ -370,6 +388,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           },
           onWaiting: () => {
             if (!room.settings.notifications) return;
+            askedFor = true;
             void Promise.resolve(notify?.({
               title: `#${room.name}`,
               body: `${nameOf(member.slug)} is waiting for you`,
@@ -377,9 +396,12 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
               room: room.id,
               kind: "waiting",
               speaker: member.slug,
+              tag: roomWaitingTag(room.id, member.slug), // fork: its own tag, so the "resolved" below closes this and nothing else
             })).catch(() => {});
           },
+          onResumed: () => closeAsk(),
         });
+        closeAsk(); // fork
         part.runId = result.runId;
         if (result.reply) {
           if (result.reply.runId !== result.runId) part.replyRunId = result.reply.runId;
@@ -390,7 +412,9 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const replied = result.reply && !isPass(result.reply.text) ? result.reply.text : null;
         if (replied) {
           said += 1;
-          spoken.push({ slug: member.slug, text: clip(replied, 1_200) });
+          // fork: a reply bots gave each other is for the person only when it speaks to them.
+          if (viaBot && mentionsUser(replied, await userName?.())) part.toUser = true;
+          spoken.push({ slug: member.slug, text: clip(replied, 1_200), forUser: forUser(part), part });
         }
         Object.assign(part, { at: at(), status: result.status === "completed"
           ? (replied ? "replied" : result.reply ? "passed" : "no-reply")
@@ -437,10 +461,10 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           for (const member of batch) {
             // The time limit counts before each Bot, not only between rounds: a dispatch past it is wasted.
             if (state.abort || said >= budget || nowMs() >= turnDeadline) break;
-            await speakOne(member);
+            await speakOne(member, wave > 1); // fork: after the first wave only a reply that @mentioned a teammate brings it in
           }
         } else {
-          await Promise.all(batch.map((member) => speakOne(member)));
+          await Promise.all(batch.map((member) => speakOne(member, wave > 1))); // fork
         }
         if (!roundtable || !room.settings.allowCrossMentions || state.abort) break;
         // A reply that @mentions a teammate brings it back in, even one that already spoke; the
@@ -448,11 +472,20 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         speakers = crossMentions(spoken.slice(heard), room, nameOf);
       }
 
+      // fork: the last word of a turn is the room's answer, even when bots passed the floor to each other to reach it; only the
+      // exchanges in between are chatter. (A discussion a bot opens carries the person's own message, so it has an answer too.)
+      const closing = spoken.at(-1);
+      if (closing && !closing.forUser) {
+        closing.part.toUser = true;
+        closing.forUser = true;
+      }
       const finalStatus = statusAfter();
       await rooms.patchTurn(roomId, turn.id, { runs: runList(), status: finalStatus });
 
-      if (room.settings.notifications && finalStatus !== "stopped" && spoken.length > 0) {
-        const last = spoken.at(-1)!;
+      // fork: only a reply the person was waiting for, or one that speaks to them, is worth a push; bots answering each other are not.
+      const toPerson = spoken.filter((line) => line.forUser);
+      if (room.settings.notifications && finalStatus !== "stopped" && toPerson.length > 0) {
+        const last = toPerson.at(-1)!;
         await Promise.resolve(notify?.({
           title: `#${room.name}`,
           body: clip(last.text.replace(/\s+/g, " "), 140),

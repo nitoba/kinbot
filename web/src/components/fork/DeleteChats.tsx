@@ -22,6 +22,7 @@ export function DeleteChatsDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const one = titles.length === 1;
+  const heading = one ? `Delete “${titles[0]}” forever?` : `Delete ${titles.length} chats forever?`;
   const confirm = async () => {
     setBusy(true);
     try {
@@ -33,13 +34,17 @@ export function DeleteChatsDialog({
     }
   };
   return (
-    <Modal
-      title={one ? `Delete “${titles[0]}” forever?` : `Delete ${titles.length} chats forever?`}
-      onClose={onClose}
-      className="w-[min(440px,94vw)]"
-    >
-      <div className="px-5 pb-5">
-        <p className="text-[13.5px] leading-6 text-muted">
+    <Modal label={heading} onClose={onClose} className="w-[min(440px,94vw)]">
+      <div className="p-5">
+        {/* The board's head: a red-tinted trash tile, then the question (no × row). */}
+        <span
+          aria-hidden="true"
+          className="mb-3.5 grid size-10 place-items-center rounded-[11px] bg-danger-bg text-danger-text"
+        >
+          <Trash2 size={18} />
+        </span>
+        <h2 className="font-display text-[15px] leading-5 font-semibold break-words">{heading}</h2>
+        <p className="mt-2 text-[13.5px] leading-6 text-muted">
           {one ? "The chat and its messages are" : "The chats and their messages are"} deleted from T3 Code.{" "}
           {botName ?? "The bot"} keeps what it saved to memory and files in its Library.
         </p>

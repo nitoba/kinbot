@@ -82,7 +82,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, bot-map, conversation, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, bot-map, conversation, providers, fresh-install, update-undone, health
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -891,7 +891,16 @@ export function seedWork({ threads, items, runs, model, routineDelegated = false
   const calls: { threadId: string; requestId: string }[] = [];
   return {
     tasks: [task, ...more], requests, subagents, inspect: () => ({ calls }), armFailure: () => false,
-    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string }): FixtureResponse | null {
+    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; id?: string }): FixtureResponse | null {
+      // fork: "Try again" on a failed routine run: the run finishes, so the card leaves Needs you.
+      if (tag === 'scheduledTasks.runNow') {
+        const run = more.find((entry) => entry.id === payload.id);
+        const failed = run && threads.find((entry) => `work-${entry.id}` === run.id);
+        if (!failed) return { error: 'Unknown fixture routine.' };
+        present(failed, failed.title, 'completed', 0);
+        failed.lastError = null;
+        return { ok: true, value: { task: run }, tasks: true };
+      }
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
       const thread = threads.find((entry) => entry.id === payload.threadId);
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
@@ -941,11 +950,27 @@ export function seedNeedsYou({ threads, items, runs, model }: {
   ask(byId('thread-beta'), 'Login refactor', 60, 'user_input', { questions: [{ id: 'library', question: 'Which session library?', options: [{ label: 'iron-session' }, { label: 'lucia' }, { label: 'auth.js' }], allowCustomAnswer: false }] });
   ask(chat('thread-chat-backups', 'alpha', 'Backups'), 'Backups', 18, 'file-change', { requestKind: 'file-change', title: 'Delete old backup snapshots', prompt: 'rm 14 snapshots · frees 140 GB', options });
   present(byId('thread-gamma'), 'Weekly health summary', 'failed', 3 * 60);
+  // fork: a routine's run that failed (Saúde's weekly summary on the board): "Try again" runs the routine again (scheduledTasks.runNow).
+  const health = byId('thread-gamma');
+  const routineThread: FixtureThread = { ...health, id: 'thread-needs-routine', pendingRuntimeRequest: null, lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-needs-routine' } };
+  threads.push(routineThread);
+  const healthRun = present(routineThread, 'Daily brief', 'failed', 40);
+  routineThread.lastError = 'Claude hit its usage limit';
+  const healthTask = { id: 'needs-brief', title: 'Daily brief', prompt: 'Summarise the day.', projectId: routineThread.projectId, threadId: null, threadMode: 'new_thread', enabled: true, schedule: { type: 'interval', everyMs: 86_400_000 } };
+  items.set(routineThread.id, [{ id: 'needs-brief-message', threadId: routineThread.id, runId: healthRun.id, type: 'user_message', ordinal: 1, status: 'completed', startedAt: healthRun.startedAt, completedAt: healthRun.startedAt, updatedAt: healthRun.startedAt, text: 'Summarise the day.', scheduledTaskId: healthTask.id }]);
   present(chat('thread-chat-papers', 'beta', 'Reading 12 papers'), 'Reading 12 papers', 'running', 8);
   const calls: { threadId: string; requestId: string; decision?: unknown }[] = [];
   return {
-    requests, inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
-    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }): FixtureResponse | null {
+    requests, tasks: [healthTask], inspect: () => ({ fixtureOnly: true, scenario: 'needs-you', calls }), armFailure: () => false,
+    respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown; answers?: Record<string, string | string[]>; id?: string }): FixtureResponse | null {
+      // "Try again" on the failed routine runs it again: the run finishes, so the all-clear page can be reached.
+      if (tag === 'scheduledTasks.runNow') {
+        if (payload.id !== healthTask.id) return { error: 'Unknown fixture routine.' };
+        present(routineThread, routineThread.title, 'completed', 0);
+        routineThread.lastError = null;
+        calls.push({ threadId: routineThread.id, requestId: `run-now:${healthTask.id}` });
+        return { ok: true, value: { task: healthTask }, tasks: true };
+      }
       // A message to the failed conversation is the person's retry: the fixture's run then finishes, so the all-clear page can be reached.
       if (tag === 'orchestration.dispatchCommand' && payload.type === 'message.dispatch') {
         const failed = threads.find((entry) => entry.id === payload.threadId && entry.status === 'failed');
@@ -957,12 +982,15 @@ export function seedNeedsYou({ threads, items, runs, model }: {
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);
       if (!thread || !request || request.status !== 'pending') return { error: 'Unknown needs-you request' };
       request.status = 'resolved';
+      // fork: what was answered stays on the request, so the Needs you page can say how it ended.
+      if (typeof payload.decision === 'string') request.decision = payload.decision;
+      if (payload.answers) request.answers = payload.answers;
       thread.pendingRuntimeRequest = null;
       present(thread, thread.title, 'completed', 0);
       calls.push({ threadId: thread.id, requestId: request.id, decision: payload.decision });
       return { ok: true };
     },
-  } satisfies FixtureInteractions;
+  } satisfies FixtureInteractions & { tasks: unknown[] };
 }
 
 // fork: per-bot access. Alpha asks first, Beta has full access and Gamma follows the global default, and their threads
@@ -988,11 +1016,11 @@ export const MCP_LINKED_SERVERS = {
   'work-calendar': { enabled: false, url: 'https://calendar.example.invalid/mcp', headers: {}, oauth: { clientId: 'sample-client.apps.example.invalid', clientSecret: { stored: true } } },
 };
 
-export function seedMcp({ projects, items, stamp }: { projects: { id: string }[]; items: Map<string, FixtureItem[]>; stamp: string }) {
+export function seedMcp({ projects, items, stamp, sample = false }: { projects: { id: string }[]; items: Map<string, FixtureItem[]>; stamp: string; sample?: boolean }) {
   // Claude's notice in Alpha's chat that the calendar server needs a sign-in.
   const alpha = items.get('thread-alpha')!;
   alpha.push({ id: 'thread-alpha-mcp-sign-in', threadId: 'thread-alpha', ordinal: alpha.length + 1, type: 'system_notice', status: 'completed', runId: null,
-    title: 'MCP server calendar needs a sign-in', message: 'The calendar MCP server needs a sign-in before Claude can use it.', mcpSignIn: { server: 'calendar' },
+    title: `MCP server ${sample ? 'context7' : 'calendar'} needs a sign-in`, message: `The ${sample ? 'context7' : 'calendar'} MCP server needs a sign-in before Claude can use it.`, mcpSignIn: { server: sample ? 'context7' : 'calendar' },
     providerThreadId: 'provider-alpha', startedAt: stamp, completedAt: stamp, updatedAt: stamp, parentItemId: null });
   const vault = new Map<string, string>([['docs/Authorization', `Bearer ${MCP_DUMMY_SECRET}`], ['tracker/TRACKER_TOKEN', MCP_DUMMY_SECRET]]);
   const settings: { mcpServers: Record<string, McpEntry>; projectSettingsOverrides: Record<string, { mcpServers?: Record<string, McpEntry> } & Record<string, unknown>> } = {
@@ -1026,6 +1054,25 @@ export function seedMcp({ projects, items, stamp }: { projects: { id: string }[]
       }
     }
   };
+  // fork: connectors (Settings › Connectors): servers people know, one with a key nobody entered, one that wants a sign-in, and each
+  // on for a different set of the three bots.
+  if (sample) {
+    const stdio = (command: string, args: string[], env: McpVariable[] = []): McpEntry => ({ enabled: true, transport: { type: 'stdio', command, args, env } });
+    const http = (url: string): McpEntry => ({ enabled: true, transport: { type: 'http', url, headers: [] } });
+    settings.mcpServers = {
+      filesystem: stdio('npx', ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents']),
+      github: { ...http('https://api.githubcopilot.com/mcp/'), enabled: false },
+      playwright: stdio('npx', ['@playwright/mcp@latest']),
+      context7: http('https://mcp.context7.com/mcp'),
+      'brave-search': stdio('uvx', ['brave-search-mcp'], [{ name: 'BRAVE_API_KEY', value: '', sensitive: true }]),
+      postgres: { ...stdio('uvx', ['postgres-mcp', '--access-mode=restricted']), enabled: false },
+    };
+    settings.projectSettingsOverrides = {
+      'project-alpha': { mcpServers: { postgres: { enabled: true } } },
+      'project-beta': { mcpServers: { github: { enabled: true } } },
+      'project-gamma': { mcpServers: { playwright: { enabled: false } } },
+    };
+  }
   const wire = () => JSON.parse(JSON.stringify({ providerModelPreferences: {}, ...settings }));
   const effective = (projectId?: string) => {
     const own = (projectId && settings.projectSettingsOverrides[projectId]?.mcpServers) || {};
@@ -1333,6 +1380,9 @@ export function seedHome({ threads, items, runs, model }: {
   const gamma = byId('thread-gamma');
   Object.assign(gamma, { title: 'Gamma', status: 'idle', latestRunId: null, activeRunId: null, latestRunStartedAt: undefined, latestRunCompletedAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3) });
   runs.set(gamma.id, []);
+  // fork: Needs you's failed routine run ("Try again") belongs to that page; Home has its own failed chat instead.
+  const routineRun = threads.findIndex((thread) => thread.id === 'thread-needs-routine');
+  if (routineRun >= 0) threads.splice(routineRun, 1);
   const failedAt = ago(3 * 60);
   chat('thread-home-health', 'gamma', 'Weekly health summary', "Couldn't run: usage limit.", 3 * 60, { status: 'failed', latestRunId: 'run-home-health', latestRunStartedAt: failedAt, latestRunCompletedAt: failedAt });
   runs.set('thread-home-health', [{ id: 'run-home-health', ordinal: 1, status: 'failed', requestedAt: failedAt, startedAt: failedAt, completedAt: failedAt, modelSelection: model }]);

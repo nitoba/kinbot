@@ -3,6 +3,8 @@
 // to be kept apart. The store hands it in when a room is opened (`noteSeen`, with what was there before it writes); a
 // refresh of a room already open never does. The room reads it (`sinceOf`) and holds the visit open (`beginVisit` /
 // `endVisit`), so opening the room again while it is on screen leaves it alone.
+import { roomHasNews } from "../../../../shared/fork-room-attention.mts";
+
 const open = new Set<string>();
 const before = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -43,3 +45,14 @@ export function newSinceIndex(rows: readonly { kind: string; at: string }[], sin
   const index = rows.findIndex((row) => row.kind !== "user" && (Date.parse(row.at) || 0) > time);
   return index > 0 ? index : -1;
 }
+
+// Typed structurally, not with `RoomSummary`: importing that type would put `lib/rooms.ts` and so the API client in the tests' type-check.
+/**
+ * The dot on a room row: something came for the person since they last looked. A reply bots gave each other, and a chat a
+ * bot opened with another, are not for them unless they speak to them (`shared/fork-room-attention.mts`).
+ */
+export const roomUnread = (
+  room: { lastActivityAt: string | null; lastAttentionAt?: string | null },
+  seen: string | undefined,
+  selected: boolean,
+): boolean => !selected && roomHasNews(room, seen);

@@ -7,6 +7,7 @@ import { loadRooms, openDialog, removeRoom, saveRoom, saveSettings, selectRoom, 
 import { type RoomSummary } from "../lib/rooms";
 import { copyText } from "../lib/t3";
 import { availableSections } from "../lib/sections";
+import { roomUnread } from "../lib/fork/roomUnread"; // fork
 
 const COLLAPSED_KEY = "threebot.rooms.collapsed";
 
@@ -132,7 +133,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
   }, [rooms, settings?.sections]);
 
   const selected = (room: RoomSummary) => page === "room" && selectedRoom === room.id;
-  const unread = (room: RoomSummary) => !selected(room) && !!room.lastActivityAt && (!roomSeen[room.id] || room.lastActivityAt > roomSeen[room.id]);
+  const unread = (room: RoomSummary) => roomUnread(room, roomSeen[room.id], selected(room)); // fork: only what is for the person
   const fold = (key: string) => setCollapsed((current) => ({ ...current, [key]: !current[key] }));
 
   return (
@@ -229,7 +230,7 @@ export function RoomsCompact() {
   const list = Object.values(rooms).sort((a, b) => (b.lastActivityAt ?? b.lastTurnAt ?? "").localeCompare(a.lastActivityAt ?? a.lastTurnAt ?? "") || a.name.localeCompare(b.name));
   if (!list.length) return null;
   const selected = (room: RoomSummary) => page === "room" && selectedRoom === room.id;
-  const unread = (room: RoomSummary) => !selected(room) && !!room.lastActivityAt && (!roomSeen[room.id] || room.lastActivityAt > roomSeen[room.id]);
+  const unread = (room: RoomSummary) => roomUnread(room, roomSeen[room.id], selected(room)); // fork: only what is for the person
   return (
     <div className="flex w-full flex-col items-center gap-2 border-t border-line pt-3 pb-1">
       {list.map((room) => (

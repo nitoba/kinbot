@@ -47,16 +47,8 @@
 }
 
 /* ---- Room: the discussion card's chevron and hand, the new-messages divider, the discussion panel's slide. ---- */
-/* In a room You sits on the left like the bots (RoomUserMessage), so its bubble is theirs: the same raised card, and the
- * tail mirrored to the left, toward the avatar, instead of Threebot's right-side one. */
-.chat-view [data-room-author="you"] [data-message-body="plain"].bubble {
-  background: var(--bg-elevated);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 0 0 1px var(--border);
-  border-bottom-right-radius: 22px;
-  border-bottom-left-radius: 8px;
-}
+/* In a room You sits on the left like the bots (RoomUserMessage) and writes plain text under its line, as they do
+ * (fork-conversation.css, `.kin-room-msg`). */
 @keyframes kin-hand-wave {
   0%,
   100% {
@@ -476,6 +468,39 @@
     transform: translateX(4px);
   }
 }
+
+/* ---- Settings › Connectors (issue #82): a row arrives with the page's usual rise, a pressed row dims, the faces of the bots
+ * lift a little when the row is hovered. Only transform and opacity; reduced motion draws the end state. ---- */
+.kin-conn-row {
+  transition: background-color var(--motion-fast) ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-conn-row {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+  }
+  .kin-conn-row:nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .kin-conn-row:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .kin-conn-row:nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .kin-conn-row:nth-child(n + 5) {
+    animation-delay: 120ms;
+  }
+  .kin-bot-face {
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  .kin-conn-row:hover .kin-bot-face {
+    transform: translateY(-2px);
+  }
+  .kin-conn-row:hover .kin-bot-face:nth-child(2) {
+    transition-delay: 25ms;
+  }
+  .kin-conn-row:hover .kin-bot-face:nth-child(3) {
+    transition-delay: 50ms;
 
 /* ---- The Health page (components/fork/HealthPage, HealthRows): a row is the Settings card's row with a state mark; a size is a meter. ---- */
 .kin-health-row {

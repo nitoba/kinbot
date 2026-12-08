@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 
 type Requirement = { scope: string; cardinality: string; provider: string; definition: { name: string } };
@@ -11,17 +12,20 @@ type FixtureConnection = {
 };
 type FixtureState = {
   apps: Map<string, FixtureApp>; accounts: Map<string, FixtureAccount>; links: Map<string, Set<string>>; connections: Map<string, FixtureConnection>;
+  /** `${app}/${scope}/${requirement}/${account}` whose sign-in ran out (connectors sample). */ reconnect: Set<string>;
   serial: number; installed: number; failures: Set<string>; counts: { installs: number; links: number; launches: number; completions: number };
 };
 
 export const EXECUTOR_FIXTURE_TOKEN = 'fixture-only';
+/** A second token that is long enough for the app to show its end ("••••" and the last four) without showing it all. */
+export const EXECUTOR_FIXTURE_LONG_TOKEN = 'fixture-long-token-0123456789-wxyz';
 export const EXECUTOR_FIXTURE_IDS = { service: 'app_generic_service', single: 'app_generic_single', ready: 'app_generic_ready', catalog: 'catalog_generic_new' };
 const stamp = '2026-01-01T12:00:00.000Z';
 const json = (res: http.ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const escaped = (value: unknown) => String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[character]);
 
 /** Scripted account storage only. No OAuth provider, credentials or real Executor. */
-export async function startFakeExecutor(port = 0) {
+export async function startFakeExecutor(port = 0, { sample = false, org = 'fixture', tls }: { sample?: boolean; org?: string; tls?: { key: string; cert: string } } = {}) {
   let origin: string, state: FixtureState;
   const seed = () => {
     const app = (id: string, slug: string, name: string, accounts: Record<string, Requirement>): FixtureApp => ({ id, slug, name, requirements: { accounts }, createdAt: stamp });
@@ -34,7 +38,21 @@ export async function startFakeExecutor(port = 0) {
     ]), accounts: new Map([
       ['acct_single_personal', { id: 'acct_single_personal', provider: 'provider_single', label: 'Sample Personal', method: 'fixture', owner: 'fixture', createdAt: stamp }],
       ['acct_single_work', { id: 'acct_single_work', provider: 'provider_single', label: 'Sample Work', method: 'fixture', owner: 'fixture', createdAt: stamp }],
-    ]), links: new Map(), connections: new Map(), serial: 0, installed: 0, failures: new Set(), counts: { installs: 0, links: 0, launches: 0, completions: 0 } };
+    ]), links: new Map(), connections: new Map(), reconnect: new Set(), serial: 0, installed: 0, failures: new Set(), counts: { installs: 0, links: 0, launches: 0, completions: 0 } };
+  };
+  // Settings › Connectors: apps people know, signed in as an invented person, one whose sign-in has run out.
+  const sampleApps = () => {
+    const people: [string, string, string, string][] = [['gmail', 'Gmail', 'maria.fernanda@example.invalid', 'linked'], ['calendar', 'Google Calendar', 'maria.fernanda@example.invalid', 'linked'],
+      ['github', 'GitHub', 'maria-dev', 'linked'], ['notion', 'Notion', 'maria@example.invalid', 'reconnect'], ['slack', 'Slack', '', 'none']];
+    for (const [slug, name, label, how] of people) {
+      const id = `app_sample_${slug}`, provider = `provider_${slug}`;
+      state.apps.set(id, { id, slug, name, requirements: { accounts: { service: { scope: 'user', cardinality: 'many', provider, definition: { name: `${name} account` } } } }, createdAt: stamp });
+      if (how === 'none') continue;
+      const account = { id: `acct_sample_${slug}`, provider, label, method: 'fixture', owner: 'fixture', createdAt: stamp };
+      state.accounts.set(account.id, account); linkAccount(id, 'user', 'service', account.id);
+      if (how === 'reconnect') state.reconnect.add(`${id}/user/service/${account.id}`);
+    }
+    for (const id of ['app_generic_service', 'app_generic_single', 'app_generic_ready']) state.apps.delete(id);
   };
   seed();
   const linkKey = (app: string, scope: string, requirement: string) => `${app}/${scope}/${requirement}`;
@@ -61,7 +79,7 @@ export async function startFakeExecutor(port = 0) {
     for await (const chunk of req) { size += chunk.length; if (size > 4096) throw Error('Body too large'); chunks.push(chunk); }
     return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
   };
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     try {
       const url = new URL(req.url!, origin), pathname = url.pathname;
       const page = pathname.match(/^\/org\/fixture\/connections\/(con_[a-zA-Z0-9_-]+)(?:\/(complete|cancel|expire))?$/);
@@ -79,7 +97,7 @@ export async function startFakeExecutor(port = 0) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(`<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sample connection</title><style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:1rem}button{font:inherit;padding:.8rem;margin:.4rem 0}form{display:inline-block;margin-right:.5rem}</style><h1>${escaped(entry.target.name)}</h1><p>Disposable local fixture. No provider sign-in or credentials.</p><p role="status">Connection ${entry.state.status}</p>${controls}</html>`); return;
       }
-      if (req.headers.authorization !== `Bearer ${EXECUTOR_FIXTURE_TOKEN}`) return json(res, 401, { error: 'Fixture access denied' });
+      if (![EXECUTOR_FIXTURE_TOKEN, EXECUTOR_FIXTURE_LONG_TOKEN].some((token) => req.headers.authorization === `Bearer ${token}`)) return json(res, 401, { error: 'Fixture access denied' });
       if (pathname === '/fixture/executor' && req.method === 'GET') return json(res, 200, { fixtureOnly: true, ...state.counts,
         apps: state.apps.size, accounts: state.accounts.size, connections: [...state.connections.values()].map(({ id, state }) => ({ id, status: state.status })) });
       if (pathname === '/fixture/executor/fail-once' && req.method === 'POST') {
@@ -87,8 +105,10 @@ export async function startFakeExecutor(port = 0) {
         if (!['install', 'link', 'connect', 'status'].includes(body.operation)) return json(res, 400, { error: 'Unknown fixture operation' });
         state.failures.add(body.operation); return json(res, 200, { fixtureOnly: true, armed: true });
       }
-      if (!pathname.startsWith('/api/organizations/fixture/')) return json(res, 404, { error: 'Unknown fixture route' });
-      const route = pathname.slice('/api/organizations/fixture'.length);
+      // What Executor says about the token: the organization it is for.
+      if (pathname === '/api/context' && req.method === 'GET') return json(res, 200, { organization: { slug: org, id: 'org_fixture' } });
+      if (!pathname.startsWith(`/api/organizations/${org}/`)) return json(res, 404, { error: 'Unknown fixture route' });
+      const route = pathname.slice(`/api/organizations/${org}`.length);
       const operation = route === '/apps/install' ? 'install' : route.endsWith('/connections') && req.method === 'POST' ? 'connect' : ['PUT', 'DELETE'].includes(req.method!) ? 'link' : 'status';
       if (state.failures.delete(operation)) return json(res, 503, { error: 'Sample operation failed once' });
       if (route === '/apps' && req.method === 'GET') return json(res, 200, [...state.apps.values()]);
@@ -117,7 +137,7 @@ export async function startFakeExecutor(port = 0) {
         const rows: { requirement: string; account: FixtureAccount | undefined; createdAt: string; signIn: { state: string; reconnectAt: null } }[] = [];
         for (const [name, definition] of Object.entries(app.requirements.accounts)) {
           if (definition.scope !== scope) continue;
-          for (const id of state.links.get(linkKey(appId, scope, name)) ?? []) rows.push({ requirement: name, account: state.accounts.get(id), createdAt: stamp, signIn: { state: 'saved', reconnectAt: null } });
+          for (const id of state.links.get(linkKey(appId, scope, name)) ?? []) rows.push({ requirement: name, account: state.accounts.get(id), createdAt: stamp, signIn: { state: state.reconnect.has(`${appId}/${scope}/${name}/${id}`) ? 'reconnect' : 'saved', reconnectAt: null } });
         }
         return json(res, 200, rows);
       }
@@ -141,11 +161,13 @@ export async function startFakeExecutor(port = 0) {
       if (req.method === 'DELETE') { linked.delete(chosen); state.counts.links++; return json(res, 200, { requirement, account: chosen }); }
       return json(res, 405, { error: 'Unsupported fixture method' });
     } catch { json(res, 400, { error: 'Invalid fixture request' }); }
-  });
+  };
+  const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  origin = `${tls ? 'https://localhost' : 'http://127.0.0.1'}:${(server.address() as AddressInfo).port}`;
   const reset = () => {
     seed();
+    if (sample) sampleApps();
     state.connections.set('con_fixture_seed', { id: 'con_fixture_seed', owner: 'fixture', provider: { id: 'provider_generic', definition: { name: 'Generic service' } }, reconnectAccount: null,
       target: { app: EXECUTOR_FIXTURE_IDS.service, requirement: 'service', name: 'Generic Service' }, createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), state: { status: 'pending' },

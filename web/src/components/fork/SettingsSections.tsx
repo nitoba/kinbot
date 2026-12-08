@@ -2,6 +2,7 @@
 import type { SectionId } from "../../lib/fork/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection, ModelsSection, PermissionsSection } from "./SettingsBots";
+import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection, MachinesSection, RemoteAccessSection, VaultSection } from "./SettingsAccess";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { AppearanceSection, GeneralSection, NotificationsSection } from "./SettingsYou";
@@ -20,6 +21,8 @@ export function SectionBody({ id, settings }: { id: SectionId; settings: Setting
       return <PermissionsSection settings={settings} />;
     case "models":
       return <ModelsSection settings={settings} />;
+    case "connectors":
+      return <ConnectorsSection />;
     case "vault":
       return <VaultSection />;
     case "machines":

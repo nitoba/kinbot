@@ -22,7 +22,10 @@ const ENDPOINT = "https://push.example/device-1";
 function PushManagerStub() {}
 
 /** A browser at `permission`; granting turns it on. `gateway` records what the page asked the gateway. */
-function browser(permission: "default" | "granted" | "denied", { push = true, registered = false } = {}) {
+function browser(
+  permission: "default" | "granted" | "denied",
+  { push = true, registered = false, testAnswer = { sent: 1, removed: 0, watching: 0 } as object } = {},
+) {
   let subscription: { endpoint: string } | null =
     permission === "granted" && registered ? { endpoint: ENDPOINT } : null;
   const gateway: { url: string; body?: unknown }[] = [];
@@ -59,7 +62,7 @@ function browser(permission: "default" | "granted" | "denied", { push = true, re
         publicKey: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U",
       });
     if (url === "/api/push/subscribe") return Response.json({ ok: true, subscriptions: 1 });
-    if (url === "/api/push/test") return Response.json({ sent: 1, removed: 0, watching: 0 });
+    if (url === "/api/push/test") return Response.json(testAnswer);
     return Response.json({ devices: subscription ? 1 : 0, registered: !!subscription });
   });
   define("isSecureContext", true);
@@ -154,4 +157,65 @@ test("Home's card stays away from a device that is already on", async () => {
   window.localStorage.clear();
   await mount(h(NotificationsNudge, {}));
   assert.equal(document.querySelectorAll("[data-testid=notifications-nudge]").length, 0);
+});
+
+// fork: "push only what needs me": a test that fails says why, in words a person can act on.
+for (const [name, answer, cause, said] of [
+  [
+    "the push service refuses Kinbot's key",
+    { sent: 0, removed: 0, watching: 0, registered: true, failures: [{ reason: "vapid", status: 403 }] },
+    "vapid",
+    /didn't accept Kinbot's key/u,
+  ],
+  [
+    "the sign-up has expired",
+    { sent: 0, removed: 1, watching: 0, registered: true, failures: [{ reason: "expired", status: 410 }] },
+    "expired",
+    /sign-up has expired/u,
+  ],
+  [
+    "the push service is down",
+    { sent: 0, removed: 0, watching: 0, registered: true, failures: [{ reason: "service", status: 503 }] },
+    "service",
+    /isn't answering right now/u,
+  ],
+  [
+    "the gateway can't reach it",
+    { sent: 0, removed: 0, watching: 0, registered: true, failures: [{ reason: "network", status: 0 }] },
+    "network",
+    /couldn't reach the push service/u,
+  ],
+  [
+    "the gateway doesn't hold this device",
+    { sent: 0, removed: 0, watching: 0, registered: false },
+    "no-subscription",
+    /doesn't have this device on its list/u,
+  ],
+] as const) {
+  test(`a failed test says why: ${name}`, async () => {
+    browser("granted", { registered: true, testAnswer: answer });
+    await mount(h(NotificationsStep, {}));
+    await click(buttonNamed("Send a test"));
+    const note = document.querySelector("[data-test-cause]");
+    assert.equal(note?.getAttribute("data-test-cause"), cause);
+    assert.match(note?.textContent ?? "", said);
+    assert.match(
+      note?.textContent ?? "",
+      /off and on again|Try again|Check the internet|Wait a minute/u,
+      "and what to do about it",
+    );
+    assert.ok(!/Test sent/u.test(text()));
+  });
+}
+
+test("a test sent after the browser blocked notifications says so, without calling the gateway", async () => {
+  const fake = browser("granted", { registered: true });
+  await mount(h(NotificationsStep, {}));
+  assert.equal(stage(), "on");
+  (globals.Notification as { permission: string }).permission = "denied";
+  await click(buttonNamed("Send a test"));
+  assert.equal(document.querySelector("[data-test-cause]")?.getAttribute("data-test-cause"), "permission-denied");
+  assert.match(text(), /Your browser is blocking notifications for Kinbot/u);
+  assert.match(text(), /allow Notifications/u);
+  assert.ok(!fake.gateway.some((call) => call.url === "/api/push/test"), "no point asking the gateway");
 });

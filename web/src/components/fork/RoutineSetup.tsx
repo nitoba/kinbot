@@ -16,6 +16,7 @@ import {
   type RoutineDraft,
 } from "../../lib/fork/routineDraft";
 import { rovingKeys } from "../../lib/fork/roving";
+import { routineNotifyCopy } from "../../lib/fork/routineNotify";
 import { everyText } from "../../lib/fork/routines";
 import type { Bot, ModelSelection } from "../../lib/types";
 import { ModelLabel, ModelPicker } from "../ModelPicker";
@@ -100,6 +101,7 @@ export function RoutineSetup({
   disabled,
 }: SetupProps) {
   const id = useId();
+  const notify = routineNotifyCopy(notifications, bot.name);
   const set = (patch: Partial<RoutineDraft>) => onChange({ ...draft, ...patch });
   const preview = previewText(draft, now);
   const kept = draft.kept?.type === "interval" && !everyEditable(draft.kept) ? draft.kept : null;
@@ -327,16 +329,14 @@ export function RoutineSetup({
         <div className="flex min-h-[46px] items-center gap-3 py-1.5">
           <span className="min-w-0 flex-1">
             <span id={`${id}-finish`} className="block text-[13px]">
-              When it finishes
+              {notify.label}
             </span>
-            <span className="block text-[12px] text-muted">
-              {notifications ? "Push to your phone" : `Notifications are off for ${bot.name}`}
-            </span>
+            <span className="block text-[12px] text-muted">{notify.hint}</span>
           </span>
           <BotSwitch
             checked={draft.notifyFinished}
             onChange={(notifyFinished) => set({ notifyFinished })}
-            label="Tell me when it finishes"
+            label={notify.label}
             disabled={disabled || !notifications}
           />
         </div>

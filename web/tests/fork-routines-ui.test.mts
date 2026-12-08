@@ -476,11 +476,16 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
     /On the T3 server's clock/,
     "a time zone of its own isn't drawn: the schedule has none",
   );
-  assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access|skip runs/);
+  assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access/);
   assert.match(editor().textContent, /Where Atlas answers/);
   assert.match(editor().textContent, /Atlas's chat/);
   assert.match(editor().textContent, /Tell me/);
-  assert.match(editor().textContent, /When it finishes/);
+  assert.match(editor().textContent, /Notify me with the result/);
+  assert.match(
+    editor().textContent,
+    /skip runs with nothing to act on/,
+    "a quiet pass never notifies, and the row says so",
+  );
 });
 
 test("with T3 in another zone, a schedule, its next run and the editor read on T3's clock, which is named", async () => {
@@ -773,7 +778,7 @@ test("a deleted routine saved as new keeps its alerts off", async () => {
     await flush();
   });
   await pick("brief");
-  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  const finish = editor().querySelector('[role="switch"][aria-label="Notify me with the result"]');
   assert.equal(finish.getAttribute("aria-checked"), "false", "this routine's alert is off");
   await type(editor().querySelector("input:not([type])"), "Morning brief");
   await deleteElsewhere("brief");
@@ -1056,7 +1061,7 @@ test("this page and the Needs you page agree on what is waiting on you", async (
 test("when it finishes is the routine's own alert, saved with the routine", async () => {
   await render();
   await pick("brief");
-  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  const finish = editor().querySelector('[role="switch"][aria-label="Notify me with the result"]');
   assert.equal(
     finish.getAttribute("aria-checked"),
     "true",

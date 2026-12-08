@@ -1,5 +1,6 @@
 // Browser side of Web Push. The service worker shows the notification when the app is closed;
 // when the app is open, the page's own notification logic remains in charge.
+import { clientId, deviceKind, isActive, watchInput } from "./fork/activity.ts"; // fork: quiet while a desktop is active
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
@@ -88,7 +89,7 @@ export function ensurePushSubscription(): Promise<PushResult> {
       const saved = await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subscription: subscription.toJSON() }),
+        body: JSON.stringify({ subscription: subscription.toJSON(), device: deviceKind() }), // fork: the gateway keeps a phone quiet while a desktop is active
       });
       if (!saved.ok) {
         const body = await saved.json().catch(() => null) as { error?: unknown } | null;
@@ -182,25 +183,33 @@ export type PushView = { bot: string | null; room: string | null; thread?: strin
  * answer besides focus.
  */
 export function startPushPresence(watching: () => PushView, onChange: (listener: () => void) => void): void {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  // fork: said with every report, subscribed or not: a desktop that never turned push on is still the one the person is using.
+  const id = clientId();
+  const device = deviceKind();
+  const input = watchInput(window, Date.now, () => sync());
+  const active = () => isActive({ visible: document.visibilityState === "visible", focused: document.hasFocus(), lastInputAt: input.lastInputAt(), now: Date.now() });
   // undefined: nothing has reached the gateway yet.
   let reported: string | undefined;
   let reportedAt = 0;
   const sync = () => {
     const { bot, room, thread } = watching();
-    const key = room ? `room:${room}` : thread ? `thread:${thread}` : bot ? `bot:${bot}` : "";
-    if (key === reported && (!key || Date.now() - reportedAt < PRESENCE_MS)) return;
-    if (!key && reported === undefined) return;
+    const here = active();
+    const view = room ? `room:${room}` : thread ? `thread:${thread}` : bot ? `bot:${bot}` : "";
+    const key = `${view}|${here ? "active" : "idle"}`;
+    // Nothing to say (not looking, not active) is said once, to take back an earlier claim, and not repeated.
+    const silent = !view && !here;
+    if (key === reported && (silent || Date.now() - reportedAt < PRESENCE_MS)) return;
+    if (silent && reported === undefined) return;
     reported = key;
     reportedAt = Date.now();
     void (async () => {
-      const subscription = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
-      if (!subscription) return;
+      const subscription = "PushManager" in window ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : undefined;
       // keepalive lets the "looked away" report finish while the page is being hidden or closed.
       await fetch("/api/push/presence", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: subscription.endpoint, bot, room, thread: thread ?? null }),
+        body: JSON.stringify({ endpoint: subscription?.endpoint, bot, room, thread: thread ?? null, client: { id, device, active: here } }),
         keepalive: true,
       });
     })().catch(() => {});

@@ -138,7 +138,9 @@ export function UpdatesSection() {
           </IconTile>
           <div className="min-w-0 flex-1">
             <div className="text-[15px] leading-5 font-semibold">Couldn't check for updates</div>
-            <div className="text-[12.5px] text-text-subtle">The gateway didn't answer. Try again in a moment.</div>
+            <div className="text-[12.5px] text-text-subtle" role="alert">
+              {error ? `${error.replace(/[.\s]+$/, "")}.` : "The gateway didn't answer."} Try again in a moment.
+            </div>
           </div>
           <Pill variant="soft" disabled={checking} onClick={() => void check(true)}>
             {checking ? "Checking…" : "Check now"}
@@ -245,7 +247,8 @@ export function UpdatesSection() {
 
   return (
     <>
-      {error && (
+      {/* With no answer at all the card says why, once. */}
+      {error && info && (
         <Notice tone="danger">
           <span role="alert">{error}</span>
         </Notice>
@@ -257,12 +260,9 @@ export function UpdatesSection() {
         <Panel>
           <Setting id="updates.auto">
             {info ? (
-              <Switch
-                checked={info.auto}
-                onChange={(on) => void setAuto(on)}
-                label="Update automatically"
-                disabled={!canUpdate}
-              />
+              <Switch checked={info.auto} onChange={(on) => void setAuto(on)} label="Update automatically" />
+            ) : error ? (
+              <span className="text-[12.5px] text-text-subtle">Unavailable</span>
             ) : (
               <Skeleton width={38} height={22} radius={11} />
             )}

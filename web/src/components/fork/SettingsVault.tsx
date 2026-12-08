@@ -17,9 +17,18 @@ import {
 import { toast, useApp } from "../../store";
 import { EditDialog, ImportDialog, ItemDialog, ItemIcon, copy } from "../Vault";
 import { Pill } from "../ui";
-import { Popup } from "./Popup";
 import { Target } from "./SettingRows";
-import { Group, IconTile, ListRow, MoreMenu, Notice, Panel, RowsSkeleton } from "./SettingsKit";
+import {
+  Group,
+  IconTile,
+  ListRow,
+  MenuPopup,
+  MoreMenu,
+  Notice,
+  Panel,
+  RowsSkeleton,
+  type MenuItem,
+} from "./SettingsKit";
 
 type Sheet =
   | null
@@ -43,14 +52,15 @@ function contactIcon(item: VaultContact) {
 function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const pick = (sheet: Exclude<Sheet, null>) => {
-    setOpen(false);
-    onPick(sheet);
-  };
-  const items = [
-    { icon: <KeyRound size={14} />, label: "Login", sheet: { kind: "new", type: "login" } as const },
-    { icon: <UserRound size={14} />, label: "Contact info", sheet: { kind: "new", type: "contact" } as const },
-    { icon: <FileUp size={14} />, label: "Import from CSV…", sheet: { kind: "import" } as const },
+  const items: MenuItem[] = [
+    { icon: <KeyRound size={14} />, label: "Login", onSelect: () => onPick({ kind: "new", type: "login" }) },
+    { icon: <UserRound size={14} />, label: "Contact info", onSelect: () => onPick({ kind: "new", type: "contact" }) },
+    {
+      icon: <FileUp size={14} />,
+      label: "Import from CSV…",
+      separated: true,
+      onSelect: () => onPick({ kind: "import" }),
+    },
   ];
   return (
     <>
@@ -64,56 +74,35 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
       >
         <Plus size={15} aria-hidden="true" /> Add item
       </Pill>
-      {open && (
-        <Popup
-          anchor={anchor}
-          onClose={() => setOpen(false)}
-          role="menu"
-          label="Add item"
-          className="min-w-[200px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-              anchor.current?.focus();
-            }
-          }}
-        >
-          {items.map((item, index) => (
-            <div key={item.label}>
-              {index === 2 && <div className="my-1 h-px bg-line" />}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => pick(item.sheet)}
-                className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-hover"
-              >
-                <span className="grid w-4 place-items-center text-text-subtle">{item.icon}</span>
-                {item.label}
-              </button>
-            </div>
-          ))}
-        </Popup>
-      )}
+      {open && <MenuPopup anchor={anchor} label="Add item" items={items} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 /** A password you asked to see: shown for a little while, with Copy, then hidden again. */
-function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: () => void }) {
+function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPerson: boolean) => void }) {
   const [left, setLeft] = useState(() => Math.max(0, Math.ceil((revealed.until - Date.now()) / 1000)));
   useEffect(() => {
     const tick = () => {
       const seconds = Math.ceil((revealed.until - Date.now()) / 1000);
-      if (seconds <= 0) onHide();
+      if (seconds <= 0) onHide(false);
       else setLeft(seconds);
     };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [revealed, onHide]);
+  const card = useRef<HTMLElement>(null);
+  // Near the item it came from, not below the fold: it scrolls into view when it opens.
+  useEffect(() => {
+    card.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
-    <section aria-label="Revealed password" className="mb-6">
+    <section ref={card} aria-label="Revealed password" className="mb-6">
+      {/* Said once when it opens: the countdown below changes every second and isn't read out. */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {revealed.title} password revealed. It hides in {REVEAL_SECONDS} seconds.
+      </span>
       <Panel>
         <div className="px-3.5 py-3">
           <div className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold">
@@ -123,7 +112,7 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: () => 
             <button
               type="button"
               aria-label="Hide password"
-              onClick={onHide}
+              onClick={() => onHide(true)}
               className="grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover"
             >
               <X size={13} aria-hidden="true" />
@@ -155,6 +144,21 @@ export function VaultSection() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [error, setError] = useState("");
   const [revealed, setRevealed] = useState<Revealed | null>(null);
+  // A password on the page goes with its item: once the item is gone from the list, so is the password.
+  const gone = revealed !== null && items !== null && !items.some((item) => item.id === revealed.id);
+  if (gone) setRevealed(null);
+  const shownRevealed = gone ? null : revealed;
+  const hideRevealed = (byPerson: boolean) => {
+    const id = revealed?.id;
+    setRevealed(null);
+    // Hide held the focus and is gone: back to the eye that opened the card. A timeout leaves the focus where it is.
+    if (byPerson)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-item="${id}"] [aria-label^="Reveal"]`)
+          ?.focus({ preventScroll: true }),
+      );
+  };
 
   const load = () =>
     vaultApi.list().then(
@@ -369,7 +373,7 @@ export function VaultSection() {
           </Panel>
         </Group>
       )}
-      {revealed && <RevealedCard revealed={revealed} onHide={() => setRevealed(null)} />}
+      {shownRevealed && <RevealedCard revealed={shownRevealed} onHide={hideRevealed} />}
       {items !== null && total > 0 && (
         <div className={clsx("flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-text-subtle")}>
           <a

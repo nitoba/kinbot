@@ -31,7 +31,7 @@ function MachineRow({ machine }: { machine: Machine }) {
   ]
     .filter(Boolean)
     .join(" · ");
-  const route = machine.route === "none" || machine.route === "linked" ? ROUTE[machine.route] : null;
+  const route = machine.local ? null : ROUTE[machine.route];
   return (
     <ListRow
       data-machine={machine.environmentId}
@@ -82,6 +82,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
   const [peerUrl, setPeerUrl] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   const reload = () =>
     void api
@@ -105,6 +106,19 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
 
   if (!cluster?.enabled) return null;
 
+  const removePeer = async (url: string) => {
+    setBusy(true);
+    try {
+      await api.clusterRemovePeer(url);
+      setRemoving(null);
+      reload();
+    } catch (cause) {
+      // The node stays in the list: it was not removed.
+      toast(cause instanceof Error ? cause.message : "Couldn't remove that node");
+    } finally {
+      setBusy(false);
+    }
+  };
   const makeCode = async () => {
     setBusy(true);
     try {
@@ -170,9 +184,21 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
               </span>
             }
             end={
-              <Pill variant="ghost" disabled={busy} onClick={() => void api.clusterRemovePeer(peer.url).then(reload)}>
-                Remove
-              </Pill>
+              removing === peer.url ? (
+                <span role="group" aria-label={`Remove ${peer.label}?`} className="flex items-center gap-2">
+                  <span className="text-[12.5px] text-text-subtle">It stops syncing with this node.</span>
+                  <Pill variant="ghost" autoFocus onClick={() => setRemoving(null)}>
+                    Cancel
+                  </Pill>
+                  <Pill variant="danger" disabled={busy} onClick={() => void removePeer(peer.url)}>
+                    Remove
+                  </Pill>
+                </span>
+              ) : (
+                <Pill variant="ghost" disabled={busy} onClick={() => setRemoving(peer.url)}>
+                  Remove
+                </Pill>
+              )
             }
           />
         ))}

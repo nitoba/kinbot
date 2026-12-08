@@ -3,7 +3,7 @@
 // `SettingRows.tsx` has the rows that read their words from `lib/fork/settingsModel.ts`; these are the layouts around them.
 import { clsx } from "clsx";
 import { MoreHorizontal } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popup } from "./Popup";
 import { Skeleton } from "./Shimmer";
 
@@ -254,7 +254,83 @@ export function CardSkeleton({ label = "Loading" }: { label?: string }) {
   return <RowsSkeleton rows={2} tile={false} label={label} />;
 }
 
-export type MenuItem = { label: string; icon?: ReactNode; onSelect: () => void; danger?: boolean; checked?: boolean };
+export type MenuItem = {
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
+  /** One of a set where one is the current: `menuitemradio`, with `aria-checked`. */
+  checked?: boolean;
+  /** A thin line above this item. */
+  separated?: boolean;
+};
+
+/**
+ * The list a "…" or an "Add item" opens, and the keys it answers to: the focus goes to its first item when it opens, the
+ * arrows, Home and End move through the items, Escape closes it and puts the focus back on its trigger, Tab leaves (the
+ * popup closes and the focus goes on from the trigger), and choosing an item hands the focus back to the trigger first, so
+ * a dialog the item opens remembers a place that is still on the page when it closes.
+ */
+export function MenuPopup({
+  anchor,
+  label,
+  items,
+  onClose,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  label: string;
+  items: readonly MenuItem[];
+  onClose: () => void;
+}) {
+  return (
+    <Popup
+      anchor={anchor}
+      onClose={onClose}
+      role="menu"
+      label={label}
+      autoFocus
+      className="min-w-[190px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+      onKeyDown={(event) => {
+        const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        const all = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? all.length - 1
+              : (at + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length;
+        all[next]?.focus({ preventScroll: true });
+      }}
+    >
+      {items.map((item) => (
+        <div key={item.label}>
+          {item.separated && <div className="my-1 h-px bg-line" />}
+          <button
+            type="button"
+            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={item.checked}
+            onClick={() => {
+              anchor.current?.focus({ preventScroll: true });
+              onClose();
+              item.onSelect();
+            }}
+            className={clsx(
+              "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover",
+              item.danger && "text-danger-text",
+            )}
+          >
+            {item.icon && <span className="grid w-4 place-items-center text-text-subtle">{item.icon}</span>}
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.checked && <span aria-hidden="true">✓</span>}
+          </button>
+        </div>
+      ))}
+    </Popup>
+  );
+}
 
 /** The "…" at the end of a row or a heading: a small menu of what can be done with it. */
 export function MoreMenu({
@@ -282,42 +358,7 @@ export function MoreMenu({
       >
         <MoreHorizontal size={16} aria-hidden="true" />
       </button>
-      {open && (
-        <Popup
-          anchor={anchor}
-          onClose={() => setOpen(false)}
-          role="menu"
-          label={label}
-          className="min-w-[190px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-              anchor.current?.focus();
-            }
-          }}
-        >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className={clsx(
-                "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-hover",
-                item.danger && "text-danger-text",
-              )}
-            >
-              {item.icon && <span className="grid w-4 place-items-center text-text-subtle">{item.icon}</span>}
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.checked && <span aria-hidden="true">✓</span>}
-            </button>
-          ))}
-        </Popup>
-      )}
+      {open && <MenuPopup anchor={anchor} label={label} items={items} onClose={() => setOpen(false)} />}
     </>
   );
 }

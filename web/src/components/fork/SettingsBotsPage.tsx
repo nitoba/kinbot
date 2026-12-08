@@ -21,6 +21,12 @@ import { SpendingLimits } from "./SpendingLimits";
 const report = (operation: Promise<unknown>) =>
   operation.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the bots"));
 
+/** Puts the focus on something that is on the page once the change that removed its old place has landed. */
+const focusLater = (selector: string) =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
+
+const focusMenu = (slug: string) => focusLater(`[data-bot="${slug}"] [aria-haspopup="menu"]`);
+
 /** One of the page's actions, marked so a search for its words lights it up. */
 function Action({
   id,
@@ -71,9 +77,13 @@ function BotRow({
     ...sections.map((name) => ({
       label: `Move to ${name}`,
       checked: bot.section === name,
-      onSelect: () => void report(moveBot(bot.slug, name)),
+      onSelect: () => void report(moveBot(bot.slug, name)).then(() => focusMenu(bot.slug)),
     })),
-    { label: "No section", checked: !bot.section, onSelect: () => void report(moveBot(bot.slug, null)) },
+    {
+      label: "No section",
+      checked: !bot.section,
+      onSelect: () => void report(moveBot(bot.slug, null)).then(() => focusMenu(bot.slug)),
+    },
     ...(bot.adopted
       ? [
           {
@@ -109,7 +119,7 @@ function BotRow({
         <>
           {role && (
             <span title={role} className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] text-text-subtle">
-              Lead
+              {role === "Main Bot" ? "Lead" : role}
             </span>
           )}
           <MoreMenu label={`${bot.name} options`} items={items} />
@@ -274,7 +284,14 @@ export function BotsSection() {
                   className="flex items-center gap-2 text-[12.5px]"
                 >
                   <span className="text-text-subtle">Its bots move to no section.</span>
-                  <Pill variant="ghost" onClick={() => setDeleting(null)}>
+                  <Pill
+                    variant="ghost"
+                    autoFocus
+                    onClick={() => {
+                      setDeleting(null);
+                      focusLater(`[aria-label="${group.name} section options"]`);
+                    }}
+                  >
                     Cancel
                   </Pill>
                   <Pill
@@ -282,6 +299,7 @@ export function BotsSection() {
                     onClick={() => {
                       const name = group.name!;
                       setDeleting(null);
+                      focusLater('[data-setting="bots.new"]');
                       void report(
                         deleteSection(
                           name,
@@ -297,8 +315,20 @@ export function BotsSection() {
                 <MoreMenu
                   label={`${group.name} section options`}
                   items={[
-                    { label: "Move up", onSelect: () => void report(moveSection(sections, group.name!, -1)) },
-                    { label: "Move down", onSelect: () => void report(moveSection(sections, group.name!, 1)) },
+                    {
+                      label: "Move up",
+                      onSelect: () =>
+                        void report(moveSection(sections, group.name!, -1)).then(() =>
+                          focusLater(`[aria-label="${group.name} section options"]`),
+                        ),
+                    },
+                    {
+                      label: "Move down",
+                      onSelect: () =>
+                        void report(moveSection(sections, group.name!, 1)).then(() =>
+                          focusLater(`[aria-label="${group.name} section options"]`),
+                        ),
+                    },
                     { label: "Delete section", danger: true, onSelect: () => setDeleting(group.name) },
                   ]}
                 />
@@ -353,7 +383,12 @@ export function BotsSection() {
                         </span>
                       }
                       title={bot.name}
-                      sub={bot.label}
+                      sub={
+                        <>
+                          {bot.label && `${bot.label} · `}
+                          <span className="font-mono text-[11.5px]">{bot.workspaceRoot}</span>
+                        </>
+                      }
                       end={
                         <Pill
                           variant="soft"
@@ -370,9 +405,9 @@ export function BotsSection() {
           </div>
         )}
       </SettingBlock>
-      {list.length > 0 && (
+      {all.length > 0 && (
         <SettingBlock id="bots.spending">
-          <SpendingLimits bots={list} />
+          <SpendingLimits bots={all} />
         </SettingBlock>
       )}
       {skills && <SkillsDialog onClose={() => setSkills(false)} />}

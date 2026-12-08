@@ -58,15 +58,18 @@ function Rules({
 }
 
 /** "Default for new bots: [Auto-review]": the global default, on the right of the "Access per bot" heading. */
-function DefaultApproval({ settings }: { settings: Settings }) {
+function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolean }) {
   const field = useFieldSave();
   const saved = globalRuntimeMode(settings) === "full-access" ? "full" : "auto";
   const [picked, setPicked] = useState<"auto" | "full" | null>(null);
   return (
-    <div data-setting="permissions.default" className="flex items-center gap-2">
+    <div
+      data-setting="permissions.default"
+      className={wide ? "flex w-full items-center gap-2" : "flex items-center gap-2"}
+    >
       <span className="sr-only">Approvals</span>
       <FieldStatus field={field} />
-      <span className="text-[12.5px] text-text-subtle">Default for new bots:</span>
+      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-text-subtle"}>Default for new bots:</span>
       <Select
         label="Approvals"
         value={picked ?? saved}
@@ -84,9 +87,8 @@ function DefaultApproval({ settings }: { settings: Settings }) {
 }
 
 /** The phone's list: a bot and its level, then one tap to choose another level for it. */
-function PermissionsPhoneList() {
+function PermissionsPhoneList({ settings }: { settings: Settings }) {
   const bots = useApp((state) => state.bots);
-  const settings = useApp((state) => state.settings);
   const [slug, setSlug] = useState<string | null>(null);
   const shown = Object.values(bots).filter((bot) => !bot.hidden);
   const globalMode = globalRuntimeMode(settings);
@@ -136,9 +138,13 @@ function PermissionsPhoneList() {
             );
           })}
         </Panel>
-        <p className="mt-2 pl-1 text-[12.5px] text-text-subtle">
-          New bots start on {ACCESS_LABEL[effectiveAccessLevel(null, globalMode)]}. Change the default on a computer.
-        </p>
+        <div className="mt-3">
+          <Panel>
+            <div className="flex min-h-[54px] items-center gap-3 px-4 py-2">
+              <DefaultApproval settings={settings} wide />
+            </div>
+          </Panel>
+        </div>
       </Group>
     </Target>
   );
@@ -148,7 +154,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
   return (
     <>
       {narrow ? (
-        <PermissionsPhoneList />
+        <PermissionsPhoneList settings={settings} />
       ) : (
         <>
           <Target id="permissions.per-bot">
@@ -160,7 +166,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
       <Rules
         id="permissions.always-ask"
         title="Always ask"
-        hint="Stop and ask when an action matches. Wins over full access."
+        hint="Bots are told to stop and ask when an action matches, even with full access."
         example="Deleting files outside ~/bots"
         rule="alwaysAsk"
         phone={narrow}
@@ -168,7 +174,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
       <Rules
         id="permissions.allow"
         title="Allow without asking"
-        hint="Continue on their own when an action matches."
+        hint="Bots are told they can go on without asking when an action matches."
         example="Reading my calendar"
         rule="allowWithoutAsking"
         phone={narrow}

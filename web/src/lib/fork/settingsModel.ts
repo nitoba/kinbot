@@ -101,7 +101,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "appearance.sidebar",
         "Sidebar",
-        "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles.",
+        "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
       ),
       row("appearance.square-corners", "Square corners", "Make every rounded corner square."),
       row(
@@ -161,12 +161,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     group: "bots",
     label: "Permissions",
     subtitle:
-      "How much each bot can do before it asks you. Your Always Ask rules apply to every bot, even with full access.",
+      "How much each bot can do before it asks you. Your Always ask rules go to every bot as instructions; T3 doesn't enforce them.",
     rows: [
       row("permissions.default", "Approvals", "The default for new bots: provider approval checks before actions run."),
       row("permissions.per-bot", "Access per bot", "Ask first, Auto-review or Full access, one bot at a time."),
-      row("permissions.always-ask", "Always ask", "Stop and ask when an action matches. Wins over full access."),
-      row("permissions.allow", "Allow without asking", "Continue on their own when an action matches."),
+      row(
+        "permissions.always-ask",
+        "Always ask",
+        "Bots are told to stop and ask when an action matches, even with full access.",
+      ),
+      row(
+        "permissions.allow",
+        "Allow without asking",
+        "Bots are told they can go on without asking when an action matches.",
+      ),
       row(
         "permissions.chat-permissions",
         "Chats can give permissions",

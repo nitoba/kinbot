@@ -404,6 +404,8 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
           options={ACCENTS}
           save={(accent) => saveSettings({ accent })}
         />
+      </SettingsCard>
+      <SettingsCard title="This device" hint="Only on this browser.">
         <SegmentedSetting
           id="appearance.sidebar"
           label="Sidebar"
@@ -414,8 +416,6 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
           ]}
           save={async (next) => setSidebarCompact(next === "collapsed")}
         />
-      </SettingsCard>
-      <SettingsCard title="This device" hint="Only on this browser.">
         <SwitchSetting
           id="appearance.square-corners"
           label="Square corners"

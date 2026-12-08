@@ -283,7 +283,7 @@ test("Bots: a bot's … moves it to a section, and a section can be added, moved
   });
   await section("BotsSection");
   await click(labeled("Dev options"));
-  await click($("[role=menuitem]:nth-child(2)")); // Move to Home
+  await click($$("[role^=menuitem]").find((item) => item.textContent === "Move to Home"));
   await settle();
   assert.deepEqual(sent("PUT", "/api/bots/dev")[0].body, { section: "Home", pinned: false });
 
@@ -742,7 +742,11 @@ test("Updates: Install automatically saves, and says when this copy can't update
   await section("UpdatesSection");
   assert.match(text(), /Needs Kinbot installed with the installer/);
   assert.match(text(), /git pull/);
-  assert.equal($("[role=switch][aria-label='Update automatically']")!.hasAttribute("disabled"), true);
+  assert.equal(
+    $("[role=switch][aria-label='Update automatically']")!.hasAttribute("disabled"),
+    false,
+    "still changeable, as the old pane left it",
+  );
 });
 
 test("Updates: up to date, Check now asks again; an update that was undone says why, and is in History", async () => {

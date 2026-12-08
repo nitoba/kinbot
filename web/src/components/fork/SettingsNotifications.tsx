@@ -23,6 +23,14 @@ const WALL = {
   },
 } as const;
 
+/** What the browser says about notifications for this site. */
+const PERMISSION = {
+  granted: "Allowed",
+  denied: "Blocked",
+  default: "Not asked yet",
+  unsupported: "Not available",
+} as const;
+
 const looksLikePhone = () => /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent);
 
 export function NotificationsSection() {
@@ -88,15 +96,18 @@ export function NotificationsSection() {
             }
             title="This browser"
             sub={
-              stage === "on" ? (
-                "Getting push, even with the tab closed"
-              ) : stage === "blocked" ? (
-                <span className="text-warn-text">Blocked</span>
-              ) : stage === "off" ? (
-                "Off · your browser asks once when you turn it on"
-              ) : (
-                "Can't receive push"
-              )
+              <>
+                {stage === "on" ? (
+                  "Getting push, even with the tab closed"
+                ) : stage === "blocked" ? (
+                  <span className="text-warn-text">Blocked</span>
+                ) : stage === "off" ? (
+                  "Off · your browser asks once when you turn it on"
+                ) : (
+                  "Can't receive push"
+                )}
+                <span className="block">Browser permission: {PERMISSION[state.permission]}</span>
+              </>
             }
             end={
               stage === "on" ? (

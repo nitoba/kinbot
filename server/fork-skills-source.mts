@@ -74,7 +74,7 @@ export function parseGithubSource(input: unknown): GithubSource {
 }
 
 /** Repositories whose skills the store marks "Official": made by whoever makes the agent or the product. */
-const OFFICIAL = new Set(["anthropics/skills", "vercel-labs/agent-skills", "vercel-labs/skills", "openai/skills"]);
+const OFFICIAL = new Set(["anthropics/skills", "openai/skills"]);
 export const isOfficialSource = (repoId: string) => OFFICIAL.has(repoId.toLowerCase());
 export const OFFICIAL_SOURCES = [...OFFICIAL];
 

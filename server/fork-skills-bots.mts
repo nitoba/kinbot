@@ -245,6 +245,9 @@ export function createSkillsJobs({
 /** The reasons a skill can fail to land, in words a person can act on; what the package said stays out of sight. */
 export function plainFailure(message: string | undefined, code?: string): string {
   const text = `${code ?? ""} ${message ?? ""}`;
+  // A link in the bot's own folders (the gateway's check, before the package writes) is not a link inside the skill.
+  if (/unsafe-folder|EUNSAFEPATH|isn't a plain file|link is where|is a link or not a folder/i.test(text))
+    return "A link is in the way in this bot's folder, so nothing was written.";
   if (/SYMLINK|symlink|link/i.test(text))
     return "The skill has a link to a file outside itself, so it wasn't copied. Nothing was written.";
   if (/DUPLICATE/i.test(text))
@@ -255,8 +258,6 @@ export function plainFailure(message: string | undefined, code?: string): string
   if (/TIMEOUT/i.test(text)) return "GitHub took too long to answer. Nothing was written. Try again.";
   if (/COMMIT_MISMATCH/.test(text))
     return "GitHub gave a different version than the one you looked at, so nothing was written.";
-  if (/unsafe-folder|EUNSAFEPATH|isn't a plain file|link is where/i.test(text))
-    return message ?? "A link is in the way in this bot's folder, so nothing was written.";
   if (/LOCK/i.test(text)) return "The skill was copied, but its record couldn't be written.";
   return message?.trim() || "It couldn't be added. Nothing was written.";
 }

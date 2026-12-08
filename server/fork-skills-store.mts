@@ -3,7 +3,7 @@
 // fetched from GitHub into Kinbot's own cache (`skills-cache/trees`) and read as plain files; nothing in it runs.
 import path from "node:path";
 import { readdir } from "node:fs/promises";
-import { guardBotFolders, readLock, type LockEntry } from "./fork-skills-bots.mts";
+import { guardBotFolders, plainFailure, readLock, type LockEntry } from "./fork-skills-bots.mts";
 import type { Audit, SkillsCatalog } from "./fork-skills-catalog.mts";
 import type { SkillsRunner } from "./fork-skills-runner.mts";
 import { SKILL_FOLDERS, isCommitSha, isOfficialSource, parseGithubSource } from "./fork-skills-source.mts";
@@ -80,7 +80,25 @@ export function createSkillsStore({
     if (running) return running;
     const work = (async () => {
       if ((await readText(dir, "SKILL.md", 10)) !== null) return dir;
-      await runner.call({ op: "stage", repo, sha, skill, stageDir: base }, { timeoutMs: 180_000 });
+      try {
+        const staged = await runner.call<{ results: { ok: boolean; failed: { code: string; message: string }[] }[] }>(
+          { op: "stage", repo, sha, skill, stageDir: base },
+          { timeoutMs: 180_000 },
+        );
+        const failed = staged.results.find((result) => !result.ok);
+        if (failed)
+          throw Object.assign(new Error(failed.failed[0]?.message ?? "It couldn't be copied."), {
+            code: failed.failed[0]?.code,
+          });
+      } catch (error) {
+        // The same checks an add makes (links, duplicate names, the skill being there): a skill that fails them can't be added, and says why.
+        const { code, message } = error as { code?: string; message?: string };
+        const transient = /GIT_|SOURCE_FETCH|TIMEOUT|WORKER/.test(code ?? "");
+        throw Object.assign(
+          new Error(plainFailure(message, code)),
+          transient ? { status: 502, code: "unreachable" } : { status: 422, code: "cant-add" },
+        );
+      }
       return dir;
     })().finally(() => staging.delete(key));
     staging.set(key, work);

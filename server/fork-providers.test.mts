@@ -394,7 +394,10 @@ test("a code that wasn't accepted brings the prompt back: the sign-in waits agai
   assert.equal(task.message?.includes("https://"), false);
   // The second answer is no longer a 409.
   assert.equal((await providers.answer("claudeAgent", { code: "right" })).phase, "running");
-  await until(() => existsSync(path.join(root, "codes")));
+  // `echo ... > codes` creates the file before it writes the line: wait for the line.
+  await until(
+    () => existsSync(path.join(root, "codes")) && readFileSync(path.join(root, "codes"), "utf8").endsWith("\n"),
+  );
   assert.equal(readFileSync(path.join(root, "codes"), "utf8").trim(), "wrong right");
 });
 

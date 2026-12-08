@@ -1,0 +1,49 @@
+# Memória dos bots no ai-memory do Kinbot (issue #112, passo 1: buscar e ler)
+
+Status: passo 1 implementado. O passo 2 (#66, propostas de escrita aprovadas pelo dono) vem depois. A proposta original está no primeiro comentário da #112; esta página guarda o que foi decidido, o que foi **medido** e como atualizar o ai-memory.
+
+Legenda: **[medido]** rodei e vi; **[fonte]** li no código ou na documentação do ai-memory; **[inferido]** conclusão minha, não verificada.
+
+## O que é
+
+Os bots deixam de depender só dos arquivos `.md`: o Kinbot instala um release **fixado** do [ai-memory](https://github.com/akitaonrails/ai-memory) (MIT) e roda uma instância **só dele**, nunca a do dono (a lacuna do ai-memory do dono é a #111, já corrigida). A pessoa não configura nada: o app mostra uma busca na aba Memória e uma linha na página Health; os bots ganham `memory_search` e `memory_read` no MCP `bot` que o gateway já serve. Os `.md` continuam sendo a fonte da verdade e o backup; o vigia de memória existente copia o que muda.
+
+## Decisões
+
+| Decisão | Por quê |
+|---|---|
+| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/` | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) **não** é travado por `isolationPlan()`. O gateway só inicia o binário se `mayRun()` aceitar |
+| Uma instância, porta de loopback sorteada a cada início, dados em `THREEBOT_HOME/memory/ai-memory` (`hideDirs`) | um processo e ~50 MB; os bots não alcançam a pasta nem o token root |
+| Sem rede, sem LLM, sem hooks: `embedding_provider = "none"`, sem provedor, `[auto_improve.scheduler] enabled = false` | busca FTS/entidades/grafo já serve; sem baixar modelo na subida |
+| `new_projects_restricted = true`, um projeto por bot (`bot-<slug>`) e `shared`, nunca `_global` | `_global` é legível por qualquer chave |
+| Uma chave `aim_` por bot, só **leitura** no próprio projeto e em `shared` | duas barreiras: o gateway fixa quem pergunta e a chave só alcança o que é do bot. Os bots nunca seguram a chave |
+| Leitura pela API REST `/api/v1` (somente leitura por construção); escrita só pelo gateway, com o token root | nenhuma ferramenta de escrita chega ao bot no passo 1 |
+| Os `.md` seguem como fonte; a cópia é idempotente e espelha | o passo 2 muda isso |
+
+## Medidas (3.7.4, Linux x86_64) [medido]
+
+Laboratório descartável e testes (`server/fork-memory-store.test.mts`, que roda o programa de verdade):
+
+- **Isolamento.** A chave de um bot lê o próprio projeto e `shared`; o projeto de outro bot, `memory_query`, escrita e exclusão dão `not authorized`; `global=true` não acha nada que ela não possa ler; escrever em `_global`, em `shared` e no próprio projeto é negado (chave só de leitura). Qualquer chave consegue **criar** um projeto (também em outro workspace), mas com `new_projects_restricted` ele é só do criador: outro bot recebe `not authorized`. Chave revogada: 401. `Host` diferente de loopback: 403. Sem token: 401 (só `/healthz` abre). O usuário do bot não entra por senha.
+- **Sem rede.** Subiu, gravou e buscou dentro de `bwrap --unshare-net` (só `lo`); no teste, todos os sockets do processo são de loopback e nenhuma conexão sai da máquina.
+- **Ambiente.** O processo recebe `HOME` próprio, `PATH=/usr/bin:/bin` e nada do ambiente do gateway (o teste planta `AI_MEMORY_LLM_PROVIDER`, `AI_MEMORY_AUTH_TOKEN`, `AI_MEMORY_DATA_DIR` e confirma que não chegam).
+- **Recursos.** 46 MB de RSS ocioso; 52 a 97 MB com 6 a 9 páginas e buscas; 1,1 a 5 MB em disco (o banco inicial pesa o grosso); uma busca leva 4 a 5 ms (média de 20, com o gateway na frente). Início: cerca de 1 a 2 s com a pasta já inicializada.
+- **Português.** "emissao" acha "emissão" e o inverso.
+- **Idempotência.** Reescrever o mesmo texto devolve `checkpoint: null`: o ai-memory não cria versão nova. Rodar a cópia duas vezes não grava nada; os arquivos `.md` ficam com o mesmo hash.
+- **Reinício.** Depois que existe qualquer usuário humano, o servidor **não volta a subir** sem um root humano com senha (`human authentication is enabled but no recoverable root user exists`): o gateway cria o `kinbot` (root, senha aleatória descartada) antes do primeiro bot. As chaves sobrevivem ao reinício enquanto o `token_pepper` do `config.toml` for o mesmo.
+- **Cuidados do CLI.** `api-key revoke` e outros comandos podem perguntar: o gateway fecha o stdin e passa `--yes`.
+
+## Atualizar o ai-memory
+
+1. Escolha a versão 3.x estável e confira os quatro `.sha256` (`gh release view v<versão> --json assets` lista os digests; os arquivos `.sha256` ao lado de cada `.tar.gz` dizem o mesmo).
+2. Troque `AI_MEMORY_VERSION` e os quatro digests juntos em `server/fork-memory-release.mts`.
+3. Rode `server/fork-memory-store.test.mts` (use `KINBOT_TEST_AI_MEMORY=<binário>` para testar um candidato) e `scripts/fork-fixture-memory.test.mts`: são as sondas de isolamento (leitura cruzada, `global=true`, `_global`, projeto novo, sem rede) e o contrato `/mcp`, `/api/v1` e a CLI (`user add-human`, `api-key add`, `user grant`, `purge-project`) que o gateway usa.
+4. A pasta do release antigo é removida depois que o novo está no lugar; o banco é migrado pelo próprio ai-memory na primeira subida. Não há como voltar a versão do banco: o plano de recuo é apagar `THREEBOT_HOME/memory` e deixar o gateway copiar os `.md` de novo (nada se perde, os arquivos são a fonte).
+
+## Limites conhecidos
+
+- **Sem isolamento ligado** os bots rodam como o usuário e podem ler `THREEBOT_HOME/memory`: o fixador por bot (gateway) e a chave de leitura valem, mas o token root fica ao alcance. O isolamento (experimental) esconde a pasta.
+- A história git do wiki do ai-memory e os bytes livres do SQLite mantêm texto apagado (`purge-project` é um apagamento lógico). Os `.md` continuam sendo o que o usuário apaga e edita.
+- No macOS o binário e o instalador existem (digests fixados) mas **não rodaram num Mac**; Windows não tem arquivo e os bots seguem com os `.md`.
+- Bots em outra máquina (remotos) não têm chave: a busca diz que não está disponível.
+- O Kinbot não tem um `kinbot doctor`: a página Health e `kinbot memory status` são o que existe.

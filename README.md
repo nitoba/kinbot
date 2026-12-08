@@ -66,7 +66,7 @@ The screens show sample data.
 
 - **A messaging app.** An installable app built for phones, with notifications, search, themes and `@` mentions of your bots.
 - **Many chats per bot.** Start a new chat with any bot for each topic, and come back to it from Home.
-- **Memory.** Each bot keeps a Markdown memory file it updates as it learns, plus one shared by all your bots. You can read and edit both in the Memory tab.
+- **Memory.** Each bot keeps a Markdown memory file it updates as it learns, plus one shared by all your bots. You can read and edit both in the Memory tab, and search them there: the bots search too, before they ask you something you already told them. The search runs on your computer (a pinned [ai-memory](https://github.com/akitaonrails/ai-memory) release Kinbot installs and runs by itself, with no network and no AI provider), and the Markdown files stay the source.
 - **Instructions.** Tell each bot how to work in your own words, in Details › Instructions. Kinbot keeps them apart from what it writes itself, and the bot reads them at the start of every session. You can give a bot its role when you create it, and a bot can pass one to a helper it creates.
 - **Access levels.** Pick how much each bot may do on its own: Ask first, Auto-review or Full access.
 - **Routines.** Bots do recurring work on a schedule and tell you how it went.
@@ -139,7 +139,7 @@ If T3 Code isn't on port 3773, set `T3_URL` in `.env`. A checkout updates with `
 
 ## How it works
 
-The browser app talks only to a small gateway (it runs on Bun), and the gateway talks to T3 Code. There is no database server: a bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
+The browser app talks only to a small gateway (it runs on Bun), and the gateway talks to T3 Code. There is no database server to set up: a bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
 
 ```sh
 bun run check   # web tests, build, type checks, lint, server tests, fixture and asset checks

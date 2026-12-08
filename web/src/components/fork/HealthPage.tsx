@@ -30,6 +30,7 @@ const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
   { id: "data-t3", group: "data", title: "T3 Code's data" },
   { id: "data-kinbot", group: "data", title: "Kinbot's data" },
   { id: "memory", group: "data", title: "Kinbot's memory" },
+  { id: "memory-search", group: "data", title: "Memory search" },
   { id: "disk", group: "data", title: "Free space" },
 ];
 

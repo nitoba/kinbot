@@ -195,6 +195,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.threebotHome, "runtime", "backups"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
     keysRoot,
+    // fork (#112): Kinbot's own ai-memory, its data and its root token. The bots reach their memory through the gateway's tools.
+    path.join(p.threebotHome, "memory"),
     path.join(userdata, "clerk"),
     path.join(userdata, "relay-clients"),
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
@@ -526,7 +528,11 @@ const HIDDEN_PLACEHOLDERS: Record<string, string> = {
  * what is there, a link included.
  */
 export async function makeHiddenPaths(p: IsolationPaths) {
-  const dirs = [path.join(p.threebotHome, "profiles"), path.join(path.dirname(p.vaultKeyFile), "bot-secrets")];
+  const dirs = [
+    path.join(p.threebotHome, "profiles"),
+    path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
+    path.join(p.threebotHome, "memory"),
+  ]; // fork (#112): memory
   for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
     await createFileOnce(path.join(p.threebotHome, name), text, 0o600);

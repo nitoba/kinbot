@@ -32,6 +32,7 @@ import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
+import { memoryCommand } from "./fork-memory-cli.mts"; // fork (#112)
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 
@@ -75,6 +76,7 @@ Usage: ${CLI_NAME} <command> [options]
   password           Set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
+  memory <install|status>     Memory search for the bots (ai-memory, a pinned release): download it, or say if it is there.
   uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
                        --purge          Also delete the data in THREEBOT_HOME (asks first)
                        --yes            Don't ask
@@ -746,6 +748,7 @@ try {
   else if (command === "password") await passwordCommand();
   else if (command === "isolation") await isolationCommand(args); // fork
   else if (command === "uninstall") await uninstallCommand(flags); // fork
+  else if (command === "memory") await memoryCommand(args[0] ?? "status", { home, say, fail, json: Boolean(flags.json), cli: CLI_NAME }); // fork (#112)
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

@@ -141,6 +141,7 @@ import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
+import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
@@ -1345,6 +1346,7 @@ function startMemoryWatcher() {
           console.error(`refreshing ${bot.slug}'s memory snapshot failed`, error);
         }
       }
+      void memoryWire.sync(bots.map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir }))); // fork (#112): the same files, copied into memory search
     } catch (error) {
       console.error("refreshing memory snapshots failed", error);
     } finally {
@@ -1751,6 +1753,13 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
   return null;
 }
 
+// fork (#112): memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
+const memoryWire = createMemoryWire({
+  home: dataRoot, keysDir, sharedFile: path.join(appDir, "shared-memory.md"),
+  roster: async () => (await mainBots.roster()).map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir })),
+  botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
+  send, beforeKeysWrite: checkKeys,
+});
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -1772,7 +1781,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools), // fork: the room_discussion_* tools
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.tools), // fork: the room_discussion_* tools, memory_search and memory_read
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
@@ -1879,6 +1888,7 @@ const gatewayHealth = createGatewayHealth({
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
   access: accessStatus,
+  memorySearch: () => memoryWire.status(), // fork (#112)
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
@@ -2090,6 +2100,7 @@ async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
   const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
   void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
+  void memoryWire.forget(slug); // fork (#112): its key stops working and its copy in memory search goes; the Markdown files are not touched
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({ pool: environmentPool, environmentId: existing.activeEnvironmentId ?? existing.environmentId, projectId: existing.projectId }).catch(() => {});
@@ -2099,6 +2110,7 @@ async function removeBotWithLevel(slug: string) {
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {}); // fork
+  void memoryWire.forget(slug); // fork (#112)
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
@@ -2574,6 +2586,7 @@ const server = http.createServer(async (req, res) => {
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
+    if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
@@ -2893,6 +2906,7 @@ setInterval(settleBots, 60_000).unref();
 // Bot instructions may have changed with this version of the gateway.
 refreshAllAgentsMd().catch((e) => console.error("refreshing AGENTS.md failed", e));
 startMemoryWatcher();
+void memoryWire.start(); // fork (#112): never throws; without it the bots keep their memory files
 startMachineMonitor();
 
 // fork (#63): a push before a request with a deadline expires. Silent until T3 sends a deadline.
@@ -2930,6 +2944,7 @@ const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
   providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop(); // fork
+  void memoryWire.stop(); // fork (#112): the store goes with the gateway
   void providers.close(); // fork
   managedProfiles?.stop();
   environmentPool.closeAll();

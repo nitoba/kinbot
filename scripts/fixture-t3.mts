@@ -121,7 +121,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
 } = {}) {
   validateScenario(scenario);
   const roomsLike = scenario === 'rooms' || scenario === 'room-discussions'; // fork
-  const providerFx = scenario === PROVIDERS_SCENARIO || scenario === 'fresh-install' ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
+  const providerFx = scenario === PROVIDERS_SCENARIO || scenario === 'fresh-install' || scenario === 'health' ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,

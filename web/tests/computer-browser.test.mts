@@ -141,6 +141,13 @@ test('unknown/native runtimes remain unautomatable and scoped URLs preserve the 
   const url = new URL(api.browserStreamUrl('environment:other-machine:remote-thread', 'tab/with space', false));
   assert.equal(url.pathname, '/t3/environments/other-machine/api/preview-stream/ws');
   assert.equal(url.searchParams.get('threadId'), 'remote-thread'); assert.equal(url.searchParams.get('tabId'), 'tab/with space'); assert.equal(url.searchParams.get('interactive'), 'false');
+  // fork (#119): a thumbnail asks for less, and only control uses the control route.
+  const thumb = new URL(api.browserStreamUrl('thread', 'tab', 'thumb'));
+  assert.deepEqual([thumb.pathname, thumb.searchParams.get('use'), thumb.searchParams.get('maxWidth'), thumb.searchParams.get('quality')], ['/t3/api/preview-stream/ws', 'thumb', '480', '40']);
+  const control = new URL(api.browserStreamUrl('thread', 'tab', true));
+  assert.deepEqual([control.pathname, control.searchParams.get('interactive')], ['/t3/api/preview-stream/control/ws', 'true']);
+  const sized = new URL(api.browserStreamUrl('thread', 'tab', 'view', { size: { width: 700, height: 440 }, paused: true }));
+  assert.deepEqual([sized.searchParams.get('maxWidth'), sized.searchParams.get('maxHeight'), sized.searchParams.get('paused')], ['700', '440', 'true']);
 });
 
 const deviceState = () => ({ revision: 2, hostStatus: 'ready', hosts: [{ id: 'local', label: 'This machine', kind: 'local' }], simlockHosts: [{ id: 'cloud', label: 'Cloud device', kind: 'simlock' }], devices: [{ hostId: 'cloud', id: 'phone/a', name: 'Lab phone' }, { hostId: 'local', id: 'private', name: 'Other phone' }], sessions: [{ threadId: 'remote-thread', hostId: 'cloud', deviceId: 'phone/a', platform: 'android' }, { threadId: 'another-bot', hostId: 'local', deviceId: 'private', platform: 'ios' }] });

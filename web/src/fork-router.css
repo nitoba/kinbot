@@ -6,6 +6,7 @@
 .kin-room-activity-router {
   flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
 }
 .kin-room-activity-router > :not(.kin-router-faces) {
@@ -20,6 +21,14 @@
 .kin-router-face {
   display: inline-grid;
   transform-origin: 50% 70%;
+}
+
+/* The daily limit is one row on a phone too: the label, and the number at the right. */
+[data-setting="room-router.limit"] {
+  flex-wrap: nowrap;
+}
+[data-setting="room-router.limit"] > :first-child {
+  flex-basis: 0;
 }
 
 /* The menu's chosen row and the pill sit on the tokens the other menus use. */

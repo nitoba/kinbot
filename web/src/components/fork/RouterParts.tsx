@@ -69,7 +69,7 @@ export function ProviderCard({
       </span>
       <div className="min-w-0 flex-1 basis-[240px]">
         <div className="truncate text-[14px] font-semibold">{cardTitle(provider)}</div>
-        <div className="truncate font-mono text-[12px] text-text-subtle">
+        <div className={clsx("truncate font-mono text-[12px] text-text-subtle", !(stopped && state.count) && "max-md:hidden")}>
           {stopped && state.count ? state.count : cardLine(provider)}
         </div>
         {/* On a phone the state is a line under the name, as the phone board draws it. */}

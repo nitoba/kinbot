@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 import {
+  clearProfileRequests,
   createPreviewGate,
   createStreamRegistry,
   mayForward,
@@ -307,4 +308,76 @@ test("the chat socket never carries T3's clearProfile, as text or as a binary fr
     ],
   );
   socket.close();
+});
+
+test("a clear is found by parsing the frame: a JSON escape of its name and a batch of requests do not get past", () => {
+  const request = { _tag: "Request", id: "1", tag: "preview.clearProfile", payload: { profileId: "default" } };
+  assert.deepEqual(clearProfileRequests(JSON.stringify(request)), ["1"]);
+  assert.deepEqual(
+    clearProfileRequests(JSON.stringify(request).replace("preview.clearProfile", "preview\\u002eclearProfile")),
+    ["1"],
+    "unicode escape",
+  );
+  assert.deepEqual(
+    clearProfileRequests(JSON.stringify(request).replace("clearProfile", "\\u0063learProfile")),
+    ["1"],
+    "escaped letters",
+  );
+  assert.deepEqual(
+    clearProfileRequests(
+      JSON.stringify([{ _tag: "Request", id: "0", tag: "preview.list" }, request, { ...request, id: "2" }]),
+    ),
+    ["1", "2"],
+    "batch",
+  );
+  assert.deepEqual(
+    clearProfileRequests(JSON.stringify({ tag: "preview.clearProfile" })),
+    [undefined],
+    "no _tag needed",
+  );
+  assert.equal(clearProfileRequests(JSON.stringify({ _tag: "Request", id: "3", tag: "preview.list" })), null);
+  assert.equal(
+    clearProfileRequests(JSON.stringify([{ tag: "preview.list" }, null, 4, "preview.clearProfile"])),
+    null,
+    "the name as data is not a request",
+  );
+  assert.equal(clearProfileRequests("not json at all preview.clearProfile"), null, "T3 refuses what is not JSON");
+});
+
+test("the chat socket refuses an escaped clear and a batch with a clear in it, as text or binary, and passes the rest", async () => {
+  chatInputs.length = 0;
+  const { socket, messages } = await connect("/t3/ws");
+  const clear = { _tag: "Request", id: "7", tag: "preview.clearProfile", payload: { profileId: "default" } };
+  socket.send(JSON.stringify(clear).replace("preview.clearProfile", "preview\\u002eclearProfile"));
+  socket.send(
+    Buffer.from(
+      JSON.stringify([
+        { _tag: "Request", id: "8", tag: "preview.list", payload: {} },
+        { ...clear, id: "9" },
+      ]),
+    ),
+    { binary: true },
+  );
+  socket.send(JSON.stringify([{ _tag: "Request", id: "10", tag: "preview.list", payload: {} }]));
+  await until(() => chatInputs.length >= 1 && messages.length >= 2);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    chatInputs.map((input) => JSON.parse(input)[0].id),
+    ["10"],
+    "T3 saw only the batch with no clear in it",
+  );
+  assert.deepEqual(messages.map((message) => JSON.parse(message).requestId).sort(), ["7", "9"]);
+  socket.close();
+});
+
+test("control belongs to the session whose stream holds it, not to the tab", () => {
+  const registry = createStreamRegistry();
+  const viewer = registry.open("tab")!;
+  registry.hold("tab", viewer, "session-a");
+  assert.deepEqual(
+    [registry.heldBy("tab", "session-a"), registry.heldBy("tab", "session-b"), registry.held("tab")],
+    [true, false, true],
+  );
+  registry.close("tab", viewer);
+  assert.equal(registry.heldBy("tab", "session-a"), false);
 });

@@ -1727,6 +1727,11 @@ const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThre
 // fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
 /** The most a stream download may carry through the gateway: a page, a PDF or a spreadsheet, not a disk image. */
 const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+/** Who a request is, for what must stay with one session (control of a tab, a clear token): a hash of its login, never the login. */
+function sessionKeyOf(req: IncomingMessage): string {
+  const jar = cookies(req);
+  return createHash("sha256").update(jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none").digest("hex").slice(0, 32);
+}
 const previewStreams = createStreamRegistry();
 const profileClear = createProfileClear({
   gate: (...args) => previewGate(...args),
@@ -2312,7 +2317,7 @@ const server = http.createServer(async (req, res) => {
     }
     // fork (#119): clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
-      const result = await profileClear.handle(await readBody(req, 4096));
+      const result = await profileClear.handle(await readBody(req, 4096), sessionKeyOf(req));
       return send(res, result.status, result.body, { "cache-control": "no-store" });
     }
     if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), { "cache-control": "no-store" });
@@ -2333,7 +2338,7 @@ const server = http.createServer(async (req, res) => {
         const verdict = request ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
         if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
         // An upload answers a file picker only a person in control can see: no control stream says "you", no upload.
-        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.held(streamKey(target.baseUrl, request!)))) return send(res, 403, { error: "Take control of the browser first." });
+        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.heldBy(streamKey(target.baseUrl, request!), sessionKeyOf(req)))) return send(res, 403, { error: "Take control of the browser first." });
         if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
         maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
       }
@@ -2752,7 +2757,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams, sessionOf: sessionKeyOf });
 });
 
 // ---------- machines ----------

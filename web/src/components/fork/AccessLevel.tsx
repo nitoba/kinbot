@@ -133,23 +133,40 @@ export function AccessSection({ bot }: { bot: Bot }) {
   );
 }
 
-/** Settings → Permissions: one row per bot with a three-way control. */
-export function AccessPerBot() {
+/** What each level means, in three cards under the list (board "07 · Settings · Permissions"). */
+export function LevelCards() {
+  return (
+    <div className="kin-access-levels mb-7 grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
+      {ACCESS_LEVELS.map((level) => {
+        const Icon = ICON[level];
+        return (
+          <div key={level} data-level={level} className="rounded-xl bg-fill-1 px-3.5 py-3">
+            <div className="flex items-center gap-2 text-[13px] font-medium">
+              <Icon size={14} aria-hidden="true" className={level === "full-access" ? "text-warn-text" : undefined} />
+              {ACCESS_LABEL[level]}
+            </div>
+            <p className="mt-1.5 text-[12.5px] leading-[18px] text-text-subtle">{ACCESS_DESCRIPTION[level]}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Settings → Permissions: one row per bot with a three-way control. `action` is what sits on the heading's right. */
+export function AccessPerBot({ action }: { action?: ReactNode }) {
   const bots = useApp((state) => state.bots);
-  const settings = useApp((state) => state.settings);
   const shown = Object.values(bots).filter((bot) => !bot.hidden);
-  const globalLevel = effectiveAccessLevel(null, globalRuntimeMode(settings));
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-6">
-      <h3 id="kin-access-title" className="px-1 text-[14px] font-medium">
-        Access per bot
-      </h3>
-      <p className="mb-2 px-1 text-[12.5px] text-muted">
-        How much each bot can do before it asks. Bots without a choice follow the default: {ACCESS_LABEL[globalLevel]}.
-        Your Always Ask rules go to every bot as instructions; T3 doesn't enforce them.
-      </p>
-      <ul className="flex flex-col rounded-2xl border border-line bg-card p-1">
+    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-4">
+      <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
+        <h3 id="kin-access-title" className="flex-1 text-[14px] leading-5 font-medium">
+          Access per bot
+        </h3>
+        {action}
+      </div>
+      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-line bg-card">
         {shown.map((bot) => (
           <li key={bot.slug} className="border-b border-line last:border-b-0">
             <AccessRow bot={bot} />
@@ -163,8 +180,8 @@ export function AccessPerBot() {
 function AccessRow({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
-    <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 py-2">
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={32} state="idle" />
+    <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3">
+      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} state="idle" />
       <span className="min-w-0 flex-1 basis-32">
         <span className="flex items-center gap-2 text-[13.5px]">
           <span className="truncate">{bot.name}</span>
@@ -180,7 +197,7 @@ function AccessRow({ bot }: { bot: Bot }) {
       <div
         role="radiogroup"
         aria-label={`${bot.name}'s access`}
-        className="flex shrink-0 gap-0.5 rounded-xl bg-fill-1 p-[3px]"
+        className="flex shrink-0 gap-0.5 rounded-lg bg-fill-1 p-[3px]"
       >
         {ACCESS_LEVELS.map((level) => {
           const selected = access.effective === level;
@@ -195,7 +212,7 @@ function AccessRow({ bot }: { bot: Bot }) {
               onClick={() => access.choose(level)}
               title={byDefault ? `${ACCESS_LABEL[level]} is the default` : undefined}
               className={clsx(
-                "flex min-h-8 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-sm:min-h-11",
+                "flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] transition-colors disabled:opacity-60 max-sm:min-h-11",
                 selected
                   ? level === "full-access"
                     ? "bg-warn-bg text-warn-text"

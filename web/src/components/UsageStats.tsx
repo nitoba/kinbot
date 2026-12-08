@@ -12,7 +12,8 @@ export const PRIVACY_URL = "https://github.com/nitoba/kinbot/blob/main/PRIVACY.m
 // fork: the product name people see.
 const SUMMARY = `Once a day, a random install ID, the ${PRODUCT_NAME}, T3 Code and Node versions, your OS, how many Bots and routines you have (in ranges), which features are on, and how many tokens your Bots used per model. Never messages, names, titles, files, Vault items, apps, emails or addresses.`;
 
-function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
+// fork: blockedText is exported for Settings › Usage stats (components/fork/SettingsSystem.tsx)
+export function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
   return blockedBy === "DO_NOT_TRACK" ? `Off because DO_NOT_TRACK is set on the computer running ${PRODUCT_NAME}.` : `Off because THREEBOT_TELEMETRY=0 is set on the computer running ${PRODUCT_NAME}.`; // fork: product name
 }
 

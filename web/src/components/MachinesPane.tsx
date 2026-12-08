@@ -13,7 +13,8 @@ import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, n
 
 export const LOCAL: CodingMachine = { environmentId: "local", label: "This machine" };
 
-function ago(at: string | null) {
+// fork: ago, ROUTE and PairRow are exported for the Settings page (components/fork/SettingsMachines.tsx)
+export function ago(at: string | null) {
   if (!at) return "Never";
   const minutes = Math.round((Date.now() - Date.parse(at)) / 60_000);
   if (!Number.isFinite(minutes)) return "Never";
@@ -24,7 +25,7 @@ function ago(at: string | null) {
   return new Date(at).toLocaleDateString();
 }
 
-const ROUTE: Record<Machine["route"], string> = {
+export const ROUTE: Record<Machine["route"], string> = {
   local: "Threebot runs here",
   direct: "Direct: live threads, files, MCP & handoffs",
   linked: "Through T3's link: read and message threads",
@@ -66,7 +67,7 @@ export function CodingWorkRows({ value, onChange, machines, inherit, inSettings 
   </>;
 }
 
-function PairRow({ machine }: { machine: Machine }) {
+export function PairRow({ machine }: { machine: Machine }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);

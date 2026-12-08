@@ -114,7 +114,10 @@ function readHeader(text: string): Record<string, unknown> | null {
     if (isMap(doc.contents)) {
       const seen = new Set<string>();
       for (const { key } of doc.contents.items) {
-        const value = isScalar(key) ? key.value : key;
+        // A collection or alias key (`[allowed-tools]: Bash`) reads as a different string here than in Bun's reader, which
+        // Claude Code uses and which turns `['allowed-tools']` into `allowed-tools`: refused rather than guessed.
+        if (!isScalar(key)) return null;
+        const value = key.value;
         // A merge key (`<<`, `!!merge`) pulls keys in from elsewhere, and readers disagree on it (YAML 1.2 has none, Bun's
         // reader applies it): refused rather than guessed.
         if (typeof value === "symbol" || value === "<<") return null;

@@ -1,0 +1,35 @@
+---
+import { CrewStage } from './crew/CrewStage';
+import '../styles/crew-app-oss.css';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  d: Dictionary;
+}
+
+const { d } = Astro.props;
+---
+
+<section class="section crew-section" id="crew">
+  <div class="container-page">
+    <header class="crew-header">
+      <div class="crew-header-text">
+        <span class="eyebrow" data-reveal>{d.crew.eyebrow}</span>
+        <h2 class="display section-title crew-title">
+          {d.crew.title.map((line, index) => (
+            <span class="crew-title-line" data-reveal style={`--i:${index + 1}`}>{line}</span>
+          ))}
+        </h2>
+      </div>
+      <p class="lede crew-sub" data-reveal style="--i:2">{d.crew.sub}</p>
+    </header>
+
+    <CrewStage
+      client:load
+      shapes={d.crew.shapes}
+      moods={d.crew.moods}
+      powers={d.crew.powers}
+      labels={{ try: d.crew.try, shape: d.crew.shape, mood: d.crew.mood, name: d.crew.name, preview: d.crew.preview }}
+    />
+  </div>
+</section>

@@ -1,0 +1,102 @@
+---
+import { CommandBox } from './install/CommandBox';
+import { FooterLinkCopy } from './install/FooterLinkCopy';
+import { face, kinbotFace } from '../lib/crew';
+import { alternateLocale, localePath } from '../i18n';
+import type { Dictionary, Locale } from '../i18n';
+import '../styles/install-faq-footer.css';
+
+interface Props {
+  d: Dictionary;
+  locale: Locale;
+}
+
+const { d, locale } = Astro.props;
+const other = alternateLocale(locale);
+
+// Each sleeper has an awake face underneath and the design's sleeping face on top.
+const sleepers: { asleep: string; awake: string; size: 'm' | 'l'; kin?: boolean }[] = [
+  { asleep: face('drowsy', 'hex'), awake: face('idle', 'hex'), size: 'm' },
+  { asleep: face('sleeping', 'drop'), awake: face('idle', 'drop'), size: 'm' },
+  { asleep: kinbotFace('sleeping'), awake: kinbotFace('idle'), size: 'l', kin: true },
+  { asleep: face('drowsy', 'sphere'), awake: face('idle', 'sphere'), size: 'm' },
+  { asleep: face('sleeping', 'tablet'), awake: face('idle', 'tablet'), size: 'm' },
+];
+---
+
+<footer class="ifx-footer" data-asleep="true">
+  <div class="ifx-footer-in">
+    <div class="ifx-cta">
+      <h2 class="ifx-cta-title">{d.footer.cta}</h2>
+
+      <div class="ifx-cta-cmd">
+        <CommandBox
+          client:load
+          command={d.common.installCommand}
+          labels={{
+            copy: d.common.copy,
+            copied: d.common.copied,
+            failNote: d.install.copyFailNote,
+          }}
+          variant="bar"
+        />
+      </div>
+
+      <div class="ifx-cta-link">
+        <FooterLinkCopy
+          client:load
+          label={d.hero.mobile.copyLink}
+          copied={d.hero.mobile.copied}
+          failed={d.common.copyFailed}
+        />
+      </div>
+    </div>
+
+    <div class="ifx-crew" aria-hidden="true">
+      <div class="ifx-floor"></div>
+      <div class="ifx-sleepers">
+        {
+          sleepers.map((bot, index) => (
+            <span class={`ifx-sleeper ifx-sleeper-${bot.size}`} style={`--n:${index}`}>
+              <img class="ifx-z-awake" src={bot.awake} alt="" width="160" height="160" loading="lazy" draggable={false} />
+              <img class="ifx-z-asleep" src={bot.asleep} alt="" width="160" height="160" loading="lazy" draggable={false} />
+              {bot.kin && <span class="ifx-bulb" />}
+            </span>
+          ))
+        }
+      </div>
+    </div>
+
+    <div class="ifx-bar">
+      <a href={localePath(locale)} class="ifx-brand" aria-label="Kinbot">
+        <img src="/assets/logo/mark-dark-ok.svg" alt="" width="24" height="24" class="ifx-mark-dark" />
+        <img src="/assets/logo/mark-light-ok.svg" alt="" width="24" height="24" class="ifx-mark-light" />
+        <span>Kinbot</span>
+      </a>
+
+      <p class="ifx-credits">{d.footer.credits}</p>
+
+      <nav class="ifx-links" aria-label="Footer">
+        {d.footer.links.map((link) => <a href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)}
+        <a class="ifx-lang" href={localePath(other)} hreflang={other}>{d.footer.langSwitch}</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // As the footer enters, the crew dozes off one by one (CSS does the stagger) and Porcelana's bulb dims.
+  const footer = document.querySelector<HTMLElement>('.ifx-footer');
+  if (footer && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    footer.removeAttribute('data-asleep');
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        io.disconnect();
+        footer.setAttribute('data-asleep', 'true');
+      },
+      { threshold: 0.35 },
+    );
+    io.observe(footer);
+  }
+</script>

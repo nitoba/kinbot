@@ -1,0 +1,215 @@
+---
+import { LayoutDashboard, MessagesSquare, MonitorSmartphone } from 'lucide-react';
+import { face } from '../lib/crew';
+import '../styles/crew-app-oss.css';
+import type { Dictionary, Locale } from '../i18n';
+import AppSim from './sim/AppSim';
+
+interface Props {
+  d: Dictionary;
+  locale: Locale;
+}
+
+const { d, locale } = Astro.props;
+const captionIcons = [LayoutDashboard, MessagesSquare, MonitorSmartphone];
+
+// The four faces above the window. Each hops into the sidebar row of the bot it shows:
+// `to` is that row's avatar as a fraction of the window (used when the window has no [data-hop-target]).
+const peeks = [
+  { id: 'financas', src: face('working', 'hex'), left: '9.1463%', to: [0.025, 0.495] },
+  { id: 'saude', src: face('waiting', 'drop'), left: '17.5305%', to: [0.025, 0.607] },
+  { id: 'atlas', src: face('happy', 'sphere'), left: '78.5061%', to: [0.025, 0.385] },
+  { id: 'pesquisa', src: face('working', 'tablet'), left: '86.8902%', to: [0.025, 0.553] },
+];
+---
+
+<section class="section app-section" id="app">
+  <div class="container-page">
+    <header class="app-header" data-reveal>
+      <span class="eyebrow">{d.app.eyebrow}</span>
+      <h2 class="display section-title app-title">{d.app.title}</h2>
+      <p class="lede app-sub">
+        <span class="app-sub-long">{d.app.sub}</span>
+        <span class="app-sub-short">{d.app.subShort}</span>
+      </p>
+    </header>
+
+    <div class="app-stage" data-app-stage>
+      {
+        peeks.map((peek) => (
+          <span
+            class="app-peek"
+            aria-hidden="true"
+            data-hop={peek.id}
+            data-hop-x={peek.to[0]}
+            data-hop-y={peek.to[1]}
+            style={`left:${peek.left}`}
+          >
+            <img src={peek.src} alt="" width="110" height="110" loading="lazy" draggable={false} />
+          </span>
+        ))
+      }
+
+      <!-- The window. The live simulation mounts in here; the screenshot is the fallback until it does. -->
+      <div class="sim-slot" data-sim-slot="home">
+        <img
+          src="/assets/shots/home-dark.png"
+          alt={d.app.homeAlt}
+          width="2160"
+          height="1350"
+          class="app-shot"
+          loading="lazy"
+          draggable={false}
+        />
+        <AppSim client:visible={{ rootMargin: '300px' }} scene="home" locale={locale} />
+      </div>
+    </div>
+
+    <figure class="app-phone-shot" data-reveal>
+      <img src="/assets/shots/phone-onboarding.png" alt={d.app.phoneAlt} width="585" height="1266" loading="lazy" />
+    </figure>
+
+    <ul class="app-captions" data-reveal style="--i:1">
+      {
+        d.app.captions.map((caption, index) => {
+          const CaptionIcon = captionIcons[index] ?? MonitorSmartphone;
+          return (
+            <li class="app-caption">
+              <CaptionIcon size={16} strokeWidth={2} aria-hidden="true" />
+              {caption}
+            </li>
+          );
+        })
+      }
+    </ul>
+  </div>
+</section>
+
+<script>
+  import { gsap } from 'gsap';
+  import { ScrollTrigger } from 'gsap/ScrollTrigger';
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  const stage = document.querySelector<HTMLElement>('[data-app-stage]');
+  const slot = stage?.querySelector<HTMLElement>('[data-sim-slot="home"]');
+
+  if (stage && slot) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const peeks = Array.from(stage.querySelectorAll<HTMLElement>('.app-peek'));
+    const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+    const smooth = (a: number, b: number, v: number) => {
+      const t = clamp01((v - a) / (b - a));
+      return t * t * (3 - 2 * t);
+    };
+
+    // The simulation starts and pauses on this: the window is at least half on screen.
+    let hopped = false;
+    new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const active = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+          if (active) slot.setAttribute('data-active', 'true');
+          else slot.removeAttribute('data-active');
+          if (active && !hopped && !reduce) {
+            hopped = true;
+            hop();
+          }
+        }
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] },
+    ).observe(slot);
+
+    if (!reduce) {
+      gsap.set(slot, { transformPerspective: 1400 });
+
+      // The window rises 80 px and grows from 0.96 to 1, scrubbed over 60% of the viewport.
+      const mm = gsap.matchMedia();
+      mm.add({ phone: '(max-width: 639px)', wide: '(min-width: 640px)' }, (ctx) => {
+        const rise = ctx.conditions?.phone ? 40 : 80;
+        gsap.fromTo(
+          slot,
+          { y: rise, scale: 0.96 },
+          {
+            y: 0,
+            scale: 1,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: stage,
+              start: 'top bottom',
+              end: () => `+=${Math.round(window.innerHeight * 0.6)}`,
+              scrub: true,
+              invalidateOnRefresh: true,
+            },
+          },
+        );
+      });
+
+      // Hovering the window tilts it up to 2 degrees toward the cursor.
+      const rotX = gsap.quickTo(slot, 'rotationX', { duration: 0.2, ease: 'power2.out' });
+      const rotY = gsap.quickTo(slot, 'rotationY', { duration: 0.2, ease: 'power2.out' });
+      stage.addEventListener('pointermove', (event) => {
+        if (event.pointerType !== 'mouse') return;
+        const rect = stage.getBoundingClientRect();
+        const left = rect.left + slot.offsetLeft;
+        const top = rect.top + slot.offsetTop;
+        const nx = clamp01((event.clientX - left) / slot.offsetWidth) * 2 - 1;
+        const ny = clamp01((event.clientY - top) / slot.offsetHeight) * 2 - 1;
+        rotY(nx * 2);
+        rotX(-ny * 2);
+      });
+      stage.addEventListener('pointerleave', () => {
+        rotX(0);
+        rotY(0);
+      });
+    }
+
+    // The four faces hop along an arc into the sidebar (500 ms spring, 90 ms apart).
+    function hop() {
+      peeks.forEach((peek, index) => {
+        const state = { p: 0 };
+        const fx = Number(peek.dataset.hopX);
+        const fy = Number(peek.dataset.hopY);
+        const key = peek.dataset.hop;
+        let originX = 0;
+        let originY = 0;
+
+        const measure = () => {
+          const rect = stage!.getBoundingClientRect();
+          originX = rect.left + peek.offsetLeft + peek.offsetWidth / 2;
+          originY = rect.top + peek.offsetTop + peek.offsetHeight / 2;
+        };
+
+        const target = () => {
+          const avatar = slot!.querySelector<HTMLElement>(`[data-hop-target="${key}"]`);
+          if (avatar) {
+            const r = avatar.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+          const r = slot!.getBoundingClientRect();
+          return { x: r.left + fx * r.width, y: r.top + fy * r.height };
+        };
+
+        measure();
+        gsap.to(state, {
+          p: 1,
+          duration: 0.5,
+          delay: index * 0.09,
+          ease: 'back.out(1.3)',
+          onStart: measure,
+          onUpdate: () => {
+            const to = target();
+            const p = state.p;
+            const x = (to.x - originX) * p;
+            const y = (to.y - originY) * p - 96 * 4 * clamp01(p) * (1 - clamp01(p));
+            const scale = 1 - 0.82 * smooth(0.3, 1, p);
+            gsap.set(peek, { x, y, scale, opacity: 1 - smooth(0.72, 1, p) });
+          },
+          onComplete: () => {
+            gsap.set(peek, { visibility: 'hidden' });
+          },
+        });
+      });
+    }
+  }
+</script>

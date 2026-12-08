@@ -1,0 +1,2141 @@
+/*
+ * Section 02, "What it does · Day with the crew".
+ * Values come from the Pencil frames kFIFM (desktop) and W8LMD (phone).
+ * Every class here is prefixed dy- so nothing leaks into other sections.
+ */
+
+.dy-section {
+  /* surfaces the design hard-codes in dark; light theme gets its own below */
+  --dy-clock: #111215;
+  --dy-scene: #111215;
+  --dy-card: #1b1c1f;
+  --dy-inset: #0b0c0e;
+  --dy-stroke: rgba(255, 255, 255, 0.07);
+  --dy-stroke-2: rgba(255, 255, 255, 0.12);
+  --dy-chip: rgba(255, 255, 255, 0.05);
+  --dy-btn: rgba(255, 255, 255, 0.06);
+  --dy-shadow-card: 0 24px 64px rgba(0, 0, 0, 0.67);
+  --dy-yellow: #ff9800;
+  --dy-on-tip: #0b0c0e;
+
+  position: relative;
+  overflow: clip;
+  padding: 140px 0 120px;
+  background: var(--bg);
+}
+
+[data-theme='light'] .dy-section {
+  --dy-clock: #ffffff;
+  --dy-scene: #ffffff;
+  --dy-card: #ffffff;
+  --dy-inset: #f2f3f6;
+  --dy-stroke: rgba(16, 20, 28, 0.1);
+  --dy-stroke-2: rgba(16, 20, 28, 0.14);
+  --dy-chip: rgba(16, 20, 28, 0.05);
+  --dy-btn: rgba(16, 20, 28, 0.06);
+  --dy-shadow-card: 0 24px 64px rgba(20, 24, 40, 0.16);
+}
+
+#what.dy-section {
+  padding-block: 140px 120px;
+}
+
+.dy-ground {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* the sky's tint is driven by the clock: warm 6 % in the morning, neutral at noon, cool grey 8 % at night.
+   Each tint is one flat, viewport-high layer that sticks while the section scrolls (a 6 000 px gradient layer
+   that changes opacity every frame is what costs frames); the two edge strips paint the page colour back over
+   its first and last 360 px, so there is never a seam with the neighbouring sections. */
+.dy-ground-warm,
+.dy-ground-cool {
+  position: sticky;
+  top: 0;
+  display: block;
+  height: 100svh;
+  margin-bottom: -100svh;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.dy-ground-warm {
+  background: var(--orange);
+}
+
+.dy-ground-cool {
+  background: #8a94a6;
+}
+
+.dy-ground-edge {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 360px;
+}
+
+.dy-ground-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--bg), transparent);
+}
+
+.dy-ground-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg), transparent);
+}
+
+/* the sun, then the moon, travel behind the pinned stage; their glow is a local light, not a tint */
+.dy-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.dy-section:not(.is-pinned) .dy-light {
+  display: none;
+}
+
+.dy-light span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 760px;
+  height: 560px;
+  margin: -280px 0 0 -380px;
+  opacity: 0;
+  visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.dy-light-sun {
+  background: radial-gradient(closest-side, rgba(255, 150, 54, 0.14), rgba(255, 150, 54, 0.05) 55%, rgba(255, 150, 54, 0));
+}
+
+.dy-light-moon {
+  background: radial-gradient(closest-side, rgba(150, 162, 184, 0.17), rgba(150, 162, 184, 0.06) 55%, rgba(150, 162, 184, 0));
+}
+
+.dy-wrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+  padding-inline: clamp(20px, 4.45vw, 64px);
+}
+
+.dy-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1px;
+}
+
+/* ---------- header ---------- */
+
+.dy-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dy-section .dy-eyebrow {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: normal;
+  color: var(--green);
+}
+
+.dy-title,
+.dy-beat-title,
+.dy-lock-clock,
+.dy-zzz {
+  /* the design draws Bricolage at its display optical size (opsz 96) */
+  font-variation-settings: 'opsz' 96;
+}
+
+.dy-title {
+  margin: 0;
+  font-size: 80px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -1.5px;
+  color: var(--fg);
+  text-wrap: balance;
+}
+
+.dy-sub {
+  margin: 0;
+  font-size: 21px;
+  line-height: 26px;
+  color: var(--muted);
+}
+
+/* ---------- the pinned clock ---------- */
+
+.dy-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.dy-clock {
+  --p: 0.0475;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 24px;
+  border-radius: 20px;
+  background: var(--dy-clock);
+  /* strokes sit inside the box, as in the design */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .dy-clock {
+  box-shadow: inset 0 0 0 1px var(--dy-stroke);
+}
+
+.dy-clock-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.dy-clock-now {
+  position: relative;
+  font-family: var(--font-code);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: normal;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the odometer: four wheels, each rolling as the one below it wraps */
+.dy-od {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dy-od-wheel {
+  display: block;
+  width: 1ch;
+  height: 1.16em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
+}
+
+.dy-od-col {
+  display: block;
+  will-change: transform;
+}
+
+.dy-od-col i {
+  display: block;
+  height: 1.16em;
+  font-style: normal;
+  line-height: 1.16em;
+  text-align: center;
+}
+
+.dy-od-colon {
+  display: block;
+  width: 1ch;
+  height: 1.16em;
+  line-height: 1.1em;
+  text-align: center;
+}
+
+.dy-clock-event {
+  min-width: 0;
+  font-size: 15px;
+  line-height: normal;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dy-clock-event.dy-short {
+  display: none;
+}
+
+/* the sun crosses the little arc, then the moon takes over */
+.dy-sky {
+  flex: none;
+  width: 120px;
+  height: 36px;
+  margin-left: auto;
+  overflow: visible;
+}
+
+.dy-sky-line,
+.dy-sky-arc {
+  fill: none;
+  stroke: var(--dy-stroke-2);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.dy-sky-arc {
+  stroke-dasharray: 1 5;
+}
+
+.dy-sun {
+  fill: #ffb23e;
+}
+
+.dy-sun-halo {
+  fill: rgba(255, 150, 40, 0.26);
+}
+
+.dy-moon {
+  fill: #d5dceb;
+}
+
+.dy-moon-cut {
+  fill: var(--dy-clock);
+}
+
+[data-theme='light'] .dy-moon {
+  fill: #8b93a7;
+}
+
+.dy-clock-note {
+  margin-left: 8px;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.dy-bar {
+  position: relative;
+  height: 40px;
+}
+
+.dy-bar-line,
+.dy-bar-progress {
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 100%;
+  height: 2px;
+}
+
+.dy-bar-line {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme='light'] .dy-bar-line {
+  background: rgba(16, 20, 28, 0.12);
+}
+
+.dy-bar-progress {
+  background: linear-gradient(90deg, rgba(0, 201, 114, 0.45) 0%, var(--green) 55%, #5cf0b0 100%);
+  transform: scaleX(var(--p));
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* the head of the day: a glowing orb that rides the progress line, and rings softly while the day plays */
+.dy-bar-orb {
+  position: absolute;
+  top: 3px;
+  left: -7px;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #5cf0b0;
+  box-shadow:
+    0 0 0 3px rgba(0, 201, 114, 0.24),
+    0 0 18px 4px rgba(0, 201, 114, 0.55);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.dy-bar-orb::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1px solid rgba(92, 240, 176, 0.6);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.dy-section.is-playing .dy-bar-orb::after {
+  animation: dy-orb-ring 2.6s var(--ease-out) infinite;
+}
+
+@keyframes dy-orb-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.dy-stops {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dy-stop {
+  position: absolute;
+  top: 4px;
+  width: 0;
+  height: 0;
+}
+
+.dy-stop-dot {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #2a2c31;
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+
+[data-theme='light'] .dy-stop-dot {
+  background: #d6d9e0;
+}
+
+.dy-stop.is-reached .dy-stop-dot {
+  background: var(--green);
+}
+
+.dy-stop.is-active .dy-stop-dot {
+  box-shadow: 0 0 0 4px rgba(0, 201, 114, 0.33);
+}
+
+/* the orb arriving at a stop sends one ring out of it */
+.dy-stop-dot::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid var(--green);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dy-stop.is-ping .dy-stop-dot::after {
+  animation: dy-stop-ping 720ms var(--ease-out);
+}
+
+@keyframes dy-stop-ping {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+.dy-stop-label {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  transform: translateX(-50%);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: normal;
+  color: var(--muted);
+  white-space: pre;
+  transition: color 160ms var(--ease-out);
+}
+
+.dy-stop.is-first .dy-stop-label {
+  transform: none;
+}
+
+.dy-stop.is-last .dy-stop-label {
+  transform: translateX(-100%);
+}
+
+.dy-stop.is-active .dy-stop-label {
+  color: var(--fg);
+}
+
+.dy-stop.is-first .dy-stop-dot {
+  left: -6px;
+}
+
+/* an invisible button over each stop: jump to that moment of the day */
+.dy-stop-hit {
+  position: absolute;
+  top: -6px;
+  left: -48px;
+  width: 96px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+
+.dy-stop.is-first .dy-stop-hit {
+  left: -8px;
+}
+
+.dy-stop.is-last .dy-stop-hit {
+  left: -88px;
+}
+
+.dy-stop-hit:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.dy-stop:hover .dy-stop-label {
+  color: var(--fg);
+}
+
+/* ---------- beats ---------- */
+
+.dy-beats {
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.dy-beat {
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  align-items: center;
+  gap: 64px;
+}
+
+.dy-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  min-width: 0;
+}
+
+.dy-meta {
+  display: contents;
+}
+
+.dy-time {
+  font-family: var(--font-code);
+  font-size: 56px;
+  font-weight: 600;
+  line-height: normal;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.dy-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dy-who-face {
+  display: block;
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.dy-who-face img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dy-who-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dy-beat-title {
+  width: 100%;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.6px;
+  color: var(--fg);
+}
+
+.dy-beat-body {
+  width: 100%;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.dy-beat-body .dy-long,
+.dy-beat-body .dy-short {
+  display: block;
+}
+
+.dy-beat-body .dy-short {
+  display: none;
+}
+
+.dy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--dy-chip);
+  font-size: 13px;
+  line-height: normal;
+  color: var(--muted);
+}
+
+.dy-chip svg {
+  flex: none;
+}
+
+/* ---------- the visual: an 828 x 480 canvas, scaled to its column ---------- */
+
+.dy-visual {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 828 / 480;
+  overflow: hidden;
+  border-radius: 28px;
+  container-type: inline-size;
+  background: var(--dy-scene);
+}
+
+.dy-visual::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid var(--dy-stroke);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.dy-beat-brief .dy-visual {
+  background:
+    radial-gradient(ellipse 45% 45% at 85% 10%, rgba(255, 103, 0, 0.133) 0%, rgba(17, 18, 21, 0) 100%),
+    var(--dy-scene);
+}
+
+.dy-beat-approval .dy-visual {
+  background:
+    radial-gradient(ellipse 45% 45% at 30% 40%, rgba(255, 48, 155, 0.11) 0%, rgba(17, 18, 21, 0) 100%),
+    var(--dy-scene);
+}
+
+.dy-beat-phone .dy-visual {
+  background:
+    radial-gradient(ellipse 40% 45% at 50% 70%, rgba(255, 48, 155, 0.094) 0%, rgba(17, 18, 21, 0) 100%),
+    var(--dy-scene);
+}
+
+.dy-beat-sleep .dy-visual {
+  background:
+    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(26, 34, 58, 0.2) 0%, rgba(10, 11, 13, 0) 100%),
+    #0a0b0d;
+}
+
+.dy-scene {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 828px;
+  height: 480px;
+  transform: scale(tan(atan2(100cqw, 828px)));
+  transform-origin: 0 0;
+}
+
+.dy-scene {
+  line-height: normal;
+}
+
+.dy-scene img {
+  display: block;
+  user-select: none;
+}
+
+/* ---- 08:00 brief ---- */
+
+.dy-brief {
+  position: absolute;
+  top: 56px;
+  left: 56px;
+  display: flex;
+  width: 716px;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+  border-radius: 22px;
+  background: var(--dy-card);
+  box-shadow: inset 0 0 0 1px var(--dy-stroke);
+}
+
+.dy-brief-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dy-brief-face {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.dy-sender {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 103, 0, 0.12);
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--orange);
+}
+
+.dy-brief-time {
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.dy-lead {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-items {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dy-item {
+  position: relative;
+  display: flex;
+  gap: 12px;
+}
+
+/* the line the next card grows out of lights up as the brief leaves (invisible at rest) */
+.dy-item-glow {
+  position: absolute;
+  inset: -7px -12px;
+  border-radius: 12px;
+  background: rgba(255, 48, 155, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 48, 155, 0.42);
+  opacity: 0;
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+
+.dy-bullet {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 0;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+.dy-item-text {
+  flex: 1 1 0;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.dy-memory {
+  position: absolute;
+  top: 392px;
+  left: 56px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #15171b;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.53);
+  font-size: 14px;
+  line-height: normal;
+  color: var(--fg);
+}
+
+[data-theme='light'] .dy-memory {
+  background: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px var(--dy-stroke-2),
+    0 12px 32px rgba(20, 24, 40, 0.14);
+}
+
+.dy-memory svg {
+  color: var(--violet);
+}
+
+.dy-render {
+  position: absolute;
+  top: 300px;
+  left: 620px;
+  width: 210px;
+  height: 210px;
+  object-fit: contain;
+}
+
+/* ---- 11:20 approval ---- */
+
+.dy-appr {
+  position: absolute;
+  inset: 0;
+}
+
+.dy-appr-main {
+  position: absolute;
+  top: 64px;
+  left: 48px;
+  width: 460px;
+}
+
+.dy-appr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--dy-card);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 48, 155, 0.33),
+    var(--dy-shadow-card);
+}
+
+.dy-appr-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dy-appr-face {
+  display: block;
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+
+.dy-appr-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dy-appr-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-appr-time {
+  font-family: var(--font-code);
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.dy-bill {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--dy-inset);
+}
+
+.dy-bill-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 14px;
+  line-height: normal;
+}
+
+.dy-bill-row dt {
+  color: var(--faint);
+}
+
+.dy-bill-row dd {
+  margin: 0;
+  color: var(--fg);
+  text-align: right;
+}
+
+.dy-bill-row dd.is-amount {
+  font-family: var(--font-code);
+  font-weight: 600;
+}
+
+.dy-appr-why {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.dy-appr-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.dy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: normal;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    filter 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+
+.dy-btn:hover {
+  transform: translateY(-1px);
+}
+
+.dy-btn:active,
+.dy-btn.is-pressed {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+.dy-btn-approve {
+  background: var(--magenta);
+  color: #0b0d10;
+  font-weight: 600;
+}
+
+.dy-btn-approve:hover {
+  filter: brightness(1.06);
+}
+
+.dy-btn-decline {
+  background: var(--dy-btn);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.dy-btn-decline:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme='light'] .dy-btn-decline:hover {
+  background: rgba(16, 20, 28, 0.1);
+}
+
+.dy-btn-key {
+  font-family: var(--font-code);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.dy-btn-decline .dy-btn-key {
+  color: var(--faint);
+}
+
+.dy-appr-done {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--dy-card);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    var(--dy-shadow-card);
+}
+
+.dy-appr-done.is-approved {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 201, 114, 0.4),
+    var(--dy-shadow-card);
+}
+
+.dy-appr-done-face {
+  display: block;
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+
+.dy-appr-done-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dy-appr-done-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dy-appr-done-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-appr-done-sub {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.dy-appr-reset {
+  display: block;
+  margin: 12px 0 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-code);
+  font-size: 13px;
+  color: var(--faint);
+  cursor: pointer;
+  text-underline-offset: 4px;
+  transition: color 120ms var(--ease-out);
+}
+
+.dy-appr-reset:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.dy-appr-bubble {
+  position: absolute;
+  top: 12px;
+  left: 92px;
+  z-index: 3;
+  padding: 10px 14px;
+  border: 1px solid var(--dy-stroke-2);
+  border-radius: 16px 16px 16px 4px;
+  background: var(--dy-card);
+  font-size: 14px;
+  line-height: normal;
+  color: var(--fg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.dy-appr-tip-slot {
+  position: absolute;
+  top: 420px;
+  left: 300px;
+  z-index: 4;
+}
+
+.dy-needs-fx {
+  display: block;
+}
+
+.dy-appr-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--dy-yellow);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: normal;
+  color: var(--dy-on-tip);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+
+.dy-appr-tip.is-gone {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+.dy-appr-tip.is-wiggle {
+  animation: dy-wiggle 720ms var(--spring) 1;
+}
+
+@keyframes dy-wiggle {
+  0% {
+    transform: translateY(10px) rotate(0deg);
+    opacity: 0.4;
+  }
+  35% {
+    transform: translateY(0) rotate(-6deg);
+    opacity: 1;
+  }
+  55% {
+    transform: rotate(4deg);
+  }
+  75% {
+    transform: rotate(-3deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.dy-appr-needs {
+  position: absolute;
+  top: 64px;
+  left: 540px;
+  display: flex;
+  width: 240px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dy-needs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dy-yellow);
+}
+
+.dy-needs-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-needs-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dy-yellow);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #0b0c0e;
+}
+
+.dy-needs-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 48, 155, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 48, 155, 0.27);
+  transition:
+    opacity 240ms var(--ease-out),
+    filter 240ms var(--ease-out);
+}
+
+.dy-needs-item.is-resolved {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.dy-needs-item img {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.dy-needs-item-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dy-needs-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dy-needs-item-meta {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.dy-quiet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  opacity: 0.75;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.dy-quiet img {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.dy-needs-note {
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--faint);
+}
+
+/* ---- 14:00 room: the scene card IS the app window ---- */
+
+/* the card keeps the one border (::after) and radius; the live window fills it edge to edge, no card inside a card */
+.dy-beat-room .dy-visual {
+  background: var(--dy-inset);
+  box-shadow: var(--dy-shadow-card);
+}
+
+.dy-visual > .dy-scene-room {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  border-radius: inherit;
+  transform: none;
+}
+
+/* Two classes on purpose: the shared .sim-slot rule must not move this box. */
+.dy-scene-room .dy-room {
+  position: absolute;
+  inset: 0;
+  z-index: auto;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  will-change: auto;
+}
+
+/* the screenshot only stands in before the live window is ready (no JS, or before it hydrates) */
+.dy-room-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
+/* ---- 18:00 phone ---- */
+
+.dy-phone {
+  position: absolute;
+  top: 40px;
+  left: 264px;
+  display: flex;
+  width: 300px;
+  height: 600px;
+  flex-direction: column;
+  padding: 22px 14px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.165);
+  border-radius: 52px;
+  background: #050506;
+}
+
+.dy-lock {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 12px;
+  border-radius: 40px;
+  background: linear-gradient(180deg, #1c2a24 0%, #0e1110 100%);
+}
+
+.dy-lock-date {
+  font-size: 13px;
+  line-height: normal;
+  color: #b0b4ba;
+}
+
+.dy-lock-clock {
+  margin-bottom: 24px; /* the design's 18 px spacer sits between two 6 px gaps */
+  font-family: var(--font-heading);
+  font-size: 64px;
+  font-weight: 600;
+  line-height: normal;
+  color: #edeef0;
+}
+
+.dy-notif {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(42, 44, 49, 0.93);
+}
+
+.dy-section .dy-notif {
+  color: #edeef0;
+}
+
+.dy-notif-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dy-notif-head img {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.dy-notif-app {
+  font-size: 12px;
+  font-weight: 600;
+  color: #edeef0;
+}
+
+.dy-notif-time {
+  font-size: 11px;
+  color: #8b8f98;
+}
+
+.dy-notif-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #edeef0;
+}
+
+.dy-replies {
+  width: 100%;
+}
+
+.dy-reply-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dy-reply {
+  flex: 1 1 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: normal;
+  color: #edeef0;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+
+.dy-reply:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+.dy-reply:active {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+.dy-sent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-radius: 10px;
+  background: rgba(0, 201, 114, 0.16);
+  font-size: 12px;
+  font-weight: 600;
+  color: #3be39a;
+}
+
+.dy-sent-check {
+  width: 14px;
+  height: 14px;
+}
+
+.dy-pwa {
+  position: absolute;
+  top: 120px;
+  left: 590px;
+  display: flex;
+  width: 200px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dy-pwa-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: normal;
+  color: var(--fg);
+}
+
+.dy-pwa-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* ---- 23:00 sleep ---- */
+
+.dy-lamp {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse 58% 62% at 50% 72%, rgba(255, 176, 90, 0.17), rgba(255, 176, 90, 0) 70%);
+  pointer-events: none;
+}
+
+.dy-stars {
+  position: absolute;
+  inset: 0;
+}
+
+.dy-star {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.4);
+  animation: dy-twinkle 4.4s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.6s);
+  animation-play-state: paused;
+}
+
+.dy-floor {
+  position: absolute;
+  top: 392px;
+  left: 60px;
+  width: 708px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.165) 50%, rgba(255, 255, 255, 0));
+}
+
+.dy-sleeper {
+  position: absolute;
+  display: block;
+  top: 278px;
+  width: 130px;
+  height: 130px;
+}
+
+.dy-sleeper-0 {
+  left: 90px;
+}
+.dy-sleeper-1 {
+  left: 230px;
+}
+.dy-sleeper-2 {
+  top: 228px;
+  left: 350px;
+  width: 180px;
+  height: 180px;
+}
+.dy-sleeper-3 {
+  left: 540px;
+}
+.dy-sleeper-4 {
+  left: 670px;
+}
+
+.dy-sleeper-body {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.dy-sleeper img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* the finished frame is asleep; the timeline starts them awake and nods them off */
+.dy-sleeper .dy-awake {
+  opacity: 0;
+}
+
+.dy-zzz-slot {
+  position: absolute;
+}
+
+.dy-zzz-slot-a {
+  top: 200px;
+  left: 470px;
+}
+
+.dy-zzz-slot-b {
+  top: 180px;
+  left: 488px;
+}
+
+.dy-zzz {
+  display: block;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  line-height: normal;
+  color: #626a7d;
+  animation: dy-float 3.2s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+.dy-zzz-a {
+  font-size: 22px;
+}
+
+.dy-zzz-b {
+  font-size: 16px;
+  animation-delay: -1.1s;
+}
+
+@keyframes dy-float {
+  0% {
+    transform: translate(0, 6px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(8px, -22px);
+    opacity: 0;
+  }
+}
+
+@keyframes dy-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.dy-next {
+  position: absolute;
+  top: 420px;
+  left: 60px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.dy-next-text {
+  font-family: var(--font-code);
+  font-size: 13px;
+  line-height: normal;
+  color: #626a7d;
+}
+
+.dy-vault {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: normal;
+  color: #b0b4ba;
+}
+
+.dy-vault-icon {
+  position: relative;
+  display: block;
+  width: 12px;
+  height: 12px;
+  color: var(--green);
+}
+
+.dy-vault-icon svg {
+  position: absolute;
+  inset: 0;
+}
+
+.dy-lock-open {
+  opacity: 0;
+}
+
+/* ---------- pinned: one beat at a time, ONE timeline scrubbed by scroll ---------- */
+
+/* 0.8-screen intro + four 1.1-screen gaps + 0.15-screen hold; reserve the full pin before JS */
+.is-pinned:not(.is-ready) .dy-track::after {
+  content: '';
+  display: block;
+  height: 544.5svh;
+}
+
+.is-pinned .dy-stage {
+  position: relative;
+  gap: 28px;
+  isolation: isolate;
+}
+
+.is-pinned .dy-beats {
+  display: grid;
+}
+
+.is-pinned .dy-beat {
+  grid-area: 1 / 1;
+}
+
+/* until the timeline takes over, only the first beat shows */
+.is-pinned:not(.is-ready) .dy-beat:not(:first-child) .dy-visual {
+  visibility: hidden;
+}
+
+.is-pinned.is-ready .dy-visual {
+  will-change: transform, opacity;
+}
+
+/* the live room window is the heaviest thing on the page: it is not even rendered while the room is two stops away */
+.is-pinned.is-ready .dy-beat-room:not(.is-near) .dy-room {
+  content-visibility: hidden;
+}
+
+/* a beat that is not on stage never catches a click meant for the one that is */
+.is-pinned.is-ready .dy-beat:not(.is-active) .dy-text {
+  pointer-events: none;
+}
+
+/* ---------- the entrances' building blocks ---------- */
+
+/* the big time and the title lines roll up out of a mask */
+.dy-time {
+  display: block;
+  overflow: hidden;
+}
+
+.dy-time-in {
+  display: block;
+}
+
+.dy-line-mask {
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
+}
+
+.dy-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.dy-untyped {
+  visibility: hidden;
+}
+
+/* the caret rides the line that is being typed */
+[data-type].is-typing > span[aria-hidden] > span:first-child::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: -0.14em;
+  box-shadow: 2px 0 0 0 var(--orange);
+  animation: dy-caret 760ms steps(1) infinite;
+}
+
+@keyframes dy-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* loops run only while their beat is the one on screen */
+.dy-beat.is-live .dy-star,
+.dy-beat.is-live .dy-zzz,
+.dy-beat.is-live .dy-asleep {
+  animation-play-state: running;
+}
+
+.dy-asleep {
+  transform-origin: 50% 100%;
+  animation: dy-breathe 3.8s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+.dy-sleeper-1 .dy-asleep {
+  animation-delay: -0.8s;
+}
+.dy-sleeper-2 .dy-asleep {
+  animation-delay: -1.6s;
+}
+.dy-sleeper-3 .dy-asleep {
+  animation-delay: -2.2s;
+}
+.dy-sleeper-4 .dy-asleep {
+  animation-delay: -3s;
+}
+
+@keyframes dy-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.022, 0.984);
+  }
+}
+
+/* sticky clock when the day is not pinned (narrow screens) */
+.is-sticky .dy-clock {
+  position: sticky;
+  top: calc(var(--nav-h) + 8px);
+  backdrop-filter: blur(12px);
+}
+
+/* ---------- tablet: stacked beats ---------- */
+
+@media (max-width: 1099.98px) {
+  .dy-beat {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .dy-text {
+    max-width: 620px;
+  }
+
+  .dy-clock-note {
+    display: none;
+  }
+
+  .dy-title {
+    font-size: clamp(48px, 8vw, 80px);
+  }
+}
+
+/* ---------- phone: the W8LMD layout ---------- */
+
+@media (max-width: 767.98px) {
+  #what.dy-section {
+    padding-block: 64px 48px;
+  }
+
+  .dy-wrap {
+    gap: 28px;
+  }
+
+  .dy-header {
+    gap: 28px;
+  }
+
+  .dy-section .dy-eyebrow {
+    font-size: 12px;
+  }
+
+  .dy-title {
+    font-size: 40px;
+    line-height: 1.02;
+    letter-spacing: -0.8px;
+  }
+
+  .dy-sub {
+    display: none;
+  }
+
+  .dy-stage {
+    gap: 28px;
+  }
+
+  .dy-clock {
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--dy-clock) 93%, transparent);
+  }
+
+  .dy-clock-head {
+    min-height: 0;
+    gap: 10px;
+  }
+
+  .dy-clock-now {
+    font-size: 20px;
+  }
+
+  .dy-clock-event.dy-long {
+    display: none;
+  }
+
+  .dy-clock-event.dy-short {
+    display: inline;
+    font-size: 13px;
+  }
+
+  .dy-bar {
+    height: 10px;
+  }
+
+  .dy-bar-line,
+  .dy-bar-progress {
+    top: 4px;
+  }
+
+  .dy-stops {
+    inset: 0;
+  }
+
+  .dy-stop {
+    top: 1px;
+  }
+
+  .dy-stop-dot {
+    left: -4px;
+    width: 8px;
+    height: 8px;
+  }
+
+  .dy-sky {
+    width: 84px;
+    height: 25px;
+  }
+
+  .dy-bar-orb {
+    top: 0;
+    left: -5px;
+    width: 10px;
+    height: 10px;
+    box-shadow:
+      0 0 0 2px rgba(0, 201, 114, 0.24),
+      0 0 12px 3px rgba(0, 201, 114, 0.55);
+  }
+
+  .dy-stop-hit {
+    top: -10px;
+    left: -22px;
+    width: 44px;
+    height: 30px;
+  }
+
+  .dy-stop.is-first .dy-stop-hit {
+    left: -8px;
+  }
+
+  .dy-stop.is-last .dy-stop-hit {
+    left: -36px;
+  }
+
+  .dy-stop.is-active .dy-stop-dot {
+    box-shadow: none;
+  }
+
+  .dy-stop-label {
+    display: none;
+  }
+
+  .dy-beats {
+    gap: 28px;
+  }
+
+  .dy-beat {
+    gap: 12px;
+    padding-top: 20px;
+    align-items: stretch;
+  }
+
+  .dy-text {
+    gap: 12px;
+  }
+
+  .dy-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dy-time {
+    font-size: 22px;
+  }
+
+  .dy-who-face {
+    width: 28px;
+    height: 28px;
+  }
+
+  .dy-who-name {
+    font-size: 13px;
+  }
+
+  .dy-who {
+    gap: 10px;
+  }
+
+  .dy-beat-title {
+    font-size: 26px;
+    line-height: 1.08;
+    letter-spacing: -0.4px;
+  }
+
+  .dy-beat-body {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .dy-beat-body .dy-long {
+    display: none;
+  }
+
+  .dy-beat-body .dy-short {
+    display: block;
+  }
+
+  .dy-chips {
+    display: none;
+  }
+
+  /* the visual stops being a canvas and flows */
+  .dy-visual,
+  .dy-beat-brief .dy-visual,
+  .dy-beat-approval .dy-visual,
+  .dy-beat-phone .dy-visual {
+    aspect-ratio: auto;
+    overflow: visible;
+    border-radius: 0;
+    background: none;
+    container-type: normal;
+  }
+
+  .dy-visual::after {
+    display: none;
+  }
+
+  .dy-scene {
+    position: static;
+    width: auto;
+    height: auto;
+    transform: none;
+  }
+
+  /* brief */
+  .dy-scene-brief {
+    display: block;
+  }
+
+  .dy-brief {
+    position: static;
+    width: auto;
+    gap: 12px;
+    padding: 18px;
+  }
+
+  .dy-tag,
+  .dy-brief-time,
+  .dy-brief-head .dy-spacer,
+  .dy-memory,
+  .dy-render {
+    display: none;
+  }
+
+  .dy-lead {
+    font-size: 16px;
+  }
+
+  .dy-items {
+    gap: 12px;
+  }
+
+  .dy-item-text {
+    font-size: 14px;
+  }
+
+  /* approval */
+  .dy-scene-approval {
+    display: block;
+  }
+
+  .dy-appr {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .dy-appr-main {
+    position: static;
+    width: auto;
+  }
+
+  .dy-appr-card {
+    padding: 18px;
+  }
+
+  .dy-appr-needs,
+  .dy-appr-bubble {
+    display: none;
+  }
+
+  .dy-appr-tip-slot {
+    position: static;
+    align-self: flex-start;
+  }
+
+  .dy-appr-tip.is-gone {
+    display: none;
+  }
+
+  /* room: the card is the window, at the shape the live app likes on a phone */
+  .dy-beat-room .dy-visual {
+    aspect-ratio: 350 / 220;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--dy-inset);
+    box-shadow: var(--dy-shadow-card);
+  }
+
+  .dy-beat-room .dy-visual::after {
+    display: block;
+    z-index: 5;
+  }
+
+  /* phone: just the notification */
+  .dy-scene-phone {
+    display: block;
+  }
+
+  .dy-phone,
+  .dy-lock {
+    position: static;
+    display: contents;
+  }
+
+  .dy-lock-date,
+  .dy-lock-clock,
+  .dy-pwa {
+    display: none;
+  }
+
+  /* sleep: a strip of five sleepers */
+  .dy-beat-sleep .dy-visual {
+    overflow: hidden;
+    border-radius: 16px;
+    background: #0a0b0d;
+  }
+
+  .dy-scene-sleep {
+    display: flex;
+    height: 110px;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
+  }
+
+  .dy-scene-sleep .dy-sleeper {
+    position: relative;
+    top: auto;
+    left: auto;
+    flex: none;
+    width: 64px;
+    height: 64px;
+  }
+
+  .dy-scene-sleep .dy-sleeper-2 {
+    width: 86px;
+    height: 86px;
+  }
+
+  .dy-stars,
+  .dy-floor,
+  .dy-zzz-slot,
+  .dy-next {
+    display: none;
+  }
+}
+
+/* ---------- reduced motion: the day without the pin ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .dy-zzz,
+  .dy-star,
+  .dy-asleep {
+    animation: none;
+  }
+
+  .dy-btn,
+  .dy-reply,
+  .dy-appr-tip {
+    transition: none;
+  }
+
+  .dy-appr-tip.is-wiggle {
+    animation: none;
+  }
+}

@@ -167,7 +167,7 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
                         {keysLine(row) ? ` · ${keysLine(row)} stays behind` : ""}
                       </span>
                     </label>
-                    <details data-what-it-runs className="pb-2 pl-[30px]">
+                    <details data-what-it-runs className="kin-disclosure pb-2 pl-[30px]">
                       <summary className="cursor-pointer text-[12px] text-text-subtle select-none">
                         What it runs
                       </summary>

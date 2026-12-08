@@ -7,21 +7,26 @@ import type { Bot, ThreadShell, TurnItem } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { isDismissed, useDismissed, type Dismissed } from "./needsDismissed.ts";
 
-export type NeedsKind = "approval" | "question" | "failed";
+export type NeedsKind = "approval" | "question" | "failed" | "missed"; // missed: a routine's time passed and nothing ran (routineHealth.ts)
 export type NeedsFilter = "all" | NeedsKind;
 export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "approval", label: "Approvals" },
   { id: "question", label: "Questions" },
   { id: "failed", label: "Failed" },
+  { id: "missed", label: "Missed" },
 ];
+
+/** The filters worth a tab: "Missed" only while a run is missed (or chosen), so a quiet week keeps the four it always had. */
+export const visibleFilters = (counts: Record<NeedsFilter, number>, chosen: NeedsFilter) =>
+  NEEDS_FILTERS.filter(({ id }) => id !== "missed" || counts.missed > 0 || chosen === "missed");
 
 const DAY = 86_400_000;
 /** A failure older than this is history, not something waiting on you. */
 export const FAILED_WINDOW = 7 * DAY;
 
 export type NeedsItem = {
-  /** The thread the item belongs to (its id in the store). */
+  /** The thread the item belongs to (its id in the store); for a missed run, `missed:<routine id>`: it has no thread. */
   id: string;
   bot: Bot;
   kind: NeedsKind;
@@ -32,7 +37,7 @@ export type NeedsItem = {
   requestId: string | null;
   /** Opens in the app; false for work that only exists on another machine. */
   inApp: boolean;
-  /** The routine a failed run came from, so "Try again" can run it again; null for anything else. */
+  /** The routine a failed or missed run came from, so "Try again" / "Run now" can run it; null for anything else. */
   taskId: string | null;
 };
 
@@ -91,6 +96,8 @@ export function needsItems(
   rows: readonly WorkRow[],
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
+  /** Items that are not a thread's: the routines' missed runs (routineHealth.ts), which count and sort with the rest. */
+  more: readonly NeedsItem[] = [],
 ): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
     const kind = needsKindOf(row, now, dismissed);
@@ -99,12 +106,18 @@ export function needsItems(
     const taskId = kind === "failed" && row.facts?.kind === "routine" ? (row.facts.taskId ?? null) : null;
     return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp, taskId }];
   });
-  return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return [...items, ...more].toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
   const count = (kind: NeedsKind) => items.filter((item) => item.kind === kind).length;
-  return { all: items.length, approval: count("approval"), question: count("question"), failed: count("failed") };
+  return {
+    all: items.length,
+    approval: count("approval"),
+    question: count("question"),
+    failed: count("failed"),
+    missed: count("missed"),
+  };
 }
 
 export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {

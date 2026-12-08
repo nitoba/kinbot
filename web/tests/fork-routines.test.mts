@@ -173,6 +173,29 @@ test("a routine is running when the Work rows say its run is working", () => {
   assert.equal(standing(t, [row("own-sweep", { group: "working", status: "Working", at: null })]).next, "In progress");
 });
 
+test("a time that passed with nothing run is Missed, after waiting, running and failed, and never for a paused routine (#58)", () => {
+  const t = task("brief");
+  const at = ago(2 * HOUR);
+  const missed = statusOf(t, [], t.threadId, NOW, ZONE, at);
+  assert.deepEqual([missed.status, missed.next], ["missed", "Missed · 12:00 PM"]);
+  assert.equal(statusOf(t, [], t.threadId, NOW, ZONE, null).status, "on-schedule", "nothing missed: as before");
+  assert.equal(
+    statusOf(task("x", { enabled: false }), [], null, NOW, ZONE, at).status,
+    "paused",
+    "a paused routine owes nothing",
+  );
+  assert.equal(
+    statusOf(t, [needs("own-brief")], t.threadId, NOW, ZONE, at).status,
+    "needs-you",
+    "waiting on you comes first",
+  );
+  assert.equal(
+    statusOf(t, [working("own-brief")], t.threadId, NOW, ZONE, at).status,
+    "running",
+    "a run in flight answers it",
+  );
+});
+
 test("a failure is the Needs you page's own: recent, not archived, and the newest run's", () => {
   const t = task("backups", { threadMode: "new_thread", threadId: null });
   const bad = failed("run-2", ago(10 * HOUR), "disk full", {

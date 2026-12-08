@@ -757,6 +757,30 @@ export function createPushNotifier({
     log(`push: dispatch_failed ${owner.slug} ${task.id}`);
   }
 
+  /**
+   * fork: a routine's time passed and T3 never ran it (found when the gateway starts, from T3's timestamps). It is a
+   * failure that has no conversation, so it speaks like one: through the routine's "failed" alert, which is on unless
+   * the person turned it off, and with the routine's own tag, so a later notice about the same routine replaces it.
+   */
+  async function notifyMissed(task: RoutineTask, slot: string) {
+    if (!routines) return;
+    const record = await routines.alerts(task.id).catch(() => null);
+    const owner = routineOwner(task, await bots(), record);
+    if (!owner || owner === "ambiguous" || owner.hidden || owner.notifications === false) return;
+    if (!effectiveAlerts(record, routinePlace(task, owner)).failed) return;
+    await send({
+      title: `${owner.name} · ${task.title}`,
+      body: "Missed its scheduled run.",
+      tag: routineTag(task.id),
+      url: `/?bot=${encodeURIComponent(owner.slug)}`,
+      bot: owner.slug,
+      ...await botIdentity(owner),
+      timestamp: Date.parse(slot) || Date.now(),
+      kind: "failed",
+    });
+    log(`push: missed ${owner.slug} ${task.id}`);
+  }
+
   async function notify(thread: ShellThread, kind: "finished" | "waiting") {
     const owner = await ownerFor(thread);
     // Only a finished run needs the reply for its body; a wait needs the projection only when an
@@ -967,6 +991,8 @@ export function createPushNotifier({
   }
 
   return {
+    /** fork: tell the person a routine's run was missed; see `notifyMissed`. */
+    missed: notifyMissed,
     start() {
       if (!started) started = run();
       return started;

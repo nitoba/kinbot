@@ -786,6 +786,34 @@ test("an opted-in dispatch failure comes from the task snapshot, without inventi
   notifier.stop();
 });
 
+test("a missed run pushes as a failure of its routine, with no conversation to link (#58)", async () => {
+  const task = routineTasks.find((entry) => entry.id === "task-new")!;
+  const { notifier, sent } = await routineNotifier({ tasks: [task], records: {} });
+  await (notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.equal(sent.length, 1);
+  const push = sent[0];
+  assert.deepEqual([push.title, push.body, push.tag, push.kind], ["Alpha · New check", "Missed its scheduled run.", "routine:task-new", "failed"]);
+  assert.equal(push.thread, undefined, "a run that never started has no thread");
+  assert.equal(push.timestamp, Date.parse("2026-11-10T03:00:00.000Z"), "it says when the run was due");
+  notifier.stop();
+});
+
+test("a missed run follows the routine's failure alert and stays quiet without an owner or for a silenced bot", async () => {
+  const task = routineTasks.find((entry) => entry.id === "task-new")!;
+  const off = await routineNotifier({ tasks: [task], records: { "task-new": { alerts: { failed: false } } } });
+  await (off.notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(off.sent, []);
+  off.notifier.stop();
+  const silent = await routineNotifier({ tasks: [task], bot: { slug: "alpha", name: "Alpha", projectId: "project", mainThreadId: "main", notifications: false, hidden: false } });
+  await (silent.notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(silent.sent, []);
+  silent.notifier.stop();
+  const stranger = await routineNotifier({ tasks: [task] });
+  await (stranger.notifier as any).missed({ ...task, projectId: "elsewhere" }, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(stranger.sent, []);
+  stranger.notifier.stop();
+});
+
 test("a dispatch failure speaks unless the routine opted out, and stays quiet without an owner", async () => {
   const base = { ...routineTasks.find((task) => task.id === "task-new")!, lastRunAt: "2026-11-10T09:00:00.000Z", lastRunStatus: "succeeded" };
   const failed = { ...base, lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed" };

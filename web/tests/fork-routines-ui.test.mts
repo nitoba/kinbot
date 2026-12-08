@@ -68,6 +68,7 @@ const bundle = await buildOnce({
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
              export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
+             export { receiveRoutineHealth } from ${JSON.stringify(`${src}lib/fork/routineHealthStore.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -93,6 +94,7 @@ const {
   WorkRows,
   useApp,
   subscribeTasks,
+  receiveRoutineHealth,
   t3,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
@@ -208,11 +210,25 @@ const rowsFor = (): WorkRow[] => [
   }),
 ];
 
-let root, calls, tasks, rows, fetched;
+let root, calls, tasks, rows, fetched, health;
 let host: HTMLElement;
 beforeEach(() => {
   mock.timers.enable({ apis: ["Date"], now });
   calls = [];
+  // What the gateway says about how each routine has been doing (#58): the last runs, oldest first.
+  health = {
+    brief: {
+      missed: null,
+      dots: [
+        { id: "h1", at: ago(6 * DAY), state: "ok" },
+        { id: "h2", at: ago(5 * DAY), state: "quiet" },
+        { id: "h3", at: ago(4 * DAY), state: "failed" },
+        { id: "h4", at: ago(3 * DAY), state: "missed" },
+        { id: "h5", at: ago(2 * DAY), state: "duplicated" },
+        { id: "h6", at: ago(DAY), state: "ok" },
+      ],
+    },
+  };
   fetched = [];
   tasks = frame();
   rows = rowsFor();
@@ -251,6 +267,7 @@ beforeEach(() => {
       return Response.json({ task: JSON.parse(String(init.body)) });
     if (target.startsWith("/api/routine-alerts")) return Response.json({ tasks: {} });
     if (target.startsWith("/api/routine-history/latest")) return Response.json({ tasks: {} });
+    if (target.startsWith("/api/routine-history/health")) return Response.json({ tasks: health, observing: true });
     if (target.startsWith("/api/routine-history"))
       return Response.json({
         observingSince: ago(DAY),
@@ -266,6 +283,7 @@ beforeEach(() => {
             threadId: "atlas-main",
             runId: "r1",
             source: "execution",
+            state: "ok",
           },
           {
             id: "e2",
@@ -276,6 +294,7 @@ beforeEach(() => {
             threadId: "atlas-main",
             runId: "r0",
             source: "execution",
+            state: "failed",
           },
           {
             // A run that ended with "(pass)": the gateway classifies it, the page says it was quiet.
@@ -287,6 +306,30 @@ beforeEach(() => {
             threadId: "atlas-main",
             runId: "r-1",
             source: "execution",
+            state: "quiet",
+          },
+          {
+            // Its time passed with no run: T3's timestamps said so when the gateway came back. No thread, nothing to open.
+            id: "m1",
+            taskId: "brief",
+            at: ago(3 * DAY + 4 * HOUR),
+            status: "missed",
+            trigger: "scheduled",
+            threadId: null,
+            runId: null,
+            source: "reconcile",
+            state: "missed",
+          },
+          {
+            id: "d1",
+            taskId: "brief",
+            at: ago(4 * DAY + 4 * HOUR),
+            status: "completed",
+            trigger: "scheduled",
+            threadId: "atlas-main",
+            runId: "r-2",
+            source: "execution",
+            state: "duplicated",
           },
         ],
       });
@@ -899,6 +942,101 @@ test("a routine that waits for an approval says so, and sends you to Needs you",
   assert.equal(useApp.getState().page, "needs");
 });
 
+test("each routine shows its last runs as dots, with a name for every dot, on the list and in the editor (#58)", async () => {
+  await render();
+  await act(async () => {
+    await flush();
+    await flush();
+  });
+  const strip = host.querySelector('[data-routine="brief"] [data-health="brief"]');
+  assert.ok(strip, "the Routines list row has the dots");
+  assert.equal(
+    strip.getAttribute("aria-label"),
+    "Last 6 runs of Daily brief, oldest first: 2 ran, 1 quiet, 1 failed, 1 missed, 1 ran twice",
+  );
+  const dots = [...strip.querySelectorAll('[role="img"]')];
+  assert.deepEqual(
+    dots.map((dot) => dot.getAttribute("data-state")),
+    ["ok", "quiet", "failed", "missed", "duplicated", "ok"],
+    "oldest first, newest last, each of the five told apart",
+  );
+  assert.deepEqual(
+    dots.map((dot) => dot.getAttribute("aria-label")),
+    [
+      "Ran · Nov 30 12:00 PM",
+      "Quiet · nothing to report · Dec 1 12:00 PM",
+      "Failed · Dec 2 12:00 PM",
+      "Missed · Dec 3 12:00 PM",
+      "Ran twice · Dec 4 12:00 PM",
+      "Ran · Yesterday 12:00 PM",
+    ],
+    "every dot has an accessible name that says the state and when",
+  );
+  assert.equal(new Set(dots.map((dot) => dot.getAttribute("data-state"))).size, 5, "five states, five looks");
+  assert.equal(
+    host.querySelector('[data-routine="sweep"] [data-health]'),
+    null,
+    "a routine with no runs seen has no strip",
+  );
+  await pick("brief");
+  assert.equal(
+    editor().querySelectorAll('[data-health="brief"] [role="img"]').length,
+    6,
+    "and the editor's header has them too",
+  );
+});
+
+test("a routine whose time passed with nothing run says Missed, not 'On schedule' with a time already gone (#58)", async () => {
+  health = { bills: { dots: [{ id: "m", at: ago(2 * HOUR), state: "missed" }], missed: ago(2 * HOUR) } };
+  await render();
+  await act(async () => {
+    await flush();
+    await flush();
+  });
+  const bills = listRow("bills");
+  assert.equal(bills.getAttribute("data-status"), "missed");
+  assert.match(bills.textContent, /Missed.*Missed · 10:00 AM/);
+  assert.ok(
+    bills.className.includes("border-dashed") && bills.className.includes("border-warn"),
+    "amber and dashed, not the red of a failure",
+  );
+  assert.equal(listRow("brief").getAttribute("data-status"), "on-schedule", "the others are as they were");
+  // The routine ran again: the gateway says nothing is missed, and the row is on schedule again.
+  health = {
+    bills: {
+      dots: [
+        { id: "m", at: ago(2 * HOUR), state: "missed" },
+        { id: "r", at: ago(HOUR), state: "ok" },
+      ],
+      missed: null,
+    },
+  };
+  await act(async () => {
+    receiveRoutineHealth(0);
+    await flush();
+    await flush();
+  });
+  assert.equal(listRow("bills").getAttribute("data-status"), "on-schedule");
+});
+
+test("the dots follow the gateway: a run that finished or one it found missed shows up", async () => {
+  await render();
+  await act(async () => {
+    await flush();
+  });
+  assert.equal(host.querySelectorAll('[data-routine="brief"] [data-health] [role="img"]').length, 6);
+  health = {
+    brief: { missed: ago(HOUR), dots: [...health.brief.dots.slice(1), { id: "h7", at: ago(HOUR), state: "failed" }] },
+  };
+  await act(async () => {
+    receiveRoutineHealth(0);
+    await flush();
+    await flush();
+  });
+  const dots = [...host.querySelectorAll('[data-routine="brief"] [data-health] [role="img"]')];
+  assert.equal(dots.at(-1).getAttribute("aria-label"), "Failed · 11:00 AM");
+});
+
 test("History lists the runs the gateway has seen, newest first, and opens one", async () => {
   await render();
   await pick("brief");
@@ -911,11 +1049,19 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   });
   assert.ok(fetched.some((call) => call.url.startsWith("/api/routine-history?task=brief")));
   const runs = [...editor().querySelectorAll("[data-run]")];
-  assert.equal(runs.length, 3);
-  assert.match(runs[0].textContent, /completed.*7:30 AM · On schedule/);
-  assert.match(runs[1].textContent, /failed.*Yesterday 8:00 AM · Run now/);
+  assert.equal(runs.length, 5);
+  assert.match(runs[0].textContent, /Ran.*7:30 AM · On schedule/);
+  assert.match(runs[1].textContent, /Failed.*Yesterday 8:00 AM · Run now/);
   assert.match(runs[2].textContent, /Quiet · nothing to report.*On schedule/, "a quiet pass says so, not 'passed'");
   assert.doesNotMatch(runs[2].textContent, /passed/i);
+  // Each of the five says which it was, by its own words (#58): a run T3 never ran, and one it ran twice, included.
+  assert.deepEqual(
+    runs.map((run) => run.getAttribute("data-state")),
+    ["ok", "failed", "quiet", "missed", "duplicated"],
+  );
+  assert.match(runs[3].textContent, /Missed.*Its time passed and nothing ran/);
+  assert.ok(!byText("Open the run", runs[3]), "a run that never started has no conversation to open");
+  assert.match(runs[4].textContent, /Ran twice.*It ran twice for the same time/);
   assert.match(editor().textContent, /42 runs/);
   assert.match(editor().textContent, /Some history may be missing/);
   await click(byText("Open the run", runs[0]));

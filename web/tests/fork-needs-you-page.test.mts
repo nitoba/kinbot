@@ -21,6 +21,7 @@ type Mod = {
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { page: string } };
   useDismissed: { setState: (patch: object) => void };
+  useRoutineHealth: { setState: (patch: object) => void };
   receiveDismissed: (list: unknown) => void;
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
@@ -31,6 +32,7 @@ const env = await forkEnv<Mod>(
              export { chatDraft } from ${path("lib/chatDrafts.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useDismissed } from ${path("lib/fork/needsDismissed.ts")};
+             export { useRoutineHealth } from ${path("lib/fork/routineHealthStore.ts")};
              export { receiveDismissed } from ${path("lib/fork/needsDismissedSync.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
@@ -192,7 +194,10 @@ after(() => {
 
 const realFetch = globalThis.fetch;
 let gatewayCalls: string[] = [];
+/** What the gateway says about each routine's runs (#58); `missed` is the slot that waits on the person. */
+let healthBody: Record<string, { dots: unknown[]; missed: string | null }> = {};
 beforeEach(() => {
+  healthBody = {};
   stubT3();
   gatewayDown = false;
   gatewayCalls = [];
@@ -203,9 +208,14 @@ beforeEach(() => {
       gatewayCalls.push(`${init?.method ?? "GET"} ${url}`);
       return realFetch(gatewayBase + url, init);
     }
+    if (url.startsWith("/api/routine-history/health")) return Response.json({ tasks: healthBody });
     return Response.json([]);
   }) as typeof fetch;
+  mod.useRoutineHealth.setState({ tasks: {}, loaded: false });
   mod.useApp.setState({
+    tasks: [],
+    routineAlerts: {},
+    routineFocus: null,
     bots: { atlas, dev },
     threads: {
       prod: shell("prod", atlas, "Production server"),
@@ -771,4 +781,136 @@ test("back online, the same approval answers again and the reason goes", async (
   const approval = detail().querySelector(".kin-approval")!;
   assert.ok(!(env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement).disabled);
   assert.ok(!approval.textContent!.includes("Can't reach T3 Code"));
+});
+
+// ---- #58: a routine's missed run waits on you, like a failed one ----
+const routine = (id: string, title: string, bot: typeof atlas) => ({
+  id,
+  title,
+  prompt: title,
+  enabled: true,
+  schedule: { type: "fixed_time", timeOfDay: "07:30" },
+  projectId: bot.projectId,
+  threadId: null,
+  threadMode: "new_thread",
+  nextRunAt: new Date(now + 3_600_000).toISOString(),
+  lastRunAt: ago(24 * 60),
+  runCount: 4,
+});
+/** The gateway found 07:30's slot missed; the page reads it as the routine's health. */
+const missAt = (minutes: number, taskId = "task-brief") => {
+  healthBody = { [taskId]: { dots: [{ id: "m", at: ago(minutes), state: "missed" }], missed: ago(minutes) } };
+  mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
+};
+
+test("a missed run is a row of its own: counted, in the Missed filter, dashed and amber, with the calendar badge", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  await mountPage(false, [rows[0]]);
+  assert.match(document.querySelector("header")!.textContent!, /2 things are waiting on you/, "it counts");
+  assert.deepEqual(
+    tabs().map((tab) => tab.textContent),
+    ["All2", "Approvals1", "Questions0", "Failed0", "Missed1"],
+    "a Missed tab appears only while one is missed",
+  );
+  const option = document.getElementById("needs-missed:task-brief")!;
+  assert.ok(option, "the row");
+  assert.equal(option.querySelector(".kin-kind-badge")?.getAttribute("data-kind"), "missed");
+  assert.ok(option.className.includes("border-dashed") && option.className.includes("border-warn"), option.className);
+  assert.ok(!option.className.includes("border-danger"), "not the red of a failure");
+  assert.ok(option.querySelector(".sr-only")!.textContent!.startsWith("Missed"), "a screen reader hears the kind");
+  assert.match(option.textContent!, /Atlas.*Daily brief.*Run missed/);
+  await env.click(tabs()[4]);
+  assert.deepEqual(optionIds(), ["needs-missed:task-brief"]);
+  assert.equal(tabs()[4].getAttribute("aria-selected"), "true");
+});
+
+test("a missed run has Run now, Open and Dismiss; Run now is the same T3 call as the routine's own button", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  const calls: [string, unknown][] = [];
+  (mod.t3 as { call: unknown }).call = async (tag: string, payload: unknown) => {
+    calls.push([tag, payload]);
+    return {};
+  };
+  await mountPage(false, []);
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.match(pane.textContent!, /Atlas missed Daily brief/);
+  assert.match(pane.textContent!, /Atlas · Daily brief · was due 2h ago/);
+  assert.ok(env.buttonNamed(/^Open/, pane), "Open");
+  assert.ok(env.buttonNamed("Dismiss", pane), "Dismiss");
+  assert.ok(!env.buttonNamed(/^Try again/, pane), "it never started, so it is not 'again'");
+  assert.ok(!pane.querySelector("textarea"), "there is no chat to reply in");
+  assert.ok(
+    env.buttonNamed(/^Run now/, pane)!.className.includes("text-warn-text"),
+    "amber, like the card, not the red of a failure",
+  );
+  await env.click(env.buttonNamed(/^Run now/, pane));
+  assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-brief" }]]);
+  assert.match(pane.textContent!, /Running now/);
+});
+
+test("Open takes a missed run to its routine, not to a chat", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  await mountPage(false, []);
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.ok(env.buttonNamed("Open routine", pane), "the bar says routine, not chat");
+  assert.ok(!env.buttonNamed("Open chat", pane));
+  await env.click(env.buttonNamed(/^Open$/, pane) ?? env.buttonNamed(/^Open\s*$/, pane));
+  const state = mod.useApp.getState() as unknown as { page: string; routineFocus: string };
+  assert.deepEqual([state.page, state.routineFocus], ["routines", "task-brief"]);
+});
+
+test("Dismiss takes a missed run off the list on the gateway; a newer missed slot is a new item", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  await mountPage(false, []);
+  assert.deepEqual(optionIds(), ["needs-missed:task-brief"]);
+  await env.click(env.buttonNamed("Dismiss", document.querySelector('section[aria-label="Selected request"]')!));
+  assert.deepEqual(optionIds(), [], "gone from this device at once");
+  assert.ok(
+    gatewayCalls.some((call) => call.startsWith("POST")),
+    "and sent to the gateway, so every device follows",
+  );
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+  // The routine misses again: that is another missed run.
+  await env.unmount();
+  missAt(30);
+  await mountPage(false, []);
+  assert.deepEqual(optionIds(), ["needs-missed:task-brief"]);
+});
+
+test("a missed run answers itself once the routine has run again, and an old one is history", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  healthBody = {
+    "task-brief": {
+      dots: [
+        { id: "m", at: ago(120), state: "missed" },
+        { id: "r", at: ago(60), state: "ok" },
+      ],
+      missed: null,
+    },
+  };
+  mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
+  await mountPage(false, []);
+  assert.deepEqual(optionIds(), [], "the gateway says nothing is missed any more");
+  await env.unmount();
+  missAt(9 * 24 * 60); // nine days ago
+  await mountPage(false, []);
+  assert.deepEqual(optionIds(), [], "more than a week old is history");
+});
+
+test("a routine nobody owns, or on another machine, is not shown as anyone's missed run", async () => {
+  mod.useApp.setState({
+    tasks: [
+      { ...routine("task-brief", "Daily brief", atlas), projectId: "nobody" },
+      { ...routine("task-far", "Far one", atlas), environmentId: "other-machine" },
+    ],
+  });
+  missAt(120);
+  healthBody = { ...healthBody, "task-far": { dots: [], missed: ago(120) } };
+  mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
+  await mountPage(false, []);
+  assert.deepEqual(optionIds(), []);
 });

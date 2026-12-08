@@ -1,6 +1,9 @@
 // fork: the Needs you list, read from the same Work overview the sidebar and the Work page share.
 import { useEffect, useMemo, useState } from "react";
 import { needsItems } from "../../lib/fork/needsYou";
+import { missedItems } from "../../lib/fork/routineHealth";
+import { useRoutineHealth, watchRoutineHealth } from "../../lib/fork/routineHealthStore";
+import { useApp } from "../../store";
 import { useDismissed } from "../../lib/fork/needsDismissed";
 import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
@@ -21,10 +24,30 @@ export function useNeedsCount() {
   return useNeedsItems().length + useBudgetNeeds().length;
 }
 
+/** fork: the routines' missed runs the gateway found and nobody has answered (#58), as Needs you items. */
+export function useMissedItems() {
+  const tasks = useApp((state) => state.tasks);
+  const bots = useApp((state) => state.bots);
+  const records = useApp((state) => state.routineAlerts);
+  const health = useRoutineHealth((state) => state.tasks);
+  const dismissed = useDismissed((state) => state.dismissed);
+  const now = useNow();
+  const own = tasks
+    .filter((task) => !task.environmentId)
+    .map((task) => task.id)
+    .join("\n");
+  useEffect(() => watchRoutineHealth(own ? own.split("\n") : []), [own]);
+  return useMemo(
+    () => missedItems({ tasks, health, bots: Object.values(bots), records, dismissed, now }),
+    [tasks, health, bots, records, dismissed, now],
+  );
+}
+
 export function useNeedsItems() {
   const rows = useWorkRows();
   const now = useNow();
   const dismissed = useDismissed((state) => state.dismissed); // fork: a dismissed failure leaves the list at once
+  const missed = useMissedItems(); // fork
   useEffect(() => void loadDismissed(), []); // fork: what was dismissed on the gateway, on this device or another
-  return useMemo(() => needsItems(rows, now, dismissed), [rows, now, dismissed]);
+  return useMemo(() => needsItems(rows, now, dismissed, missed), [rows, now, dismissed, missed]);
 }

@@ -20,7 +20,7 @@ export function lastBotMessage(
 }
 
 /** What a reply to the request does: an approval is declined too, so the words are the answer "instead". */
-export function replyDeclines(kind: "approval" | "question" | "failed", requestId: string | null) {
+export function replyDeclines(kind: "approval" | "question" | "failed" | "missed", requestId: string | null) {
   return kind === "approval" && !!requestId;
 }
 

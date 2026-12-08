@@ -209,10 +209,16 @@ export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly B
   return { title: ran ? "Today's routines · all ran" : "Today's routines", rows };
 }
 
-const URGENCY: Record<NeedsKind, number> = { approval: 0, question: 1, failed: 2 };
+const URGENCY: Record<NeedsKind, number> = { approval: 0, question: 1, failed: 2, missed: 3 };
 
 const botLine = (kind: NeedsKind) =>
-  kind === "approval" ? "Wants your approval" : kind === "question" ? "Waits on your answer" : "A run failed";
+  kind === "approval"
+    ? "Wants your approval"
+    : kind === "question"
+      ? "Waits on your answer"
+      : kind === "missed"
+        ? "A run was missed"
+        : "A run failed";
 
 function chatLine(row: AllChatRow): Pick<HomeChat, "line" | "tone"> {
   if (row.state === "approval") return { line: "Wants your approval", tone: "warn" };
@@ -264,7 +270,13 @@ export function homeModel(input: HomeInput): HomeModel {
   const cards = bots.map<HomeBot>((bot) => {
     const kind = waiting.get(bot.slug);
     const base = { bot, ready: !!bot.projectId };
-    if (kind) return { ...base, mood: kind === "failed" ? "failed" : "waiting", line: botLine(kind), tone: "warn" };
+    if (kind)
+      return {
+        ...base,
+        mood: kind === "failed" || kind === "missed" ? "failed" : "waiting",
+        line: botLine(kind),
+        tone: "warn",
+      };
     if (running.has(bot.slug)) {
       const doing = running.get(bot.slug);
       return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "live" };

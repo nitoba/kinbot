@@ -160,6 +160,7 @@ const STEP_LINES: Record<StepId, Bubble> = {
   t3: { title: "Hi, I'm Kinbot.", sub: "Let me find T3 Code first…" },
   providers: { title: "Now your AI account.", sub: "Pick the one you already pay for." },
   bot: { title: "Ooh, a new friend!", sub: "Give it a face and a name." },
+  connect: { title: "Found your tools!", sub: "Want your bots to use them?" },
   app: { title: "Want me in your dock?", sub: "One click and I get my own window." },
   notify: { title: "Should we tap you on the shoulder?", sub: "Only when a bot needs you." },
   ready: { title: "You did it!", sub: "Your first bot just joined the crew." },

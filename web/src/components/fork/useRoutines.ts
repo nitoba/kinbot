@@ -6,6 +6,7 @@ import { useEffect, useMemo } from "react";
 import { routineOwner } from "../../lib/routineAlerts";
 import { displayTimezone } from "../../lib/routines";
 import { routineViews, routineZone, runThreadOf, zoneNote } from "../../lib/fork/routines";
+import { refreshRoutineHealth, useRoutineHealth, watchRoutineHealth } from "../../lib/fork/routineHealthStore";
 import { refreshRoutineAlerts, refreshRoutineRuns, useApp } from "../../store";
 import { useWorkRows } from "../useWorkOverview";
 import { useNow } from "./useNeedsYou";
@@ -25,14 +26,31 @@ export function useRoutines() {
   );
   const rows = useWorkRows();
   const now = useNow();
+  // fork: the routines whose time passed with nothing run, as the gateway found them (#58)
+  const health = useRoutineHealth((s) => s.tasks);
+  const missed = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(health).map(([id, entry]) => [
+          id,
+          entry.missed ? { at: entry.missed, count: entry.missedCount } : null,
+        ]),
+      ),
+    [health],
+  );
 
   // Another device may have linked a routine or changed its alerts; the gateway holds the runs it has seen.
   useEffect(() => void refreshRoutineAlerts(), []);
   // Re-asked when a task appears or ran again: the gateway answers from the runs it has seen.
   const known = tasks.map((task) => `${task.id}\u0000${task.lastRunAt ?? ""}`).join("\n");
   useEffect(() => {
-    if (known) void refreshRoutineRuns(known.split("\n").map((entry) => entry.split("\u0000")[0]));
-  }, [known]);
+    if (!known) return;
+    const ids = known.split("\n").map((entry) => entry.split("\u0000")[0]);
+    void refreshRoutineRuns(ids);
+    // fork: the dots follow the same moments: a routine appeared or ran again
+    watchRoutineHealth(tasks.filter((task) => !task.environmentId).map((task) => task.id));
+    void refreshRoutineHealth();
+  }, [known, tasks]);
 
   const roster = useMemo(() => Object.values(bots), [bots]);
   const runThreads = useMemo(() => {
@@ -56,12 +74,12 @@ export function useRoutines() {
 
   return useMemo(
     () => ({
-      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone }),
+      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed }),
       now,
       zone,
       zoneNote: note,
       loaded,
     }),
-    [tasks, roster, records, rows, runThreads, now, zone, note, loaded],
+    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed],
   );
 }

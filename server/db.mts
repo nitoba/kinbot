@@ -98,6 +98,11 @@ export function createDatabase(dbPath: string) {
     CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log (at DESC);
   `);
 
+  // fork: a routine's run may carry a few numbers (when it was dispatched, how many slots a missed row passed over). An older table gets the column.
+  if (!(db.prepare("PRAGMA table_info(routine_history)").all() as Array<{ name: string }>).some((column) => column.name === "meta")) {
+    db.exec("ALTER TABLE routine_history ADD COLUMN meta TEXT");
+  }
+
   function transaction<T>(fn: () => T): T {
     db.exec("BEGIN IMMEDIATE");
     try {

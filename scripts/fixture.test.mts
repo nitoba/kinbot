@@ -1688,7 +1688,37 @@ test('every scenario that seeds routines gives each one a title and a prompt, as
   }
 });
 
-// fork: the Routines page's frames. Six routines in five groups and states, and the calls its editor makes: save, Run now,
+// fork (#58): the same scenario's seventh routine has every run state in its history. The gateway reads T3's run records and
+// timestamps: it finds the slot that passed with no run as soon as it starts (nothing asked it), the second run of one slot is
+// the duplicate, and a task that says "succeeded" doesn't make a failed run a success.
+test('routines scenario: the gateway says ran, quiet, failed, ran twice and missed for the digest, and the missed run waits on you', { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: 'routines' });
+  try {
+    let health: Json = { tasks: {} };
+    for (let i = 0; i < 60 && (health.tasks['routine-digest']?.dots?.length ?? 0) < 7; i++) {
+      health = (await fixture.request('/api/routine-history/health?tasks=routine-digest,routine-brief')).body;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    // Nobody opened the History tab: the gateway was watching T3 from its start.
+    assert.deepEqual(health.tasks['routine-digest'].dots.map((dot: Json) => dot.state), ['quiet', 'failed', 'ok', 'ok', 'duplicated', 'ok', 'missed']);
+    assert.ok(health.tasks['routine-digest'].missed, 'the missed slot is open: no run since');
+    assert.ok(Date.now() - Date.parse(health.tasks['routine-digest'].missed) > 2 * 60_000, 'its time passed more than the grace ago');
+    // A routine that ran on time has nothing missed.
+    assert.equal(health.tasks['routine-brief'].missed, null);
+    assert.ok(!health.tasks['routine-brief'].dots.some((dot: Json) => dot.state === 'missed' || dot.state === 'duplicated'));
+    const detail = (await fixture.request('/api/routine-history?task=routine-digest')).body;
+    const byState = (state: string) => detail.rows.filter((row: Json) => row.state === state);
+    assert.deepEqual(['ok', 'quiet', 'failed', 'missed', 'duplicated'].map((state) => byState(state).length > 0), [true, true, true, true, true], 'all five');
+    const missed = byState('missed')[0];
+    assert.deepEqual([missed.source, missed.threadId, missed.runId, missed.status, missed.meta.proof], ['reconcile', null, null, 'missed', 't3'], 'it has no conversation, and T3 said so itself');
+    assert.ok(!JSON.stringify(detail).includes('overnight email'), 'no prompt or reply is kept');
+    // The push for it went through the owner and the routine's failure alert, once, as the gateway started.
+    assert.equal((fixture.logs.match(/push: missed \S+ routine-digest/g) ?? []).length, 1, fixture.logs.slice(-2000));
+    assert.ok(!/push: missed \S+ routine-brief/.test(fixture.logs), 'a routine that ran on time is not announced');
+  } finally { await fixture.close(); }
+});
+
+// fork: the Routines page's frames. Seven routines in five groups and states, and the calls its editor makes: save, Run now,
 // the switch, a new routine, delete, the "when it finishes" alert and the history the gateway keeps.
 test('routines scenario: every group and state is seeded, and the editor\'s calls change the routines like T3 does', { timeout: 60000 }, async () => {
   const fixture = await createFixture({ scenario: 'routines' });
@@ -1702,9 +1732,9 @@ test('routines scenario: every group and state is seeded, and the editor\'s call
     assert.deepEqual(bots.map((bot) => bot.name).toSorted(), ['Atlas', 'Dev', 'Finanças', 'Pesquisa', 'Saúde']);
     const { tasks } = await first('scheduledTasks.subscribe', {});
     const by = (id: string) => tasks.find((task: Json) => task.id === id);
-    assert.deepEqual(tasks.map((task: Json) => task.title), ['Daily brief', 'Afternoon inbox sweep', 'Check backups', 'Weekly health summary', 'Pay the bills', 'Summarize new papers']);
-    assert.deepEqual(tasks.map((task: Json) => task.schedule.type), ['fixed_time', 'fixed_time', 'fixed_time', 'fixed_time', 'interval', 'webhook'], 'daily, weekly, an interval and an event');
-    assert.deepEqual(tasks.map((task: Json) => task.enabled), [true, true, true, true, true, false], 'the paper summary is paused');
+    assert.deepEqual(tasks.map((task: Json) => task.title), ['Daily brief', 'Afternoon inbox sweep', 'Check backups', 'Weekly health summary', 'Pay the bills', 'Summarize new papers', 'Morning digest']);
+    assert.deepEqual(tasks.map((task: Json) => task.schedule.type), ['fixed_time', 'fixed_time', 'fixed_time', 'fixed_time', 'interval', 'webhook', 'fixed_time'], 'daily, weekly, an interval and an event');
+    assert.deepEqual(tasks.map((task: Json) => task.enabled), [true, true, true, true, true, false, true], 'the paper summary is paused');
     assert.deepEqual([by('routine-brief').threadId, by('routine-backups').threadId, by('routine-backups').threadMode], ['thread-alpha', null, 'new_thread'], 'one runs in the chat, one starts a thread each run');
     assert.ok(Date.parse(by('routine-brief').nextRunAt) > Date.now(), 'the next run is ahead of now, on this clock');
     assert.deepEqual(by('routine-papers').webhook, { path: 'hooks/r_7f3a', url: 'https://bot.local/hooks/r_7f3a', hasSecret: true });

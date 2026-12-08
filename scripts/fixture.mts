@@ -16,6 +16,7 @@ import { MODEL, SAMPLE_IMAGE, SAMPLE_TEXT, samplesFor, STAMP, startFakeT3, type 
 import { T3Client } from '../server/t3rpc.mts';
 import { LANDING_SECTIONS, LANDING_USER, MCP_LINKED_SERVERS, fixtureReleases, validateScenario, workLinks /* fork */ } from './fixture-scenarios.mts';
 import { startFakeExecutor } from './fixture-executor.mts';
+import { seedToolHomes } from './fork-fixture-tool-homes.mts'; // fork
 import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
@@ -173,7 +174,7 @@ async function seed(root: string, scenario = 'basic') {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'bot.json'), JSON.stringify({ ...sample,
       label: landing ? '' : 'Disposable local sample', projectId: `project-${sample.slug}`, mainThreadId: `thread-${sample.slug}`,
-      createdAt: STAMP, model: MODEL, notifications: false,
+      createdAt: STAMP, model: MODEL, notifications: scenario === 'routines', // fork: the routines scenario has them on, so a missed run's push is observable (#58)
     }, null, 2) + '\n');
   }
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
@@ -181,7 +182,8 @@ async function seed(root: string, scenario = 'basic') {
     ? { userName: LANDING_USER, theme: 'dark', palette: 'kinbot', paletteVersion: 1, timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
     : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
-  if (scenario === 'adopt') await seedRepo(root);
+  if (scenario === 'adopt' || scenario === 'connectors') await seedRepo(root); // fork: connectors adopts it, to check Executor's per-bot list reaches adopted bots too
+  if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
   if (scenario === 'health') await seedHealth(root); // fork
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
@@ -258,7 +260,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt' || scenario === 'connectors', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -314,7 +316,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
       execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost',
         '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
       executor = await startFakeExecutor(0, { sample: true, org: 'acme-home', tls: { key: await readFile(key, 'utf8'), cert: await readFile(cert, 'utf8') } });
-      executorEnv = { NODE_EXTRA_CA_CERTS: cert, EXECUTOR_CLOUD_API_URL: executor.origin, EXECUTOR_CLOUD_PUBLIC_URL: executor.origin };
+      executorEnv = { NODE_EXTRA_CA_CERTS: cert, EXECUTOR_CLOUD_API_URL: executor.origin, EXECUTOR_CLOUD_PUBLIC_URL: executor.origin, KINBOT_MCP_POLL_MS: '500' }; // fork: and T3's MCP list is looked at every half second, not every 45
     }
     fake = await startFakeT3(root, 0, { scenario, executor: executor?.links, links });
     await fixture.restart();
@@ -456,7 +458,7 @@ async function runNamed(label: string | undefined, argv: string[]) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|providers|fresh-install|update-undone|health] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|fresh-install|update-undone|health] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let explicitPort: number | undefined;
@@ -493,9 +495,10 @@ async function main() {
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
   if (scenario === 'health') console.log('Scenario: health. The providers scenario\'s providers on a machine whose T3 database is 6 GB with a 300 MB log, whose `claude` is in ~/.bun/bin (not on the gateway\'s PATH), and whose limits are low enough that Kinbot\'s data and memory are past a warning and the disk is past its red line. Open Health, or Needs you.');
   if (scenario === 'fresh-install') console.log('Scenario: fresh-install. A first start ever: no bots, no saved settings, and the first-run guide active at T3 Code. The providers are the providers scenario\'s (one signed in, one to sign in, one to install); nothing does any work.');
+  if (scenario === 'never-silent') console.log('Scenario: never-silent. Alpha has three chats: "Inbox summary" ended its turn with nothing written, "Quarterly report" has been quiet for three hours (the watchdog flags it: Needs you, stuck face, Try again and Stop) and "Weekly plan" is an ordinary finished chat. KINBOT_STUCK_MINUTES sets how long a run may be silent.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'spend') console.log('Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.');
-  if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');
+  if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with seven routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused; and one whose history has every run state (ran, quiet, failed, ran twice, and a run T3 missed, which waits in Needs you). The editor changes them like T3 does; no run does any work.');
   if (scenario === 'executor') console.log(`Scenario: executor. Fake Executor: ${fixture.executorUrl}. Synthetic account links only; not Cloud OAuth or MCP authentication.`);
   if (check) {
     try { await smokeFixture(fixture); console.log('PASS: built HTML, real gateway selection/settings persistence, restart, reset, local proxy.'); }

@@ -6,22 +6,29 @@ import { requestQuestions } from "../runtimeRequests.ts";
 import type { Bot, ThreadShell, TurnItem } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { isDismissed, useDismissed, type Dismissed } from "./needsDismissed.ts";
+import { isStuckSignal, type StuckMap } from "./watchdog.ts";
 
-export type NeedsKind = "approval" | "question" | "failed";
+export type NeedsKind = "approval" | "question" | "failed" | "stuck" | "missed"; // missed: a routine's time passed and T3 did not run it (routineHealth.ts)
 export type NeedsFilter = "all" | NeedsKind;
 export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "approval", label: "Approvals" },
   { id: "question", label: "Questions" },
   { id: "failed", label: "Failed" },
+  { id: "stuck", label: "Stuck" },
+  { id: "missed", label: "Missed" },
 ];
+
+/** The filters worth a tab: "Stuck" and "Missed" only while something is (or is chosen), so a quiet week keeps the four it always had. */
+export const visibleFilters = (counts: Record<NeedsFilter, number>, chosen: NeedsFilter) =>
+  NEEDS_FILTERS.filter(({ id }) => (id !== "missed" && id !== "stuck") || counts[id] > 0 || chosen === id);
 
 const DAY = 86_400_000;
 /** A failure older than this is history, not something waiting on you. */
 export const FAILED_WINDOW = 7 * DAY;
 
 export type NeedsItem = {
-  /** The thread the item belongs to (its id in the store). */
+  /** The thread the item belongs to (its id in the store); for a missed run, `missed:<routine id>`: it has no thread. */
   id: string;
   bot: Bot;
   kind: NeedsKind;
@@ -32,9 +39,18 @@ export type NeedsItem = {
   requestId: string | null;
   /** Opens in the app; false for work that only exists on another machine. */
   inApp: boolean;
-  /** The routine a failed run came from, so "Try again" can run it again; null for anything else. */
+  /** The routine a failed or missed run came from, so "Try again" / "Run now" can run it; null for anything else. */
   taskId: string | null;
+  /** For a missed run: how many slots that one event passed over (a routine whose server was off for days). */
+  count?: number;
+  /** What the watchdog saw ("No progress for over an hour"), for a stuck item; null for anything else. */
+  detail?: string | null;
+  /** The run a stuck item is about: Try again and Stop act on that run and no other (#57). */
+  runId?: string | null;
 };
+
+/** What a dismissal of a stuck item is filed under: its thread, apart from the thread's failures (`at` is when the stuck run started). */
+export const stuckKey = (threadId: string) => `stuck:${threadId}`;
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
 export function requestKindOf(kind: string | null | undefined): "approval" | "question" {
@@ -64,13 +80,21 @@ export function workFacts(shell: Pick<ThreadShell, "pendingRuntimeRequest" | "ar
 /**
  * What a Work row waits on you for, or null when it doesn't: everything in the overview's `needs` group (an approval
  * or a question), and a run of any kind that failed in the last week and wasn't archived. This is the one meaning of
- * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`.
+ * "Needs you": the page, the board's column and the sidebar's counts all read it through `needsItems`. A run the
+ * watchdog says is stuck (#57) waits on you too: it is still "working", but it is not going anywhere, and only you can
+ * stop it or send it again.
  */
 export function needsKindOf(
   row: WorkRow,
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
+  stuck: StuckMap = NO_STUCK,
 ): NeedsKind | null {
+  const flagged = stuck[row.id];
+  if (row.group === "working" && row.inApp && isStuckSignal(flagged)) {
+    // Dismissed on the gateway, like a failure: for that stuck run only. A new stuck run of the thread comes back.
+    return isDismissed(dismissed, stuckKey(row.id), flagged.since ?? row.at ?? "") ? null : "stuck";
+  }
   // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
   if (row.group === "needs") return row.requestKind ?? "question";
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
@@ -86,25 +110,43 @@ export function needsKindOf(
   return null;
 }
 
+const NO_STUCK: StuckMap = {};
+
 /** Everything waiting on you, newest first; its length is the count every badge shows. */
 export function needsItems(
   rows: readonly WorkRow[],
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
+  stuck: StuckMap = NO_STUCK,
+  /** Items that are not a thread's: the routines' missed runs (routineHealth.ts), which count and sort with the rest. */
+  more: readonly NeedsItem[] = [],
 ): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
-    const kind = needsKindOf(row, now, dismissed);
-    if (!kind || row.group === "working") return [];
+    const kind = needsKindOf(row, now, dismissed, stuck);
+    if (!kind || (row.group === "working" && kind !== "stuck")) return [];
     const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
     const taskId = kind === "failed" && row.facts?.kind === "routine" ? (row.facts.taskId ?? null) : null;
-    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at: row.at, requestId, inApp: row.inApp, taskId }];
+    const detail = kind === "stuck" ? (stuck[row.id]?.detail ?? null) : null;
+    const runId = kind === "stuck" ? (stuck[row.id]?.runId ?? null) : null;
+    // A run that is still going has no end to date it by: the item says since when it ran.
+    const at = (kind === "stuck" ? stuck[row.id]?.since : undefined) ?? row.at ?? new Date(now).toISOString();
+    return [
+      { id: row.id, bot: row.bot, kind, thread: row.title, at, requestId, inApp: row.inApp, taskId, detail, runId },
+    ];
   });
-  return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return [...items, ...more].toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
   const count = (kind: NeedsKind) => items.filter((item) => item.kind === kind).length;
-  return { all: items.length, approval: count("approval"), question: count("question"), failed: count("failed") };
+  return {
+    all: items.length,
+    approval: count("approval"),
+    question: count("question"),
+    failed: count("failed"),
+    stuck: count("stuck"),
+    missed: count("missed"),
+  };
 }
 
 export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {

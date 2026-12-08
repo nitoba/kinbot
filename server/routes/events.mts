@@ -1,7 +1,7 @@
 // Unified SSE stream for gateway state changes (bots, rooms, machines).
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export type GatewayEventName = "bots" | "rooms" | "machines" | "mcp" | "onboarding" | "needs-dismissed"; // fork: the first-run guide (fork-onboarding.mts); failures dismissed from Needs you (fork-needs-dismissed.mts)
+export type GatewayEventName = "bots" | "rooms" | "machines" | "mcp" | "onboarding" | "needs-dismissed" | "routine-health"; // fork: the first-run guide (fork-onboarding.mts); failures dismissed from Needs you (fork-needs-dismissed.mts); a routine's runs changed (routine-history.mts)
 
 export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: number } = {}) {
   const streams = new Set<ServerResponse>();

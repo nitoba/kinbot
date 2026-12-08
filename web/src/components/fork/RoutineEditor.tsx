@@ -21,6 +21,7 @@ import { routineDestination, copyWebhookUrl, chatModelFrom, type RoutineTask } f
 import type { Bot, ModelSelection, ScheduledTask } from "../../lib/types";
 import { openNeeds, selectThread, toast, useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { RoutineHealth } from "./RoutineHealth";
 import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
 import { RoutineSpend } from "./SpendParts";
@@ -244,7 +245,12 @@ export function RoutineEditor({
           <h2 className="font-display truncate text-[15px] leading-5 font-semibold">
             {task ? task.title : "New routine"}
           </h2>
-          <p className="truncate text-[12px] text-muted">{view ? view.ran : `For ${bot.name}`}</p>
+          <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+            <span className="truncate">{view ? view.ran : `For ${bot.name}`}</span>
+            {task && !deleted && (
+              <RoutineHealth taskId={task.id} title={task.title} now={now} zone={zone} className="shrink-0" />
+            )}
+          </p>
         </div>
         {task && !deleted && task.schedule.type !== "webhook" && (
           <button

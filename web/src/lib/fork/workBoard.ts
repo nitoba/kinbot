@@ -322,11 +322,19 @@ export type DoneCard = Extract<BoardItem, { column: "done" }>;
 
 export type Board = { needs: NeedsCard[]; working: WorkingCard[]; done: DoneCard[] };
 
-export const ASK_LABEL: Record<NeedsKind, string> = { approval: "Approval", question: "Question", failed: "Failed" };
+export const ASK_LABEL: Record<NeedsKind, string> = {
+  approval: "Approval",
+  question: "Question",
+  failed: "Failed",
+  stuck: "Stuck",
+  missed: "Missed",
+};
 const ASK_TITLE: Record<NeedsKind, string> = {
   approval: "Wants your approval",
   question: "Has a question",
   failed: "Run failed",
+  stuck: "May be stuck",
+  missed: "Run missed", // the board is made of threads; a missed run has none, so only Needs you draws it
 };
 
 const byNewest = (a: { at: string | null; id: string }, b: { at: string | null; id: string }) =>

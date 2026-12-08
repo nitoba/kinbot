@@ -3,10 +3,10 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { mkdir, readFile, stat } from "node:fs/promises";
-import net from "node:net";
 import path from "node:path";
 import sharp from "sharp";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { isPublicAddress } from "../shared/fork-ip-address.mts"; // fork
 
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const MAX_PAGE = 512 * 1024, MAX_ICON = 1024 * 1024, MAX_HOPS = 3, TIMEOUT = 8000;
@@ -19,18 +19,7 @@ export const normalizeDomain = (value: unknown) => {
 };
 
 /** Only public addresses: a saved login must never make the gateway probe the local network. */
-export function isPublicAddress(address: string): boolean {
-  if (net.isIPv4(address)) {
-    const [a, b, c] = address.split(".").map(Number);
-    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19)));
-  }
-  if (!net.isIPv6(address)) return false;
-  const value = address.toLowerCase();
-  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPublicAddress(mapped[1]);
-  return !(value === "::" || value === "::1" || /^f[cd]/.test(value) || /^fe[89ab]/.test(value) || /^ff/.test(value) || value.startsWith("64:ff9b") || value.startsWith("::ffff:"));
-}
+export { isPublicAddress }; // fork: the one shared check (shared/fork-ip-address.mts), which also reads the IPv4 inside an IPv6 spelling
 
 async function readLimited(response: Response, limit: number) {
   const reader = response.body?.getReader();

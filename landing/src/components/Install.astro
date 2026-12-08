@@ -1,0 +1,15 @@
+---
+import { InstallTabs } from './install/InstallTabs';
+import type { Dictionary, Locale } from '../i18n';
+
+interface Props {
+  d: Dictionary;
+  locale: Locale;
+}
+
+const { d, locale } = Astro.props;
+---
+
+<section class="ifx-section ifx-install-section" id="install">
+  <InstallTabs client:load install={d.install} common={d.common} locale={locale} />
+</section>

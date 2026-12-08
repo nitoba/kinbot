@@ -1,0 +1,1348 @@
+/* Sections 06 Install, 07 FAQ and 08 Footer. Values mirror docs/design/kinbot-redesign.pen (Landing). */
+
+:root {
+  --ifx-chip: rgba(255, 255, 255, 0.063);
+  --ifx-stroke: rgba(255, 255, 255, 0.12);
+  --ifx-glow: #1a3a2c;
+  --ifx-yellow: #ff9800;
+  --ifx-floor: rgba(255, 255, 255, 0.2);
+  --ifx-pad: clamp(20px, 4.44vw, 64px);
+  --ifx-u: min(1px, calc(100vw / 1440));
+}
+
+[data-theme='light'] {
+  --ifx-chip: rgba(16, 20, 28, 0.06);
+  --ifx-stroke: rgba(16, 20, 28, 0.12);
+  --ifx-glow: rgba(0, 201, 114, 0.2);
+  --ifx-yellow: var(--warn);
+  --ifx-floor: rgba(16, 20, 28, 0.2);
+}
+
+/* The design renders Bricolage at its top optical size; the browser would pick opsz from the font size. */
+.ifx-title,
+.ifx-step-title,
+.ifx-cta-title,
+.ifx-brand span {
+  font-variation-settings: 'opsz' 96;
+}
+
+.ifx-eyebrow {
+  color: var(--green);
+  font-family: var(--font-code);
+  font-size: 14px;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.ifx-title {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-heading);
+  font-size: clamp(40px, 5vw, 72px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.0195em;
+}
+
+/* ---------- 06 Install ---------- */
+
+.ifx-install-section {
+  background: var(--bg);
+  padding-block: 140px 120px;
+}
+
+.ifx-install {
+  display: flex;
+  max-width: 1440px;
+  flex-direction: column;
+  gap: 48px;
+  margin-inline: auto;
+  padding-inline: var(--ifx-pad);
+}
+
+.ifx-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.ifx-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ifx-tabs {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--raised);
+}
+
+.ifx-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 10px;
+  background: var(--tint-strong);
+  pointer-events: none;
+}
+
+.ifx-tabs.is-ready .ifx-pill {
+  transition:
+    transform 200ms var(--ease-out),
+    width 200ms var(--ease-out);
+}
+
+.ifx-tab {
+  position: relative;
+  display: inline-flex;
+  height: 39px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 15px/19px var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.ifx-tab:hover,
+.ifx-tab.is-on {
+  color: var(--fg);
+}
+
+.ifx-tabs:not(.has-pill) .ifx-tab.is-on {
+  background: var(--tint-strong);
+}
+
+.ifx-badge {
+  font-family: var(--font-code);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.ifx-badge-macos {
+  color: var(--ifx-yellow);
+}
+
+.ifx-badge-windows {
+  color: var(--faint);
+}
+
+.ifx-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 24px;
+}
+
+/* The row is as tall as its tallest card (the app preview at the design's 365:254); the other two fill it. */
+.ifx-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+  padding: 27px;
+  container-type: inline-size;
+  border: 1px solid var(--hairline);
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+.ifx-step-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.ifx-num {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--ifx-chip);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.ifx-step-title {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ifx-step-body {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* command box (install card, phone and footer bar) */
+
+.cmd {
+  position: relative;
+  width: 100%;
+}
+
+.cmd-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 17px;
+  border: 1px solid var(--ifx-stroke);
+  border-radius: 16px;
+  background: var(--bg);
+}
+
+.cmd-line {
+  margin: 0;
+  color: var(--fg);
+  font: 400 14px/1.6 var(--font-code);
+  overflow-wrap: anywhere;
+}
+
+/* never split the pipe from its target or a flag from its dash */
+.cmd-keep {
+  white-space: nowrap;
+}
+
+.cmd-prompt {
+  margin-right: 1ch;
+}
+
+.cmd-code {
+  font: inherit;
+}
+
+.cmd-rest {
+  visibility: hidden;
+}
+
+.cmd-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: text-bottom;
+}
+
+.cmd-caret::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 2px;
+  height: 100%;
+  background: var(--green);
+  animation: ifx-blink 0.8s steps(1) infinite;
+}
+
+.cmd-btn {
+  display: inline-flex;
+  width: 104px;
+  height: 38px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--bg);
+  font: 600 14px/1 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.cmd-btn:hover {
+  filter: brightness(1.06);
+}
+
+.cmd-btn:active {
+  transform: scale(0.97);
+}
+
+.cmd-btn.is-copied {
+  background: var(--green);
+  color: #04140f;
+}
+
+.cmd-btn.is-failed {
+  border-color: var(--ifx-stroke);
+  background: var(--tint-strong);
+  color: var(--fg);
+}
+
+.cmd-btn-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: ifx-swap 160ms var(--ease-out);
+}
+
+.cmd-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.cmd-label-long {
+  display: none;
+}
+
+.cmd-note {
+  margin: 10px 0 0;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cmd-bar {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.cmd-bar .cmd-box {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 7px 7px 21px;
+  background: var(--raised);
+}
+
+.cmd-bar .cmd-line {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.cmd-bar .cmd-prompt {
+  margin: 0;
+  color: var(--green);
+}
+
+.cmd-bar .cmd-code {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.cmd-bar .cmd-btn {
+  height: 44px;
+  align-self: auto;
+  font-size: 15px;
+}
+
+.cmd-bar .cmd-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.cmd-bar .cmd-note {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  text-align: center;
+}
+
+/* step 1: the slot takes what the row gives it and the box fills the slot, command centred above the button */
+
+.ifx-cmd-slot {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ifx-cmd-slot .cmd {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ifx-cmd-slot .cmd-box {
+  flex: 1;
+  justify-content: center;
+}
+
+.ifx-cmd-slot .cmd-line {
+  font-size: clamp(12px, 5.2cqw, 15px);
+}
+
+.ifx-cmd-slot .cmd-box {
+  gap: 18px;
+}
+
+.ifx-cmd-slot .ifx-windows {
+  flex: 1;
+}
+
+.ifx-windows {
+  display: flex;
+  min-height: 155px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  padding: 17px;
+  border: 1px solid var(--ifx-stroke);
+  border-radius: 16px;
+  background: var(--bg);
+}
+
+.ifx-windows p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ifx-windows a {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--ifx-chip);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 160ms var(--ease-out);
+}
+
+.ifx-windows a:hover {
+  background: var(--tint-strong);
+}
+
+/* step 2: the app slot (the live simulation mounts inside it) */
+
+.ifx-card .ifx-shot {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  min-height: 0;
+  flex: none;
+  aspect-ratio: 365 / 254;
+  overflow: hidden;
+  border: 1px solid var(--ifx-stroke);
+  border-radius: 14px;
+  background: var(--bg-soft);
+  box-shadow: none;
+  will-change: auto;
+}
+
+.ifx-shot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ifx-wave {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-left: auto;
+  opacity: 0;
+  transform-origin: 50% 90%;
+  pointer-events: none;
+}
+
+.ifx-card-two.is-waving .ifx-wave {
+  animation: ifx-wave 600ms var(--ease-out) forwards;
+}
+
+/* step 3: first bot */
+
+.ifx-firstbot {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: radial-gradient(ellipse 50% 50% at 50% 60%, rgba(16, 132, 254, 0.133), rgba(17, 18, 21, 0));
+}
+
+.ifx-firstbot img {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+}
+
+.ifx-bubble {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--raised-2);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.ifx-bubble strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.ifx-bubble span {
+  color: var(--muted);
+}
+
+.ifx-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.ifx-phone {
+  display: none;
+}
+
+/* ---------- 07 FAQ ---------- */
+
+.ifx-faq-section {
+  border-top: 1px solid var(--hairline);
+  background: var(--bg-soft);
+}
+
+.ifx-faq {
+  display: flex;
+  max-width: 1440px;
+  align-items: flex-start;
+  gap: 80px;
+  margin-inline: auto;
+  padding: 119px var(--ifx-pad) 120px;
+}
+
+.ifx-faq-head {
+  display: flex;
+  width: 380px;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ifx-faq-title {
+  font-size: 56px;
+  letter-spacing: -0.0179em;
+}
+
+.ifx-faq-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.ifx-list {
+  min-width: 0;
+  flex: 1;
+}
+
+.ifx-item {
+  padding: 22px 0 21px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.ifx-row[data-reveal].is-in {
+  transition-delay: calc(var(--i, 0) * 40ms);
+}
+
+.ifx-q-wrap {
+  margin: 0;
+}
+
+.ifx-q {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 26px;
+  align-items: center;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: 600 20px/26px var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  transition: min-height 240ms var(--ease-out);
+}
+
+.ifx-q:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+  border-radius: 6px;
+}
+
+.ifx-q-text {
+  flex: 1;
+}
+
+.ifx-item.is-open .ifx-q {
+  min-height: 44px;
+}
+
+.ifx-item.is-open .ifx-q-text {
+  padding-right: 64px;
+}
+
+.ifx-peek {
+  position: absolute;
+  top: 50%;
+  right: 36px;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  opacity: 0;
+  transform: translateX(44px) scale(0.85);
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.ifx-item.is-open .ifx-peek {
+  opacity: 1;
+  transform: none;
+}
+
+.ifx-toggle {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--muted);
+  transition: color 160ms var(--ease-out);
+}
+
+.ifx-q:hover .ifx-toggle {
+  color: var(--fg);
+}
+
+.ifx-toggle-v {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 200ms var(--ease-out);
+}
+
+.ifx-item.is-open .ifx-toggle-v {
+  transform: scaleY(0);
+}
+
+.ifx-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 180ms var(--ease-in),
+    visibility 0s linear 180ms;
+}
+
+.ifx-item.is-open .ifx-panel {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows 240ms var(--ease-out),
+    visibility 0s;
+}
+
+.ifx-panel-in {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ifx-a {
+  max-width: 640px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+/* ---------- 08 Footer ---------- */
+
+.ifx-footer {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+  isolation: isolate;
+}
+
+.ifx-footer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse 55% 45% at 50% 100%, var(--ifx-glow), rgba(11, 12, 14, 0));
+  pointer-events: none;
+}
+
+.ifx-footer-in {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.ifx-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 96px var(--ifx-pad) 0;
+}
+
+.ifx-cta-title {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-heading);
+  font-size: clamp(32px, 4.444vw, 64px);
+  font-weight: 700;
+  letter-spacing: -0.01875em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ifx-cta-cmd {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  justify-content: center;
+}
+
+.ifx-cta-link {
+  display: none;
+}
+
+.ifx-crew {
+  position: relative;
+  height: calc(160 * var(--ifx-u));
+  margin-top: calc(37.2 * var(--ifx-u));
+}
+
+.ifx-floor {
+  position: absolute;
+  top: calc(146 * var(--ifx-u));
+  left: 50%;
+  width: min(1200px, 100%);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ifx-floor) 50%, transparent);
+  transform: translateX(-50%);
+}
+
+.ifx-sleepers {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-right: calc(30 * var(--ifx-u));
+}
+
+.ifx-sleeper {
+  position: relative;
+  display: block;
+  width: calc(110 * var(--ifx-u));
+  height: calc(110 * var(--ifx-u));
+  flex: none;
+}
+
+.ifx-sleeper-l {
+  width: calc(160 * var(--ifx-u));
+  height: calc(160 * var(--ifx-u));
+}
+
+.ifx-sleeper:nth-child(2) {
+  margin-left: calc(30 * var(--ifx-u));
+}
+
+.ifx-sleeper:nth-child(3) {
+  margin-left: calc(60 * var(--ifx-u));
+}
+
+.ifx-sleeper:nth-child(4),
+.ifx-sleeper:nth-child(5) {
+  margin-left: calc(30 * var(--ifx-u));
+}
+
+.ifx-sleeper img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+/*
+ * Two stable layers of identical geometry. The awake face is always painted underneath; the sleeping face sits
+ * on top. Falling asleep fades the top layer in (opaque over opaque, so no hole shows through). Hovering opens
+ * one eye by fading only the left half of the top layer out through a mask whose alpha is the animated --lid,
+ * so nothing is clipped, swapped or re-laid out: the pixels underneath are already there.
+ */
+@property --lid {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+.ifx-z-asleep {
+  opacity: 0;
+  will-change: opacity;
+  --lid: 1;
+  -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / var(--lid)) 46%, #000 54%);
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / var(--lid)) 46%, #000 54%);
+}
+
+/* asleep: the sleeping face fades in over the awake one, one bot every 120 ms */
+.ifx-footer[data-asleep] .ifx-z-asleep {
+  opacity: 1;
+  transition:
+    opacity 360ms var(--ease-out) calc(var(--n, 0) * 120ms),
+    --lid 320ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .ifx-footer[data-asleep] .ifx-sleeper:hover .ifx-z-asleep {
+    --lid: 0;
+  }
+}
+
+.ifx-bulb {
+  position: absolute;
+  top: 22.5%;
+  left: 50%;
+  width: 13%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(11, 12, 14, 0.5);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ifx-footer[data-asleep] .ifx-bulb {
+  opacity: 1;
+  transition: opacity 400ms var(--ease-out) 240ms;
+}
+
+.ifx-bar {
+  position: relative;
+  display: flex;
+  height: 120px;
+  align-items: center;
+  gap: 32px;
+  margin-top: calc(46 * var(--ifx-u));
+  padding-inline: var(--ifx-pad);
+}
+
+.ifx-brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: var(--fg);
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ifx-brand img {
+  width: 24px;
+  height: 24px;
+}
+
+.ifx-mark-light {
+  display: none;
+}
+
+[data-theme='light'] .ifx-mark-dark {
+  display: none;
+}
+
+[data-theme='light'] .ifx-mark-light {
+  display: block;
+}
+
+.ifx-credits {
+  flex: 1;
+  margin: 0;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.ifx-links {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 32px;
+}
+
+.ifx-links a {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: color 160ms var(--ease-out);
+}
+
+.ifx-links a:hover {
+  color: var(--fg);
+}
+
+/* ---------- keyframes ---------- */
+
+@keyframes ifx-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes ifx-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes ifx-wave {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: rotate(-16deg);
+  }
+  40% {
+    transform: rotate(14deg);
+  }
+  60% {
+    transform: rotate(-10deg);
+  }
+  80% {
+    transform: rotate(6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- tablet ---------- */
+
+@media (max-width: 1100px) {
+  .ifx-bar {
+    height: auto;
+    min-height: 96px;
+    flex-wrap: wrap;
+    padding-block: 24px;
+  }
+
+  .ifx-credits {
+    min-width: 240px;
+  }
+}
+
+@media (max-width: 899px) {
+  .ifx-install-section {
+    padding-block: 96px 88px;
+  }
+
+  .ifx-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ifx-card .ifx-shot {
+    aspect-ratio: 2 / 1;
+  }
+
+  .ifx-cmd-slot,
+  .ifx-cmd-slot .cmd,
+  .ifx-cmd-slot .cmd-box {
+    flex: none;
+  }
+
+  .ifx-firstbot {
+    flex: none;
+    padding-block: 28px;
+  }
+
+  .ifx-faq {
+    flex-direction: column;
+    gap: 32px;
+    padding-block: 88px;
+  }
+
+  .ifx-faq-head {
+    width: 100%;
+  }
+
+  .ifx-list {
+    width: 100%;
+  }
+}
+
+/* ---------- phone ---------- */
+
+@media (max-width: 639px) {
+  .ifx-install-section {
+    padding-block: 56px;
+  }
+
+  .ifx-install {
+    gap: 20px;
+  }
+
+  .ifx-head {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 20px;
+  }
+
+  .ifx-header {
+    gap: 20px;
+  }
+
+  .ifx-eyebrow {
+    font-size: 12px;
+  }
+
+  .ifx-title {
+    font-size: 36px;
+    line-height: 1.04;
+    letter-spacing: -0.0194em;
+  }
+
+  .ifx-tab {
+    height: 44px;
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 14px;
+  }
+
+  .ifx-badge {
+    display: none;
+  }
+
+  .ifx-steps,
+  .ifx-note {
+    display: none;
+  }
+
+  .ifx-phone {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .ifx-phone .cmd-box {
+    gap: 12px;
+    padding: 15px;
+  }
+
+  .ifx-phone .cmd-line {
+    font-size: 13px;
+  }
+
+  .ifx-phone .cmd-btn {
+    width: 100%;
+    height: 44px;
+    background: var(--tint-strong);
+    color: var(--fg);
+  }
+
+  .ifx-phone .cmd-btn.is-copied {
+    background: var(--green);
+    color: #04140f;
+  }
+
+  .ifx-phone .cmd-label-short {
+    display: none;
+  }
+
+  .ifx-phone .cmd-label-long {
+    display: inline;
+  }
+
+  .ifx-phone .ifx-mac-note {
+    margin: -8px 0 0;
+  }
+
+  .ifx-quick {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    flex-direction: column;
+    gap: 20px;
+    list-style: none;
+  }
+
+  .ifx-quick li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.27;
+  }
+
+  .ifx-quick .ifx-num {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
+
+  /* faq */
+  .ifx-faq {
+    gap: 8px;
+    padding: 57px var(--ifx-pad) 56px;
+  }
+
+  .ifx-faq-head {
+    gap: 8px;
+  }
+
+  .ifx-faq-title {
+    font-size: 36px;
+    line-height: 1.04;
+    letter-spacing: -0.0194em;
+  }
+
+  .ifx-faq-sub,
+  .ifx-peek {
+    display: none;
+  }
+
+  .ifx-item {
+    padding: 23px 0 15px;
+    transition: padding-top 240ms var(--ease-out);
+  }
+
+  .ifx-item.is-open {
+    padding-top: 16px;
+  }
+
+  .ifx-q {
+    min-height: 22px;
+    gap: 12px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .ifx-item.is-open .ifx-q {
+    min-height: 22px;
+  }
+
+  .ifx-item.is-open .ifx-q-text {
+    padding-right: 0;
+  }
+
+  .ifx-toggle {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ifx-a {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  /* footer */
+  .ifx-footer::before {
+    background: radial-gradient(ellipse 80% 35% at 50% 75%, var(--ifx-glow), rgba(11, 12, 14, 0));
+  }
+
+  .ifx-footer-in {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 56px var(--ifx-pad) 32px;
+  }
+
+  .ifx-cta {
+    width: 100%;
+    padding: 0;
+  }
+
+  .ifx-cta-title {
+    width: 100%;
+    font-size: 32px;
+    letter-spacing: -0.01875em;
+    line-height: 1.05;
+    white-space: normal;
+  }
+
+  .ifx-cta-cmd {
+    display: none;
+  }
+
+  .ifx-cta-link {
+    display: block;
+    width: 100%;
+  }
+
+  .ifx-linkbtn {
+    display: inline-flex;
+    width: 100%;
+    height: 48px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 12px;
+    background: var(--fg);
+    color: var(--bg);
+    font: 600 15px/1 var(--font-body);
+    cursor: pointer;
+    transition:
+      background-color 160ms var(--ease-out),
+      color 160ms var(--ease-out);
+  }
+
+  .ifx-linkbtn.is-copied {
+    background: var(--green);
+    color: #04140f;
+  }
+
+  .ifx-linkbtn .cmd-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ifx-crew {
+    width: 100%;
+    height: auto;
+    margin: 0;
+  }
+
+  .ifx-floor {
+    display: none;
+  }
+
+  .ifx-sleepers {
+    position: static;
+    padding: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.133);
+  }
+
+  [data-theme='light'] .ifx-sleepers {
+    border-bottom-color: rgba(16, 20, 28, 0.13);
+  }
+
+  .ifx-sleeper,
+  .ifx-sleeper:nth-child(n) {
+    width: 62px;
+    height: 62px;
+    margin-left: 0;
+  }
+
+  .ifx-sleeper.ifx-sleeper-l {
+    width: 84px;
+    height: 84px;
+  }
+
+  .ifx-bar {
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .ifx-brand,
+  .ifx-lang {
+    display: none;
+  }
+
+  .ifx-links {
+    order: 1;
+    gap: 20px;
+  }
+
+  .ifx-credits {
+    order: 2;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ifx-tabs.is-ready .ifx-pill,
+  .ifx-q,
+  .ifx-peek,
+  .ifx-panel,
+  .ifx-item.is-open .ifx-panel,
+  .ifx-toggle-v,
+  .ifx-footer[data-asleep] .ifx-z-asleep,
+  .ifx-footer[data-asleep] .ifx-bulb {
+    transition: none;
+  }
+
+  .cmd-btn-in,
+  .cmd-caret::after {
+    animation: none;
+  }
+
+  .ifx-wave {
+    opacity: 1;
+  }
+
+  .ifx-card-two.is-waving .ifx-wave {
+    animation: none;
+  }
+
+  .ifx-footer[data-asleep] .ifx-sleeper:hover .ifx-z-asleep {
+    --lid: 1;
+  }
+}

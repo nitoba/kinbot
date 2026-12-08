@@ -4,6 +4,7 @@
 // SecretRequestAnswerInput contracts.
 import { RICH_MESSAGES } from './fixture-rich-content.mts';
 import type { FixtureLink } from './fixture-t3.mts'; // fork: the Work board's linked machines
+import { T3_MISSED_ERROR } from '../shared/fork-routine-run-state.mts'; // fork: T3's own words for a slot it passed over (#58)
 
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
@@ -82,7 +83,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'never-silent', 'providers', 'fresh-install', 'update-undone', 'health'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, never-silent, providers, fresh-install, update-undone or health.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;
@@ -1060,19 +1061,19 @@ export function seedMcp({ projects, items, stamp, sample = false }: { projects: 
     const stdio = (command: string, args: string[], env: McpVariable[] = []): McpEntry => ({ enabled: true, transport: { type: 'stdio', command, args, env } });
     const http = (url: string): McpEntry => ({ enabled: true, transport: { type: 'http', url, headers: [] } });
     settings.mcpServers = {
-      filesystem: stdio('npx', ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents']),
-      github: { ...http('https://api.githubcopilot.com/mcp/'), enabled: false },
       playwright: stdio('npx', ['@playwright/mcp@latest']),
-      context7: http('https://mcp.context7.com/mcp'),
-      'brave-search': stdio('uvx', ['brave-search-mcp'], [{ name: 'BRAVE_API_KEY', value: '', sensitive: true }]),
-      postgres: { ...stdio('uvx', ['postgres-mcp', '--access-mode=restricted']), enabled: false },
+      context7: http('https://mcp.context7.example.invalid/mcp'),
     };
     settings.projectSettingsOverrides = {
-      'project-alpha': { mcpServers: { postgres: { enabled: true } } },
-      'project-beta': { mcpServers: { github: { enabled: true } } },
       'project-gamma': { mcpServers: { playwright: { enabled: false } } },
     };
   }
+  // fork: T3's Labs MCP Gateway (`mcpGateway.*`), off until a test turns it on (`fixture.gateway`), as in the T3 installed here, which has none.
+  // The sign-in page is never visited: a test finishes it by completing with an address that carries a `code`.
+  let gatewayOn = false;
+  const gatewaySignedIn = new Set<string>();
+  const gatewayServers = () => Object.entries(settings.mcpServers).filter(([, entry]) => entry.transport?.type === 'http')
+    .map(([name]) => ({ name, signedIn: gatewaySignedIn.has(name), signInRequired: true }));
   const wire = () => JSON.parse(JSON.stringify({ providerModelPreferences: {}, ...settings }));
   const effective = (projectId?: string) => {
     const own = (projectId && settings.projectSettingsOverrides[projectId]?.mcpServers) || {};
@@ -1089,6 +1090,20 @@ export function seedMcp({ projects, items, stamp, sample = false }: { projects: 
     inspect: () => ({ secrets: Object.fromEntries(vault), signIns, settings: wire() }),
     armFailure: () => false,
     respond(tag: string, payload: any): FixtureResponse | null {
+      if (tag === 'fixture.gateway') { gatewayOn = payload?.on === true; return { value: { on: gatewayOn } }; }
+      if (tag.startsWith('mcpGateway.')) {
+        if (!gatewayOn) return { error: `Unknown request ${tag}` };
+        if (tag === 'mcpGateway.servers') return { value: { servers: gatewayServers() } };
+        const name = String(payload?.name ?? '');
+        if (!settings.mcpServers[name]) return { error: `No server named ${name}` };
+        if (tag === 'mcpGateway.signIn.start') return { value: { authorizationUrl: `https://auth.example.invalid/authorize?server=${encodeURIComponent(name)}`, signedInAt: gatewaySignedIn.has(name) ? '2026-01-01T12:00:00.000Z' : null } };
+        if (tag === 'mcpGateway.signIn.complete') {
+          if (!/[?&]code=/.test(String(payload?.callbackUrl))) return { error: `Couldn't finish the sign-in to ${name}.` };
+          gatewaySignedIn.add(name);
+          return { value: { signedInAt: '2026-01-01T12:00:00.000Z' } };
+        }
+        if (tag === 'mcpGateway.signOut') { gatewaySignedIn.delete(name); return { value: {} }; }
+      }
       if (tag === 'server.getSettings') return { value: wire() };
       if (tag === 'server.updateSettings') {
         const patch = payload?.patch ?? {};
@@ -1220,8 +1235,10 @@ const nextRunFor = (schedule: FixtureTask): string | null => schedule.type === '
   : schedule.type === 'interval' ? new Date(Date.now() + schedule.everyMs).toISOString()
   : schedule.type === 'once' ? (Date.parse(schedule.runAt) > Date.now() ? schedule.runAt : null) : null;
 
-export function seedRoutines({ threads, items, runs, model }: {
+export function seedRoutines({ threads, items, runs, model, withDigest = false }: {
   threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+  /** fork: a seventh routine whose history has every one of the five run states (#58); only the `routines` scenario has it. */
+  withDigest?: boolean;
 }) {
   const byId = (id: string) => threads.find((thread) => thread.id === id)!;
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -1291,6 +1308,33 @@ export function seedRoutines({ threads, items, runs, model }: {
     lastRunStatus: 'succeeded', prompt: 'Summarize the paper this request is about in five lines.', webhook: { path: 'hooks/r_7f3a', url: 'https://bot.local/hooks/r_7f3a', hasSecret: true } });
 
   const tasks: FixtureTask[] = [brief, sweep, backups, health, bills, papers];
+  if (withDigest) {
+    // fork (#58): "Morning digest" has been ok, quiet, failed and run twice for one slot, and its time just passed with nothing
+    // run: T3 still says its next run was 3 hours ago, and the gateway reads that as missed when it starts.
+    const digestThread = conversation('thread-routine-digest', atlas, 'Morning digest');
+    const digestPrompt = 'Read the overnight email and send a short digest. If nothing needs me, reply (pass).';
+    const DAY_MS = 24 * HOUR_MS;
+    const slot = (days: number, extraMs = 0) => ago(days * DAY_MS + 3 * HOUR_MS - extraMs);
+    const finish = (startedAt: string) => new Date(Date.parse(startedAt) + 90_000).toISOString();
+    const digestRun = (days: number, status: string, over: { extraMs?: number; reply?: string; lastError?: string | null } = {}) => {
+      const startedAt = slot(days, over.extraMs ?? 0);
+      const id = run(digestThread, 'routine-digest', digestPrompt, status, startedAt, finish(startedAt), { lastError: over.lastError ?? null });
+      if (over.reply) items.get(digestThread.id)!.push({ id: `${id}-reply`, threadId: digestThread.id, runId: id, ordinal: items.get(digestThread.id)!.length + 1, type: 'assistant_message', status: 'completed',
+        startedAt, completedAt: finish(startedAt), updatedAt: finish(startedAt), text: over.reply } as FixtureItem);
+      return id;
+    };
+    digestRun(7, 'completed', { reply: 'Three emails need an answer today.' });
+    digestRun(6, 'completed', { reply: 'Nothing new overnight. (pass)' });
+    digestRun(5, 'failed', { lastError: 'rate limited' });
+    digestRun(4, 'completed', { reply: 'Two emails need an answer.' });
+    digestRun(3, 'completed', { reply: 'One email needs an answer.' });
+    digestRun(3, 'completed', { extraMs: 70_000, reply: 'One email needs an answer.' }); // the same slot, run again a minute later
+    digestRun(1, 'completed', { reply: 'Four emails need an answer.' });
+    // T3 was off at 06:30, came back late and passed the slot over, as it does: the next run moves on, the last run stays, and it
+    // writes its own words on the task (the gateway, away at the time, reads them as a miss when it starts).
+    tasks.push(task('routine-digest', 'Morning digest', atlas, { type: 'fixed_time', timeOfDay: '06:30' }, { threadId: null, threadMode: 'new_thread', runCount: 7, prompt: digestPrompt,
+      lastRunAt: slot(1), lastRunStatus: 'failed', lastRunError: T3_MISSED_ERROR, updatedAt: ago(3 * HOUR_MS), nextRunAt: new Date(Date.now() + 21 * HOUR_MS).toISOString() }));
+  }
   let created = 0;
   const known = (id: string) => tasks.find((candidate) => candidate.id === id);
   return {

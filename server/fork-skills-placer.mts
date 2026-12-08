@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts";
-import { placeSkill, removePlaced, type PlaceRequest } from "./fork-skills-place.mts";
+import { NO_FOLDER, placeSkill, removePlaced, type PlaceRequest } from "./fork-skills-place.mts";
 import { emptyBunfig } from "./fork-skills-runner.mts";
 
 export type SkillsPlacer = {
@@ -41,7 +41,11 @@ function bindsFromHandle(bwrap: string): boolean {
 /** The bot's folder by its real path, the last part never a link: the one a handle opened with O_NOFOLLOW names. */
 function realBotFolder(cwd: string): string {
   const resolved = path.resolve(cwd);
-  return path.join(realpathSync(path.dirname(resolved)), path.basename(resolved));
+  try {
+    return path.join(realpathSync(path.dirname(resolved)), path.basename(resolved));
+  } catch {
+    throw Object.assign(new Error(NO_FOLDER), { status: 409, code: "no-folder" });
+  }
 }
 
 /**
@@ -125,12 +129,16 @@ export function createSkillsPlacer({
     if (!checked.ok)
       throw refuse("This bubblewrap is too old to copy a skill safely (it needs --bind-fd, version 0.8 or later).");
     mkdirSync(cache, { recursive: true });
-    const botDir = realBotFolder(request.cwd);
+    // The helper is sent this same real path: only it is bound inside, so a path through a link in the owner's home (an
+    // empty tmpfs inside) would name nothing there.
+    const botDir = request.cwd;
     let fd: number;
     try {
       // O_NOFOLLOW: a bot that made its own folder a link gets nothing; the mount is this very folder, whatever is renamed later.
       fd = openSync(botDir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        throw Object.assign(new Error(NO_FOLDER), { status: 409, code: "no-folder" });
       throw refuse("A link is in the way in this bot's folder, so nothing was written.");
     }
     const realHome = (() => {
@@ -187,11 +195,16 @@ export function createSkillsPlacer({
   return {
     async place(source, cwd, name, entry, signal) {
       if (!isolated()) return inProcessPlacer.place(source, cwd, name, entry, signal);
-      return (await sandboxed({ op: "place", source, cwd, name, entry }, signal)) as { folders: string[] };
+      return (await sandboxed(
+        { op: "place", source: realpathSync(source), cwd: realBotFolder(cwd), name, entry },
+        signal,
+      )) as {
+        folders: string[];
+      };
     },
     async remove(cwd, name) {
       if (!isolated()) return inProcessPlacer.remove(cwd, name);
-      return ((await sandboxed({ op: "remove", cwd, name })) as { removed: boolean }).removed;
+      return ((await sandboxed({ op: "remove", cwd: realBotFolder(cwd), name })) as { removed: boolean }).removed;
     },
   };
 }

@@ -17,7 +17,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { findBwrap } from "./fork-isolation.mts";
-import { createSkillsPlacer } from "./fork-skills-placer.mts";
+import { createSkillsJobs, type Job } from "./fork-skills-bots.mts";
+import { createSkillsPlacer, inProcessPlacer, type SkillsPlacer } from "./fork-skills-placer.mts";
+import { createSkillRecords } from "./fork-skills-records.mts";
+import { folderHash } from "./fork-skills-tree.mts";
 
 const bwrap = process.platform === "linux" ? findBwrap() : null;
 const sandboxWorks =
@@ -117,3 +120,87 @@ test(
     assert.ok(!existsSync(path.join(l.victim, "skills-lock.json")));
   },
 );
+
+test("a bot whose path goes through a link in the owner's home gets the skill in its real folder (round-3 review)", async (t) => {
+  if (!sandboxWorks) return t.skip("needs a working bubblewrap");
+  const l = lab(t);
+  // The reviewer's probe (/var/tmp/kinbot-tmp-review120c/race/link.mts): `~/p` -> `~/Documents/projects`. Inside the sandbox the
+  // home is an empty tmpfs, so the link isn't there: the copy went into the tmpfs and vanished while saying it worked.
+  const home = path.join(l.root, "home");
+  const real = path.join(home, "Documents", "projects", "proj");
+  mkdirSync(real, { recursive: true });
+  symlinkSync(path.join(home, "Documents", "projects"), path.join(home, "p"));
+  const placer = createSkillsPlacer({ dataRoot: l.dataRoot, isolated: () => true, bwrap: () => bwrap, home });
+  const placed = await placer.place(l.source, path.join(home, "p", "proj"), "demo", ENTRY);
+  assert.deepEqual(placed.folders.toSorted(), [".agents/skills/demo", ".claude/skills/demo"]);
+  for (const folder of placed.folders) assert.ok(existsSync(path.join(real, folder, "SKILL.md")), folder);
+  assert.equal(await placer.remove(path.join(home, "p", "proj"), "demo"), true);
+  assert.ok(!existsSync(path.join(real, ".claude", "skills", "demo")));
+});
+
+test("a bot folder that isn't there is refused, in the sandbox and in the gateway, and nothing is made", async (t) => {
+  const l = lab(t);
+  const gone = path.join(l.root, "bots", "gone");
+  await assert.rejects(inProcessPlacer.place(l.source, gone, "demo", ENTRY), /isn't there/);
+  assert.ok(!existsSync(gone));
+  if (!sandboxWorks) return;
+  await assert.rejects(l.placer.place(l.source, gone, "demo", ENTRY), /isn't there/);
+  assert.ok(!existsSync(gone));
+});
+
+test("the copy takes exactly the files the hash covers: no .git, metadata.json or caches", async (t) => {
+  const l = lab(t);
+  for (const [file, text] of Object.entries({
+    ".git/config": "[core]",
+    "metadata.json": "{}",
+    "sub/metadata.json": "{}",
+    "__pycache__/x.pyc": "x",
+    "sub/__pypackages__/y.py": "y",
+  })) {
+    mkdirSync(path.dirname(path.join(l.source, file)), { recursive: true });
+    writeFileSync(path.join(l.source, file), text);
+  }
+  const placers: [string, SkillsPlacer][] = [["gateway", inProcessPlacer]];
+  if (sandboxWorks) placers.push(["sandbox", l.placer]);
+  for (const [where, placer] of placers) {
+    await placer.place(l.source, l.bot, "demo", ENTRY);
+    for (const folder of [".claude/skills/demo", ".agents/skills/demo"]) {
+      const dir = path.join(l.bot, folder);
+      for (const skipped of [".git", "metadata.json", "sub/metadata.json", "__pycache__", "sub/__pypackages__"])
+        assert.ok(!existsSync(path.join(dir, skipped)), `${where}: ${folder}/${skipped}`);
+      assert.equal(await folderHash(dir), await folderHash(l.source), `${where}: ${folder}`);
+    }
+  }
+});
+
+test("a copy that says it worked but left nothing is not recorded (round-3 review)", async (t) => {
+  const l = lab(t);
+  const records = createSkillRecords(path.join(l.root, "records"));
+  const computedHash = (await folderHash(l.source))!;
+  const liar: SkillsPlacer = {
+    place: async () => ({ folders: [".claude/skills/demo", ".agents/skills/demo"] }),
+    remove: async () => false,
+  };
+  const review = async () => ({ dir: l.source, computedHash, entry: ENTRY });
+  const run = async (placer: SkillsPlacer) => {
+    const jobs = createSkillsJobs({ review, records, placer });
+    let job: Job = jobs.start({
+      repo: "a/b",
+      skill: "demo",
+      sha: "c".repeat(40),
+      bots: [{ slug: "alpha", cwd: l.bot }],
+    });
+    for (let i = 0; i < 200 && job.status === "running"; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      job = jobs.get(job.id)!;
+    }
+    return job;
+  };
+  const lied = await run(liar);
+  assert.equal(lied.status, "failed");
+  assert.match(lied.bots[0].message ?? "", /didn't land/);
+  assert.deepEqual(await records.get("alpha"), {});
+  const honest = await run(inProcessPlacer);
+  assert.equal(honest.status, "done");
+  assert.equal((await records.get("alpha")).demo?.computedHash, computedHash);
+});

@@ -9,7 +9,7 @@ import { folderInside } from "./fork-safe-write.mts";
 import { SKILL_FOLDERS } from "./fork-skills-source.mts";
 import { inProcessPlacer, type SkillsPlacer } from "./fork-skills-placer.mts";
 import type { SkillRecords } from "./fork-skills-records.mts";
-import { readTree } from "./fork-skills-tree.mts";
+import { folderHash, readTree } from "./fork-skills-tree.mts";
 
 /** `owner/repo` from what a lock calls the source: that already, or a git URL's last two parts (`https://github.com/o/r.git`). */
 export function repoOfSource(source: string): string {
@@ -194,6 +194,12 @@ export function createSkillsJobs({
         try {
           controller.signal.throwIfAborted();
           const placed = await placer.place(reviewed.dir, cwd, job.skill, reviewed.entry, controller.signal);
+          // Checked before it is recorded: each folder the copy says it wrote holds the reviewed skill, byte for byte.
+          for (const folder of placed.folders)
+            if ((await folderHash(path.join(cwd, ...folder.split("/")))) !== reviewed.computedHash)
+              throw Object.assign(new Error("The skill didn't land in this bot's folder, so it wasn't recorded."), {
+                code: "not-placed",
+              });
           // Recording: Kinbot's own record, where a bot can't write, is what says this came from the store, from where and at which commit.
           mark(job, "recording", "active");
           await records.set(slug, {

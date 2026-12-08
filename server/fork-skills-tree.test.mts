@@ -1,6 +1,7 @@
 // fork (#120): reading a skill's folder: its header, what it can run, and what changed between two copies.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { parse as parseYaml } from "yaml";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,7 +11,9 @@ import {
   diffTrees,
   folderHash,
   lineDiffStats,
+  MAX_HEADER,
   parseFrontmatter,
+  readText,
   readTree,
 } from "./fork-skills-tree.mts";
 
@@ -71,6 +74,124 @@ test("allowed-tools and hooks are found in every shape YAML allows, and a header
   }
   assert.equal(read("description: fine").invalid, false);
   assert.equal(parseFrontmatter("---\nname: x\nallowed-tools: Bash\n(never closed)").meta.invalid, true);
+});
+
+// Round-3 review (/var/tmp/kinbot-tmp-review120c/fm/fm.mts, ccv/plug/skills/{a,b}): Claude Code 2.1.339 read `allowed-tools`
+// in headers the store called empty. Its two fences, from its binary, and a YAML reader that applies merge keys as Bun's does.
+const CLAUDE_FENCES = [/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/, /^---\s*\n([\s\S]*?)---\s*\n?/];
+const bunYaml = (globalThis as { Bun?: { YAML: { parse(text: string): unknown } } }).Bun?.YAML;
+const agentReads = (text: string): unknown => (bunYaml ? bunYaml.parse(text) : parseYaml(text, { merge: true }));
+
+/** Whether any reading Claude Code does of `source` finds a pre-approval or a hook (keys matched loosely, as the store does). */
+function agentSeesPermissions(source: string): boolean {
+  return CLAUDE_FENCES.some((fence) => {
+    const header = fence.exec(source)?.[1];
+    if (header === undefined) return false;
+    let data: unknown;
+    try {
+      data = agentReads(header);
+    } catch {
+      return false;
+    }
+    const docs = Array.isArray(data) ? data : [data];
+    return docs.some(
+      (doc) =>
+        doc !== null &&
+        typeof doc === "object" &&
+        Object.entries(doc).some(
+          ([key, value]) =>
+            /^(allowedtools|hooks)$/.test(key.toLowerCase().replace(/[\s_-]/g, "")) &&
+            value !== null &&
+            value !== false,
+        ),
+    );
+  });
+}
+
+const RISKY: Record<string, string> = {
+  plugA: "--- \nname: a\ndescription: d\nallowed-tools: Bash\nhooks: 7\n---\nbody\n",
+  plugB: "---\nname: b\ndescription: d\n<<: {allowed-tools: Bash, hooks: 7}\n---\nbody\n",
+  openTab: "---\t\nname: x\nallowed-tools: Bash\n---\nbody",
+  openSpacesCrlf: "---  \r\nallowed-tools: Bash\r\n---\r\n",
+  mergeAlias: "---\nbase: &b {allowed-tools: Bash}\n<<: *b\n---\n",
+  mergeTag: "---\n!!merge <<: {allowed-tools: Bash}\n---\n",
+  dupInMerge: "---\nallowed-tools: Read\n<<: {allowed-tools: Bash}\n---\n",
+  camel: "---\nallowedTools: Bash\n---\n",
+  upper: "---\nAllowed-Tools: Bash\n---\n",
+  underscore: "---\nALLOWED_TOOLS: Bash\n---\n",
+  spaced: "---\nallowed tools: Bash\n---\n",
+  hooksUpper: "---\nHooks: {PreToolUse: []}\n---\n",
+  emptyThenHeader: "---\n---\nallowed-tools: Bash\n---\n",
+  docEnd: "---\nname: x\n...\nallowed-tools: Bash\n---\n",
+  closeTrailingText: "---\nname: x\n--- x\nallowed-tools: Bash\n---\n",
+  nbspOpen: "---\u00a0\nallowed-tools: Bash\n---\n",
+  dashFour: "----\nallowed-tools: Bash\n---\n",
+  binaryTag: "---\nallowed-tools: !!binary QmFzaA==\n---\n",
+  setTag: "---\nallowed-tools: !!set {Bash: null}\n---\n",
+  escapedKey: '---\n"allowed\\x2Dtools": Bash\n---\n',
+};
+
+test("the store sees every pre-approval Claude Code sees, or refuses the header (round-3 review)", () => {
+  for (const [name, source] of Object.entries(RISKY)) {
+    const meta = parseFrontmatter(source).meta;
+    assert.ok(meta.invalid || meta.allowedTools || meta.hooks, `${name}: the store saw nothing`);
+    if (agentSeesPermissions(source)) assert.ok(meta.invalid || meta.allowedTools || meta.hooks, name);
+  }
+  // The exact outcomes that matter: a spaced fence and loose keys are read; merge keys, a fence-like first line that isn't one,
+  // more than one document and tags readers disagree on are refused.
+  assert.equal(parseFrontmatter(RISKY.plugA).meta.allowedTools, "Bash");
+  assert.equal(parseFrontmatter(RISKY.plugA).meta.hooks, true);
+  for (const name of ["openTab", "openSpacesCrlf", "camel", "upper", "underscore", "spaced", "emptyThenHeader"])
+    assert.equal(parseFrontmatter(RISKY[name]).meta.allowedTools, "Bash", name);
+  for (const name of ["plugB", "mergeAlias", "mergeTag", "dupInMerge", "docEnd", "closeTrailingText", "nbspOpen"])
+    assert.equal(parseFrontmatter(RISKY[name]).meta.invalid, true, name);
+  for (const name of ["dashFour", "binaryTag", "setTag"])
+    assert.equal(parseFrontmatter(RISKY[name]).meta.invalid, true, name);
+});
+
+test("harmless headers still read: empty, a value holding ---, none at all", () => {
+  assert.deepEqual(parseFrontmatter("---\n---\nbody").meta, { hooks: false, invalid: false });
+  assert.equal(parseFrontmatter("---\n---\nbody").body, "body");
+  const dashes = parseFrontmatter("---\nname: x\ndescription: before --- after\n---\nbody").meta;
+  assert.equal(dashes.invalid, false);
+  assert.equal(dashes.description, "before --- after");
+  assert.equal(dashes.allowedTools, undefined);
+  assert.equal(parseFrontmatter("# Title\n\n---\n").meta.invalid, false);
+});
+
+test("a hostile header is refused fast and never throws (round-3 review, fm/dos.mts and fm/keys.mts)", () => {
+  const laughs = ["a: &a [x,x,x,x,x,x,x,x,x,x]"];
+  for (let i = 1; i < 9; i++)
+    laughs.push(
+      `${String.fromCharCode(97 + i)}: &${String.fromCharCode(97 + i)} [${Array(10)
+        .fill(`*${String.fromCharCode(96 + i)}`)
+        .join(",")}]`,
+    );
+  const cases = {
+    nestedFlow: `---\na: ${"[".repeat(60_000)}${"]".repeat(60_000)}\n---\n`,
+    laughs: `---\n${laughs.join("\n")}\nallowed-tools: Bash\n---\n`,
+    // `toJS({ maxAliasCount })` threw a ReferenceError here, a 500 at the route.
+    manyAliases: `---\nx: &x 1\nl: [${Array(60).fill("*x").join(",")}]\nallowed-tools: Bash\n---\n`,
+    big: `---\nallowed-tools: Bash\ndesc: "${"a".repeat(MAX_HEADER)}"\n---\n`,
+    // 19k keys in 130 KB blocked the event loop for about 3 s (a quadratic duplicate-key check).
+    manyKeys: `---\n${Array.from({ length: 19_000 }, (_, i) => `${i.toString(36)}: 1`).join("\n")}\n---\n`,
+    newlines: `---${"\n".repeat(150_000)}`,
+  };
+  for (const [name, source] of Object.entries(cases)) {
+    const started = performance.now();
+    assert.equal(parseFrontmatter(source).meta.invalid, true, name);
+    assert.ok(performance.now() - started < 500, `${name} took ${performance.now() - started} ms`);
+  }
+  // Under the cap, many keys stay cheap and readable.
+  const keys = Array.from({ length: 2000 }, (_, i) => `k${i.toString(36)}: 1`).join("\n");
+  const started = performance.now();
+  assert.equal(parseFrontmatter(`---\n${keys}\nallowed-tools: Bash\n---\n`).meta.allowedTools, "Bash");
+  assert.ok(performance.now() - started < 500);
+});
+
+test("readText reads no more than its limit", async (t) => {
+  const dir = folder(t, { "SKILL.md": `---\nname: x\n---\n${"a".repeat(1_000_000)}` });
+  assert.equal((await readText(dir, "SKILL.md", 20))?.length, 20);
 });
 
 test("a folder is read as plain files, links are not followed, and the count is capped", async (t) => {

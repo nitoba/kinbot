@@ -14,6 +14,7 @@ import {
   describeRuns,
   diffTrees,
   folderHash,
+  MAX_HEADER,
   parseFrontmatter,
   readText,
   readTree,
@@ -226,7 +227,8 @@ export function createSkillsStore({
           // A link is not a skill: it could point anywhere, and what it points at is not read.
           if (!entry.isDirectory() || !isSkillName(entry.name)) continue;
           const dir = path.join(base, entry.name);
-          const text = await readText(dir, "SKILL.md");
+          // Only the header is needed here, and it may be at most MAX_HEADER long: a bot's 200 KB SKILL.md isn't read whole.
+          const text = await readText(dir, "SKILL.md", MAX_HEADER + 4096);
           if (text === null) continue;
           const record = recorded[entry.name];
           const before = found.get(entry.name);

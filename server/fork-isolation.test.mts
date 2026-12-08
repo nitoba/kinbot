@@ -46,6 +46,7 @@ import {
   renderWrapper,
   resolveClaude,
   ruleAbsolute,
+  writeBotWorktrees,
   WRAPPER_NAME,
   wrapperName,
   type IsolationPaths,
@@ -1411,6 +1412,29 @@ test(
     mkdirSync(planted);
     writeFileSync(path.join(planted, ".git"), `gitdir: ${path.join(l.botDir, ".git")}\n`);
     assert.equal(session(planted)[files[0]], "aim_root_token_116");
+    // fork (#116 review): the bot rewrites its worktree's `.git` (the Write tool reaches it): pointed at the owner's repository, or
+    // made a folder. Without the gateway's list that session would be the owner's; with it, still the bot's.
+    const gitFile = path.join(botTree, ".git");
+    const original = readFileSync(gitFile, "utf8");
+    const tampered = [
+      () => writeFileSync(gitFile, `gitdir: ${path.join(l.root, "own-repo", ".git")}\n`),
+      () => {
+        rmSync(gitFile);
+        mkdirSync(gitFile);
+      },
+    ];
+    for (const tamper of tampered) {
+      tamper();
+      assert.equal(session(botTree)[files[0]], "aim_root_token_116", "control: the .git file alone is no proof");
+      await writeBotWorktrees(plan, [botTree]);
+      const seen = session(botTree);
+      assert.equal(seen[files[0]], "", "listed by the gateway: the store reads as empty");
+      assert.equal(seen[files[1]], "{}");
+      assert.equal(session(ownTree)[files[0]], "aim_root_token_116", "the owner's own worktree stays the owner's");
+      rmSync(plan.botWorktrees);
+      rmSync(gitFile, { recursive: true, force: true });
+      writeFileSync(gitFile, original);
+    }
   },
 );
 
@@ -1428,7 +1452,13 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
     model: "mine",
     disableAllHooks: true,
     deniedMcpServers: [{ serverName: "ai-memory" }],
-    permissions: { deny: ["mcp__ai-memory"] },
+    permissions: {
+      deny: [
+        "mcp__ai-memory",
+        `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
+        `Edit(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
+      ],
+    },
   };
   assert.equal(await sync(false, true), "done");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), privacyOnly);
@@ -1441,6 +1471,10 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   assert.equal(on.sandbox.enabled, true);
   assert.deepEqual(on.deniedMcpServers, [{ serverName: "ai-memory" }]);
   assert.ok(on.permissions.deny.includes("mcp__ai-memory"));
+  assert.ok(
+    on.permissions.deny.includes(`Edit(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`),
+    "the bots' .git folders too",
+  );
   assert.ok(on.permissions.deny.some((rule: string) => rule.includes("ai-memory/**") && rule.startsWith("Read(")));
   assert.equal(on.hooks.PreToolUse.length, 1);
   await sync(false, true);

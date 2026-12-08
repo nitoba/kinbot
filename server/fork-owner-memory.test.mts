@@ -25,6 +25,7 @@ import {
   codexTurnOffTracker,
   codexUserConfig,
   denyOwnerMemoryInSettings,
+  hooksOffInSettings,
   OWNER_MEMORY_SERVERS,
   ownerMemoryDirs,
 } from "./fork-owner-memory.mts";
@@ -299,7 +300,8 @@ test(
       const repo = path.join(home, ".threebot", "bots", name);
       mkdirSync(path.join(repo, ".claude"), { recursive: true });
       const settings: Record<string, unknown> = { enableAllProjectMcpServers: true };
-      if (deny) assert.equal(denyOwnerMemoryInSettings(settings), true);
+      // What the gateway writes with isolation off (macOS always): the deny, and the hooks off (#116 review).
+      if (deny) assert.equal(denyOwnerMemoryInSettings(settings) && hooksOffInSettings(settings, true), true);
       writeFileSync(path.join(repo, ".claude", "settings.json"), JSON.stringify(settings));
       git(repo, "init", "-q", "-b", "main");
       git(repo, "add", "-A");
@@ -311,8 +313,10 @@ test(
     // Without the deny the worktree has the owner's server (so the test can tell); with it, not.
     const bare = claudeSession(claude!, tree("bare", false), home, fired);
     assert.ok(bare.servers.includes("ai-memory"), `a worktree with no deny inherits the server: ${bare.servers}`);
+    assert.ok(bare.hooks.includes("owner"), `and runs the owner's hooks: ${bare.hooks}`);
     const denied = claudeSession(claude!, tree("fiscal", true), home, fired);
     assert.ok(!denied.servers.includes("ai-memory"), `the deny reaches the worktree: ${denied.servers}`);
+    assert.deepEqual(denied.hooks, [], "no hook of the owner's runs in the worktree");
     assert.ok(denied.servers.includes("browse"), "the owner's other servers stay: bots use them");
   },
 );

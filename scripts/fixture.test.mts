@@ -21,6 +21,9 @@ import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor
 // servers and the real gateway; the assertions below check their shape.
 type Json = any;
 
+// fork (#116 review): a bot's Edit rules keep the Write and Edit tools out of its own and the other bots' `.git` (the gateway runs git there).
+const gitDenied = (root: string, slug: string) => [`Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`];
+
 test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
   try {
@@ -190,7 +193,7 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     const local = path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json');
     for (let tries = 0; tries < 50 && !existsSync(local); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     const settings = JSON.parse(await readFile(local, 'utf8'));
-    assert.deepEqual(settings, { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory'] } });
+    assert.deepEqual(settings, { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory', ...gitDenied(fixture.root, 'alpha')] } });
     await fixture.restart();
     assert.equal(fixture.url, url);
     assert.equal((await fixture.request('/api/health')).status, 200);
@@ -219,7 +222,7 @@ test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s setti
     const read = async () => JSON.parse(await readFile(local, 'utf8').catch(() => '{}'));
     for (let tries = 0; tries < 50 && (await read()).sandbox; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     // fork (#111): the sandbox is gone; what keeps the owner's ai-memory out stays.
-    assert.deepEqual(await read(), { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory'] } });
+    assert.deepEqual(await read(), { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory', ...gitDenied(fixture.root, 'alpha')] } });
   } finally { await fixture.close(); }
 });
 
@@ -272,16 +275,23 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     git('init', '-q', '-b', 'main');
     git('add', '-A');
     git('commit', '-q', '-m', 'before');
-    git('rm', '-q', '--cached', '-r', 'opencode.json', '.kiro', '.claude/settings.json');
+    git('rm', '-q', '--cached', '-r', 'opencode.json', '.kiro', '.claude/settings.json', '.codex/config.toml');
     git('commit', '-q', '-m', 'untrack');
     await fixture.restart();
     await until(() => { try { return git('show', 'HEAD:.claude/settings.json').includes('ai-memory'); } catch { return false; } });
     assert.match(git('show', 'HEAD:.claude/settings.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:opencode.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:.kiro/settings/mcp.json'), /ai-memory/);
+    assert.match(git('show', 'HEAD:.codex/config.toml'), /ai-memory/, 'Codex reads a worktree of a trusted folder too (#116 review)');
     const tree = path.join(fixture.root, 'worktree');
     git('worktree', 'add', '-q', tree, '-b', 'wt');
-    assert.deepEqual(JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8')).deniedMcpServers, [{ serverName: 'ai-memory' }]);
+    const versioned = JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8'));
+    assert.deepEqual(versioned.deniedMcpServers, [{ serverName: 'ai-memory' }]);
+    assert.equal(versioned.disableAllHooks, true, "isolation is off: the owner's hooks are off in the worktree too (#116 review)");
+    // fork (#116 review): the gateway lists the worktree for the isolation wrapper, where no bot writes.
+    const listed = path.join(fixture.root, 'home', '.threebot', 'bin', 'kinbot-bot-worktrees');
+    await until(async () => (await readFile(listed, 'utf8').catch(() => '')).split('\n').includes(realpathSync(tree)));
+    assert.ok((await readFile(listed, 'utf8')).split('\n').includes(realpathSync(tree)), 'the worktree is listed');
     assert.equal(git('log', '-1', '--format=%s'), "Keep the owner's ai-memory out of this bot\n");
     // The owner's OpenCode file is in the older form: the Bot's follows, without a restart.
     const owner = path.join(fixture.root, 'home', '.config', 'opencode', 'opencode.json');

@@ -121,3 +121,20 @@ export function denyOwnerMemoryInSettings(settings: Json): boolean {
   settings.permissions = { ...permissions, deny };
   return true;
 }
+
+/**
+ * fork (#116 review): `disableAllHooks` in a bot's versioned `.claude/settings.json` while isolation is off (`off`), so a git
+ * worktree of the bot's repository, which has no `settings.local.json`, runs none of the owner's hooks either (with isolation on
+ * the wrapper takes the owner's settings away instead, and this setting would also switch off the T3 tool guard, a hook in
+ * `settings.local.json`: so it comes out). True when it changed the settings.
+ */
+export function hooksOffInSettings(settings: Json, off: boolean): boolean {
+  if (off) {
+    if (settings.disableAllHooks === true) return false;
+    settings.disableAllHooks = true;
+    return true;
+  }
+  if (!("disableAllHooks" in settings)) return false;
+  delete settings.disableAllHooks;
+  return true;
+}

@@ -30,6 +30,12 @@ export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
 /** What a bot's session reads as the owner's `~/.claude/settings.json` while the wrapper runs it (#111): nothing of theirs. */
 export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
+/**
+ * fork (#116 review): the git worktrees of the bots' repositories the gateway knows of, one folder a line (`writeBotWorktrees`). A
+ * session that starts in one is a bot's. In the bin folder, which a bot's session can't write: the worktree's own `.git` file is
+ * the bot's to rewrite, so it can't be what decides.
+ */
+export const BOT_WORKTREES_NAME = "kinbot-bot-worktrees";
 
 /** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
 export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
@@ -125,6 +131,8 @@ export type IsolationPlan = {
    */
   userSettings: string;
   botUserSettings: string;
+  /** fork (#116 review): the known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
+  botWorktrees: string;
 };
 
 /**
@@ -261,7 +269,27 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botHideDirs: p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {}),
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
+    botWorktrees: path.join(p.threebotHome, "bin", BOT_WORKTREES_NAME),
   };
+}
+
+/**
+ * fork (#116 review): writes the worktrees of the bots' repositories the gateway knows of for the wrapper (`BOT_WORKTREES_NAME`),
+ * resolved, one a line; a path with a line break in it is left out (the wrapper reads lines).
+ */
+export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Iterable<string>): Promise<string[]> {
+  const lines = [...new Set([...worktrees].map((dir) => canonicalPath(dir)))]
+    .filter((dir) => path.isAbsolute(dir) && !/[\r\n]/.test(dir))
+    .toSorted();
+  await fs.mkdir(path.dirname(plan.botWorktrees), { recursive: true });
+  await replaceFile(plan.botWorktrees, lines.map((line) => line + "\n").join(""), 0o644);
+  return lines;
+}
+
+/** fork (#116 review): what `writeBotWorktrees` wrote last (none: empty). */
+export async function readBotWorktrees(plan: IsolationPlan): Promise<string[]> {
+  const text = await fs.readFile(plan.botWorktrees, "utf8").catch(() => "");
+  return text.split("\n").filter((line) => path.isAbsolute(line));
 }
 
 /**
@@ -394,6 +422,7 @@ export function renderWrapper({
     botHideDirs: real(plan.botHideDirs),
     userSettings: canonicalPath(plan.userSettings),
     botUserSettings: canonicalPath(plan.botUserSettings),
+    botWorktrees: canonicalPath(plan.botWorktrees),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
@@ -449,10 +478,13 @@ export function renderWrapper({
   };
   // fork (#111, #116): in a bot's session, the owner's ai-memory store is hidden and their Claude settings read as `{}`, so their
   // hooks don't run. A bot's session is one that starts in its folder under the bots' one, or in a git worktree of that
-  // folder's repository (T3 puts those under `~/.t3/worktrees`: the `.git` file there points into `<bots>/<bot>/.git/worktrees`).
+  // folder's repository (T3 puts those under `~/.t3/worktrees`). A worktree is known by the list the gateway keeps where no bot
+  // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
+  // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list).
   // Last, so these mounts go over the read-only ones of the same paths.
   const inBot = [
     `k=; case "$w/" in "$d"/?*/) k=1 ;; esac`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) case "$w/" in "$l"/*) k=1 ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
     `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1 ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
   ].join("; ");
   const botOnly = [
@@ -771,10 +803,28 @@ const memoryDenied = () => ({
   "permissions.deny": OWNER_MEMORY_SERVERS.map((name) => `mcp__${name}`),
 });
 
+/**
+ * fork (#116 review): the bots' `.git` folders, which the gateway runs git in as the owner (`server/fork-safe-git.mts` keeps what is
+ * in them from running anything; this keeps the Write and Edit tools out of them too). Bash still reaches the bot's own.
+ */
+const gitDenied = (plan: IsolationPlan, botDir: string) => [
+  `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
+  `Edit(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+];
+
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
-  if (options.privacyOnly) return { values: { disableAllHooks: true }, lists: memoryDenied() };
+  if (options.privacyOnly) {
+    const memory = memoryDenied();
+    const deny = [
+      ...memory["permissions.deny"],
+      ...(options.privacy === false ? [] : gitDenied(options.plan, options.botDir)),
+    ];
+    return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
+  }
   const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
-  const memory = privacy ? memoryDenied() : { deniedMcpServers: [], "permissions.deny": [] };
+  const memory = privacy
+    ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
+    : { deniedMcpServers: [], "permissions.deny": [] };
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
   const secrets = [...plan.hideFiles, ...plan.hideDirs, ...(privacy ? plan.botHideDirs : [])];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file

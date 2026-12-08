@@ -648,7 +648,8 @@ export function fileChangeUnderCommandNever(
  *  - with a Never rule on commands, a command is accepted only if it is on the allowlist (`isSafeCommand`: `ls`, `cat`,
  *    `git status`…): reading the words can't prove any other program doesn't run the one the rule names. A tool permission of
  *    any driver is not accepted either: its command is not in the words.
- * Without a Never rule on commands (an app or a file rule), a plain command (`isPlainCommand`) is accepted.
+ * Without a Never rule on commands (an app or a file rule), a command is accepted as T3 would. With one, an MCP tool call
+ * (Codex asks for it as an elicitation) goes to the person too: its server may write files or run programs.
  */
 export function unmatchedAnswer(
   level: string,
@@ -660,14 +661,15 @@ export function unmatchedAnswer(
   const onCommands = hasNeverOnCommands(rules);
   switch (facts.kind) {
     case "command":
-      return facts.command !== null && (onCommands ? isSafeCommand(facts.command) : isPlainCommand(facts.command))
-        ? "accept"
-        : null;
+      // Without a Never rule on commands, a command is what T3 itself accepts in Full access (the network line is out above).
+      return !onCommands || (facts.command !== null && isSafeCommand(facts.command)) ? "accept" : null;
     case "file-change":
       return onCommands && fileChangeUnderCommandNever(facts, rules) !== "accept" ? null : "accept";
     case "file-read":
-    case "mcp-elicitation":
       return "accept";
+    case "mcp-elicitation":
+      // Codex asks for an MCP tool call this way; a filesystem or shell server could write the config a later safe command runs.
+      return onCommands ? null : "accept";
     case "permission":
       // Another driver's tool permission; Codex's own are the permissions requests above, and an unknown driver is not known to be safe.
       return !onCommands && facts.driver !== null && facts.driver !== "codex" ? "accept" : null;

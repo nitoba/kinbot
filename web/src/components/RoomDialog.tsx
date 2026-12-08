@@ -9,6 +9,9 @@ import { ModelPicker } from "./ModelPicker";
 import { availableSections } from "../lib/sections";
 import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
 import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
+import { RoomGoodAt } from "./fork/RoomGoodAt"; // fork (#125)
+import { startLines } from "../lib/fork/router"; // fork (#125)
+import { useRouterView } from "../lib/fork/routerStore"; // fork (#125)
 
 /** Create or edit a room. Errors from the API stay in the dialog until the next attempt. */
 export function RoomDialog({ roomId }: { roomId?: string }) {
@@ -56,6 +59,9 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
   // A member whose Bot was deleted (or can't join) leaves the room when it is saved.
   const [members, setMembers] = useState<string[]>(initial?.members.map((member) => member.slug).filter((slug) => bots[slug] && !bots[slug].adopted) ?? []);
   const [settings, setSettings] = useState<RoomSettings>({ ...DEFAULT_ROOM_SETTINGS, ...(initial?.settings ?? {}), lead: initial?.settings?.lead ?? initial?.members[0]?.slug ?? "" });
+  const router = useRouterView().view; // fork (#125): "The router picks" is offered once a decision model is set up
+  // fork (#125): what each member is good at, from the room's own lines, else the bot's role the first time
+  const [routing, setRouting] = useState<Record<string, string>>(() => startLines(initial?.members ?? [], initial?.routing, Object.fromEntries(Object.values(bots).map((bot) => [bot.slug, bot.label]))));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -94,7 +100,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
     setBusy(true);
     setError("");
     try {
-      const body = { name: trimmed, description: description.trim(), guidance: guidance.trim(), members, settings: clean, pinned, section: section || null };
+      const body = { name: trimmed, description: description.trim(), guidance: guidance.trim(), members, settings: clean, pinned, section: section || null, ...(clean.defaultResponder === "router" ? { routing } : {}) }; // fork (#125)
       if (!initial) {
         const created = await createRoom(body);
         // A section typed here is new for the whole app: register it before the dialog goes away.
@@ -201,17 +207,27 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
         <div>
           <span className="text-[13px] font-medium">When you mention nobody</span>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {([["lead", "Only the lead"], ["everyone", "Everyone"], ["mentions", "Nobody"]] as [RoomSettings["defaultResponder"], string][]).map(([value, title]) => (
+            {([["lead", "Only the lead"], ...(router?.provider || settings.defaultResponder === "router" ? [["router", "The router picks"]] : []), ["everyone", "Everyone"], ["mentions", "Nobody"]] as [RoomSettings["defaultResponder"], string][]).map(([value, title]) => (
               <Choice key={value} selected={settings.defaultResponder === value} disabled={busy} onSelect={() => update({ defaultResponder: value })}>{title}</Choice>
             ))}
           </div>
           <p className="mt-1.5 text-[12px] text-muted">
-            {settings.defaultResponder === "lead" ? `${leadName} answers.` : settings.defaultResponder === "everyone" ? "Every member answers." : "Nobody answers until you @mention a member."}{" "}
+            {settings.defaultResponder === "lead" ? `${leadName} answers.` : settings.defaultResponder === "router" ? `The bot that fits the message answers; ${leadName} when the router is unsure or away.` : settings.defaultResponder === "everyone" ? "Every member answers." : "Nobody answers until you @mention a member."}{" "}
             <span className="text-faint">@Name wakes that Bot only; @all wakes every member.</span>
           </p>
         </div>
 
-        {settings.defaultResponder === "lead" && (
+        {settings.defaultResponder === "router" && (
+          <RoomGoodAt
+            roomName={name.trim()}
+            members={members.flatMap((slug) => (bots[slug] ? [bots[slug]!] : []))}
+            lines={routing}
+            onChange={(slug, line) => setRouting((current) => ({ ...current, [slug]: line }))}
+            disabled={busy}
+          />
+        )}
+
+        {(settings.defaultResponder === "lead" || settings.defaultResponder === "router") && (
           <Field label="Lead" hint="The Bot that answers when nobody is mentioned.">
             <Select label="Lead" value={settings.lead} disabled={busy || members.length === 0} onChange={(value) => update({ lead: value })} options={members.map((slug) => [slug, candidates.find((candidate) => candidate.slug === slug)?.name ?? slug] as [string, string])} placeholder="Choose a lead" />
           </Field>

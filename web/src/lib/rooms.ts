@@ -52,7 +52,7 @@ export type RoomTurn = {
 
 export type RoomMode = "panel" | "roundtable";
 export type RoomMentionPolicy = "anywhere" | "leading";
-export type RoomDefaultResponder = "lead" | "everyone" | "mentions";
+export type RoomDefaultResponder = "lead" | "everyone" | "mentions" | "router"; // fork (#125): "router" lets a decision model pick the bot
 
 export type RoomSettings = {
   mode: RoomMode;
@@ -106,6 +106,8 @@ export type RoomView = {
   members: MemberView[];
   formerMembers: MemberView[];
   turns: RoomTurn[];
+  /** fork (#125): what each member is good at, in the person's words; the room router reads these. */
+  routing?: Record<string, string>;
 };
 
 /** The same defaults as `server/rooms.mts`. `lead` is filled with the first member on create. */
@@ -142,6 +144,8 @@ export type UpdateRoomInput = {
   pinned?: boolean;
   members?: string[];
   settings?: Partial<RoomSettings>;
+  /** fork (#125): the lines of "What each bot is good at". */
+  routing?: Record<string, string>;
 };
 
 export type SendRoomMessageInput = {

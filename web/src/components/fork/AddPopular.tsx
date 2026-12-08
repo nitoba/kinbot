@@ -8,6 +8,7 @@ import { PRESETS, needLine, presetInput, searchPresets, type Preset } from "../.
 import { freeName } from "../../../../shared/fork-mcp-import.mts";
 import type { BotsChoice } from "../../lib/fork/connectorsAdd";
 import { AddFoot, RunView, type PanelProps } from "./AddParts";
+import { OAuthConnect } from "./OAuthConnect";
 import { useAdder } from "./useAdder";
 import { Notice } from "./ConnectorParts";
 import { PresetIcon } from "./PresetIcon";
@@ -34,6 +35,8 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
   const [key, setKey] = useState("");
   const [choice, setChoice] = useState<BotsChoice>({ mode: "all" });
   const [problem, setProblem] = useState("");
+  // The server a Connect already added (and signed in): the main button then only closes.
+  const [connected, setConnected] = useState<string | null>(null);
   const adder = useAdder({ environmentId, targets, onAdded });
   const shown = searchPresets(query);
   const preset: Preset | undefined = PRESETS.find((entry) => entry.id === id);
@@ -155,6 +158,31 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
               {preset.requires ? ` It runs with ${preset.requires}, which has to be installed on this computer.` : ""}
             </p>
           )}
+          {preset.server.transport === "http" && (
+            <OAuthConnect
+              key={preset.id}
+              address={preset.server.url}
+              name={freeName(preset.name, taken)}
+              build={(client) => ({
+                enabled: true,
+                url: (preset.server as { url: string }).url,
+                headers: {},
+                ...(client
+                  ? {
+                      oauth: {
+                        clientId: client.clientId,
+                        ...(client.clientSecret ? { clientSecret: { secret: client.clientSecret } } : {}),
+                      },
+                    }
+                  : {}),
+              })}
+              choice={choice}
+              targets={targets}
+              environmentId={environmentId}
+              onAdded={onAdded}
+              onDone={setConnected}
+            />
+          )}
           {problem && (
             <Notice tone="bad" title="One thing is missing">
               {problem}
@@ -168,7 +196,11 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
         onChoice={setChoice}
         onClose={onClose}
         note={preset && need ? `${preset.title} selected · ${selectedLine(need)}` : undefined}
-        primary={{ label: preset ? `Add ${preset.title}` : "Add", onClick: add, disabled: !preset }}
+        primary={
+          connected
+            ? { label: "Done", onClick: onClose }
+            : { label: preset ? `Add ${preset.title}` : "Add", onClick: add, disabled: !preset }
+        }
       />
     </div>
   );

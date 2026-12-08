@@ -11,6 +11,7 @@ import { createFixture } from "./fixture.mts";
 import { EXECUTOR_FIXTURE_TOKEN as EXECUTOR_TOKEN } from "./fixture-executor.mts";
 import { TOOL_DB_PASSWORD, TOOL_SECRET } from "./fork-fixture-tool-homes.mts";
 import { parseToml } from "../server/fork-toml-lite.mts";
+import { startFakeOAuthMcp } from "../server/fork-fake-oauth-mcp.mts";
 
 type Json = any;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -490,6 +491,98 @@ test(
       assert.match(gone, /mcp_servers\.mytool/);
     } finally {
       await fixture.close();
+    }
+  },
+);
+
+test(
+  "Connect, through the real gateway and a fake T3: the address is asked about, the server is added, T3's gateway signs it in, and what T3 lacks is told",
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const oauth = await startFakeOAuthMcp({ registration: "dynamic" });
+    const manual = await startFakeOAuthMcp({ registration: "manual" });
+    const open = await startFakeOAuthMcp({ mode: "open" });
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      const t3 = (body: unknown) =>
+        fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/mcp-settings`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      // Detection, by the gateway, with nothing sent but the unauthenticated request.
+      const probe = (url: string) => fixture.request("/api/mcp/probe", "POST", { url });
+      assert.deepEqual((await probe(oauth.url)).body, {
+        status: "oauth",
+        registration: "dynamic",
+        authorizationServer: oauth.origin,
+        scopes: ["read", "write"],
+      });
+      assert.equal((await probe(manual.url)).body.registration, "manual");
+      assert.deepEqual((await probe(open.url)).body, { status: "open" });
+      assert.equal((await probe("http://127.0.0.1:9/mcp")).body.status, "unreachable");
+      for (const request of oauth.requests) assert.equal(request.headers.authorization, undefined);
+      assert.equal((await probe(oauth.url)).status, 200);
+
+      // T3 here has no gateway: the list says so, and the sign-in route has nothing to call.
+      assert.equal((await fixture.request("/api/mcp")).body.gateway, undefined);
+      assert.equal(
+        (await fixture.request("/api/mcp/servers/eleven", "PUT", { enabled: true, url: oauth.url, headers: {} }))
+          .status,
+        200,
+      );
+      assert.notEqual((await fixture.request("/api/mcp/gateway/start", "POST", { name: "eleven" })).status, 200);
+
+      // T3 with its Labs gateway: the server is there, signed out, and the sign-in finishes.
+      await t3({ gateway: true });
+      const listed = (await fixture.request("/api/mcp")).body;
+      assert.equal(listed.gateway.supported, true);
+      assert.deepEqual(
+        listed.gateway.servers.find((entry: Json) => entry.name === "eleven"),
+        { name: "eleven", signedIn: false, signInRequired: true },
+      );
+      const started = await fixture.request("/api/mcp/gateway/start", "POST", { name: "eleven" });
+      assert.equal(started.status, 200);
+      assert.match(started.body.authorizationUrl, /^https:\/\/auth\.example\.invalid\/authorize\?server=eleven$/);
+      const refused = await fixture.request("/api/mcp/gateway/complete", "POST", {
+        name: "eleven",
+        callbackUrl: "http://localhost:1/callback?error=access_denied",
+      });
+      assert.notEqual(refused.status, 200, "a sign-in that wasn't approved is not signed in");
+      const still = (await fixture.request("/api/mcp/gateway")).body.servers.find(
+        (entry: Json) => entry.name === "eleven",
+      );
+      assert.equal(still.signedIn, false);
+      const done = await fixture.request("/api/mcp/gateway/complete", "POST", {
+        name: "eleven",
+        callbackUrl: "http://localhost:1/callback?code=abc&state=xyz",
+      });
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+      const after = (await fixture.request("/api/mcp/gateway")).body.servers.find(
+        (entry: Json) => entry.name === "eleven",
+      );
+      assert.equal(after.signedIn, true);
+      // A client registered by hand is stored with the server, its secret in T3's secret store.
+      assert.equal(
+        (
+          await fixture.request("/api/mcp/servers/manual", "PUT", {
+            enabled: true,
+            url: manual.url,
+            headers: {},
+            oauth: { clientId: "my-client", clientSecret: { secret: "my-client-secret" } },
+          })
+        ).status,
+        200,
+      );
+      const state = await inspect(fixture);
+      assert.equal(state.settings.mcpServers.manual.transport.oauth.clientId, "my-client");
+      assert.equal(state.settings.mcpServers.manual.transport.oauth.clientSecret.valueRedacted, true);
+      assert.ok(Object.values(state.secrets).includes("my-client-secret"));
+    } finally {
+      await fixture.close();
+      await Promise.all([oauth.close(), manual.close(), open.close()]);
     }
   },
 );

@@ -16,6 +16,8 @@ import {
   type ListView,
 } from "./fork-codex-mcp.mts";
 import { parseToml } from "./fork-toml-lite.mts";
+/** A fake key built at run time, so no key-shaped text sits in the source (push protection reads it as a real one). */
+const joined = (...parts: string[]) => parts.join("");
 
 /** The reader hands back objects with no prototype; a test compares them as plain data. */
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -177,7 +179,7 @@ test("a credential-named env value goes through env_vars, never into the file, a
         command: "npx",
         args: [],
         env: {
-          GITHUB_TOKEN: "ghp" + "_plainLookingValue1234567890abcdef",
+          GITHUB_TOKEN: joined("ghp", "_plainLookingValue1234567890abcdef"),
           MY_API_KEY: "short",
           DB_PASSWORD: "hunter2",
           CLIENT_SECRET: "x",
@@ -198,14 +200,16 @@ test("a credential-named env value goes through env_vars, never into the file, a
     "MY_API_KEY",
   ]);
   const toml = renderCodexToml({}, [{ ...server!, command: "/usr/bin/npx" }]);
-  for (const leaked of ["ghp" + "_", "short", "hunter2"])
+  for (const leaked of [joined("ghp", "_"), "short", "hunter2"])
     assert.ok(!toml.includes(leaked), `${leaked} never reaches the file`);
   assert.match(toml, /^env_vars = \[.*"GITHUB_TOKEN".*\]$/m);
   // a bot's own definition (adopted bots use their project's) is held to the same rule
   const adopted: ListView = {
     servers: {},
     projects: {
-      "p-adopted": { gh: { enabled: true, command: "npx", args: [], env: { SLACK_BOT_TOKEN: "xox" + "b-1-2-3" } } },
+      "p-adopted": {
+        gh: { enabled: true, command: "npx", args: [], env: { SLACK_BOT_TOKEN: joined("xox", "b-1-2-3") } },
+      },
     },
   };
   const [own] = effectiveStdio(adopted, "p-adopted");
@@ -216,7 +220,12 @@ test("a server with a key in its arguments is not written, and the page is told 
   const [server] = effectiveStdio(
     {
       servers: {
-        slack: { enabled: true, command: "npx", args: ["-y", "pkg", "--token", "xox" + "b-111-222-abcdef"], env: {} },
+        slack: {
+          enabled: true,
+          command: "npx",
+          args: ["-y", "pkg", "--token", joined("xox", "b-111-222-abcdef")],
+          env: {},
+        },
       },
       projects: {},
     },

@@ -96,6 +96,45 @@ export const keysLine = (server: FoundServer) => {
   return keys === 0 ? null : keys === 1 ? "1 key" : `${keys} keys`;
 };
 
+// ---------- does it ask for a sign-in? ----------
+
+/** What the gateway found out about an address (`server/fork-mcp-oauth-probe.mts`). */
+export type ProbeResult =
+  | { status: "open" }
+  | { status: "oauth"; registration: "cimd" | "dynamic" | "manual"; authorizationServer: string; scopes: string[] }
+  | { status: "credentials"; reason: string }
+  | { status: "unreachable"; reason: string };
+
+export const probeApi = {
+  run: (url: string, signal?: AbortSignal): Promise<ProbeResult> =>
+    call<ProbeResult>("/api/mcp/probe", { method: "POST", body: JSON.stringify({ url }), signal }).then((body) =>
+      record(body) && typeof body.status === "string"
+        ? body
+        : { status: "unreachable", reason: "Kinbot couldn't ask." },
+    ),
+};
+
+/** The address as something worth asking about: a whole http(s) address, not a half-typed one. */
+export function probeTarget(text: string): string {
+  try {
+    const url = new URL(text.trim());
+    if (!/^https?:$/.test(url.protocol)) return "";
+    const named = url.hostname.includes(".") || url.hostname === "localhost" || url.hostname.startsWith("[");
+    return named ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Who the person signs in with, from the authorization server's address. */
+export const signInHost = (authorizationServer: string) => {
+  try {
+    return new URL(authorizationServer).hostname;
+  } catch {
+    return authorizationServer;
+  }
+};
+
 // ---------- which bots ----------
 
 export type BotsChoice = { mode: "all" } | { mode: "some"; slugs: string[] };

@@ -416,6 +416,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         let body: any;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid fixture control body.' }); }
         if (typeof body?.down === 'boolean') settingsDown = body.down;
+        if (typeof body?.gateway === 'boolean') interactions.respond('fixture.gateway', { on: body.gateway });
         if (body?.patch) interactions.respond('server.updateSettings', { patch: body.patch });
         return json(res, 200, { fixtureOnly: true, down: settingsDown });
       }

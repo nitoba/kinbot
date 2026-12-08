@@ -18,6 +18,7 @@ import {
 import type { BotsChoice } from "../../lib/fork/connectorsAdd";
 import { AddFoot, RunView, type PanelProps } from "./AddParts";
 import { Notice } from "./ConnectorParts";
+import { OAuthConnect } from "./OAuthConnect";
 import { useAdder } from "./useAdder";
 
 const MASK = "••••••••";
@@ -32,28 +33,32 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
   const [names, setNames] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
   const [choice, setChoice] = useState<BotsChoice>({ mode: "all" });
+  // Servers added by their own Connect: they are in, so the main button leaves them out and their names stay as they were.
+  const [placed, setPlaced] = useState<ReadonlySet<string>>(new Set());
   const adder = useAdder({ environmentId, targets, onAdded });
   const parsed = useMemo(() => (source.trim() ? parsePaste(source) : null), [source]);
 
   // Each server's final name: what the person typed, else its own, never one that is taken or used twice here.
   const entries = useMemo(() => {
     if (!parsed?.ok) return [];
-    const used = new Set(taken);
+    const used = new Set([...taken].filter((name) => !placed.has(name)));
     return parsed.servers.map((server) => {
       const wanted = own(names, server.name)?.trim();
       const name = freeName(wanted && /^[a-z][a-z0-9_-]{0,47}$/.test(wanted) ? wanted : server.name, used);
       used.add(name);
       return { server, name, bad: wanted !== undefined && wanted !== "" && !/^[a-z][a-z0-9_-]{0,47}$/.test(wanted) };
     });
-  }, [parsed, names, taken]);
+  }, [parsed, names, taken, placed]);
 
   const add = () => {
     if (!parsed?.ok) return;
     void adder.run(
-      entries.map(({ server, name }) => ({
-        name,
-        input: toInput(server, { secrets: "copy", overrides: own(typed, server.name) ?? {} }),
-      })),
+      entries
+        .filter(({ name }) => !placed.has(name))
+        .map(({ server, name }) => ({
+          name,
+          input: toInput(server, { secrets: "copy", overrides: own(typed, server.name) ?? {} }),
+        })),
       choice,
     );
   };
@@ -63,7 +68,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
       <RunView state={adder.state} choice={choice} onBack={adder.cancel} onDone={onClose} onForce={adder.forceAll} />
     );
 
-  const count = entries.length;
+  const count = entries.filter(({ name }) => !placed.has(name)).length;
   const blank = entries.some(({ server }) => leftOut(server, "copy", own(typed, server.name) ?? {}).length > 0);
   return (
     <div data-panel="paste" className="flex min-h-0 flex-col gap-3">
@@ -91,7 +96,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
       {parsed?.ok && (
         <div data-understood className="kin-swap flex flex-col gap-2.5">
           <p role="status" className="text-[12.5px] font-semibold text-success-text">
-            Kinbot understood {count === 1 ? "1 server" : `${count} servers`}
+            Kinbot understood {entries.length === 1 ? "1 server" : `${entries.length} servers`}
           </p>
           <ul className="overflow-hidden rounded-xl border border-line">
             {entries.map(({ server, name, bad }) => (
@@ -170,6 +175,33 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                     {warning}
                   </span>
                 ))}
+                {server.transport === "http" && server.url && (
+                  <div className="pl-[26px]">
+                    <OAuthConnect
+                      address={server.url}
+                      name={name}
+                      build={(client) => ({
+                        ...toInput(server, { secrets: "copy", overrides: own(typed, server.name) ?? {} }),
+                        ...(client
+                          ? {
+                              oauth: {
+                                clientId: client.clientId,
+                                ...(client.clientSecret ? { clientSecret: { secret: client.clientSecret } } : {}),
+                              },
+                            }
+                          : {}),
+                      })}
+                      choice={choice}
+                      targets={targets}
+                      environmentId={environmentId}
+                      onAdded={(added) => {
+                        setPlaced(new Set([...placed, ...added]));
+                        onAdded(added);
+                      }}
+                      onDone={() => {}}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

@@ -5,8 +5,12 @@
 //   POST /api/mcp/import           { items: [{ key, fingerprint, name?, copySecrets? }] } -> { results }: a server whose fingerprint (of what
 //                                  was shown) no longer matches its file is refused; saves each chosen server. The files
 //                                  are read again here; a secret goes along only for an item whose `copySecrets` is true.
+//   POST /api/mcp/probe            { url } -> { status: "open" | "oauth" | "credentials" | "unreachable", … }: does that address ask for an
+//                                  OAuth sign-in (the MCP authorization spec's discovery, `fork-mcp-oauth-probe.mts`). No credentials
+//                                  are sent, and it goes only to the address typed and the sign-in details that address names.
 // Nothing here writes to any tool's own config.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { probeOAuth, type Probe } from "./fork-mcp-oauth-probe.mts";
 import {
   importServers,
   readSources,
@@ -22,6 +26,7 @@ export function createMcpImportRoutes({
   unavailable = () => null,
   existing,
   save,
+  probe = probeOAuth,
   changed = () => {},
   send,
   readBody,
@@ -35,6 +40,8 @@ export function createMcpImportRoutes({
   existing: () => Promise<Record<string, ExistingServer>>;
   /** The gateway's own save of one server (it words its errors and keeps secrets out of them). */
   save: (name: string, input: Record<string, unknown>) => Promise<unknown>;
+  /** Asks an address whether it needs an OAuth sign-in (a test gives its own). */
+  probe?: (url: unknown) => Promise<Probe>;
   /** Told after something was saved, so other open pages read the list again. */
   changed?: () => void;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -56,6 +63,15 @@ export function createMcpImportRoutes({
           // T3 can't say what is added: nothing is marked, and the save refuses a taken name anyway.
         }
         send(res, 200, { sources: viewSources(found, servers) }, noStore);
+        return true;
+      }
+      if (url.pathname === "/api/mcp/probe" && req.method === "POST") {
+        // A POST that makes the gateway call an address: the app's own origin only, like every other change.
+        if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        requireJson(req);
+        const body = await readBody(req, 8 * 1024);
+        if (!body || typeof body.url !== "string") return (send(res, 400, { error: "Send the address as url." }), true);
+        send(res, 200, await probe(body.url), noStore);
         return true;
       }
       if (url.pathname === "/api/mcp/import" && req.method === "POST") {

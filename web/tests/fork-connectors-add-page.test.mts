@@ -10,6 +10,8 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
+/** A fake key built at run time, so no key-shaped text sits in the source (push protection reads it as a real one). */
+const joined = (...parts: string[]) => parts.join("");
 
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -184,8 +186,18 @@ let gw: {
   unresolved: { name: string; command: string; reason?: string }[];
   unavailable?: string;
   denied?: boolean;
+  /** What the probe says about an address (by URL); an address with no entry is open. */
+  probes: Record<string, unknown>;
+  /** T3 has the Labs MCP Gateway, so a server can be signed in before a chat uses it. */
+  gateway: boolean;
+  signedIn: Set<string>;
   settings: Record<string, unknown>;
 };
+
+const gatewayView = () => ({
+  supported: true,
+  servers: Object.keys(gw.servers).map((name) => ({ name, signedIn: gw.signedIn.has(name), signInRequired: true })),
+});
 
 const viewOf = (input: any) => ({
   enabled: input.enabled !== false,
@@ -223,6 +235,9 @@ beforeEach(() => {
     }),
     except: [],
     unresolved: [],
+    probes: {},
+    gateway: true,
+    signedIn: new Set(),
     settings: CONNECTED,
   };
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
@@ -239,7 +254,26 @@ beforeEach(() => {
         connections: [],
       });
     if (path === "/api/mcp" && req.method === "GET")
-      return reply(200, { supported: true, servers: gw.servers, projects: gw.projects });
+      return reply(200, {
+        supported: true,
+        servers: gw.servers,
+        projects: gw.projects,
+        ...(gw.gateway ? { gateway: gatewayView() } : {}),
+      });
+    if (path === "/api/mcp/probe") return reply(200, gw.probes[req.body!.url] ?? { status: "open" });
+    if (path === "/api/mcp/gateway" && req.method === "GET")
+      return gw.gateway ? reply(200, gatewayView()) : reply(502, { error: "no" });
+    if (path === "/api/mcp/gateway/start")
+      return reply(200, {
+        authorizationUrl: `https://auth.example.invalid/authorize?server=${req.body!.name}`,
+        signedInAt: null,
+      });
+    if (path === "/api/mcp/gateway/complete") {
+      if (!String(req.body!.callbackUrl).includes("code="))
+        return reply(502, { error: `Couldn't finish the sign-in to ${req.body!.name}.` });
+      gw.signedIn.add(req.body!.name);
+      return reply(200, { signedInAt: "2026-01-01T12:00:00.000Z" });
+    }
     if (path === "/api/mcp/import/sources")
       return reply(200, { sources: gw.sources, ...(gw.unavailable ? { unavailable: gw.unavailable } : {}) });
     if (path === "/api/mcp/import" && req.method === "POST") {
@@ -820,7 +854,7 @@ test("Import is off for a profile of its own, with the reason in plain words and
 test("a pasted key in a command is shown masked, never as typed", async () => {
   await mount();
   await openAdd("Paste JSON");
-  const KEY = "xox" + "b-123456789012-abcdefghijkl";
+  const KEY = joined("xox", "b-123456789012-abcdefghijkl");
   await type(
     $("textarea", dialog()),
     JSON.stringify({ mcpServers: { slack: { command: "npx", args: ["-y", "slack-mcp", "--token", KEY] } } }),
@@ -831,4 +865,194 @@ test("a pasted key in a command is shown masked, never as typed", async () => {
   assert.ok(!shown.innerHTML.includes(KEY), "the key is not in what the page shows");
   assert.match(text(dialog()), /npx -y slack-mcp --token •{8}/);
   assert.match(text(dialog()), /isn't saved/);
+});
+
+// ---------- Connect, for a server that asks for a sign-in ----------
+
+const ELEVEN = "https://mcp.elevenlabs.example.invalid/mcp";
+const OAUTH = {
+  status: "oauth",
+  registration: "dynamic",
+  authorizationServer: "https://auth.elevenlabs.example.invalid",
+  scopes: [],
+};
+const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+/** Pastes one URL server and waits for the address to be asked about (the probe waits for the typing to stop). */
+const pasteUrl = async (url = ELEVEN, name = "elevenlabs") => {
+  await mount();
+  await openAdd("Paste JSON");
+  await type($("textarea"), JSON.stringify({ mcpServers: { [name]: { url } } }));
+  await wait(650);
+  await settle();
+};
+const box = () => $("[data-oauth]");
+const probes = () => calls("POST", "/api/mcp/probe");
+
+test("a pasted URL is asked about once it is whole, shows a shimmer while it checks, and offers Connect when it wants a sign-in", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await mount();
+  await openAdd("Paste JSON");
+  await type($("textarea"), JSON.stringify({ mcpServers: { elevenlabs: { url: ELEVEN } } }));
+  assert.equal(probes().length, 0, "not while the typing goes on");
+  await wait(100);
+  const checking = box()!;
+  assert.equal(checking.getAttribute("data-oauth"), "checking");
+  assert.ok(checking.querySelector(".kin-skeleton, [class*=shimmer]"), "a shimmer, not a spinner");
+  assert.ok(!checking.querySelector("[role=progressbar]"));
+  await wait(650);
+  await settle();
+  assert.deepEqual(
+    probes().map((req) => req.body!.url),
+    [ELEVEN],
+    "only the address that was typed",
+  );
+  assert.equal(box()!.getAttribute("data-oauth"), "needed");
+  assert.match(text(box()), /This server asks you to sign in/);
+  assert.match(text(box()), /auth\.elevenlabs\.example\.invalid's own page/);
+  assert.ok(button("Connect"));
+  assert.ok(!$("[data-oauth-client]"), "no client fields when the platform registers apps itself");
+});
+
+test("Connect adds the server, opens T3's sign-in, and after the sign-in the dialog says Connected", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await pasteUrl();
+  await click(button("Connect"));
+  const saved = calls("PUT", "/api/mcp/servers/elevenlabs");
+  assert.equal(saved.length, 1, "added before the sign-in, so T3 can sign it in");
+  assert.equal(saved[0]!.body!.url, ELEVEN);
+  assert.equal(saved[0]!.body!.enabled, true);
+  assert.equal(calls("POST", "/api/mcp/gateway/start")[0]!.body!.name, "elevenlabs");
+  assert.ok(
+    $$("a").some((el) =>
+      el.getAttribute("href")?.startsWith("https://auth.example.invalid/authorize?server=elevenlabs"),
+    ),
+    "T3's sign-in page for the server",
+  );
+  // The browser isn't on this machine: the address after approving is pasted (T3's own flow, reused).
+  await click(button("The page after approving didn't load?"));
+  await type(labeled("Address after approving"), "http://localhost:3118/callback?code=abc&state=xyz");
+  await click(button("Finish sign-in"));
+  assert.equal(box()!.getAttribute("data-phase"), "connected");
+  assert.match(text(box()), /Connected/);
+  assert.match(text(box()), /Signed in with auth\.elevenlabs\.example\.invalid/);
+  // The main button no longer adds it a second time.
+  assert.ok(button("Verify & add")!.disabled, "nothing left for the main button to add");
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1);
+  assert.equal(
+    calls("POST", "/api/mcp/verify").length,
+    0,
+    "nothing was started to find out: the sign-in was the check",
+  );
+});
+
+test("a platform that doesn't register apps itself asks for a Client ID, and sends it with the server", async () => {
+  gw.probes[ELEVEN] = { ...OAUTH, registration: "manual" };
+  await pasteUrl();
+  assert.match(text($("[data-oauth-client]")), /doesn't let apps register themselves/);
+  await click(button("Connect"));
+  assert.match(text($("[data-oauth-failed]")), /Enter the Client ID/);
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 0, "nothing saved without it");
+  await type(labeled("Client ID"), "my-client-id");
+  await type(labeled("Client secret"), "my-client-secret");
+  await click(button("Try again"));
+  const body = calls("PUT", "/api/mcp/servers/elevenlabs")[0]!.body!;
+  assert.deepEqual(body.oauth, { clientId: "my-client-id", clientSecret: { secret: "my-client-secret" } });
+});
+
+test("a sign-in that doesn't finish says so, keeps the server, and Try again goes straight to the sign-in", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await pasteUrl();
+  await click(button("Connect"));
+  await click(button("The page after approving didn't load?"));
+  await type(labeled("Address after approving"), "http://localhost:3118/callback?error=access_denied");
+  await click(button("Finish sign-in"));
+  assert.match(text($("[role=alert]")), /Couldn't finish the sign-in to elevenlabs/, "T3's own words");
+  // The sign-in's own Cancel is the last one on the page: the add dialog's is under it.
+  await click([...document.querySelectorAll<HTMLButtonElement>("button")].filter((el) => text(el) === "Cancel").at(-1));
+  assert.equal(box()!.getAttribute("data-phase"), "failed");
+  assert.match(text($("[data-oauth-failed]")), /The sign-in wasn't finished/);
+  await click(button("Try again"));
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1, "the server is already there: not saved again");
+  assert.equal(calls("POST", "/api/mcp/gateway/start").length, 2);
+});
+
+test("without T3's gateway nothing can sign a server in before a chat uses it: the box says so, adds it, and leaves the sign-in to that chat", async () => {
+  gw.gateway = false;
+  gw.probes[ELEVEN] = OAUTH;
+  await pasteUrl();
+  assert.match(text($("[data-oauth-limit]")), /can't start a sign-in before a chat uses the server/);
+  assert.ok(!button("Connect"), "no Connect that couldn't connect");
+  await click(button("Add now"));
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1);
+  assert.equal(calls("POST", "/api/mcp/gateway/start").length, 0);
+  assert.match(text($("[data-oauth-later]")), /sign-in page opens there/);
+});
+
+test("an address that needs no sign-in, wants a key, or can't be reached says which, in plain words", async () => {
+  gw.probes[ELEVEN] = { status: "open" };
+  await pasteUrl();
+  assert.equal(box()!.getAttribute("data-oauth"), "open");
+  assert.match(text(box()), /No sign-in needed/);
+  assert.ok(!button("Connect"));
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+  gw.probes[ELEVEN] = {
+    status: "credentials",
+    reason: "It asks for a key or token but not for a sign-in: add it as a header.",
+  };
+  await pasteUrl();
+  assert.equal(box()!.getAttribute("data-oauth"), "credentials");
+  assert.match(text(box()), /add it as a header/);
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+  gw.probes[ELEVEN] = { status: "unreachable", reason: "It didn't answer in time." };
+  await pasteUrl();
+  assert.equal(box()!.getAttribute("data-oauth"), "unreachable");
+  assert.match(text(box()), /Couldn't reach this address\. It didn't answer in time\./);
+  const before = probes().length;
+  await click(button("Check again"));
+  await wait(650);
+  assert.equal(probes().length, before + 1);
+});
+
+test("a Popular remote preset gets Connect too, and Done closes once it is connected", async () => {
+  gw.probes["https://mcp.linear.app/mcp"] = OAUTH;
+  await mount();
+  await openAdd("Popular");
+  await click($("[data-preset=linear]"));
+  await wait(650);
+  await settle();
+  assert.ok(button("Connect"));
+  await click(button("Connect"));
+  assert.equal(calls("PUT", "/api/mcp/servers/linear").length, 1);
+  await click(button("The page after approving didn't load?"));
+  await type(labeled("Address after approving"), "http://localhost:1/callback?code=1");
+  await click(button("Finish sign-in"));
+  assert.match(text(box()), /Connected/);
+  await click(button("Done"));
+  assert.ok(!$("[data-add-dialog]"));
+});
+
+test("By hand: the editor asks about the URL too and Connect adds the server from it", async () => {
+  gw.probes[ELEVEN] = OAUTH;
+  await mount();
+  await openAdd("By hand");
+  await type($("input[placeholder='work-docs']"), "elevenlabs");
+  await type($("input[placeholder='https://example.com/mcp']"), ELEVEN);
+  await wait(650);
+  await settle();
+  assert.ok(button("Connect"), "inside the editor");
+  await click(button("Connect"));
+  assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs")[0]!.body!.url, ELEVEN);
+  await click(button("The page after approving didn't load?"));
+  await type(labeled("Address after approving"), "http://localhost:1/callback?code=1");
+  await click(button("Finish sign-in"));
+  assert.match(text(box()), /Connected/);
+  assert.ok(button("Done"), "the editor's own save is replaced by Done");
 });

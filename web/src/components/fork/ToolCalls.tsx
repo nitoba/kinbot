@@ -82,8 +82,9 @@ function Meta({ step, state, open, now }: { step: WorkStep; state: StepState; op
   if (step.changes && (step.changes.added || step.changes.removed)) {
     return (
       <span className="kin-call-meta">
-        <span className="text-success-text">+{signed(step.changes.added)}</span>{" "}
-        <span className="text-danger-text">−{signed(step.changes.removed)}</span>
+        {step.changes.added > 0 && <span className="text-success-text">+{signed(step.changes.added)}</span>}
+        {step.changes.added > 0 && step.changes.removed > 0 && " "}
+        {step.changes.removed > 0 && <span className="text-danger-text">−{signed(step.changes.removed)}</span>}
       </span>
     );
   }

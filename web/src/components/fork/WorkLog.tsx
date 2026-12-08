@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { ChevronRight, CircleCheck } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/fork/botTokens";
 import { usePhone } from "../../lib/fork/usePhone";
 import { usePresence } from "../../lib/fork/presence";
 import {
@@ -121,7 +122,7 @@ export function BotTurn({
       {head && (
         <RunHead bot={bot} identity={identity} threadId={threadId} run={run} at={at} steps={fold ? all : null} />
       )}
-      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")}>
+      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")} style={botTokens(identity.color)}>
         {!fold && before.length > 0 && <StepTimeline steps={before} />}
         {children}
         {!head && <MessageTime at={at} className="mt-0.5 block px-1" />}
@@ -131,7 +132,7 @@ export function BotTurn({
 }
 
 /** The steps recorded after this entry and before the next, of a run that has written: they sit right under it. */
-export function RunSteps({ entryId }: { entryId: string }) {
+export function RunSteps({ entryId, color }: { entryId: string; color?: string }) {
   const log = useContext(WorkLogContext);
   const phone = usePhone();
   const placed = log?.places.get(entryId);
@@ -140,7 +141,7 @@ export function RunSteps({ entryId }: { entryId: string }) {
   const shown = phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed;
   if (shown.length === 0) return null;
   return (
-    <div className={clsx("kin-turn", !phone && "pl-[46px]")}>
+    <div className={clsx("kin-turn", !phone && "pl-[46px]")} style={botTokens(color)}>
       <StepTimeline steps={shown} />
     </div>
   );
@@ -214,6 +215,7 @@ function RunHead({
           {drawer.mounted && (
             <div
               className="kin-fold px-1"
+              style={botTokens(identity.color)}
               data-open={open ? "" : undefined}
               data-leaving={drawer.leaving ? "" : undefined}
             >
@@ -270,7 +272,7 @@ export function LiveWork({
           <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
         </span>
       </div>
-      <div className="pt-1 pl-[46px]">
+      <div className="pt-1 pl-[46px]" style={botTokens(identity.color)}>
         <StepTimeline steps={list} />
         {!busy && phrase && (
           <p key={phrase} aria-hidden="true" className="kin-swap py-1 text-[13px]">

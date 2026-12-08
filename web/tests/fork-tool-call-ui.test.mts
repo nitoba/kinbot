@@ -129,6 +129,12 @@ test("an edit shows +N −M on its row and, opened, only the changed hunks with 
   assert.ok(env.buttonNamed("Copy path", li!), "the path copies");
 });
 
+test("a new file says only what it added", async () => {
+  await env.mount(timeline(call("file_change", { fileName: "notes.md", newStr: "one\ntwo\nthree\n" })));
+  assert.equal(text(rows()[0]!.querySelector(".kin-call-label")), "Created");
+  assert.equal(text(rows()[0]!.querySelector(".kin-call-meta")), "+3");
+});
+
 test("a huge diff shows its first hunks, then 'Show all N lines'", async () => {
   const diff = [
     "@@ -1,12 +1,1952 @@",

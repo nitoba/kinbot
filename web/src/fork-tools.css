@@ -30,7 +30,8 @@
   outline-offset: -2px;
 }
 .kin-call-label {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 60%;
 }
 .kin-call-chips {
   display: flex;
@@ -375,6 +376,9 @@
 .kin-steps[data-phone] .kin-call-row:not(.kin-call-button) {
   grid-template-columns: 20px minmax(0, 1fr) auto;
   padding-right: 0;
+}
+.kin-steps[data-phone] .kin-call-label {
+  max-width: none;
 }
 .kin-steps[data-phone] .kin-call-chips {
   grid-column: 2 / 4;

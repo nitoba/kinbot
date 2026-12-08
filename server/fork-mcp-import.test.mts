@@ -21,7 +21,8 @@ import {
 } from "../shared/fork-mcp-import.mts";
 import { PRESETS, needLine, presetInput, presetOf, searchPresets } from "../shared/fork-mcp-presets.mts";
 import { effectiveStdio, planStdio, renderCodexToml } from "./fork-codex-mcp.mts";
-import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts";
+import { REMOTE_IMPORT_MESSAGE, createMcpImportRoutes } from "./fork-mcp-import-routes.mts";
+import { requestIsRemote } from "./fork-providers-routes.mts";
 import { MASK, importServers, readSource, readSources, sourceFile, viewSources } from "./fork-mcp-sources.mts";
 import { parseToml } from "./fork-toml-lite.mts";
 /** A fake key built at run time, so no key-shaped text sits in the source (push protection reads it as a real one). */
@@ -1049,4 +1050,59 @@ test("a key in an address's path or fragment is found, masked and left out of wh
   assert.ok("transport" in entry && entry.argSecrets.length > 0);
   assert.ok(!maskedSummary(entry as never).includes(SEGMENT));
   assert.ok(!JSON.stringify(toInput(entry as never, { secrets: "copy" })).includes(SEGMENT));
+});
+
+test("a remote device (a tunnel, the tailnet) can't list this computer's other apps' servers or import them: a plain 403, nothing read or saved", async (t) => {
+  const h = await home(t);
+  await h.put(".claude.json", CLAUDE_CODE);
+  const saved: string[] = [];
+  let tailnet = false;
+  const routes = createMcpImportRoutes({
+    context: () => ({ home: h.dir, platform: "linux" }),
+    existing: async () => ({}),
+    save: async (name) => void saved.push(name),
+    // the gateway's own rule
+    remote: (req) => requestIsRemote(req) || tailnet,
+    send: (res, status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+    readBody: async (req) => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      return JSON.parse(text || "{}");
+    },
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  const server = http.createServer(async (req, res) => {
+    if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const list = (headers: Record<string, string> = {}) => fetch(`${base}/api/mcp/import/sources`, { headers });
+  const run = (headers: Record<string, string> = {}) =>
+    fetch(`${base}/api/mcp/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ items: [{ key: "claude-code||context7", fingerprint: "x", copySecrets: true }] }),
+    });
+  assert.equal((await list()).status, 200, "this computer");
+  for (const [how, headers, flag] of [
+    ["a tunnel", { "cf-connecting-ip": "203.0.113.9" }, false],
+    ["the tailnet", {}, true],
+  ] as const) {
+    tailnet = flag;
+    const sources = await list(headers);
+    assert.equal(sources.status, 403, how);
+    const body = (await sources.json()) as { error: string; sources?: unknown };
+    assert.equal(body.error, REMOTE_IMPORT_MESSAGE);
+    assert.match(body.error, /Import works on the computer where Kinbot runs/);
+    assert.equal(body.sources, undefined, "no server named in the answer");
+    const imported = await run(headers);
+    assert.equal(imported.status, 403, how);
+    assert.equal(((await imported.json()) as { error: string }).error, REMOTE_IMPORT_MESSAGE);
+  }
+  assert.deepEqual(saved, [], "nothing was saved for a remote device");
 });

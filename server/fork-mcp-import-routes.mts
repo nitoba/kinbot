@@ -20,6 +20,9 @@ import {
 } from "./fork-mcp-sources.mts";
 
 const MAX_ITEMS = 100;
+/** Said to a device that isn't this computer: the files are this computer's, and so are the keys in them. */
+export const REMOTE_IMPORT_MESSAGE =
+  "Import works on the computer where Kinbot runs. Open Kinbot there to import your other apps' servers.";
 
 export function createMcpImportRoutes({
   context,
@@ -43,7 +46,7 @@ export function createMcpImportRoutes({
   save: (name: string, input: Record<string, unknown>) => Promise<unknown>;
   /** Asks an address whether it needs an OAuth sign-in (a test gives its own). */
   probe?: (url: unknown) => Promise<Probe>;
-  /** Whether the request comes from another device (a phone on the tailnet, a tunnel): it may not make this computer call an address. */
+  /** Whether the request comes from another device (a phone on the tailnet, a tunnel): it may not read this computer's other apps' files, copy their keys, or make it call an address. */
   remote?: (req: IncomingMessage) => boolean;
   /** Told after something was saved, so other open pages read the list again. */
   changed?: () => void;
@@ -56,6 +59,7 @@ export function createMcpImportRoutes({
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname === "/api/mcp/import/sources" && req.method === "GET") {
+        if (remote(req)) return (send(res, 403, { error: REMOTE_IMPORT_MESSAGE }, noStore), true);
         const why = unavailable();
         if (why) return (send(res, 200, { sources: [], unavailable: why }, noStore), true);
         const found = await readSources(context());
@@ -81,6 +85,7 @@ export function createMcpImportRoutes({
       }
       if (url.pathname === "/api/mcp/import" && req.method === "POST") {
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        if (remote(req)) return (send(res, 403, { error: REMOTE_IMPORT_MESSAGE }, noStore), true);
         const why = unavailable();
         if (why) return (send(res, 403, { error: why }), true);
         requireJson(req);

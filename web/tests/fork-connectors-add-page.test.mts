@@ -192,6 +192,8 @@ let gw: {
   gateway: boolean;
   /** The list answers with an error, or the per-bot switches are refused. */
   failList: boolean;
+  /** The request comes from another device: the gateway refuses Import. */
+  remoteDevice: boolean;
   failProjects: boolean;
   signedIn: Set<string>;
   settings: Record<string, unknown>;
@@ -241,6 +243,7 @@ beforeEach(() => {
     probes: {},
     gateway: true,
     failList: false,
+    remoteDevice: false,
     failProjects: false,
     signedIn: new Set(),
     settings: CONNECTED,
@@ -281,6 +284,10 @@ beforeEach(() => {
       gw.signedIn.add(req.body!.name);
       return reply(200, { signedInAt: "2026-01-01T12:00:00.000Z" });
     }
+    if (path === "/api/mcp/import/sources" && gw.remoteDevice)
+      return reply(403, {
+        error: "Import works on the computer where Kinbot runs. Open Kinbot there to import your other apps' servers.",
+      });
     if (path === "/api/mcp/import/sources")
       return reply(200, { sources: gw.sources, ...(gw.unavailable ? { unavailable: gw.unavailable } : {}) });
     if (path === "/api/mcp/import" && req.method === "POST") {
@@ -1112,4 +1119,15 @@ test("when T3 can't be asked whether it can sign a server in, the box says so an
   await settle();
   assert.ok(button("Connect"), "after T3 answers");
   assert.ok(!$("[data-oauth-list-failed]"));
+});
+
+test("on a phone, away from the computer, the Import tab says Import works on the computer where Kinbot runs, and imports nothing", async () => {
+  gw.remoteDevice = true;
+  await mount();
+  await openAdd();
+  assert.match(text(dialog()), /Import isn't available here/);
+  assert.match(text(dialog()), /Import works on the computer where Kinbot runs/);
+  assert.ok(!$("[data-server]"));
+  assert.ok(button("Import 0 servers")!.disabled);
+  assert.equal(calls("POST", "/api/mcp/import").length, 0);
 });

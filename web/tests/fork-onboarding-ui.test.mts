@@ -89,7 +89,9 @@ beforeEach(() => {
     if (url === "/api/mcp/import/sources")
       return sourcesStatus === 200
         ? json(200, { sources: foundSources, ...(sourcesUnavailable ? { unavailable: sourcesUnavailable } : {}) })
-        : json(sourcesStatus, { error: "boom" });
+        : json(sourcesStatus, {
+            error: sourcesStatus === 403 ? "Import works on the computer where Kinbot runs." : "boom",
+          });
     if (url === "/api/mcp/import" && method === "POST") {
       const items = JSON.parse(String(init.body)).items as { key: string }[];
       imports.push(items);
@@ -744,6 +746,19 @@ test("a search that failed says so and offers Try again; it is never 'Nothing to
   await click(buttonNamed("Try again"));
   await settle();
   assert.ok(document.querySelector("[data-connect=found]"), "the second try finds the tools");
+});
+
+test("on a phone the step says Import works on the computer where Kinbot runs, not that the search failed", async () => {
+  sourcesStatus = 403;
+  foundSources = foundTools();
+  await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
+  assert.match(
+    text(document.querySelector("[data-connect=unavailable]")),
+    /Import works on the computer where Kinbot runs/,
+  );
+  assert.ok(!document.querySelector("[data-connect=failed]"), "not a failed search");
+  assert.ok(!document.querySelector("[data-found-server]"));
+  assert.equal(primary().getAttribute("aria-label"), "Continue");
 });
 
 test("a profile of its own says Import isn't available there, and offers nothing to tick", async () => {

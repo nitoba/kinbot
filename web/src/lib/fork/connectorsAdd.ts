@@ -76,11 +76,20 @@ export type FoundSources = { sources: FoundSource[]; unavailable?: string };
 export const importApi = {
   // An answer that isn't a list of sources is no sources: the page says nothing was found instead of failing.
   // `unavailable` is the plain reason Import can't be used here (a profile of its own).
-  sources: (signal?: AbortSignal): Promise<FoundSources> =>
-    call<{ sources?: FoundSource[]; unavailable?: unknown }>("/api/mcp/import/sources", { signal }).then((body) => ({
-      sources: Array.isArray(body.sources) ? body.sources.map(complete) : [],
-      ...(typeof body.unavailable === "string" && body.unavailable ? { unavailable: body.unavailable } : {}),
-    })),
+  sources: async (signal?: AbortSignal): Promise<FoundSources> => {
+    // A device that isn't the computer Kinbot runs on is told so (403): that is the same as "not available here", with the gateway's words.
+    const response = await fetch("/api/mcp/import/sources", { signal });
+    const body: unknown = await response.json().catch(() => ({}));
+    if (response.status === 403 && record(body) && typeof body.error === "string")
+      return { sources: [], unavailable: body.error };
+    if (!response.ok)
+      throw new Error(record(body) && typeof body.error === "string" ? body.error : `HTTP ${response.status}`);
+    const found = record(body) ? body : {};
+    return {
+      sources: Array.isArray(found.sources) ? (found.sources as FoundSource[]).map(complete) : [],
+      ...(typeof found.unavailable === "string" && found.unavailable ? { unavailable: found.unavailable } : {}),
+    };
+  },
   run: (items: ImportItem[]) =>
     call<{ results: ImportResult[] }>("/api/mcp/import", { method: "POST", body: JSON.stringify({ items }) }).then(
       (body) => body.results,

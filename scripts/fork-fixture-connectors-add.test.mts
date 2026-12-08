@@ -104,7 +104,6 @@ test(
         "brave-search",
         "context7",
         "fetch",
-        "github",
         "memory",
         "playwright",
         "postgres",

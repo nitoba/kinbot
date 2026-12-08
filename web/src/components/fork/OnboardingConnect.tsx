@@ -106,86 +106,92 @@ export function ConnectStep() {
         primary,
       }}
     >
-      {loading ? (
-        <Card tone="busy" aria-label="Looking for your tools">
-          <div role="status" className="shimmer-container flex w-full flex-col gap-3">
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="flex items-center gap-3">
-                <Skeleton width={18} height={18} radius={5} />
-                <Skeleton width={row ? 150 : 110} height={11} radius={6} />
-              </div>
-            ))}
-          </div>
-        </Card>
-      ) : rows.length > 0 ? (
-        <Card data-connect="found" className="flex-col items-stretch">
-          <p className="mb-2 text-[13.5px] font-semibold">
-            Found {plural(rows.length, "tool")} in {where}
-          </p>
-          <ul className="flex flex-col">
-            {rows.map((row) => (
-              <li key={row.key} data-found-server={row.key} className="border-t border-line first:border-t-0">
-                <label className="flex cursor-pointer items-center gap-3 py-2">
-                  <Checkbox
-                    checked={picked.has(row.key)}
-                    onChange={() => toggle(row.key)}
-                    aria-label={`Import ${row.name}`}
-                  />
-                  <span className="text-[13.5px] font-semibold">{row.name}</span>
-                  <span className="truncate text-[12px] text-text-subtle">
-                    {row.from}
-                    {keysLine(row) ? ` · ${keysLine(row)} stays behind` : ""}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : (
-        <Card data-connect="none">
-          <div className="card-main text-[13.5px] text-text-subtle">
-            Nothing to import yet: none of your other AI apps has MCP servers Kinbot doesn't already have. Settings ›
-            Connectors has a gallery and more.
-          </div>
-        </Card>
-      )}
-      {failure && (
-        <Notice tone="bad" title="Couldn't add them">
-          {failure}
-        </Notice>
-      )}
-      <Card data-connect="executor" className="items-center">
-        <Tile light>E</Tile>
-        <div className="kin-ob-card-main">
-          <p className="kin-ob-card-title">Gmail, Calendar, Slack and more</p>
-          <p className="kin-ob-card-text">Through Executor. Takes a token you create once.</p>
-        </div>
-        {connected ? (
-          <span className="kin-ob-chip" data-tone="good">
-            <Check size={12} aria-hidden="true" /> Connected
-          </span>
+      <div className="flex flex-col gap-3">
+        {loading ? (
+          <Card tone="busy" aria-label="Looking for your tools">
+            <div role="status" className="shimmer-container flex w-full flex-col gap-3">
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="flex items-center gap-3">
+                  <Skeleton width={18} height={18} radius={5} />
+                  <Skeleton width={row ? 150 : 110} height={11} radius={6} />
+                </div>
+              ))}
+            </div>
+          </Card>
+        ) : rows.length > 0 ? (
+          <Card data-connect="found">
+            <div className="w-full">
+              <p className="mb-2 text-[13.5px] font-semibold">
+                Found {plural(rows.length, "tool")} in {where}
+              </p>
+              <ul className="flex flex-col">
+                {rows.map((row) => (
+                  <li key={row.key} data-found-server={row.key} className="border-t border-line first:border-t-0">
+                    <label className="flex cursor-pointer items-center gap-3 py-2">
+                      <Checkbox
+                        checked={picked.has(row.key)}
+                        onChange={() => toggle(row.key)}
+                        aria-label={`Import ${row.name}`}
+                      />
+                      <span className="text-[13.5px] font-semibold">{row.name}</span>
+                      <span className="truncate text-[12px] text-text-subtle">
+                        {row.from}
+                        {keysLine(row) ? ` · ${keysLine(row)} stays behind` : ""}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Card>
         ) : (
-          <Pill variant="soft" aria-expanded={settingUp} onClick={() => setSettingUp(!settingUp)}>
-            {settingUp ? "Close" : "Set up"}
-          </Pill>
+          <Card data-connect="none">
+            <div className="card-main text-[13.5px] text-text-subtle">
+              Nothing to import yet: none of your other AI apps has MCP servers Kinbot doesn't already have. Settings ›
+              Connectors has a gallery and more.
+            </div>
+          </Card>
         )}
-      </Card>
-      {settingUp && !connected && (
-        <Card data-connect="executor-form" className="flex-col items-stretch p-0">
-          <ExecutorSetup
-            current={executor}
-            onSaved={(next) => {
-              setExecutor(next);
-              setSettingUp(false);
-              step.send({
-                type: "connected",
-                bubble: { title: "Executor is in!", sub: "Connect your apps in Settings › Connectors." },
-              });
-            }}
-            onCancel={() => setSettingUp(false)}
-          />
+        {failure && (
+          <Notice tone="bad" title="Couldn't add them">
+            {failure}
+          </Notice>
+        )}
+        <Card data-connect="executor" className="items-center">
+          <Tile light>E</Tile>
+          <div className="kin-ob-card-main">
+            <p className="kin-ob-card-title">Gmail, Calendar, Slack and more</p>
+            <p className="kin-ob-card-text">Through Executor. Takes a token you create once.</p>
+          </div>
+          {connected ? (
+            <span className="kin-ob-chip" data-tone="good">
+              <Check size={12} aria-hidden="true" /> Connected
+            </span>
+          ) : (
+            <Pill variant="soft" aria-expanded={settingUp} onClick={() => setSettingUp(!settingUp)}>
+              {settingUp ? "Close" : "Set up"}
+            </Pill>
+          )}
         </Card>
-      )}
+        {settingUp && !connected && (
+          <Card data-connect="executor-form">
+            <div className="-mx-[18px] -my-4 w-full">
+              <ExecutorSetup
+                current={executor}
+                onSaved={(next) => {
+                  setExecutor(next);
+                  setSettingUp(false);
+                  step.send({
+                    type: "connected",
+                    bubble: { title: "Executor is in!", sub: "Connect your apps in Settings › Connectors." },
+                  });
+                }}
+                onCancel={() => setSettingUp(false)}
+              />
+            </div>
+          </Card>
+        )}
+      </div>
     </StepFrame>
   );
 }

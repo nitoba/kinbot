@@ -111,6 +111,8 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-07 — Conectores, parte 1 (Settings › Connectors): o token do Executor vive na pasta das chaves e a tela só mostra "••••" e os quatro últimos caracteres; "Test & save" pergunta ao Executor antes de guardar e explica em palavras simples cada falha (token errado, vencido, organização errada, sem resposta). A linha de cada servidor MCP vem do que o app já sabe (chave que falta, login pedido, desligado) e nunca sobe o servidor só para mostrar a tela; os apps seguem a ordem do Executor; no celular o botão fixo "Add a connector" abre as duas opções (conectar um app, adicionar um servidor MCP). A importação, a galeria, o JSON colado, a escolha por bot e o passo do onboarding ficam para a parte 2 — decisão de implementação dentro do desenho aprovado em #82.
 
+- 2026-12-08 — Conectores, parte 2: importar copia as chaves só quando a pessoa liga "Copy the key" naquele servidor (o resto entra sem a chave e diz o que falta), e nada secreto aparece numa lista; para o Executor a escolha de bots vale para o Executor inteiro, não por app, porque um token pessoal não usa as conexões com escopo do Executor; o aviso de compatibilidade só aparece como "Not in Codex: command not found". O passo "Connect your apps" fica depois do primeiro bot e nunca é obrigatório — decisões de implementação dentro do desenho aprovado em #82.
+
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.

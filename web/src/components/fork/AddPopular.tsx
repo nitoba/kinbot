@@ -19,6 +19,14 @@ const TONE: Record<string, string> = {
   "sign-in": "text-text-subtle",
 };
 
+/** What happens next for the selected preset, in the words under the gallery. */
+function selectedLine(need: Preset["needs"]): string {
+  if (need.kind === "sign-in") return `opens ${need.with}'s sign-in`;
+  if (need.kind === "folder") return "pick a folder";
+  if (need.kind === "key") return "needs an API key";
+  return "nothing to set up";
+}
+
 export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }: PanelProps) {
   const [query, setQuery] = useState("");
   const [id, setId] = useState<string | null>(null);
@@ -159,7 +167,7 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
         choice={choice}
         onChoice={setChoice}
         onClose={onClose}
-        note={preset ? `${preset.title} selected · ${need ? needLine(need).toLowerCase() : ""}` : undefined}
+        note={preset && need ? `${preset.title} selected · ${selectedLine(need)}` : undefined}
         primary={{ label: preset ? `Add ${preset.title}` : "Add", onClick: add, disabled: !preset }}
       />
     </div>

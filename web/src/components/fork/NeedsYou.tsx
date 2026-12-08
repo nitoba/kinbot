@@ -392,6 +392,7 @@ function ItemDetail({
       {narrow && (
         <div
           ref={setBar}
+          data-kin-trusted="" // #118: the phone's decision bar is where Approve and Decline are drawn
           className="shrink-0 border-t border-line px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] empty:hidden"
         />
       )}

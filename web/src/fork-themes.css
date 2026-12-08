@@ -1522,8 +1522,15 @@ html {
   }
 }
 
-/* The parts a theme's CSS never reaches (data-kin-trusted) also never inherit a colour it set on something around them:
-   the text colour starts again from the palette's own. */
-[data-kin-trusted] {
-  color: var(--fg);
+/* The parts a theme's CSS never reaches (data-kin-trusted) also never inherit what it set on something around them: colour,
+   caret, accent, scrollbar and fill start again from the palette's own. In the base layer with no specificity, so a utility
+   (text-muted, text-warn-text) on a trusted element still wins, as it did before. */
+@layer base {
+  :where([data-kin-trusted]) {
+    color: var(--fg);
+    caret-color: auto;
+    accent-color: auto;
+    scrollbar-color: auto;
+    fill: initial;
+  }
 }

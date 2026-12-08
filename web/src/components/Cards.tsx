@@ -284,7 +284,7 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
     else setStep(activeStep + 1);
   };
   return (
-    <section className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
+    <section data-kin-trusted="" className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
       <div className="question-card-header">
         <h3 className="question-card-title">{q.question}</h3>
       </div>
@@ -388,7 +388,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
   const picked = checklist && Array.isArray(selection) ? selection.map((value) => q.options.find((option) => (option.value ?? option.label) === value)?.label ?? value) : [];
 
   return (
-    <section className={clsx("question-card fade-up", resolved && "question-card-answered")} aria-label={resolved ? "Answered question" : "Question"} data-question-status={status}>
+    <section data-kin-trusted="" className={clsx("question-card fade-up", resolved && "question-card-answered")} aria-label={resolved ? "Answered question" : "Question"} data-question-status={status}>
       <div className="question-card-header">
         <h3 className="question-card-title">{q.question}</h3>
         {pending && request?.responseCapability?.type === "message" && <button type="button" disabled={response.disabled} onClick={() => response.send(() => dismissQuestion(threadId, request.id), true)} className="question-dismiss" aria-label="Dismiss"><X size={18} /></button>}

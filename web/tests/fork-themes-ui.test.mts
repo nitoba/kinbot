@@ -168,11 +168,42 @@ test("H1: the parts that decide something are marked trusted, so a theme's CSS n
     "fork/ApprovalFrame.tsx",
     "fork/ApprovalRuleLine.tsx",
     "fork/ApprovalRulesList.tsx",
+    "fork/NeedsYou.tsx",
+    "fork/Popup.tsx",
+    "fork/AccessLevel.tsx",
+    "RemoteAccess.tsx",
     "Cards.tsx",
     "fork/SettingsPage.tsx",
     "ui.tsx",
   ])
     assert.ok(marked(file), `${file} is a trusted part`);
+  // Every place that draws decision UI somewhere else on the page marks what it draws, not only the card it came from.
+  const read = (file: string) => fs.readFileSync(new URL(file, src), "utf8");
+  assert.match(
+    read("fork/ApprovalFrame.tsx"),
+    /createPortal\(\s*<div data-kin-trusted=""/,
+    "the phone's portal content",
+  );
+  assert.match(read("fork/NeedsYou.tsx"), /ref=\{setBar\}\s*data-kin-trusted=""/, "the phone's decision bar");
+  assert.ok(
+    (read("Cards.tsx").match(/<section data-kin-trusted="" className=[^>]*question-card/g) ?? []).length >= 2,
+    "question cards",
+  );
+});
+
+test("the trusted reset sits in the base layer with no specificity, so a utility on a trusted element still wins", async () => {
+  const fs = await import("node:fs");
+  const css = fs.readFileSync(new URL("../src/fork-themes.css", import.meta.url), "utf8");
+  const block = /@layer base \{\s*:where\(\[data-kin-trusted\]\) \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  for (const property of [
+    "color: var(--fg)",
+    "caret-color: auto",
+    "accent-color: auto",
+    "scrollbar-color: auto",
+    "fill: initial",
+  ])
+    assert.ok(block.includes(property), property);
+  assert.doesNotMatch(css, /^\[data-kin-trusted\] \{/m, "and no unlayered rule beats a utility");
 });
 
 test("M3: opened with ?safe, a theme and its CSS are left off, and the banner says so with Use default", async () => {

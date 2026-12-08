@@ -135,7 +135,7 @@ export function ApprovalFrame({
     slot &&
     pending &&
     createPortal(
-      <div className="flex flex-col gap-2.5">
+      <div data-kin-trusted="" className="flex flex-col gap-2.5">
         {yes.map(button)}
         <div className="grid grid-cols-2 gap-2.5 [&>div>button]:w-full [&>div>button]:justify-center [&>div>button]:min-h-12">
           {no.map(button)}

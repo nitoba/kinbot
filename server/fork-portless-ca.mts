@@ -337,45 +337,54 @@ export function createConstrainedCa(
 ): { fingerprint: string; pem: string } | null {
   if (existsSync(path.join(stateDir, "ca.pem")) || existsSync(path.join(stateDir, "ca-key.pem"))) return null;
   if (!openssl) throw new Error("openssl isn't installed, and the certificate can't be made without it");
-  // One openssl, key and certificate both on stdout (`-keyout - -out -`): nothing is written anywhere, and no pipe is read as a file
-  // (`/dev/stdin` isn't openable when stdin is a socket, as Node makes it). `-config /dev/null`: nothing from the system's
-  // openssl.cnf (some add extensions of their own).
-  const output = execFileSync(
-    openssl,
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:prime256v1",
-      "-nodes",
-      "-keyout",
-      "-",
-      "-out",
-      "-",
-      "-sha256",
-      "-days",
-      "3650",
-      "-config",
-      "/dev/null",
-      "-subj",
-      `/CN=${CA_COMMON_NAME}`,
-      "-addext",
-      "basicConstraints=critical,CA:TRUE",
-      "-addext",
-      "keyUsage=critical,keyCertSign,cRLSign",
-      "-addext",
-      "subjectKeyIdentifier=hash",
-      "-addext",
-      "authorityKeyIdentifier=keyid:always",
-      "-addext",
-      "extendedKeyUsage=serverAuth",
-      "-addext",
-      `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
-    ],
-    { env: { ...SAFE_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 20 },
-  );
+  // One openssl, key and certificate both on stdout (`-keyout - -out -`): the key is never written anywhere, and no pipe is read as a
+  // file (`/dev/stdin` isn't openable when stdin is a socket, as Node makes it). The config is a minimal one of Kinbot's, not the
+  // system's openssl.cnf (some add extensions of their own); openssl 1.1.1 refuses `-config /dev/null` ("unable to find
+  // 'distinguished_name'"), so it names an empty one. It holds no secret, and what openssl makes is checked in memory below.
+  const configDir = mkdtempSync(path.join(tmpdir(), "kinbot-ca-"));
+  const config = path.join(configDir, "req.cnf");
+  writeFileSync(config, "[req]\ndistinguished_name=dn\n[dn]\n", { mode: 0o600 });
+  let output: string;
+  try {
+    output = execFileSync(
+      openssl,
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        "-",
+        "-out",
+        "-",
+        "-sha256",
+        "-days",
+        "3650",
+        "-config",
+        config,
+        "-subj",
+        `/CN=${CA_COMMON_NAME}`,
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-addext",
+        "subjectKeyIdentifier=hash",
+        "-addext",
+        "authorityKeyIdentifier=keyid:always",
+        "-addext",
+        "extendedKeyUsage=serverAuth",
+        "-addext",
+        `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
+      ],
+      { env: { ...SAFE_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 20 },
+    );
+  } finally {
+    rmSync(configDir, { recursive: true, force: true });
+  }
   const key = /-----BEGIN (?:EC |RSA )?PRIVATE KEY-----[\s\S]*?-----END (?:EC |RSA )?PRIVATE KEY-----\n/.exec(
     output,
   )?.[0];

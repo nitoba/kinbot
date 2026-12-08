@@ -15,6 +15,7 @@ import { describeScope, useApprovalRules } from "../lib/fork/approvalRules"; // 
 import { staleKind } from "../lib/fork/staleRequests"; // fork
 import { botOfProject } from "../lib/fork/access"; // fork
 import { ApprovalFrame } from "./fork/ApprovalFrame"; // fork
+import { approvalAnchor } from "../lib/fork/toolCall"; // fork: a call waiting on this card scrolls to it
 import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, selectThread, toast, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
 import { clockTime, dayLabel, fullDay, fullTime } from "../lib/messageTime";
@@ -203,6 +204,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   return ( // fork: the card is drawn by ApprovalFrame; the request, its response and what each button sends stay here
     <ApprovalFrame
       threadId={threadId}
+      anchor={approvalAnchor(item.id)} /* fork */
       requestKind={item.requestKind}
       title={item.title || kindLabel[item.requestKind]}
       reason={item.reason}

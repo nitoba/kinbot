@@ -3,9 +3,10 @@
 // before the answer. Chat.tsx wraps its transcript in WorkLogProvider once, with the items and runs it already holds, so
 // no message subscribes to the thread on its own. The data is lib/fork/workLog.ts's; this draws it.
 import { clsx } from "clsx";
-import { ChevronRight, CircleCheck, FilePen, GitBranch, Globe, Search, Terminal, Wrench, X } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronRight, CircleCheck } from "lucide-react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/fork/botTokens";
 import { usePhone } from "../../lib/fork/usePhone";
 import { usePresence } from "../../lib/fork/presence";
 import {
@@ -19,7 +20,6 @@ import {
   stepsSummary,
   workedLine,
   type RunHead as RunFirst,
-  type StepKind,
   type WorkStep,
 } from "../../lib/fork/workLog";
 import type { Bot, Run, TurnItem } from "../../lib/types";
@@ -28,6 +28,8 @@ import { Avatar } from "../Avatar";
 import { MessageTime } from "../Cards";
 import { EnterApproves } from "./approvalKeys";
 import { ShimmerText } from "./Shimmer";
+import { ApprovalCards, StepTimeline } from "./ToolCalls";
+import { useNow } from "../../lib/fork/useNow";
 
 type WorkLog = {
   steps: Map<string, WorkStep[]>;
@@ -65,76 +67,21 @@ export function WorkLogProvider({
       ),
     [entryKey, ordinals, steps, heads],
   );
+  // The ids of the entries on screen: an approval among them has its card in the transcript, so a call waiting on it says "See below".
+  const cards = useMemo(() => new Set(entryKey ? entryKey.split("\n") : []), [entryKey]);
   const byId = useMemo(() => Object.fromEntries(runs.map((run) => [run.id, run])), [runs]);
   const value = useMemo(() => ({ steps, heads, places, runs: byId }), [steps, heads, places, byId]);
   return (
     <WorkLogContext value={value}>
-      <EnterApproves value>{children}</EnterApproves>
+      <ApprovalCards value={cards}>
+        <EnterApproves value>{children}</EnterApproves>
+      </ApprovalCards>
     </WorkLogContext>
   );
 }
 
-/** The clock a live counter reads: it ticks every second while `on`, and never otherwise. */
-export function useNow(on: boolean, every = 1000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    // A first reading right away, so a counter that starts late does not show a stale second.
-    const first = window.setTimeout(() => setNow(Date.now()), 0);
-    const timer = window.setInterval(() => setNow(Date.now()), every);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-    };
-  }, [on, every]);
-  return now;
-}
-
-const ICON: Record<StepKind, typeof Terminal> = {
-  command: Terminal,
-  edit: FilePen,
-  search: Search,
-  web: Globe,
-  tool: Wrench,
-  agent: GitBranch,
-};
-
-/** The step timeline: a node per step on one rail, the label, a code chip and the time it took. They arrive in turn. */
-export function StepTimeline({ steps }: { steps: readonly WorkStep[] }) {
-  if (steps.length === 0) return null;
-  return (
-    <ol aria-label="Work steps" className="kin-steps my-1 flex flex-col">
-      {steps.map((step, index) => {
-        // A step shows what it did (the boards' neutral icon per kind); only a failure swaps it, for a red cross.
-        const Icon = step.state === "failed" ? X : ICON[step.kind];
-        return (
-          <li
-            key={step.id}
-            data-state={step.state}
-            data-kind={step.kind}
-            style={{ ["--kin-step-i" as string]: Math.min(index, 6) }}
-            className="kin-step relative flex min-h-[30px] items-center gap-3 text-[13px]"
-          >
-            <span className="kin-step-node relative z-[1] grid size-5 shrink-0 place-items-center rounded-full bg-fill-1 text-muted">
-              <Icon size={11} strokeWidth={2} aria-hidden="true" />
-            </span>
-            <span className={clsx("min-w-0 truncate", step.state === "running" ? "text-fg" : "text-muted")}>
-              {step.state === "running" ? <ShimmerText>{step.label}</ShimmerText> : step.label}
-            </span>
-            {step.chip && (
-              <code className="kin-step-chip min-w-0 shrink truncate rounded-md bg-fill-1 px-1.5 py-0.5 font-mono text-[12px] text-fg">
-                {step.chip}
-              </code>
-            )}
-            <span className="tabular ml-auto shrink-0 pl-2 text-[12px] text-text-subtle">
-              {step.ms !== null ? elapsed(step.ms) : ""}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
+export { useNow }; // fork: it moved to lib/fork/useNow.ts (the tool call rows read it); callers keep importing it from here
+export { StepTimeline }; // fork: the rows are components/fork/ToolCalls.tsx
 
 const NO_STEPS: WorkStep[] = [];
 
@@ -179,7 +126,7 @@ export function BotTurn({
       {head && (
         <RunHead bot={bot} identity={identity} threadId={threadId} run={run} at={at} steps={fold ? all : null} />
       )}
-      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")}>
+      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")} style={botTokens(identity.color)}>
         {!fold && before.length > 0 && <StepTimeline steps={before} />}
         {children}
         {!head && <MessageTime at={at} className="mt-0.5 block px-1" />}
@@ -189,7 +136,7 @@ export function BotTurn({
 }
 
 /** The steps recorded after this entry and before the next, of a run that has written: they sit right under it. */
-export function RunSteps({ entryId }: { entryId: string }) {
+export function RunSteps({ entryId, color }: { entryId: string; color?: string }) {
   const log = useContext(WorkLogContext);
   const phone = usePhone();
   const placed = log?.places.get(entryId);
@@ -198,7 +145,7 @@ export function RunSteps({ entryId }: { entryId: string }) {
   const shown = phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed;
   if (shown.length === 0) return null;
   return (
-    <div className={clsx("kin-turn", !phone && "pl-[46px]")}>
+    <div className={clsx("kin-turn", !phone && "pl-[46px]")} style={botTokens(color)}>
       <StepTimeline steps={shown} />
     </div>
   );
@@ -272,6 +219,7 @@ function RunHead({
           {drawer.mounted && (
             <div
               className="kin-fold px-1"
+              style={botTokens(identity.color)}
               data-open={open ? "" : undefined}
               data-leaving={drawer.leaving ? "" : undefined}
             >
@@ -328,7 +276,7 @@ export function LiveWork({
           <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
         </span>
       </div>
-      <div className="pt-1 pl-[46px]">
+      <div className="pt-1 pl-[46px]" style={botTokens(identity.color)}>
         <StepTimeline steps={list} />
         {!busy && phrase && (
           <p key={phrase} aria-hidden="true" className="kin-swap py-1 text-[13px]">

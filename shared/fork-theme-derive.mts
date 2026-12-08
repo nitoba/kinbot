@@ -157,6 +157,25 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   };
 }
 
+/** The roles a theme may not make see-through: every background, and the fills of buttons, messages and states. */
+export const OPAQUE_ROLES: readonly RoleId[] = [
+  "canvas",
+  "app",
+  "sidebar",
+  "surface",
+  "surfaceRaised",
+  "surfaceInset",
+  "accent",
+  "messageAction",
+  "messageSurface",
+  "warning",
+  "error",
+  "success",
+  "warningSurface",
+  "errorSurface",
+  "successSurface",
+];
+
 /** What the face's colours come to: a preset's, then what two colours work out, then what was set by hand. */
 export function resolveRoles(preset: RoleValues, overrides: RoleOverrides, mode: FaceMode): RoleValues {
   const out: RoleValues = { ...preset };
@@ -167,6 +186,15 @@ export function resolveRoles(preset: RoleValues, overrides: RoleOverrides, mode:
     for (const key of keys) out[key] = derived[key];
   }
   for (const [key, value] of Object.entries(overrides) as [RoleId, string][]) if (value) out[key] = value;
+  // What a theme sets for a background or a fill is made opaque, laid over the canvas it sits on: a transparent surface would
+  // show what is behind the approval card, and the contrast check reads the colour as it is drawn.
+  const canvas = composite(parseColor(out.canvas) ?? WHITE, composite(parseColor(preset.canvas) ?? WHITE, WHITE));
+  for (const key of OPAQUE_ROLES) {
+    const value = overrides[key];
+    const c = value ? parseColor(value) : null;
+    if (c && c.a < 0.999)
+      out[key] = toHex(composite(c, key === "canvas" ? composite(parseColor(preset.canvas) ?? WHITE, WHITE) : canvas));
+  }
   return out;
 }
 

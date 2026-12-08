@@ -253,9 +253,17 @@ fi
 # ---- 4. Kinbot ----
 VERSION="${THREEBOT_VERSION:-}"
 if [ -z "$VERSION" ]; then
-  fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" || die "não consegui achar a versão mais nova do Kinbot"
-  VERSION="$(sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
-  [ -n "$VERSION" ] || die "não consegui ler a versão mais nova do Kinbot"
+  # The /latest endpoint only returns stable releases. When a repository has only
+  # pre-releases, GitHub answers 404; use the newest published release instead.
+  if fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" 2>/dev/null; then
+    VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
+  fi
+  if [ -z "$VERSION" ]; then
+    if fetch "https://api.github.com/repos/$REPO/releases?per_page=1" "$TMP/releases.json" 2>/dev/null; then
+      VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/releases.json" | head -n 1)"
+    fi
+  fi
+  [ -n "$VERSION" ] || die "não encontrei uma release publicada do Kinbot (estável ou pré-release)"
 fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"

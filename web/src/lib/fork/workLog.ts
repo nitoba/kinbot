@@ -3,6 +3,7 @@
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
 import type { Run, TurnItem } from "../types.ts";
+import { domainOf, isBrowserItem, safePath, toolOf } from "./browserActions.ts";
 import {
   describeCall,
   elideMiddle,
@@ -56,11 +57,33 @@ function chipFor(call: CallDescription): string | null {
   return call.kind === "edit" || call.kind === "read" ? chipOf(elideMiddle(call.target)) : chipOf(call.target);
 }
 
+/**
+ * fork (#119): a browser call is a line of the Browser card's timeline, not a step; only opening a page stays, as "Opened", with the
+ * page's domain and its path with anything token-like hidden (never the query).
+ */
+function browserCall(item: TurnItem): CallDescription | null {
+  const call = describeCall(item);
+  if (!call || !isBrowserItem(item)) return call;
+  if (toolOf(item) !== "preview_navigate") return null;
+  const input = item.input && typeof item.input === "object" ? (item.input as Record<string, unknown>) : {};
+  const url = typeof input.url === "string" ? input.url : "";
+  const domain = url ? domainOf(url) : null;
+  if (!domain) return null;
+  const path = safePath(url)?.replace(/\/$/, "") ?? "";
+  return {
+    ...call,
+    kind: "fetch",
+    words: { done: "Opened", live: "Opening…", wants: "Wants to open a page", stopped: "Stopped opening a page" },
+    target: `${domain}${path}`,
+    body: null,
+  };
+}
+
 // An item object is replaced when it changes, so its step is worked out once per version of it.
 const stepCache = new WeakMap<TurnItem, WorkStep | null>();
 function cachedStep(item: TurnItem): WorkStep | null {
   if (stepCache.has(item)) return stepCache.get(item)!;
-  const call = item.runId && !item.parentItemId ? describeCall(item) : null;
+  const call = item.runId && !item.parentItemId ? browserCall(item) : null;
   let step: WorkStep | null = null;
   if (call) {
     const start = time(item.startedAt);

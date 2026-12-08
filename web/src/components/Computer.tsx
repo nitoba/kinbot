@@ -1,10 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useReducer, useRef, useState, type ReactNode, type Ref } from "react";
 import clsx from "clsx";
 import { Monitor } from "lucide-react";
 import { Spinner } from "./ui";
 import { openDialog, useApp } from "../store";
 import { browserStreamUrl, watchBrowser, type BrowserState } from "../lib/previewApi";
 import type { Bot } from "../lib/types";
+import { initialStream, parseStreamMessage, reduceStream, retryDelay, type StreamState } from "../lib/fork/browserStream"; // fork
+import { BrowserCursor } from "./fork/BrowserCursor"; // fork: the Bot's cursor (#119)
 
 // The Bot's computer: T3's headless browser on the server, streamed as JPEG frames over
 // /api/preview-stream/ws. Watching is read-only; "Take control" forwards mouse and keys.
@@ -42,7 +44,37 @@ const MULTI_CLICK_SLOP_PX = 4;
 const TEXT_LIMIT = 10_000; // ServerBrowser dispatchViewerInput limits each text message in UTF-16 units.
 const CONTROL_KEYS = [{ key: "Enter", code: "Enter", keyCode: 13 }, { key: "Backspace", code: "Backspace", keyCode: 8 }, { key: "Tab", code: "Tab", keyCode: 9 }, { key: "Escape", code: "Escape", keyCode: 27 }] as const;
 
-export function ComputerScreen({ threadId, tabId, interactive, use, url = "", className, onControl }: { threadId: string; tabId: string; interactive: boolean; /** fork: a thumbnail asks the gateway for less (480 px, quality 40). */ use?: "thumb"; url?: string; className?: string; onControl?: (control: ComputerControl | null) => void }) {
+export type ScreenApi = {
+  /** An input, only while this page holds control (the same rule as every other input here). */
+  send: (message: Record<string, unknown>) => boolean;
+  /** A stream message that is not an input (`pause`, `resume`, `takeControl`). */
+  sendRaw: (message: Record<string, unknown>) => boolean;
+  /** The picture on screen as a PNG, or null before the first one. */
+  screenshot: () => Promise<Blob | null>;
+  /** The picture element, for a recording. */
+  image: () => HTMLImageElement | null;
+};
+export type ScreenProps = {
+  threadId: string; tabId: string; interactive: boolean;
+  /** fork: a thumbnail asks the gateway for less (480 px, quality 40). */
+  use?: "thumb"; url?: string; className?: string; onControl?: (control: ComputerControl | null) => void;
+  /** fork (#119): the Browser view draws its own address bar, status and text pad around the picture. */
+  bare?: boolean;
+  /** fork: the text pad and its Enter, Backspace, Tab and Esc keys (a phone has no keyboard on the picture). Default: unless `bare`. */
+  pad?: boolean;
+  /** fork: frames stop while true (off screen, a hidden tab); the viewer stays attached. */
+  paused?: boolean;
+  /** fork: every change of what the stream knows (the link, who has control, the cursor, a dialog, a download). */
+  onStream?: (stream: StreamState) => void;
+  api?: Ref<ScreenApi>;
+  /** fork: the picture's size as a share of its box (1 fits it; more scrolls; less centres it). */
+  zoom?: number;
+  /** fork: the Bot's cursor over the picture, with its name; off while a person holds control. */
+  cursor?: { label: string; color?: string } | null;
+  children?: ReactNode;
+};
+
+export function ComputerScreen({ threadId, tabId, interactive, use, url = "", className, onControl, bare = false, pad, paused = false, onStream, api, cursor = null, zoom = 1, children }: ScreenProps) {
   const img = useRef<HTMLImageElement>(null);
   const ws = useRef<WebSocket | null>(null);
   const viewport = useRef({ width: 1280, height: 800 });
@@ -53,26 +85,44 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
   const lastMove = useRef(0);
   const controlCallback = useRef(onControl);
   controlCallback.current = onControl;
-  const [control, setControl] = useState<ComputerControl | null>(null);
+  const pausedNow = useRef(paused);
+  pausedNow.current = paused;
+  const [stream, dispatch] = useReducer(reduceStream, initialStream);
+  const streamNow = useRef(stream);
+  streamNow.current = stream;
+  const streamCallback = useRef(onStream);
+  streamCallback.current = onStream;
+  useEffect(() => { onStream?.(stream); }, [stream]);
+  const control = stream.control;
   const [text, setText] = useState("");
   const [address, setAddress] = useState(url);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
   const textHintId = useId();
-  const [state, setState] = useState<"connecting" | "live" | "gone" | "error">("connecting");
-  const [failure, setFailure] = useState("Couldn't connect to the browser");
   const [attempt, setAttempt] = useState(0);
+  const state = stream.link === "gone" ? "gone" : stream.link === "failed" || stream.link === "unavailable" ? "error" : stream.frames > 0 ? "live" : "connecting";
+  const failure = stream.link === "unavailable" ? "The browser host needs setup in T3." : stream.reason ?? "Couldn't connect to the browser";
   const canInput = interactive && control?.canOperate === true && control.controller === "you";
   useEffect(() => { setAddress(url); setAddressError(null); }, [threadId, tabId, url]);
-  const send = (message: Record<string, unknown>) => {
-    if (!interactive || !ownership.current?.canOperate || ownership.current.controller !== "you" || ws.current?.readyState !== WebSocket.OPEN) return false;
-    try {
-      ws.current.send(JSON.stringify(message));
-      return true;
-    } catch {
-      return false;
-    }
+  const sendRaw = (message: Record<string, unknown>) => {
+    if (ws.current?.readyState !== WebSocket.OPEN) return false;
+    try { ws.current.send(JSON.stringify(message)); return true; } catch { return false; }
   };
+  const send = (message: Record<string, unknown>) => {
+    if (!interactive || !ownership.current?.canOperate || ownership.current.controller !== "you") return false;
+    return sendRaw(message);
+  };
+  useImperativeHandle(api, () => ({
+    send, sendRaw, image: () => img.current,
+    screenshot: () => new Promise<Blob | null>((resolve) => {
+      const el = img.current;
+      if (!el || !el.naturalWidth) return resolve(null);
+      const canvas = document.createElement("canvas");
+      canvas.width = el.naturalWidth; canvas.height = el.naturalHeight;
+      canvas.getContext("2d")?.drawImage(el, 0, 0);
+      canvas.toBlob((blob) => resolve(blob), "image/png");
+    }),
+  }));
   const queueText = (value: string) => {
     if (!value || value.length > TEXT_LIMIT) return false;
     const queued = send({ type: "text", text: value });
@@ -103,32 +153,38 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
   };
 
   useEffect(() => {
-    setState("connecting"); setControl(null); ownership.current = null; lastClick.current = null;
+    dispatch({ kind: "connecting" }); ownership.current = null; lastClick.current = null;
     controlCallback.current?.(null);
-    const socket = new WebSocket(browserStreamUrl(threadId, tabId, interactive ? "control" : (use ?? "view")));
+    const box = img.current?.getBoundingClientRect();
+    const dpr = typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 1;
+    const size = box && box.width > 0 ? { width: box.width * dpr, height: box.height * dpr } : undefined;
+    const socket = new WebSocket(browserStreamUrl(threadId, tabId, interactive ? "control" : (use ?? "view"), { ...(size ? { size } : {}), paused: pausedNow.current }));
     socket.binaryType = "blob";
+    serverPaused.current = pausedNow.current; // the connection's own `paused` query
+    socket.onopen = () => syncPauseNow();
     ws.current = socket;
     let stopped = false;
     let lastUrl: string | null = null;
     let pendingUrl: string | null = null;
     let requested = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     socket.onmessage = (ev) => {
       if (stopped) return;
       if (typeof ev.data === "string") {
-        try {
-          const message: unknown = JSON.parse(ev.data);
-          if (!message || typeof message !== "object") return;
-          if ("type" in message && message.type === "viewport" && "width" in message && "height" in message && typeof message.width === "number" && typeof message.height === "number" && Number.isFinite(message.width) && Number.isFinite(message.height) && message.width > 0 && message.height > 0) viewport.current = { width: message.width, height: message.height };
-          if ("type" in message && message.type === "control" && "canOperate" in message && typeof message.canOperate === "boolean" && "controller" in message && (message.controller === "you" || message.controller === "agent" || message.controller === "another-viewer" || message.controller === "unclaimed")) {
-            const next: ComputerControl = { canOperate: message.canOperate, controller: message.controller };
-            ownership.current = next; setControl(next); controlCallback.current?.(next);
-            if (next.controller !== "you" || !next.canOperate) { press.current = null; keys.current.clear(); lastClick.current = null; }
-            if (interactive && next.canOperate && next.controller !== "you" && !requested) {
-              requested = true;
-              socket.send(JSON.stringify({ type: "takeControl" }));
-            }
+        const message = parseStreamMessage(ev.data);
+        if (!message) return;
+        if (message.type === "viewport") viewport.current = { width: message.width, height: message.height };
+        if (message.type === "clipboard" && interactive) void navigator.clipboard?.writeText(message.text).catch(() => undefined);
+        dispatch({ kind: "message", message });
+        if (message.type === "control") {
+          const next: ComputerControl = { canOperate: message.canOperate, controller: message.controller };
+          ownership.current = next; controlCallback.current?.(next);
+          if (next.controller !== "you" || !next.canOperate) { press.current = null; keys.current.clear(); lastClick.current = null; }
+          if (interactive && next.canOperate && next.controller !== "you" && !requested) {
+            requested = true;
+            socket.send(JSON.stringify({ type: "takeControl" }));
           }
-        } catch { /* Ignore unknown stream metadata. */ }
+        }
         return;
       }
       // fork: ack every binary message on arrival, as T3's own client does (#119). T3 sends an
@@ -143,19 +199,23 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
         if (stopped || pendingUrl !== url) return;
         if (lastUrl) URL.revokeObjectURL(lastUrl);
         lastUrl = url; pendingUrl = null;
-        setState("live");
+        dispatch({ kind: "frame", at: Date.now() });
       };
       el.src = url;
     };
     socket.onclose = (ev) => {
       if (stopped) return;
-      ownership.current = null; setControl(null); controlCallback.current?.(null);
+      ownership.current = null; controlCallback.current?.(null);
       press.current = null; keys.current.clear(); lastClick.current = null;
-      setFailure(ev.code === 4403 ? "This connection cannot watch or control this browser." : ev.code === 4503 ? "The browser host needs setup in T3." : "Couldn't connect to the browser");
-      setState(ev.code === 4404 ? "gone" : "error");
+      const action = { kind: "closed", code: ev.code, reason: ev.reason ?? "", online: navigator.onLine !== false } as const;
+      const next = reduceStream(streamNow.current, action);
+      dispatch(action);
+      // A stream that dropped is tried again, slowly, while its last picture stays on screen.
+      if (next.link === "reconnecting" || (next.link === "connecting" && next.failures > 0)) retry = setTimeout(() => setAttempt((value) => value + 1), retryDelay(next.failures));
     };
     return () => {
       releasePress(true); releaseKeys(); lastClick.current = null;
+      if (retry) clearTimeout(retry);
       if (interactive && ownership.current?.controller === "you" && socket.readyState === WebSocket.OPEN) {
         try { socket.send(JSON.stringify({ type: "releaseControl" })); } catch { /* Disconnect also releases viewer ownership on T3. */ }
       }
@@ -165,6 +225,18 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
       if (pendingUrl) URL.revokeObjectURL(pendingUrl);
     };
   }, [threadId, tabId, interactive, use, attempt]);
+  // fork: pause and resume on the open connection (a card scrolled away, a hidden tab); the viewer stays attached.
+  // `serverPaused` is what the server knows: the connection's own `paused` query, then each message that was really sent. A change
+  // made while the socket is still opening, or has dropped, goes out when the next one opens.
+  const serverPaused = useRef(paused);
+  const syncPause = () => {
+    if (serverPaused.current === pausedNow.current) return;
+    if (sendRaw({ type: pausedNow.current ? "pause" : "resume" })) serverPaused.current = pausedNow.current;
+  };
+  const syncPauseNow = useEffectEvent(syncPause);
+  useEffect(() => {
+    syncPauseNow();
+  }, [paused]);
 
   // The image element fills the viewer; object-contain centers the actual JPEG inside it.
   // JPEG dimensions may differ from the page's CSS viewport, so use each independently.
@@ -267,8 +339,8 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
   });
 
   return (
-    <div className={clsx("relative flex flex-col overflow-hidden bg-black", className)}>
-      {canInput && <form className="flex shrink-0 gap-2 px-3 pb-2" onSubmit={event => {
+    <div className={clsx("relative flex flex-col bg-black", zoom > 1 ? "overflow-auto" : "overflow-hidden", className)}>
+      {!bare && canInput && <form className="flex shrink-0 gap-2 px-3 pb-2" onSubmit={event => {
         event.preventDefault();
         try {
           const next = new URL(address.includes(":") ? address.trim() : `https://${address.trim()}`);
@@ -279,18 +351,20 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
         <input aria-label="Browser address" aria-invalid={addressError ? true : undefined} type="text" inputMode="url" autoComplete="off" value={address} onChange={event => setAddress(event.target.value)} placeholder="Enter a web address" className="h-10 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white outline-none focus:ring-1 focus:ring-white/50" />
         <button type="submit" className="min-h-10 rounded-full bg-white/10 px-4 text-[13px] text-white">Go</button>
       </form>}
-      {addressError && <p role="alert" className="shrink-0 px-4 pb-2 text-[13px] text-white/70">{addressError}</p>}
-      <div className="relative min-h-0 flex-1">
+      {!bare && addressError && <p role="alert" className="shrink-0 px-4 pb-2 text-[13px] text-white/70">{addressError}</p>}
+      <div className={clsx("kin-screen relative min-h-0", zoom === 1 && "flex-1")} style={zoom === 1 ? undefined : { width: `${zoom * 100}%`, height: `${zoom * 100}%`, flex: "none", margin: zoom < 1 ? "auto" : undefined }} data-paused={paused ? "" : undefined} data-control={canInput ? "" : undefined}>
         <img ref={img} alt="Bot's screen" draggable={false} tabIndex={canInput ? 0 : -1}
           onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={() => releasePress(true)}
           onBlur={() => { releasePress(true); releaseKeys(); lastClick.current = null; }}
           onContextMenu={event => canInput && event.preventDefault()} onKeyDown={key("down")} onKeyUp={key("up")}
           onPaste={event => { if (!canInput) return; event.preventDefault(); const value = event.clipboardData.getData("text"); if (value && !queueText(value)) setText(draft => draft + value); }}
           style={{ touchAction: canInput ? "none" : "auto" }}
-          className={clsx("block h-full w-full object-contain outline-none select-none", canInput && "cursor-default", state !== "live" && "opacity-0")} />
-        {state !== "live" && <div role="status" className="absolute inset-0 grid place-items-center text-center text-[13px] text-white/70"><div>{state === "connecting" ? <Spinner size={18} /> : state === "gone" ? "This page was closed" : failure}{state === "error" && <button type="button" className="mx-auto mt-4 block rounded-full bg-white/10 px-4 py-2" onClick={() => setAttempt(value => value + 1)}>Reconnect browser</button>}</div></div>}
+          className={clsx("kin-screen-picture block h-full w-full object-contain outline-none select-none", canInput && "cursor-default", state !== "live" && "opacity-0")} />
+        {cursor && !canInput && stream.link === "live" && stream.pointer && stream.viewport && <BrowserCursor img={img} pointer={stream.pointer} viewport={stream.viewport} label={cursor.label} color={cursor.color} />}
+        {children}
+        {!bare && state !== "live" && <div role="status" className="absolute inset-0 grid place-items-center text-center text-[13px] text-white/70"><div>{state === "connecting" ? <Spinner size={18} /> : state === "gone" ? "This page was closed" : failure}{state === "error" && <button type="button" className="mx-auto mt-4 block rounded-full bg-white/10 px-4 py-2" onClick={() => { setAttempt(value => value + 1); }}>Reconnect browser</button>}</div></div>}
       </div>
-      {interactive && (canInput || text.length > 0 || textError) && <div className="shrink-0 space-y-2 border-t border-white/15 bg-black p-2 text-[13px]">
+      {(pad ?? !bare) && interactive && (canInput || text.length > 0 || textError) && <div className="shrink-0 space-y-2 border-t border-white/15 bg-black p-2 text-[13px]">
         <form className="flex items-start gap-2" onSubmit={event => { event.preventDefault(); if (queueText(text)) setText(""); }}>
           <textarea aria-label="Type on computer" aria-describedby={textHintId} aria-invalid={text.length > TEXT_LIMIT || undefined} placeholder="Tap a field above, then type here" value={text} onChange={event => { setText(event.target.value); setTextError(null); }} rows={2} autoComplete="off" className="min-w-0 flex-1 rounded-lg bg-white/10 px-3 py-2 text-base text-white outline-none focus:ring-1 focus:ring-white/50" />
           <button type="submit" disabled={!canInput || !text || text.length > TEXT_LIMIT} className="rounded-lg bg-white px-3 py-2 text-black disabled:opacity-40">Send</button>

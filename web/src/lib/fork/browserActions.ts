@@ -84,7 +84,7 @@ const KINDS: Record<string, BrowserActionKind> = {
   recording_stop: "record",
 };
 
-const toolOf = (item: TurnItem) => shortToolName(String(item.toolName ?? item.tool ?? item.name ?? ""));
+export const toolOf = (item: TurnItem) => shortToolName(String(item.toolName ?? item.tool ?? item.name ?? ""));
 export const isBrowserItem = (item: TurnItem) =>
   (item.type === "dynamic_tool" || item.type === "mcp_tool_call") &&
   toolOf(item).startsWith("preview_") &&
@@ -426,4 +426,9 @@ export function clock(at: string | null, locale?: string): string {
   return Number.isFinite(ms)
     ? new Date(ms).toLocaleTimeString(locale, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "";
+}
+
+/** The line the bar shows: the call going on, else the last one. */
+export function actionOf(actions: readonly BrowserAction[]): BrowserAction | null {
+  return actions.findLast((action) => action.state === "running") ?? actions.at(-1) ?? null;
 }

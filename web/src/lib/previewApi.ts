@@ -1,3 +1,4 @@
+import { apiRequest } from "./api";
 import { environmentPrefix, threadClient, threadTarget, type StreamHandle, type T3Client } from "./t3";
 
 // The v0.1.5 preview UI contract is distinct from the agent-only automation API.
@@ -172,8 +173,29 @@ export async function openBrowser(threadKey: string, profileId?: string) {
 export async function closeBrowser(threadKey: string, tabId: string) {
   await threadClient(threadKey).call("preview.close", { threadId: threadTarget(threadKey).threadId, tabId });
 }
+/** fork: the stream's own HTTP routes, through the gateway: where a page's file picker takes its files and where a download is read. */
+export function browserHttpUrl(threadKey: string, route: "upload" | "download", tabId: string, id: string) {
+  const target = threadTarget(threadKey);
+  const query = new URLSearchParams({ threadId: target.threadId, tabId, [route === "upload" ? "chooser" : "id"]: id });
+  return `${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`;
+}
+/**
+ * fork: T3's "Clear cookies and cache" removes a profile's whole folder, so every tab and Bot on that profile signs out, and the
+ * `default` profile is T3 Code's own. The gateway never forwards the raw RPC: this is its two-step route. The first step says
+ * which profile the tab uses (from T3's own list) and whether it is shared, and hands back a single-use token; the second needs
+ * the token and, for a shared profile, its name typed back.
+ */
+export type ClearOffer = { profileId: string; shared: boolean; token: string };
+export async function prepareClearProfile(threadKey: string, tabId: string): Promise<ClearOffer> {
+  const target = threadTarget(threadKey);
+  return apiRequest<ClearOffer>("/api/preview/clear-profile", { method: "POST", body: JSON.stringify({ step: "prepare", threadId: target.threadId, tabId, ...(target.environmentId ? { environmentId: target.environmentId } : {}) }) });
+}
+export async function confirmClearProfile(threadKey: string, tabId: string, token: string, typed?: string) {
+  const target = threadTarget(threadKey);
+  await apiRequest("/api/preview/clear-profile", { method: "POST", body: JSON.stringify({ step: "confirm", threadId: target.threadId, tabId, token, ...(typed ? { typed } : {}), ...(target.environmentId ? { environmentId: target.environmentId } : {}) }) });
+}
 export function profileLabel(profileId: string | null) {
-  return profileId === null ? "Profile not reported" : profileId === "default" ? "Default profile" : profileId === "incognito" ? "Incognito" : `Profile: ${profileId}`;
+  return profileId === null ? "Profile not reported" : profileId === "default" ? "Shared profile" : profileId === "incognito" ? "Incognito" : `Profile: ${profileId}`;
 }
 
 // v0.1.5 has no UI RPC or stream message for recording. Do not guess an RPC,

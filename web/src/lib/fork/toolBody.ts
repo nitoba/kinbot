@@ -5,7 +5,7 @@ import { resultText, stripAnsi } from "./toolCall.ts";
 /** How many lines of output or of a result the opened row shows before "Show all". */
 export const SHOWN_LINES = 12;
 /** How many changed lines of a diff it shows before "Show all N lines". */
-export const SHOWN_DIFF_LINES = 40;
+export const SHOWN_DIFF_LINES = 8;
 /** The context kept around a change. */
 const CONTEXT = 2;
 

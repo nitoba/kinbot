@@ -28,7 +28,7 @@ import { Avatar } from "../Avatar";
 import { MessageTime } from "../Cards";
 import { EnterApproves } from "./approvalKeys";
 import { ShimmerText } from "./Shimmer";
-import { StepTimeline } from "./ToolCalls";
+import { ApprovalCards, StepTimeline } from "./ToolCalls";
 import { useNow } from "../../lib/fork/useNow";
 
 type WorkLog = {
@@ -67,11 +67,15 @@ export function WorkLogProvider({
       ),
     [entryKey, ordinals, steps, heads],
   );
+  // The ids of the entries on screen: an approval among them has its card in the transcript, so a call waiting on it says "See below".
+  const cards = useMemo(() => new Set(entryKey ? entryKey.split("\n") : []), [entryKey]);
   const byId = useMemo(() => Object.fromEntries(runs.map((run) => [run.id, run])), [runs]);
   const value = useMemo(() => ({ steps, heads, places, runs: byId }), [steps, heads, places, byId]);
   return (
     <WorkLogContext value={value}>
-      <EnterApproves value>{children}</EnterApproves>
+      <ApprovalCards value={cards}>
+        <EnterApproves value>{children}</EnterApproves>
+      </ApprovalCards>
     </WorkLogContext>
   );
 }

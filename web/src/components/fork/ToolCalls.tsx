@@ -20,11 +20,12 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { createElement, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, createElement, useContext, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { usePhone } from "../../lib/fork/usePhone";
 import { usePresence } from "../../lib/fork/presence";
 import { useNow } from "../../lib/fork/useNow";
-import { callTime, wordsFor, type StepState } from "../../lib/fork/toolCall";
+import { reducedMotion } from "../../lib/fork/faceMotion";
+import { approvalAnchor, callTime, wordsFor, type StepState } from "../../lib/fork/toolCall";
 import { groupCalls, summarize } from "../../lib/fork/toolGroups";
 import { elapsed, type StepKind, type WorkStep } from "../../lib/fork/workLog";
 import { CallBody, hasBody } from "./ToolBodies";
@@ -41,6 +42,9 @@ const ICON: Record<StepKind, typeof Terminal> = {
   app: AppWindow,
   agent: GitBranch,
 };
+
+/** The ids of the approval cards on screen, from the conversation (WorkLogProvider): a call waiting on one of them stays closed. */
+export const ApprovalCards = createContext<ReadonlySet<string>>(new Set());
 
 const DATABASE = /postgres|mysql|sqlite|sql|database|\bdb\b|mongo|redis/i;
 const MARKS = { failed: X, waiting: Hand, stopped: Square, check: Check, database: Database, ...ICON };
@@ -65,8 +69,22 @@ function Node({ step, state, nested }: { step: WorkStep; state: StepState; neste
 const signed = (count: number) => count.toLocaleString("en-US");
 
 /** The right side of a row: +N −M for an edit, how long it took, `exit 1` for a command that failed, "waits for you". */
-function Meta({ step, state, open, now }: { step: WorkStep; state: StepState; open: boolean; now: number }) {
-  if (state === "waiting") return <span className="kin-call-meta text-warn-text">waits for you</span>;
+function Meta({
+  step,
+  state,
+  open,
+  now,
+  seeBelow,
+}: {
+  step: WorkStep;
+  state: StepState;
+  open: boolean;
+  now: number;
+  seeBelow: boolean;
+}) {
+  if (state === "waiting") {
+    return <span className={clsx("kin-call-meta text-warn-text", seeBelow && "kin-call-meta-see")}>waits for you</span>;
+  }
   if (state === "stopped") return <span className="kin-call-meta">stopped</span>;
   if (state === "failed") {
     const text = step.exitCode !== null && step.exitCode !== 0 ? `exit ${step.exitCode}` : "failed";
@@ -156,6 +174,15 @@ function Row({ state, expandable, open, onToggle, controls, children }: RowProps
   );
 }
 
+/** Scrolls to the approval's card and pulses it once, so the eye finds what the call is waiting on. */
+function seeApproval(approvalId: string) {
+  const card = document.getElementById(approvalAnchor(approvalId));
+  if (!card) return;
+  card.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  card.setAttribute("data-pulse", "");
+  window.setTimeout(() => card.removeAttribute("data-pulse"), 900);
+}
+
 /** A call, or a group of calls of one kind. It keeps what the person chose across renders (an untouched group goes by its state). */
 function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; index: number; nested?: boolean }) {
   const group = steps.length > 1;
@@ -165,8 +192,13 @@ function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; in
   const [chosen, setChosen] = useState<boolean | null>(null);
   const running = state === "running";
   const now = useNow(running);
-  // Untouched, a call opens itself when it needs you, and a group stays open while it runs and when one of its calls failed.
-  const auto = group ? !!sum && (sum.running > 0 || sum.failed > 0 || state === "waiting") : state === "waiting";
+  // A call waiting on an approval whose card is in the transcript sends the eye there ("See below") instead of opening. Untouched,
+  // a call that waits opens itself only when its card is nowhere in the transcript; a group stays open while it runs and when one
+  // of its calls failed.
+  const cards = useContext(ApprovalCards);
+  const approvalId = group ? null : first.approvalId;
+  const seeBelow = state === "waiting" && !!approvalId && cards.has(approvalId);
+  const auto = group ? !!sum && (sum.running > 0 || sum.failed > 0) : state === "waiting" && !seeBelow;
   const expandable = group || hasBody(first);
   const open = expandable && (chosen ?? auto);
   const body = usePresence(open, 140);
@@ -186,6 +218,7 @@ function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; in
       data-group={group ? "" : undefined}
       data-nested={nested ? "" : undefined}
       data-settled={settled ? "" : undefined}
+      data-see={seeBelow ? "" : undefined}
       style={{ ["--kin-step-i" as string]: Math.min(index, 6) } as CSSProperties}
       className="kin-step kin-call text-[13px]"
     >
@@ -198,9 +231,14 @@ function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; in
             {sum.meta ?? ""}
           </span>
         ) : (
-          <Meta step={first} state={state} open={open} now={now} />
+          <Meta step={first} state={state} open={open} now={now} seeBelow={seeBelow} />
         )}
       </Row>
+      {seeBelow && approvalId && (
+        <button type="button" className="kin-call-see" onClick={() => seeApproval(approvalId)}>
+          See below
+        </button>
+      )}
       {error && (
         <p key={error} className="kin-call-error">
           {error}

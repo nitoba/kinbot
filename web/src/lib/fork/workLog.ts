@@ -41,6 +41,8 @@ export type WorkStep = {
   error: string | null;
   found: string | null;
   body: StepBody | null;
+  /** The approval item this call waits on: its card is in the transcript, so the row need not open itself. */
+  approvalId: string | null;
 };
 
 const time = (value: string | null | undefined) => {
@@ -83,6 +85,7 @@ function cachedStep(item: TurnItem): WorkStep | null {
       error: call.error,
       found: call.found,
       body: call.body,
+      approvalId: null,
     };
   }
   stepCache.set(item, step);
@@ -96,7 +99,8 @@ export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> 
   const waiting = waitingCalls(items);
   for (const item of items) {
     const step = cachedStep(item);
-    if (step) found.push(waiting.has(item.id) ? { ...step, state: "waiting" } : step);
+    if (step)
+      found.push(waiting.has(item.id) ? { ...step, state: "waiting", approvalId: waiting.get(item.id)! } : step);
   }
   found.sort((a, b) => a.ordinal - b.ordinal);
   const out = new Map<string, WorkStep[]>();

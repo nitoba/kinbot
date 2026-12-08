@@ -3,12 +3,19 @@
 import { callTime, wordsFor, type StepKind, type StepState } from "./toolCall.ts";
 import type { WorkStep } from "./workLog.ts";
 
-/** Two or more calls in a row of one kind (a subagent is a card of its own, never part of a group). */
+/** Two or more calls in a row of one kind. A subagent is a card of its own, and a call waiting on an approval is always its own row: one approval, one row. */
 export function groupCalls(steps: readonly WorkStep[]): WorkStep[][] {
   const groups: WorkStep[][] = [];
   for (const step of steps) {
     const last = groups.at(-1);
-    if (last && step.kind !== "agent" && last[0]!.kind === step.kind) last.push(step);
+    if (
+      last &&
+      step.kind !== "agent" &&
+      step.state !== "waiting" &&
+      last[0]!.state !== "waiting" &&
+      last[0]!.kind === step.kind
+    )
+      last.push(step);
     else groups.push([step]);
   }
   return groups;

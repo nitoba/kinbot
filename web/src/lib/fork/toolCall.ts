@@ -514,18 +514,21 @@ export function wordsFor(words: CallWords, state: StepState): string {
   }
 }
 
+/** The element id of an approval's card in the transcript: the call waiting on it says "See below" and scrolls there. */
+export const approvalAnchor = (approvalId: string) => `kin-approval-${approvalId}`;
+
 /**
- * The calls that wait on an approval, by the id of the item behind each: T3's approval carries the id of the call it is for
+ * The calls that wait on an approval, by the id of the item behind each, with the id of the approval item (whose card is in the transcript): T3's approval carries the id of the call it is for
  * (`nativeItemRef`) on the drivers that record it; for the rest, a pending command approval is matched to the running
  * command in the same run that has the same text. A call with no approval is never "waiting".
  */
-export function waitingCalls(items: readonly TurnItem[]): Set<string> {
-  const out = new Set<string>();
+export function waitingCalls(items: readonly TurnItem[]): Map<string, string> {
+  const out = new Map<string, string>();
   const pending = items.filter((item) => item.type === "approval_request" && item.status === "waiting");
   if (pending.length === 0) return out;
   const running = items.filter(
     (item) =>
-      stateOf(item) === "running" &&
+      (stateOf(item) === "running" || stateOf(item) === "waiting") &&
       ["command_execution", "file_change", "dynamic_tool", "mcp_tool_call"].includes(item.type),
   );
   for (const approval of pending) {
@@ -538,7 +541,7 @@ export function waitingCalls(items: readonly TurnItem[]): Set<string> {
           (item) =>
             item.runId === approval.runId && item.type === "command_execution" && raw(item.input).trim() === prompt,
         ));
-    if (match) out.add(match.id);
+    if (match) out.set(match.id, approval.id);
   }
   return out;
 }

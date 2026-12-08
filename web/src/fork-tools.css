@@ -53,7 +53,6 @@
 .kin-call-caret {
   flex-shrink: 0;
   color: var(--fg-faint);
-  transition: rotate 140ms ease-out;
 }
 .kin-call-row[aria-expanded="true"] .kin-call-caret {
   rotate: 90deg;
@@ -111,6 +110,33 @@
   line-height: 1.5;
   color: var(--danger-text);
   overflow-wrap: anywhere;
+}
+
+/* A call waiting on an approval whose card is in the transcript: it stays closed and says "See below". */
+.kin-call {
+  position: relative;
+}
+.kin-call-see {
+  position: absolute;
+  top: 4px;
+  right: 28px;
+  min-height: 22px;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--warn-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kin-call-see:hover {
+  background: var(--warn-bg);
+}
+.kin-call-see:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-call-meta-see {
+  margin-right: 74px;
 }
 
 /* ---- The opened body ---- */
@@ -178,10 +204,6 @@
   padding: 0 6px;
   font-size: 12px;
   color: var(--fg-muted);
-  transition:
-    background-color 140ms ease-out,
-    color 140ms ease-out,
-    scale 140ms ease-out;
 }
 .kin-call-action:hover {
   background: var(--bg-hover);
@@ -307,6 +329,9 @@
 
 /* The diff: a +/− margin, the line number and the code; the changed lines tinted. */
 .kin-diff {
+  /* The row fill is a soft alpha tint (the design's green-a3 and red-a3); the marks and the numbers carry the strong colour. */
+  --diff-add: color-mix(in srgb, var(--success) 12%, transparent);
+  --diff-del: color-mix(in srgb, var(--danger) 12%, transparent);
   display: grid;
   grid-template-columns: minmax(100%, max-content);
   align-content: start;
@@ -338,13 +363,13 @@
   user-select: none;
 }
 .kin-diff-line[data-type="add"] {
-  background: color-mix(in srgb, var(--success-text) 14%, transparent);
+  background: var(--diff-add);
 }
 .kin-diff-line[data-type="add"] .kin-diff-mark {
   color: var(--success-text);
 }
 .kin-diff-line[data-type="del"] {
-  background: color-mix(in srgb, var(--danger-text) 14%, transparent);
+  background: var(--diff-del);
 }
 .kin-diff-line[data-type="del"] .kin-diff-mark,
 .kin-diff-line[data-type="del"] .kin-diff-no {
@@ -408,6 +433,21 @@
   min-height: 44px;
   padding-inline: 10px;
 }
+.kin-steps[data-phone] .kin-call[data-see] {
+  padding-bottom: 8px;
+}
+.kin-steps[data-phone] .kin-call-see {
+  top: 24px;
+  right: 8px;
+  min-height: 40px;
+  padding-inline: 10px;
+}
+.kin-steps[data-phone] .kin-call-meta-see {
+  margin-right: 0;
+}
+.kin-steps[data-phone] .kin-call[data-see] .kin-call-chips {
+  max-width: calc(100% - 100px);
+}
 .kin-steps[data-phone] .kin-call-head {
   min-height: 44px;
 }
@@ -450,6 +490,14 @@
     translate: 0 -4px;
   }
 }
+@keyframes kin-approval-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
 @keyframes kin-call-line-in {
   from {
     opacity: 0;
@@ -484,6 +532,22 @@
   }
   .kin-call-body.kin-fold[data-leaving] {
     animation-duration: 140ms;
+  }
+  .kin-call-caret {
+    transition: rotate 140ms ease-out;
+  }
+  .kin-call-action {
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out,
+      scale 140ms ease-out;
+  }
+  .kin-call-see {
+    transition: background-color 140ms ease-out;
+  }
+  /* "See below" pulses the approval card once: a ring that grows and fades. */
+  .kin-approval[data-pulse] {
+    animation: kin-approval-pulse 800ms ease-out;
   }
   .kin-call-line[data-cascade],
   .kin-diff-line[data-cascade] {

@@ -9,11 +9,12 @@ import type { TurnItem } from "../src/lib/types.ts";
 
 type Mod = {
   StepTimeline: unknown;
+  ApprovalCards: unknown;
   workLog: typeof import("../src/lib/fork/workLog.ts");
 };
 const env = await forkEnv<Mod>(
   "tool-call-ui",
-  (path) => `export { StepTimeline } from ${path("components/fork/ToolCalls.tsx")};
+  (path) => `export { StepTimeline, ApprovalCards } from ${path("components/fork/ToolCalls.tsx")};
              export * as workLog from ${path("lib/fork/workLog.ts")};`,
 );
 const { h, mod } = env;
@@ -145,7 +146,7 @@ test("a huge diff shows its first hunks, then 'Show all N lines'", async () => {
   assert.equal(text(rows()[0]!.querySelector(".kin-call-meta")), "+1,940 −12");
   await env.click(rowButton(rows()[0]!));
   const first = rows()[0]!.querySelectorAll(".kin-diff-line").length;
-  assert.ok(first <= 40 + 1, `${first} lines drawn first`);
+  assert.ok(first <= 8, `${first} lines drawn first: a short preview`);
   const more = env.buttonNamed("Show all 1,952 lines", rows()[0]!);
   assert.ok(more, "all the lines are one click away");
   await env.click(more);
@@ -233,27 +234,61 @@ test("a failed tool shows its error in the body", async () => {
   assert.match(text(rows()[0]!.querySelector(".kin-call-body")), /Error.*connection refused.*retry later/);
 });
 
-test("a call that waits on an approval is amber, says so, and opens itself", async () => {
-  const command = call("command_execution", {
-    input: "git revert a3f9c21 --no-edit",
-    ...running,
-    nativeItemRef: { nativeId: "n1" },
-  });
-  const approval = call("approval_request", {
+const waitingPair = () => [
+  call("command_execution", { input: "git revert a3f9c21 --no-edit", ...running, nativeItemRef: { nativeId: "n1" } }),
+  call("approval_request", {
     status: "waiting",
     nativeItemRef: { nativeId: "n1" },
     prompt: "git revert a3f9c21 --no-edit",
-  });
-  await env.mount(timeline(command, approval));
+  }),
+];
+
+test("a call that waits on an approval is amber and says so; with no card in the transcript it opens itself", async () => {
+  await env.mount(timeline(...waitingPair()));
   const [li] = rows();
   assert.equal(li!.getAttribute("data-state"), "waiting");
   assert.equal(text(li!.querySelector(".kin-call-label")), "Wants to run a command");
   assert.equal(text(li!.querySelector(".kin-call-meta")), "waits for you");
-  assert.equal(rowButton(li!)!.getAttribute("aria-expanded"), "true", "it opened itself");
+  assert.equal(rowButton(li!)!.getAttribute("aria-expanded"), "true", "no card to look at, so it opened itself");
   assert.ok(li!.querySelector(".kin-call-command"), "the command is there to read");
   assert.equal(li!.querySelector(".kin-call-pre:not(.kin-call-command)"), null, "it has not run, so no output yet");
+  assert.equal(li!.querySelector(".kin-call-see"), null, "nothing to see below");
   await env.click(rowButton(li!));
   assert.equal(rowButton(li!)!.getAttribute("aria-expanded"), "false", "the person's choice wins");
+});
+
+test("with the approval's card in the transcript the waiting call stays closed and says 'See below', which scrolls to the card and pulses it", async () => {
+  const [command, approval] = waitingPair();
+  const card = document.createElement("section");
+  card.id = `kin-approval-${approval!.id}`;
+  document.body.append(card);
+  let scrolled = 0;
+  card.scrollIntoView = (() => {
+    scrolled++;
+  }) as never;
+  try {
+    await env.mount(h(mod.ApprovalCards, { value: new Set([approval!.id]) }, timeline(command!, approval!)));
+    const [li] = rows();
+    assert.equal(rowButton(li!)!.getAttribute("aria-expanded"), "false", "the card already says it all");
+    assert.equal(text(li!.querySelector(".kin-call-meta")), "waits for you");
+    await env.click(li!.querySelector(".kin-call-see"));
+    assert.equal(scrolled, 1);
+    assert.ok(card.hasAttribute("data-pulse"), "the card pulses");
+  } finally {
+    card.remove();
+  }
+});
+
+test("one approval is one row: a waiting call is never part of a group", async () => {
+  const live = call("command_execution", { input: "nginx -t", ...running });
+  const [command, approval] = waitingPair();
+  await env.mount(timeline(live, command!, approval!));
+  assert.equal(rows().length, 2, "the running command and the waiting one stay apart");
+  assert.deepEqual(
+    rows().map((li) => li.getAttribute("data-state")),
+    ["running", "waiting"],
+  );
+  assert.equal(document.querySelectorAll("[data-group]").length, 0);
 });
 
 test("a call that runs wears the shimmer and the present tense, and the past tense once it is done", async () => {
@@ -377,6 +412,11 @@ test("every motion of the rows is off under reduced motion, and none is a spinne
   // Strip the blocks where motion is allowed or reduced; no animation may remain outside them.
   const outside = css.replace(/@media \(prefers-reduced-motion: (no-preference|reduce)\) \{[\s\S]*?\n\}\n/g, "");
   assert.ok(!/animation(-name|-duration)?:/.test(outside), "no animation outside the no-preference block");
+  assert.ok(
+    !/transition(-duration)?:/.test(outside.replace(/transition: none;/g, "")),
+    "no transition outside the no-preference block",
+  );
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")), "no hex in the CSS: colours are tokens");
   const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
   for (const part of [".kin-step", ".kin-call-error", ".kin-call-line", ".kin-diff-line", ".kin-call-caret"]) {
     assert.ok(reduce.includes(part), `${part} stops under reduced motion`);

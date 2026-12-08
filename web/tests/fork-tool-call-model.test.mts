@@ -173,10 +173,10 @@ test("an approval makes the call it is for 'waiting': by T3's id for the call, e
     nativeItemRef: { nativeId: "call-1" },
     prompt: "deploy",
   });
-  assert.deepEqual([...waitingCalls([byId, other, approval])], [byId.id]);
+  assert.deepEqual([...waitingCalls([byId, other, approval])], [[byId.id, approval.id]]);
   const plain = item("command_execution", { input: "git revert x", status: "running", completedAt: null });
   const byText = item("approval_request", { status: "waiting", prompt: "git revert x" });
-  assert.deepEqual([...waitingCalls([plain, other, byText])], [plain.id]);
+  assert.deepEqual([...waitingCalls([plain, other, byText])], [[plain.id, byText.id]]);
   assert.deepEqual(
     [...waitingCalls([plain, item("approval_request", { status: "completed", prompt: "git revert x" })])],
     [],
@@ -336,6 +336,23 @@ test("consecutive calls of one kind are one group; a different kind, or a subage
     groupCalls(steps).map((group) => group.map((step) => step.id).length),
     [2, 1, 1, 1, 1],
   );
+});
+
+test("a call waiting on an approval is never in a group: one approval, one row", () => {
+  const live = item("command_execution", { input: "nginx -t", status: "running", completedAt: null });
+  const held = item("command_execution", {
+    input: "deploy",
+    status: "running",
+    completedAt: null,
+    nativeItemRef: { nativeId: "n" },
+  });
+  const approval = item("approval_request", { status: "waiting", nativeItemRef: { nativeId: "n" } });
+  const steps = stepsOf(live, held, approval);
+  assert.deepEqual(
+    groupCalls(steps).map((group) => group.map((step) => step.state)),
+    [["running"], ["waiting"]],
+  );
+  assert.equal(steps[1]!.approvalId, approval.id);
 });
 
 test("a group says how many, the first target and '+N'; while it runs it names the current call; a failure is counted", () => {

@@ -33,7 +33,7 @@ const SCOPE_OPEN = `@scope (${CSS_SCOPE}) to ([${TRUSTED_ATTR}])`;
 // Colour only. A theme restyles what things look like, never where they are, how big, how visible or whether they take clicks.
 const PROPERTIES = new Set(
   (
-    "color background-color background-image border-color outline-color text-decoration-color fill stroke accent-color " +
+    "color background-color background-image border-color outline-color text-decoration-color fill stroke " +
     "caret-color scrollbar-color"
   ).split(" "),
 );

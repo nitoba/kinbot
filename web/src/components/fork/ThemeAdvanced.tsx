@@ -1,0 +1,197 @@
+// fork: the Advanced tab of the theme editor (issue #118, board "14 · Themes · Editor · Advanced"): every colour role with the
+// reading contrast it makes. A colour that reads at 4.5:1 or more is "AA"; one that reads badly is amber with "Make it
+// readable"; one that cannot be saved is red with "Fix", and Save stays off until it reads. The badge flips when its state
+// changes, a row that turns red shakes 2 px, and "Fix" slides the colour to the nearest readable one.
+import { AlertTriangle, Check, RotateCcw, Search, XCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { parseColor, toHex } from "../../../../shared/fork-theme-color.mts";
+import { checkRoles, fixRole } from "../../../../shared/fork-theme-derive.mts";
+import { ROLE_GROUPS, ROLES, type RoleId } from "../../../../shared/fork-theme-roles.mts";
+import { resolveFace, type KinbotTheme } from "../../../../shared/fork-theme.mts";
+import type { FaceMode } from "../../../../shared/fork-theme-presets.mts";
+import { badgeFor, isChanged, problems, resetRole, setRole, type RowBadge } from "../../lib/fork/themeEditor";
+import { slideColour, useBurst, useShake } from "../../lib/fork/themeMotion";
+import { ThemeColourPicker } from "./ThemeColourPicker";
+
+const shown = (value: string) => {
+  const c = parseColor(value);
+  return c ? toHex(c).toUpperCase().replace(/^#/, "#") : value;
+};
+
+function Badge({ badge }: { badge: RowBadge }) {
+  const Icon = badge.level === "ok" ? Check : badge.level === "warn" ? AlertTriangle : XCircle;
+  const burst = useBurst(badge.level);
+  // `key` restarts the flip each time the state changes: OK to warning to blocked and back.
+  return (
+    <span key={badge.level} className="kin-badge" data-level={badge.level} data-burst={burst || undefined}>
+      <Icon size={12} aria-hidden="true" /> {badge.text}
+    </span>
+  );
+}
+
+function Row({
+  theme,
+  mode,
+  id,
+  open,
+  onOpen,
+  onChange,
+  onReset,
+  badge,
+  setDraft,
+}: {
+  theme: KinbotTheme;
+  mode: FaceMode;
+  id: RoleId;
+  open: boolean;
+  onOpen: () => void;
+  onChange: (value: string) => void;
+  onReset: () => void;
+  badge: RowBadge | null;
+  setDraft: (change: (theme: KinbotTheme) => KinbotTheme) => void;
+}) {
+  const role = ROLES.find((r) => r.id === id)!;
+  const value = resolveFace(theme, mode)[id];
+  const changed = isChanged(theme, mode, id);
+  const shake = useShake(badge?.level ?? "ok");
+  const slide = useRef<() => void>(() => {});
+  useEffect(() => () => slide.current(), []);
+
+  // "Make it readable" and "Fix" slide each colour that does not read to the nearest one that does.
+  const fix = (targets: readonly RoleId[]) => {
+    slide.current();
+    const before = resolveFace(theme, mode);
+    for (const target of targets) {
+      const from = before[target];
+      const next = fixTarget(theme, mode, target);
+      if (next) slide.current = slideColour(from, next, (colour) => setDraft((t) => setRole(t, mode, target, colour)));
+    }
+  };
+
+  return (
+    <div
+      className="kin-role"
+      data-open={open || undefined}
+      data-level={badge?.level}
+      data-shake={shake || undefined}
+      data-role={id}
+    >
+      <div className="kin-role-head">
+        <button type="button" className="kin-role-main" aria-expanded={open} onClick={onOpen}>
+          <span className="kin-role-swatch" style={{ background: value }} aria-hidden="true" />
+          <span className="kin-role-text">
+            <span className="kin-role-label">
+              {role.label}
+              {changed && <i className="kin-role-dot" title="Changed from the preset" aria-label="changed" />}
+            </span>
+            <span className="kin-role-hint">{role.hint}</span>
+          </span>
+        </button>
+        {badge && <Badge badge={badge} />}
+        {badge?.level === "block" && (
+          <button type="button" className="kin-fixbtn" onClick={() => fix(badge.fixes)}>
+            Fix
+          </button>
+        )}
+        <code className="kin-role-value">{shown(value)}</code>
+      </div>
+      {open && (
+        <div className="kin-role-body">
+          <ThemeColourPicker value={value} label={role.label} onChange={onChange} />
+          {changed && (
+            <button type="button" className="kin-role-reset" onClick={onReset}>
+              <RotateCcw size={12} aria-hidden="true" /> Back to the preset
+            </button>
+          )}
+          {badge && badge.level === "warn" && (
+            <div className="kin-role-warn" role="status">
+              <span>{badge.reason}</span>
+              <button type="button" className="kin-gbtn" onClick={() => fix(badge.fixes)}>
+                Make it readable
+              </button>
+            </div>
+          )}
+          {badge && badge.level === "block" && (
+            <div className="kin-role-warn" data-level="block" role="status">
+              <span>{badge.reason}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const fixTarget = (theme: KinbotTheme, mode: FaceMode, role: RoleId) => fixRole(resolveFace(theme, mode), role);
+
+export function ThemeAdvanced({
+  theme,
+  mode,
+  setDraft,
+  open,
+  setOpen,
+}: {
+  theme: KinbotTheme;
+  mode: FaceMode;
+  setDraft: (change: (theme: KinbotTheme) => KinbotTheme) => void;
+  open: RoleId | null;
+  setOpen: (role: RoleId | null) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const results = useMemo(() => checkRoles(resolveFace(theme, mode)), [theme, mode]);
+  const count = problems(results);
+  const query = filter.trim().toLowerCase();
+  const list = ROLES.filter((r) => !query || `${r.label} ${r.hint} ${r.group}`.toLowerCase().includes(query));
+  const top = useRef<HTMLDivElement>(null);
+
+  // A part of the preview that was clicked scrolls its row into view.
+  useEffect(() => {
+    if (open)
+      top.current?.querySelector(`[data-role="${open}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [open]);
+
+  return (
+    <div ref={top} className="kin-adv">
+      <div className="kin-adv-bar">
+        <label className="kin-adv-find">
+          <Search size={14} aria-hidden="true" />
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Find a colour"
+            aria-label="Find a colour"
+          />
+        </label>
+        {count.count > 0 && (
+          <span className="kin-badge" data-level={count.blocked ? "block" : "warn"} role="status">
+            <AlertTriangle size={12} aria-hidden="true" /> {count.count} to fix
+          </span>
+        )}
+      </div>
+      {ROLE_GROUPS.map((group) => {
+        const rows = list.filter((r) => r.group === group);
+        if (!rows.length) return null;
+        return (
+          <section key={group} className="kin-adv-group" aria-label={group}>
+            <h4>{group}</h4>
+            {rows.map((r) => (
+              <Row
+                key={r.id}
+                theme={theme}
+                mode={mode}
+                id={r.id}
+                open={open === r.id}
+                onOpen={() => setOpen(open === r.id ? null : r.id)}
+                onChange={(value) => setDraft((t) => setRole(t, mode, r.id, value))}
+                onReset={() => setDraft((t) => resetRole(t, mode, r.id))}
+                badge={badgeFor(results, r.id)}
+                setDraft={setDraft}
+              />
+            ))}
+          </section>
+        );
+      })}
+      {!list.length && <p className="kin-adv-empty">No colour matches “{filter.trim()}”.</p>}
+    </div>
+  );
+}

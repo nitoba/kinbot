@@ -10,7 +10,8 @@ import { RemoteAccessSection } from "./SettingsRemote";
 import { VaultSection } from "./SettingsVault";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { NotificationsSection } from "./SettingsNotifications";
-import { AppearanceSection, GeneralSection } from "./SettingsYou";
+import { AppearanceSection } from "./SettingsAppearance";
+import { GeneralSection } from "./SettingsYou";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
   switch (id) {

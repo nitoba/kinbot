@@ -107,7 +107,7 @@ test("search keeps the sections with a matching row or name, and says which rows
     theme.sections.map((section) => section.id),
     ["appearance"],
   );
-  assert.deepEqual([...theme.rows.get("appearance")!], ["appearance.theme"]);
+  assert.deepEqual([...theme.rows.get("appearance")!], ["appearance.theme", "appearance.themes"]);
 
   // The helper counts, not only the label: "after a tap" is in no label, only in Full screen's helper.
   assert.deepEqual([...searchSettings("after a tap", EVERYTHING).rows.get("appearance")!], ["appearance.fullscreen"]);

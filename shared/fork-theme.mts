@@ -85,6 +85,15 @@ const BANNED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const kb = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 
+/** The refusal for a file of this many bytes, which `parseTheme` also gives; a caller that will not read the file at all uses it. */
+export function tooBigError(bytes: number): ThemeError {
+  return {
+    code: "too-big",
+    title: "That file is too big",
+    detail: `${kb(bytes)}. A theme is up to ${kb(MAX_FILE_BYTES)}.`,
+  };
+}
+
 /** A theme id from a name, the way T3 Code makes one; a name with no letters gets a short hash. */
 export function themeIdFromName(name: string): string {
   const text = name.trim().normalize("NFC").toLowerCase();
@@ -194,8 +203,7 @@ export function parseTheme(input: string | unknown, options: ParseOptions = {}):
   let data: unknown = input;
   if (typeof input === "string") {
     const bytes = new TextEncoder().encode(input).length;
-    if (bytes > MAX_FILE_BYTES)
-      return refuse("too-big", "That file is too big", `${kb(bytes)}. A theme is up to ${kb(MAX_FILE_BYTES)}.`);
+    if (bytes > MAX_FILE_BYTES) return { ok: false, error: tooBigError(bytes) };
     try {
       data = JSON.parse(input);
     } catch {

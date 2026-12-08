@@ -55,7 +55,8 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   const a0 = rgbToOklch(accent);
   const isDark = isDarkColor(canvas);
   const hue = a0.c < 0.02 ? c0.h : a0.h;
-  const tint = Math.min(0.045, Math.max(0.008, a0.c * 0.22));
+  // Quieter than T3 Code's tint: the neutrals lean toward the accent without turning into it.
+  const tint = Math.min(0.022, Math.max(0.006, a0.c * 0.08));
   const sign = isDark ? 1 : -1;
   const step = (offset: number, chroma = tint): Rgb =>
     oklchToRgb({ l: clamp(c0.l + sign * offset, 0.05, 0.98), c: chroma, h: hue });
@@ -70,7 +71,7 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   const textMuted = mixToContrast(reading, text, 4.8);
   const textSubtle = mixToContrast([canvas], text, 3.6);
   const placeholder = mixToContrast([canvas], text, 3.2);
-  const messageSurface = step(isDark ? 0.16 : 0.1, Math.min(0.13, a0.c * 0.6));
+  const messageSurface = step(isDark ? 0.16 : 0.1, Math.min(0.06, a0.c * 0.3));
   const messageForeground = nearestReadable(text, [messageSurface], 4.6) ?? readableOn(messageSurface);
 
   const base = isDark
@@ -107,14 +108,14 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
     surface: hex(surface),
     surfaceRaised: hex(raised),
     surfaceInset: hex(inset),
-    hover: hex(step(isDark ? 0.08 : 0.06, Math.min(0.08, a0.c * 0.45))),
-    active: hex(step(isDark ? 0.12 : 0.09, Math.min(0.1, a0.c * 0.55))),
+    hover: hex(step(isDark ? 0.08 : 0.06, Math.min(0.03, a0.c * 0.15))),
+    active: hex(step(isDark ? 0.12 : 0.09, Math.min(0.035, a0.c * 0.18))),
     text: hex(text),
     textMuted: hex(textMuted),
     textSubtle: hex(textSubtle),
     placeholder: hex(placeholder),
-    border: hex(step(isDark ? 0.16 : 0.12, Math.min(0.08, a0.c * 0.4))),
-    input: hex(step(isDark ? 0.21 : 0.16, Math.min(0.08, a0.c * 0.4))),
+    border: hex(step(isDark ? 0.16 : 0.12, Math.min(0.03, a0.c * 0.15))),
+    input: hex(step(isDark ? 0.21 : 0.16, Math.min(0.03, a0.c * 0.15))),
     accent: hex(accent),
     messageAction: hex(accent),
     messageActionForeground: hex(readableOn(accent)),
@@ -163,6 +164,7 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
   { subject: "errorForeground", against: ["canvas", "errorSurface"], min: 4.5, level: "warn" },
   { subject: "successForeground", against: ["canvas", "successSurface"], min: 4.5, level: "warn" },
   { subject: "focus", against: ["canvas"], min: 3, level: "warn" },
+  { subject: "accent", against: ["canvas"], min: 3, level: "warn" },
 ];
 
 export type ContrastResult = {

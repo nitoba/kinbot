@@ -8,7 +8,8 @@ import { forkEnv } from "./fork-harness.mts";
 
 const env = await forkEnv("settings-sections", (path) =>
   [
-    `export { AppearanceSection, GeneralSection } from ${path("components/fork/SettingsYou.tsx")};`,
+    `export { AppearanceSection } from ${path("components/fork/SettingsAppearance.tsx")};`,
+    `export { GeneralSection } from ${path("components/fork/SettingsYou.tsx")};`,
     `export { NotificationsSection } from ${path("components/fork/SettingsNotifications.tsx")};`,
     `export { BotsSection } from ${path("components/fork/SettingsBotsPage.tsx")};`,
     `export { PermissionsSection } from ${path("components/fork/SettingsBots.tsx")};`,
@@ -134,7 +135,7 @@ test("Appearance: every pick saves at once, and the page is the board's four gro
   await section("AppearanceSection");
   assert.deepEqual(
     $$("section[aria-label]").map((group) => group.getAttribute("aria-label")),
-    ["Theme", "Colours", "Buttons and links", "This device"],
+    ["Theme", "Themes", "Shape and type", "Buttons and links", "This device"],
   );
   assert.deepEqual(
     $$("[role=radiogroup][aria-label=Theme] [role=radio]").map((el) => el.textContent!.trim()),
@@ -143,23 +144,35 @@ test("Appearance: every pick saves at once, and the page is the board's four gro
   );
   await click(radio("Theme", "Light"));
   await settle();
-  await click(radio("Colors", "Ember"));
+  await click(radio("Themes", "Ember"));
   await settle();
   await click(radio("Accent", "Neutral"));
   await settle();
-  assert.deepEqual(puts(), [{ theme: "light" }, { palette: "ember" }, { accent: "black" }]);
+  assert.deepEqual(puts(), [{ theme: "light" }, { palette: "ember", themeId: "" }, { accent: "black" }]);
   assert.equal(radio("Theme", "Light")!.getAttribute("aria-checked"), "true");
 });
 
-test("Appearance: the sidebar and square corners are this device's, and don't touch the gateway", async () => {
+test("Appearance: Interface size, Corners and Font are kept on the gateway, for every device", async () => {
+  await section("AppearanceSection");
+  await click(radio("Interface size", "110%"));
+  await settle();
+  await click(radio("Corners", "Round"));
+  await settle();
+  await click(radio("Font", "Inter"));
+  await settle();
+  assert.deepEqual(puts(), [{ uiScale: 110 }, { corners: "round" }, { font: "inter" }]);
+  assert.deepEqual(
+    $$("[role=radiogroup][aria-label=Corners] [role=radio]").map((el) => el.textContent!.trim()),
+    ["Sharp", "Soft", "Round"],
+  );
+});
+
+test("Appearance: the sidebar is this device's, and doesn't touch the gateway", async () => {
   m.useApp.setState({ sidebarCompact: true });
   await section("AppearanceSection");
   await click(radio("Sidebar", "Expanded"));
   assert.equal(m.useApp.getState().sidebarCompact, false);
-  const square = $<HTMLElement>("[role=switch][aria-label='Square corners']")!;
-  await click(square);
-  await settle();
-  assert.equal($<HTMLElement>("[role=switch][aria-label='Square corners']")!.getAttribute("aria-checked"), "true");
+  assert.equal($("[role=switch][aria-label='Square corners']"), null, "square corners is Corners › Sharp now");
   assert.deepEqual(puts(), [], "nothing was sent: it is only on this browser");
 });
 

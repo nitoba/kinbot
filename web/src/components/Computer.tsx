@@ -131,8 +131,11 @@ export function ComputerScreen({ threadId, tabId, interactive, url = "", classNa
         } catch { /* Ignore unknown stream metadata. */ }
         return;
       }
+      // fork: ack every binary message on arrival, as T3's own client does (#119). T3 sends an
+      // empty one before a frame to time the link and holds the next frame until both are acked.
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ack" }));
       const el = img.current;
-      if (!el || !(ev.data instanceof Blob)) return;
+      if (!el || !(ev.data instanceof Blob) || ev.data.size === 0) return;
       const url = URL.createObjectURL(ev.data);
       if (pendingUrl) URL.revokeObjectURL(pendingUrl);
       pendingUrl = url;
@@ -141,7 +144,6 @@ export function ComputerScreen({ threadId, tabId, interactive, url = "", classNa
         if (lastUrl) URL.revokeObjectURL(lastUrl);
         lastUrl = url; pendingUrl = null;
         setState("live");
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ack" }));
       };
       el.src = url;
     };

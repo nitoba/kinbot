@@ -28,6 +28,12 @@ const FORWARDED_RESPONSE = [
 const MAX_BODY = 8 << 20;
 /** How long Executor has to start answering (the answer itself may stream for as long as the chat runs). */
 const HEADERS_TIMEOUT_MS = 30_000;
+/** How long a bot has to send a request's body (#101 review: a body that never ends holds a slot and the old setup). */
+const BODY_TIMEOUT_MS = 30_000;
+/** Requests one bot may have open at once, streams included. */
+const MAX_OPEN_PER_BOT = 16;
+/** Sessions remembered (`Mcp-Session-Id` → the bot that opened it); the oldest go first. */
+const MAX_SESSIONS = 10_000;
 
 export type ExecutorProxyDeps = {
   /** The bot a bearer belongs to (`resolveMcpAuth`). */
@@ -39,6 +45,9 @@ export type ExecutorProxyDeps = {
   /** The bot's approval mode for Executor's own prompts. */
   approval: (slug: string) => Promise<ExecutorElicitationMode | undefined>;
   fetch?: typeof globalThis.fetch;
+  /** Limits, for tests. */
+  bodyTimeoutMs?: number;
+  maxOpenPerBot?: number;
 };
 
 /** The same rule as `/mcp/bot`: local callers only; what came through the tunnel (it arrives from 127.0.0.1 too) is refused. */
@@ -52,15 +61,40 @@ function localRequest(req: IncomingMessage): boolean {
   return !viaTunnel && (remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1");
 }
 
-async function readBody(req: IncomingMessage): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw Object.assign(new Error("body too large"), { status: 413 });
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
+/** The request's body, at most `MAX_BODY`, within `timeoutMs`; the read stops when `signal` aborts (a revoke). */
+function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const stop = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+    };
+    const fail = (status: number) => {
+      stop();
+      reject(Object.assign(new Error("body"), { status }));
+    };
+    const onAbort = () => fail(503);
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY) return fail(413);
+      chunks.push(chunk);
+    };
+    const onEnd = () => {
+      stop();
+      resolve(Buffer.concat(chunks));
+    };
+    const onError = () => fail(400);
+    const timer = setTimeout(() => fail(408), timeoutMs);
+    if (signal.aborted) return fail(503);
+    signal.addEventListener("abort", onAbort, { once: true });
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+  });
 }
 
 export function createExecutorProxy({
@@ -69,9 +103,26 @@ export function createExecutorProxy({
   allowed,
   approval,
   fetch = globalThis.fetch,
+  bodyTimeoutMs = BODY_TIMEOUT_MS,
+  maxOpenPerBot = MAX_OPEN_PER_BOT,
 }: ExecutorProxyDeps) {
-  /** The upstream requests in flight, by bot, so a change in the setup can cut them. */
+  /** The requests open, by bot, from the moment the bearer is checked: a change in the setup cuts them, a body still uploading too. */
   const open = new Map<AbortController, string>();
+  /**
+   * Bumped by every revoke (all bots, or one): a request reads the setup (profile, list, token) only once its body is in, and
+   * goes on only if no revoke happened since it was let in (#101 review: Disconnect during an upload sent the old token).
+   */
+  let generation = 0;
+  const botGenerations = new Map<string, number>();
+  const generationOf = (slug: string) => `${generation}:${botGenerations.get(slug) ?? 0}`;
+  /** `Mcp-Session-Id` → the bot whose request opened (or first used) it: another bot's request with it is refused. */
+  const sessions = new Map<string, string>();
+  const bindSession = (id: string, slug: string) => {
+    sessions.delete(id);
+    sessions.set(id, slug);
+    if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
+  };
+  const openFor = (slug: string) => [...open.values()].filter((owner) => owner === slug).length;
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const sendJson = (status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -89,22 +140,58 @@ export function createExecutorProxy({
       return sendJson(405, { error: "Method not allowed" }, { allow: "POST, GET, DELETE" });
     const slug = auth.botSlug;
     if (!allowed(slug)) return sendJson(403, { error: "This bot doesn't have Executor." });
+    const sessionId = typeof req.headers["mcp-session-id"] === "string" ? req.headers["mcp-session-id"] : undefined;
+    if (sessionId !== undefined && (sessions.get(sessionId) ?? slug) !== slug)
+      return sendJson(404, { error: "Unknown session." });
+    if (openFor(slug) >= maxOpenPerBot)
+      return sendJson(429, { error: "Too many Executor requests open for this bot." }, { "retry-after": "1" });
 
+    // Registered before the body is read, so a revoke during the upload cuts it too.
+    const controller = new AbortController();
+    open.set(controller, slug);
+    const admitted = generationOf(slug);
+    const release = () => open.delete(controller);
+    res.on("close", () => {
+      controller.abort();
+      release();
+    });
+
+    let body: Buffer | undefined;
+    if (req.method === "POST") {
+      try {
+        body = await readBody(req, controller.signal, bodyTimeoutMs);
+      } catch (error) {
+        release();
+        const status = (error as { status?: number }).status ?? 400;
+        const message =
+          status === 413
+            ? "Request body too large."
+            : status === 408
+              ? "The request body took too long."
+              : status === 503
+                ? "Executor's setup changed."
+                : "Bad request body.";
+        return sendJson(status, { error: message }, { connection: "close" });
+      }
+    }
+    // The setup as it is now that the body is in: a revoke since the request was let in, or a bot taken off the list, refuses it.
+    if (controller.signal.aborted || generationOf(slug) !== admitted) {
+      release();
+      return sendJson(503, { error: "Executor's setup changed." });
+    }
+    if (!allowed(slug)) {
+      release();
+      return sendJson(403, { error: "This bot doesn't have Executor." });
+    }
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
       target = executorMcpDefinition(profile(), { elicitationMode: await approval(slug) });
     } catch {
       target = null;
     }
-    if (!target) return sendJson(503, { error: "Executor isn't connected." });
-
-    let body: Buffer | undefined;
-    if (req.method === "POST") {
-      try {
-        body = await readBody(req);
-      } catch (error) {
-        return sendJson((error as { status?: number }).status === 413 ? 413 : 400, { error: "Bad request body." });
-      }
+    if (!target || controller.signal.aborted || generationOf(slug) !== admitted) {
+      release();
+      return sendJson(503, { error: "Executor isn't connected." });
     }
     const headers: Record<string, string> = {};
     for (const name of FORWARDED_REQUEST) {
@@ -112,11 +199,9 @@ export function createExecutorProxy({
       if (typeof value === "string") headers[name] = value;
     }
     Object.assign(headers, target.headers);
+    if (sessionId !== undefined) bindSession(sessionId, slug);
 
-    const controller = new AbortController();
-    open.set(controller, slug);
     const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
-    res.on("close", () => controller.abort());
     let upstream: Response;
     try {
       upstream = await fetch(target.url, {
@@ -128,21 +213,30 @@ export function createExecutorProxy({
       });
     } catch {
       clearTimeout(headersTimer);
-      open.delete(controller);
+      release();
       return sendJson(502, { error: "Executor didn't answer." });
     }
     clearTimeout(headersTimer);
     // A redirect would carry the credential to wherever it points; a 401 means Kinbot's token, which is not the bot's to act on (and `www-authenticate` would send its client to Executor's sign-in).
     if (upstream.status >= 300 && upstream.status < 400) {
       controller.abort();
-      open.delete(controller);
+      release();
       return sendJson(502, { error: "Executor answered with a redirect." });
     }
     if (upstream.status === 401) {
       controller.abort();
-      open.delete(controller);
+      release();
       return sendJson(502, { error: "Executor rejected Kinbot's token. Connect Executor again in Settings." });
     }
+    const issued = upstream.headers.get("mcp-session-id");
+    if (issued !== null && (sessions.get(issued) ?? slug) !== slug) {
+      // Executor gave this bot a session another bot holds: never hand it over.
+      controller.abort();
+      release();
+      return sendJson(502, { error: "Executor answered with another bot's session." });
+    }
+    if (issued !== null) bindSession(issued, slug);
+    if (req.method === "DELETE" && sessionId !== undefined && upstream.status < 300) sessions.delete(sessionId);
     const out: Record<string, string> = {};
     for (const name of FORWARDED_RESPONSE) {
       const value = upstream.headers.get(name);
@@ -150,30 +244,53 @@ export function createExecutorProxy({
     }
     res.writeHead(upstream.status, out);
     if (!upstream.body || req.method === "DELETE" || upstream.status === 204 || upstream.status === 202) {
-      open.delete(controller);
+      release();
       controller.abort();
       return void res.end();
     }
     const stream = Readable.fromWeb(upstream.body as never);
     stream.on("error", () => res.destroy());
-    stream.on("close", () => open.delete(controller));
+    stream.on("close", release);
     stream.pipe(res);
+  }
+
+  /** Cuts the requests of the bots `which` picks, and turns away the ones they have reading a body. */
+  function cut(which: (slug: string) => boolean): number {
+    let count = 0;
+    for (const [controller, owner] of open) {
+      if (!which(owner)) continue;
+      controller.abort();
+      open.delete(controller);
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Cuts every request to Executor open (all bots: Disconnect, Replace token; or one bot's: its token rotated, the bot removed), a
+   * body still uploading included, and forgets the sessions they opened.
+   */
+  function revoke(slug?: string): number {
+    if (slug === undefined) {
+      generation++;
+      sessions.clear();
+      return cut(() => true);
+    }
+    botGenerations.set(slug, (botGenerations.get(slug) ?? 0) + 1);
+    for (const [id, owner] of sessions) if (owner === slug) sessions.delete(id);
+    return cut((owner) => owner === slug);
   }
 
   return {
     handle,
-    /** Cuts every request to Executor in flight (all of them, or one bot's): Disconnect, Replace token, a bot left out. */
-    revoke(slug?: string): number {
-      let cut = 0;
-      for (const [controller, owner] of open) {
-        if (slug !== undefined && owner !== slug) continue;
-        controller.abort();
-        open.delete(controller);
-        cut++;
-      }
-      return cut;
+    revoke,
+    /** Cuts only the bots that lost Executor (`allowed` says no now): a change in the list leaves the others' chats alone. */
+    revokeDenied(): number {
+      let count = 0;
+      for (const slug of new Set([...open.values()].filter((owner) => !allowed(owner)))) count += revoke(slug);
+      return count;
     },
-    /** How many requests are in flight (tests). */
+    /** How many requests are open (tests). */
     inFlight: () => open.size,
   };
 }

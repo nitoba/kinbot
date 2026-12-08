@@ -41,7 +41,7 @@ import { createEnvironmentPool } from "./environment-pool.mts";
 import { createThreadLinkResolver } from "./thread-link.mts";
 import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLink } from "./machines.mts";
 import { createHandoffService } from "./handoff.mts";
-import { commitFiles, ensureBotGitRepo } from "./bot-git.mts";
+import { commitFiles, ensureBotGitRepo, untrackToolFiles } from "./bot-git.mts";
 import {
   activeEnvironmentOf, buildContextSnapshot, executeBotFailover, pickFailoverTarget, writeContextSnapshot,
 } from "./bot-placement.mts";
@@ -1151,6 +1151,18 @@ setInterval(() => void ownerToolShapesNow(homedir()).then((now) => ownerToolShap
  * worktree starts from the last commit; once per start, and again whenever one changed.
  */
 const memoryCommitted = new Set<string>();
+/** fork (#101 review): the bots whose tool config was taken out of their index since this start (`untrackToolFiles`). */
+const toolFilesUntracked = new Set<string>();
+async function stopVersioningToolFiles(dir: string, slug: string) {
+  const key = path.resolve(dir);
+  if (toolFilesUntracked.has(key)) return;
+  try {
+    if (await untrackToolFiles(dir)) console.log(`[isolation] ${slug}: its tool config is no longer versioned`);
+    toolFilesUntracked.add(key);
+  } catch (error) {
+    console.warn(`[isolation] couldn't stop versioning ${slug}'s tool config:`, error instanceof Error ? error.message : error);
+  }
+}
 async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
   const { changed, problems, shapes } = await writeMemoryOffFiles(dir, homedir());
   ownerToolShapes.wrote(shapes);
@@ -1158,8 +1170,9 @@ async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
   const key = path.resolve(dir);
   if (!changed.length && !settingsChanged && memoryCommitted.has(key)) return;
   memoryCommitted.add(key);
-  // `.codex/config.toml` too: Codex reads a worktree's own when the bot's folder is trusted (measured with codex 0.174.0).
-  const files = [path.join(".claude", "settings.json"), "opencode.json", path.join(".kiro", "settings", "mcp.json"), path.join(".codex", "config.toml")]
+  // Not `.codex/config.toml` (#101 review): it holds the bot's token, so it isn't versioned (`untrackToolFiles`); a Codex worktree
+  // thread gets no project config of the bot's (FORK.md).
+  const files = [path.join(".claude", "settings.json"), "opencode.json", path.join(".kiro", "settings", "mcp.json")]
     .filter((file) => !problems.includes(file) && existsSync(path.join(dir, file)));
   if (await commitFiles(dir, files, "Keep the owner's ai-memory out of this bot")) console.log(`[isolation] ${path.basename(dir)}: committed what keeps the owner's ai-memory out of its worktrees`);
 }
@@ -1174,13 +1187,15 @@ let botWorktreesRun = Promise.resolve();
 function refreshBotWorktrees() {
   botWorktreesRun = botWorktreesRun.then(async () => {
     const plan = isolationPlan(isolationPaths);
-    const known = new Set(await readBotWorktrees(plan));
+    // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
+    const known = await readBotWorktrees(plan);
     const bots = (await listBots()).filter((bot) => !bot.adopted);
-    for (const bot of bots) for (const worktree of await worktreesOf(bot.workspaceRoot).catch(() => [])) known.add(worktree);
-    const projects = new Set(bots.map((bot) => bot.projectId).filter(Boolean));
+    for (const bot of bots) for (const worktree of await worktreesOf(bot.workspaceRoot).catch(() => [])) if (!known.has(worktree)) known.set(worktree, bot.workspaceRoot);
+    const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
     const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out").catch(() => [])) as { projectId?: string | null; worktreePath?: string | null }[];
-    for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.add(thread.worktreePath);
-    await writeBotWorktrees(plan, [...known].filter((dir) => existsSync(dir)));
+    // T3's record wins over a repository's own (which the bot can write).
+    for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.set(thread.worktreePath, projects.get(thread.projectId)!);
+    await writeBotWorktrees(plan, new Map([...known].filter(([dir]) => existsSync(dir))));
   }).catch((error) => console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error));
   return botWorktreesRun;
 }
@@ -1246,6 +1261,8 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const settingsChanged = [denyOwnerMemoryInSettings(cs), hooksOffInSettings(cs, !isolationEnabled(dataRoot))].some(Boolean);
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
   await hardenClaude(dir, undefined, fresh, slug); // fork
+  // fork (#101 review): the tool files (the bot's token, and Executor's before #101) leave the index of a repository that had them.
+  await stopVersioningToolFiles(dir, slug);
   await keepOwnerMemoryOut(dir, settingsChanged).catch((error) => console.warn(`[isolation] couldn't keep the owner's ai-memory out of ${slug}'s OpenCode and Kiro files:`, error instanceof Error ? error.message : error)); // fork (#116)
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
@@ -1931,7 +1948,7 @@ const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
     return planStdio(effectiveStdio({ servers: all, projects: {} } as unknown as ListView, null)).unresolved;
   },
   changed: () => {
-    executorProxy.revoke(); // fork (#101): a bot left out of Executor loses it in the chats that are running too
+    executorProxy.revokeDenied(); // fork (#101): a bot left out of Executor loses it in the chats that are running too; the others keep theirs
     void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
   },
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),

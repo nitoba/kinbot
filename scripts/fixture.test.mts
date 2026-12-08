@@ -22,7 +22,11 @@ import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor
 type Json = any;
 
 // fork (#116 review): a bot's Edit rules keep the Write and Edit tools out of its own and the other bots' `.git` (the gateway runs git there).
-const gitDenied = (root: string, slug: string) => [`Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`];
+// fork (#101 review): and the Read tool out of the bots' tool config and history, which hold their bearers.
+const gitDenied = (root: string, slug: string) => [
+  `Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`,
+  ...['.mcp.json', '.codex/config.toml', '.pi/mcp.json'].map((name) => `Read(/${path.join(root, 'bots')}/*/${name})`), `Read(/${path.join(root, 'bots')}/*/.git/**)`,
+];
 
 test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
@@ -282,7 +286,8 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     assert.match(git('show', 'HEAD:.claude/settings.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:opencode.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:.kiro/settings/mcp.json'), /ai-memory/);
-    assert.match(git('show', 'HEAD:.codex/config.toml'), /ai-memory/, 'Codex reads a worktree of a trusted folder too (#116 review)');
+    // fork (#101 review): `.codex/config.toml` holds the bot's token, so it is no longer versioned (nor `.mcp.json`, `.pi/mcp.json`).
+    for (const file of ['.codex/config.toml', '.mcp.json', '.pi/mcp.json']) assert.equal(git('ls-files', file), '', file);
     const tree = path.join(fixture.root, 'worktree');
     git('worktree', 'add', '-q', tree, '-b', 'wt');
     const versioned = JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8'));
@@ -290,8 +295,10 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     assert.equal(versioned.disableAllHooks, true, "isolation is off: the owner's hooks are off in the worktree too (#116 review)");
     // fork (#116 review): the gateway lists the worktree for the isolation wrapper, where no bot writes.
     const listed = path.join(fixture.root, 'home', '.threebot', 'bin', 'kinbot-bot-worktrees');
-    await until(async () => (await readFile(listed, 'utf8').catch(() => '')).split('\n').includes(realpathSync(tree)));
-    assert.ok((await readFile(listed, 'utf8')).split('\n').includes(realpathSync(tree)), 'the worktree is listed');
+    // fork (#101 review): with the bot it belongs to, so the wrapper keeps that bot's own files and hides its siblings'.
+    const line = `${realpathSync(tree)}\t${realpathSync(bot)}`;
+    await until(async () => (await readFile(listed, 'utf8').catch(() => '')).split('\n').includes(line));
+    assert.ok((await readFile(listed, 'utf8')).split('\n').includes(line), 'the worktree is listed, with its bot');
     assert.equal(git('log', '-1', '--format=%s'), "Keep the owner's ai-memory out of this bot\n");
     // The owner's OpenCode file is in the older form: the Bot's follows, without a restart.
     const owner = path.join(fixture.root, 'home', '.config', 'opencode', 'opencode.json');

@@ -315,3 +315,154 @@ test("Executor's refusals and redirects never reach a bot as Executor's own word
   assert.equal(gone.status, 502);
   assert.deepEqual(await gone.json(), { error: "Executor didn't answer." });
 });
+
+// fork (#101 review): the reviewer's probe. Before the fix, the setup and the token were read before the body, and the request was
+// tracked only once the body was in: Disconnect during an upload cut nothing, and Executor got the old token on a stream that stayed open.
+test("Disconnect while a body is still uploading: nothing reaches Executor, and the bot is turned away", async (t) => {
+  let token: string | null = "OLD-TOKEN";
+  let upstreamCalls = 0;
+  const proxy = createExecutorProxy({
+    resolveAuth: async (raw) => (raw === BOT_A ? { botSlug: "a", legacy: false } : null),
+    profile: () =>
+      token === null
+        ? null
+        : executorConfiguration({ EXECUTOR_URL: "http://127.0.0.1:1", EXECUTOR_ORG: "org", EXECUTOR_TOKEN: token })
+            .profile,
+    allowed: () => true,
+    approval: async () => undefined,
+    fetch: (async () => {
+      upstreamCalls++;
+      return new Response(
+        new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("event: message\ndata: {}\n\n")) }),
+        {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        },
+      );
+    }) as typeof fetch,
+  });
+  const server = http.createServer((req, res) => void proxy.handle(req, res));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const port = (server.address() as AddressInfo).port;
+  const answer = new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = http.request(
+      {
+        port,
+        host: "127.0.0.1",
+        method: "POST",
+        path: "/mcp/executor",
+        headers: { authorization: `Bearer ${BOT_A}`, "content-type": "application/json" },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode!, body }));
+      },
+    );
+    req.on("error", reject);
+    req.write('{"jsonrpc":"2.0",');
+    setTimeout(() => {
+      token = null;
+      assert.equal(proxy.revoke(), 1, "the upload is cut");
+      req.end('"id":1,"method":"tools/call"}');
+    }, 100);
+  });
+  const { status, body } = await answer;
+  assert.equal(status, 503);
+  assert.match(body, /setup changed/);
+  assert.equal(upstreamCalls, 0, "Executor never saw the request, the old token never left");
+  assert.equal(proxy.inFlight(), 0);
+});
+
+test("a body that never ends is turned away, and one bot can hold only so many requests open", async (t) => {
+  const executor = await fakeExecutor(t);
+  let opened = 0;
+  const proxy = createExecutorProxy({
+    resolveAuth: async (raw) =>
+      raw === BOT_A ? { botSlug: "a", legacy: false } : raw === BOT_B ? { botSlug: "b", legacy: false } : null,
+    profile: () =>
+      executorConfiguration({ EXECUTOR_URL: executor.origin, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: REAL }).profile,
+    allowed: () => true,
+    approval: async () => undefined,
+    bodyTimeoutMs: 150,
+    maxOpenPerBot: 2,
+    fetch: ((url: string, init: RequestInit) => {
+      opened++;
+      return fetch(url, init);
+    }) as typeof fetch,
+  });
+  const server = http.createServer((req, res) => void proxy.handle(req, res));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const port = (server.address() as AddressInfo).port;
+  const url = `http://127.0.0.1:${port}/mcp/executor`;
+  const slow = await new Promise<number>((resolve, reject) => {
+    const req = http.request(
+      { port, host: "127.0.0.1", method: "POST", path: "/mcp/executor", headers: { authorization: `Bearer ${BOT_A}` } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode!);
+      },
+    );
+    req.on("error", reject);
+    req.write("{");
+  });
+  assert.equal(slow, 408);
+  assert.equal(opened, 0, "nothing went to Executor");
+  const stream = () => fetch(url, { headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_A}` } });
+  const first = await stream();
+  const second = await stream();
+  assert.deepEqual([first.status, second.status], [200, 200]);
+  const third = await stream();
+  assert.equal(third.status, 429, "a third open request of the same bot is refused");
+  const other = await fetch(url, { headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}` } });
+  assert.equal(other.status, 200, "another bot is not held up by it");
+  await Promise.all([first, second, other].map((response) => response.body!.cancel()));
+});
+
+test("a session belongs to the bot that opened it, and a change in the list cuts only the bots that lost Executor", async (t) => {
+  const executor = await fakeExecutor(t);
+  const gateway = proxyServer(t, executor);
+  await gateway.ready;
+  const opened = await fetch(gateway.url(), {
+    method: "POST",
+    headers: { ...JSON_AND_SSE, authorization: `Bearer ${BOT_A}` },
+    body: rpc(1, "initialize"),
+  });
+  assert.equal(opened.headers.get("mcp-session-id"), "sess-1");
+  const before = executor.seen.length;
+  for (const method of ["POST", "DELETE"]) {
+    const stolen = await fetch(gateway.url(), {
+      method,
+      headers: sessionHeaders(BOT_B),
+      body: method === "POST" ? rpc(2, "tools/list") : undefined,
+    });
+    assert.equal(stolen.status, 404, `bot b can't use bot a's session (${method})`);
+  }
+  assert.equal(executor.seen.length, before, "nothing of it reached Executor");
+  assert.equal(
+    (await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A), body: rpc(3, "tools/list") })).status,
+    202,
+  );
+  // Both bots have a stream open; bot b is taken off the list: only its stream goes.
+  const streamA = await fetch(gateway.url(), {
+    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_A}`, "mcp-session-id": "sess-1" },
+  });
+  const streamB = await fetch(gateway.url(), {
+    headers: { accept: "text/event-stream", authorization: `Bearer ${BOT_B}`, "mcp-session-id": "sess-b" },
+  });
+  assert.deepEqual([streamA.status, streamB.status], [200, 200]);
+  for (let tries = 0; tries < 50 && gateway.proxy.inFlight() < 2; tries++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  gateway.excluded.add("b");
+  assert.equal(gateway.proxy.revokeDenied(), 1);
+  assert.equal(gateway.proxy.inFlight(), 1, "bot a's stream stays");
+  await Promise.all([streamA, streamB].map((response) => response.body!.cancel().catch(() => {})));
+});

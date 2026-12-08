@@ -1426,7 +1426,7 @@ test(
     for (const tamper of tampered) {
       tamper();
       assert.equal(session(botTree)[files[0]], "aim_root_token_116", "control: the .git file alone is no proof");
-      await writeBotWorktrees(plan, [botTree]);
+      await writeBotWorktrees(plan, new Map([[botTree, l.botDir]]));
       const seen = session(botTree);
       assert.equal(seen[files[0]], "", "listed by the gateway: the store reads as empty");
       assert.equal(seen[files[1]], "{}");
@@ -1457,6 +1457,10 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
         "mcp__ai-memory",
         `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
         `Edit(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
+        ...[".mcp.json", ".codex/config.toml", ".pi/mcp.json"].map(
+          (name) => `Read(${ruleAbsolute(l.paths.botsRoot)}/*/${name})`,
+        ),
+        `Read(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
       ],
     },
   };
@@ -1494,3 +1498,77 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
     "neither the server nor the store is denied",
   );
 });
+
+// fork (#101 review): a bot's tool config holds its bearer for the gateway's tools (`/mcp/bot`, `/mcp/executor`), and its history
+// may hold it too (earlier versions committed `.mcp.json`). In a bot's session, wrapped, the other bots' read as empty; its own, and
+// the owner's own sessions, keep theirs.
+test(
+  "in a bot's session the other bots' tool config and history read as empty, its own stay",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const beta = path.join(l.paths.botsRoot, "beta");
+    const secrets = [
+      ".mcp.json",
+      path.join(".codex", "config.toml"),
+      path.join(".pi", "mcp.json"),
+      path.join(".git", "HEAD"),
+    ];
+    for (const [bot, name] of [
+      [l.botDir, "alpha"],
+      [beta, "beta"],
+    ] as const) {
+      git(path.dirname(bot), "init", "-q", "-b", "main", bot);
+      git(bot, "commit", "-q", "--allow-empty", "-m", "first");
+      for (const file of secrets.slice(0, 3)) {
+        mkdirSync(path.dirname(path.join(bot, file)), { recursive: true });
+        writeFileSync(path.join(bot, file), `${name}-token`);
+      }
+    }
+    const worktree = path.join(l.root, "worktrees", "alpha-wt");
+    git(l.botDir, "worktree", "add", "-q", worktree, "-b", "wt");
+    const plan = isolationPlan(l.paths);
+    await writeBotWorktrees(plan, new Map([[worktree, l.botDir]]));
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null | head -c 40)"; done\ngit status --short >/dev/null 2>&1 && echo git=ok; true\n`,
+    );
+    chmodSync(l.fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.paths.threebotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    const files = [
+      ...secrets.map((file) => path.join(beta, file)),
+      ...secrets.slice(0, 3).map((file) => path.join(l.botDir, file)),
+    ];
+    const session = (cwd: string) => {
+      const result = spawnSync(wrapper, files, {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    for (const cwd of [l.botDir, path.join(l.botDir, ".codex"), worktree]) {
+      const seen = session(cwd);
+      for (const file of secrets)
+        assert.ok(
+          seen.includes(`${path.join(beta, file)}=\n`),
+          `${file} of another bot reads as empty (${cwd}): ${seen}`,
+        );
+      for (const file of secrets.slice(0, 3))
+        assert.ok(seen.includes(`${path.join(l.botDir, file)}=alpha-token`), `its own ${file} stays (${cwd})`);
+      assert.match(seen, /git=ok/, `git still works in the bot's own folder or worktree (${cwd})`);
+    }
+    const owner = path.join(l.root, "own-project");
+    mkdirSync(owner);
+    const seen = session(owner);
+    assert.ok(
+      seen.includes(`${path.join(beta, ".mcp.json")}=beta-token`),
+      "the owner's own session keeps every bot's files",
+    );
+    assert.ok(seen.includes(`${path.join(beta, ".git", "HEAD")}=ref: refs/heads/main`));
+  },
+);

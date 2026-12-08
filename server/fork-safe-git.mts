@@ -301,7 +301,12 @@ export async function commitAll(
  * is staged stays staged. A file `.gitignore` names is committed all the same (these are the gateway's own files), and a file
  * that can't be read safely (gone, a link on the way, not a regular file) is skipped alone. True when a commit was made.
  */
-export async function commitOnly(dir: string, files: string[], message: string): Promise<boolean> {
+export async function commitOnly(
+  dir: string,
+  files: string[],
+  message: string,
+  options: { remove?: string[] } = {},
+): Promise<boolean> {
   if (!(await plainRepository(dir)) || !(await headCommit(dir))) return false;
   const format = await objectFormat(dir);
   const head = new Map<string, Blob>();
@@ -316,11 +321,15 @@ export async function commitOnly(dir: string, files: string[], message: string):
     const entry = await entryFor(dir, rel, format, head).catch(() => null);
     if (entry && !("gone" in entry)) picked.set(rel, { mode: entry.mode, oid: entry.oid });
   }
+  // `remove`: paths taken out of the commit and the index (the files stay in the folder), as `git rm --cached` would.
+  const removed = new Set((options.remove ?? []).map((file) => file.split(path.sep).join("/")));
+  const without = (entries: Map<string, Blob>) => new Map([...entries].filter(([rel]) => !removed.has(rel)));
   return withScratch(async (scratch) => {
-    if (!(await commitIndex(dir, message, await buildIndex(dir, scratch, new Map([...head, ...picked]))))) return false;
+    if (!(await commitIndex(dir, message, await buildIndex(dir, scratch, without(new Map([...head, ...picked]))))))
+      return false;
     // The bot's own index takes the same entries, so they don't read as staged to undo (and a commit of the bot's own doesn't
     // take them back out). Skipped while git holds the index: the next commit of the gateway's sets it right.
-    const updated = new Map([...index, ...picked]);
+    const updated = without(new Map([...index, ...picked]));
     if (!sameBlobs(updated, index))
       await installIndex(dir, await buildIndex(dir, path.join(scratch), updated)).catch(() => {});
     return true;

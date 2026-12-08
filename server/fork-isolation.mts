@@ -140,6 +140,8 @@ export type IsolationPlan = {
  * `.mcp.json` runs as the user, beside Claude, and reaches Kinbot's API on the loopback. Only the gateway writes them.
  */
 export const BOT_LOCKED_FILES = [".mcp.json"];
+/** fork (#101 review): the other files in a bot's folder that hold its bearer: no other bot reads them. */
+export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
 /** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
 export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
@@ -275,21 +277,34 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
 
 /**
  * fork (#116 review): writes the worktrees of the bots' repositories the gateway knows of for the wrapper (`BOT_WORKTREES_NAME`),
- * resolved, one a line; a path with a line break in it is left out (the wrapper reads lines).
+ * resolved, one a line: the worktree, a tab, and the bot's folder (#101 review: so a session there keeps its own bot's files and
+ * not its siblings'). A path with a tab or a line break in it is left out (the wrapper reads lines).
  */
-export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Iterable<string>): Promise<string[]> {
-  const lines = [...new Set([...worktrees].map((dir) => canonicalPath(dir)))]
-    .filter((dir) => path.isAbsolute(dir) && !/[\r\n]/.test(dir))
-    .toSorted();
+const listable = (dir: string) => path.isAbsolute(dir) && !/[\t\r\n]/.test(dir);
+export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Map<string, string>): Promise<string[]> {
+  const lines = [
+    ...new Set(
+      [...worktrees]
+        .map(([worktree, bot]) => [canonicalPath(worktree), canonicalPath(bot)])
+        .filter(([worktree, bot]) => listable(worktree!) && listable(bot!))
+        .map(([worktree, bot]) => `${worktree}\t${bot}`),
+    ),
+  ].toSorted();
   await fs.mkdir(path.dirname(plan.botWorktrees), { recursive: true });
   await replaceFile(plan.botWorktrees, lines.map((line) => line + "\n").join(""), 0o644);
   return lines;
 }
 
 /** fork (#116 review): what `writeBotWorktrees` wrote last (none: empty). */
-export async function readBotWorktrees(plan: IsolationPlan): Promise<string[]> {
+export async function readBotWorktrees(plan: IsolationPlan): Promise<Map<string, string>> {
   const text = await fs.readFile(plan.botWorktrees, "utf8").catch(() => "");
-  return text.split("\n").filter((line) => path.isAbsolute(line));
+  const entries = text.split("\n").map((line) => line.split("\t"));
+  return new Map(
+    entries.filter(([worktree, bot]) => worktree && bot && path.isAbsolute(worktree) && path.isAbsolute(bot)) as [
+      string,
+      string,
+    ][],
+  );
 }
 
 /**
@@ -451,7 +466,9 @@ export function renderWrapper({
   // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
   const botFiles = [
-    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
+    // fork (#101 review): in a bot's session (`k`, set by `botOnly`, which runs first), every other bot's tool config (its bearer)
+    // reads as empty, and its `.git` (whose history may hold that bearer) as an empty folder.
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; x=; [ -n "$k" ] && [ "$b" != "$o" ] && x=1; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && if [ -n "$x" ]; then set -- --ro-bind /dev/null "$f" "$@"; else set -- --ro-bind "$f" "$f" "$@"; fi; done; if [ -n "$x" ]; then for f in ${BOT_SECRET_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind /dev/null "$f" "$@"; done; f="$b"/.git; [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --tmpfs "$f" "$@"; fi; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
     ...BOT_LOCKED_FILES.map(
       (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
     ),
@@ -482,13 +499,14 @@ export function renderWrapper({
   // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
   // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list).
   // Last, so these mounts go over the read-only ones of the same paths.
+  // `o` is the bot the session is (#101 review): its own files stay, its siblings' tool config and `.git` read as empty (`botFiles`).
   const inBot = [
-    `k=; case "$w/" in "$d"/?*/) k=1 ;; esac`,
-    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) case "$w/" in "$l"/*) k=1 ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
-    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1 ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+    `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; r=\${t#"$d"/}; o="$d/\${r%%/*}" ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
   ].join("; ");
   const botOnly = [
-    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} }; }`,
+    `k=; o=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -810,6 +828,10 @@ const memoryDenied = () => ({
 const gitDenied = (plan: IsolationPlan, botDir: string) => [
   `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
   `Edit(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+  // fork (#101 review): and the bots' tool config and history, which hold their bearers, are not the Read tool's to show (its
+  // own included: Claude reads its `.mcp.json` itself). The wrapper hides the other bots' from Bash too.
+  ...[...BOT_LOCKED_FILES, ...BOT_SECRET_FILES].map((name) => `Read(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
+  `Read(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
 ];
 
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {

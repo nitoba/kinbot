@@ -186,7 +186,11 @@ test('with no port asked for, the gateway takes a free one itself, its Bots use 
     const mcpFile = path.join(fixture.root, 'bots', 'alpha', '.mcp.json');
     for (let tries = 0; tries < 50 && !existsSync(mcpFile); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers.bot.url, `${url}/mcp/bot`);
-    assert.equal(existsSync(path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json')), false); // fork: isolation is off, so Claude's settings are left as Threebot leaves them
+    // fork (#111): isolation is off, so no sandbox; but the owner's ai-memory stays out (no file hooks, no ai-memory server).
+    const local = path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json');
+    for (let tries = 0; tries < 50 && !existsSync(local); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+    const settings = JSON.parse(await readFile(local, 'utf8'));
+    assert.deepEqual(settings, { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory'] } });
     await fixture.restart();
     assert.equal(fixture.url, url);
     assert.equal((await fixture.request('/api/health')).status, 200);
@@ -207,10 +211,42 @@ test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s setti
     const hardened = JSON.parse(await readFile(local, 'utf8'));
     assert.equal(hardened.sandbox.enabled, true);
     assert.ok(hardened.permissions.deny.includes('Edit(/.claude/**)'));
+    assert.equal(hardened.disableAllHooks, undefined, "the T3 tool guard is a hook: the wrapper takes the owner's hooks away instead");
+    assert.deepEqual(hardened.deniedMcpServers, [{ serverName: 'ai-memory' }]);
+    assert.ok(hardened.permissions.deny.includes('mcp__ai-memory'));
     await writeFile(state, JSON.stringify({ enabled: false }));
     await fixture.restart();
-    await until(() => !existsSync(local));
-    assert.equal(existsSync(local), false, 'the file Kinbot made is gone with what it held');
+    const read = async () => JSON.parse(await readFile(local, 'utf8').catch(() => '{}'));
+    for (let tries = 0; tries < 50 && (await read()).sandbox; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+    // fork (#111): the sandbox is gone; what keeps the owner's ai-memory out stays.
+    assert.deepEqual(await read(), { disableAllHooks: true, deniedMcpServers: [{ serverName: 'ai-memory' }], permissions: { deny: ['mcp__ai-memory'] } });
+  } finally { await fixture.close(); }
+});
+
+// fork (#111): the owner's Codex config may hold their ai-memory server; a Codex bot's own config switches it off with a table of
+// the owner's transport (another stops Codex from starting), and the gateway rewrites it when the owner's file changes. The
+// connectors scenario looks at the MCP servers every half second instead of every 45.
+test("a Bot's Codex config switches off the owner's ai-memory server, and follows the owner's Codex config", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'connectors' });
+  try {
+    const bot = path.join(fixture.root, 'bots', 'alpha', '.codex', 'config.toml');
+    const text = () => readFile(bot, 'utf8').catch(() => '');
+    const until = async (done: (toml: string) => boolean) => { for (let tries = 0; tries < 100 && !done(await text()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); return text(); };
+    const urlOff = /\[mcp_servers\.ai-memory\]\nurl = "http:\/\/127\.0\.0\.1:9\/off"\nenabled = false\n/;
+    const commandOff = /\[mcp_servers\.ai-memory\]\ncommand = "\/bin\/false"\nenabled = false\n/;
+    // The owner has no such server: a table valid alone.
+    assert.match(await until((toml) => urlOff.test(toml)), urlOff);
+    const owner = path.join(fixture.root, 'codex', 'config.toml');
+    await mkdir(path.dirname(owner), { recursive: true });
+    const had = await readFile(owner, 'utf8').catch(() => '');
+    // The owner's server runs a command: the bot's table follows without a restart.
+    await writeFile(owner, `${had}\n[mcp_servers.ai-memory]\ncommand = "ai-memory"\nargs = ["serve"]\n[mcp_servers.ai-memory.env]\nAI_MEMORY_AUTH_TOKEN = "owner-token"\n`);
+    const stdio = await until((toml) => commandOff.test(toml));
+    assert.match(stdio, commandOff);
+    assert.doesNotMatch(stdio, /owner-token|"serve"/, "nothing of the owner's server is copied into a bot's file");
+    // The owner removes it: back to the table that is valid alone.
+    await writeFile(owner, had);
+    assert.match(await until((toml) => urlOff.test(toml)), urlOff);
   } finally { await fixture.close(); }
 });
 
@@ -1054,6 +1090,9 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.equal(bridgeConfig.mcpServers.bot.headers.Authorization, JSON.parse(await read('.mcp.json')).mcpServers.bot.headers.Authorization, "the Antigravity bridge's copy has the Bot's own servers");
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox, undefined); // fork: isolation is off, so no sandbox settings
+    // fork (#111): the owner's own sessions in their project read this file too, so their ai-memory is left as it is.
+    assert.equal(JSON.parse(await read('.claude/settings.local.json')).disableAllHooks, undefined);
+    assert.equal(JSON.parse(await read('.claude/settings.local.json')).deniedMcpServers, undefined);
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
     assert.match(await read('.git/info/exclude'), /# threebot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
     assert.equal(await read('CLAUDE.md'), before.claude);

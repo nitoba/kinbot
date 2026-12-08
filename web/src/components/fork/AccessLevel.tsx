@@ -80,7 +80,7 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
 export function AccessSection({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
-    <div className="kin-access mb-5">
+    <div data-kin-trusted="" className="kin-access mb-5">
       <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
         Access
         {access.effective === "full-access" && <FullAccessBadge />}

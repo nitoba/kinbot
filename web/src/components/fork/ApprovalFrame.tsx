@@ -135,7 +135,7 @@ export function ApprovalFrame({
     slot &&
     pending &&
     createPortal(
-      <div className="flex flex-col gap-2.5">
+      <div data-kin-trusted="" className="flex flex-col gap-2.5">
         {yes.map(button)}
         <div className="grid grid-cols-2 gap-2.5 [&>div>button]:w-full [&>div>button]:justify-center [&>div>button]:min-h-12">
           {no.map(button)}
@@ -149,6 +149,7 @@ export function ApprovalFrame({
     <section
       id={anchor}
       aria-label={headline}
+      data-kin-trusted="" // #118: a theme's CSS never reaches an approval card
       data-state={pending ? "pending" : "resolved"}
       className={clsx(
         "kin-approval fade-up my-2 w-full max-w-[674px] overflow-hidden rounded-[14px] border",

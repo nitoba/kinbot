@@ -13,6 +13,7 @@ import { useOutbox } from "../../lib/fork/offline";
 import { useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { StatusFace } from "./StatusFace";
+import { useBrowserWork } from "./useBrowserWork";
 
 const RUNNING = new Set(["preparing", "starting", "running", "waiting"]);
 
@@ -23,6 +24,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
   const queued = queuedWork(state).length;
   const offline = useApp((s) => s.offline);
   const outbox = useOutbox(threadId).length;
+  const browsing = useBrowserWork(threadId).actions.at(-1)?.state === "running"; // fork (#119): its last call is in T3's browser
   const status = composerStatus({
     botName: bot.name,
     asking: request ? requestKindOf(request.kind) : null,
@@ -37,6 +39,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
       RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
     queued,
     offlineQueued: offline ? outbox : null,
+    browsing,
   });
   // The line keeps its last words while it fades out.
   const [last, setLast] = useState(status);

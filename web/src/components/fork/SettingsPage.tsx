@@ -1,6 +1,7 @@
 // fork: Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Threebot's modal. A side navigation
 // of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
 // Every control saves where it stands, so the page has no Save button. `lib/fork/settingsModel.ts` is the data shape.
+import { clsx } from "clsx";
 import { ArrowLeft, ChevronLeft, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { globalRuntimeMode, effectiveAccessLevel } from "../../../../shared/access-level.mts";
@@ -18,6 +19,7 @@ import {
 import { botTokens } from "../../lib/fork/botTokens";
 import { useRouterView } from "../../lib/fork/routerStore";
 import { useApp } from "../../store";
+import { useThemeUi } from "../../lib/fork/themeUi"; // fork: the theme editor widens the column
 import { onOtherProfile } from "../SettingsDialog";
 import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
@@ -96,6 +98,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const settings = useApp((state) => state.settings);
   const picked = useApp((state) => state.settingsSection);
   const connection = useApp((state) => state.connection);
+  const editingTheme = useThemeUi((state) => state.editing) && picked === "appearance"; // fork
   const bots = useApp((state) => state.bots);
   const cloud = useCloudTranscription();
   const env = useEnv(cloud.state);
@@ -156,8 +159,13 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   if (narrow) {
     return (
-      <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 flex-col bg-chat">
-        {shown ? (
+      <div
+        data-page="settings"
+        data-kin-trusted=""
+        style={tint}
+        className="kin-settings flex min-w-0 flex-1 flex-col bg-chat"
+      >
+        {shown && editingTheme ? null : shown ? (
           <header className="shrink-0 px-4 pt-2 pb-1">
             <button
               type="button"
@@ -186,7 +194,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           {banner}
           {shown ? (
             <>
-              <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>
+              {!editingTheme && <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>}
               {body}
             </>
           ) : (
@@ -204,15 +212,15 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     );
   }
   return (
-    <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
+    <div data-page="settings" data-kin-trusted="" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
       <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
       <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
         {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
-        <div className="mx-auto w-full max-w-[800px] px-10 py-8">
+        <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[800px]")}>
           {banner}
           {/* A section arrives with the page's usual fade-up each time another is picked. */}
           <div key={shown?.id ?? "none"} className="fade-up">
-            {shown && <Head title={shown.label} subtitle={shown.subtitle} />}
+            {shown && !editingTheme && <Head title={shown.label} subtitle={shown.subtitle} />}
             {body}
           </div>
         </div>

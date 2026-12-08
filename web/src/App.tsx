@@ -43,7 +43,10 @@ import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
 import { navigationFor, navigationUrl, readNavigation, restoreNavigation } from "./lib/navigation";
 import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
-import { DEFAULT_PALETTE, isDarkMode, PALETTES } from "./lib/themes";
+import { applyLook, lookOf } from "./lib/fork/themeLook"; // fork: the look every device shares (#118)
+import { useThemes, watchThemes } from "./lib/fork/themeStore"; // fork
+import { migrateDeviceCorners } from "./lib/corners"; // fork
+import { ThemeSafeBanner } from "./components/fork/ThemeSafeBanner"; // fork
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
 import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
@@ -59,21 +62,19 @@ const ProjectsPage = lazy(() => import("./components/Projects").then((module) =>
 const RoomDialog = lazy(() => import("./components/RoomDialog").then((module) => ({ default: module.RoomDialog })));
 
 function useTheme() {
-  const theme = useApp((s) => s.settings?.theme ?? "dark");
-  const palette = useApp((s) => s.settings?.palette ?? DEFAULT_PALETTE);
+  const settings = useApp((s) => s.settings);
+  const themes = useThemes((s) => s.items);
+  const loaded = !!settings;
+  useEffect(() => { if (loaded) { watchThemes(); migrateDeviceCorners(settings?.corners); } }, [loaded]);
+  const { theme, palette, themeId, corners, font, uiScale } = settings ?? {};
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const dark = isDarkMode(theme, mq.matches);
-      document.documentElement.classList.toggle("dark", dark);
-      // fork: Kinbot is the default palette. A theme with no light face (AMOLED, Graphite) falls back to our own light palette in light mode.
-      document.documentElement.dataset.palette = dark || PALETTES.find((p) => p.id === palette)?.light ? palette : "midnight";
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim() || "#000000");
-    };
+    // fork: the look is a preset or one of your own themes (a preset with no light face, AMOLED and Graphite, wears Midnight's in light mode), plus corners, font and Interface size.
+    const apply = () => applyLook(lookOf({ theme, palette, themeId, corners, font, uiScale }, themes.map((t) => t.theme), mq.matches));
     apply();
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [theme, palette]);
+  }, [theme, palette, themeId, corners, font, uiScale, themes]);
 }
 
 function useShortcuts() {
@@ -119,6 +120,7 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <ThemeSafeBanner />{/* fork (#118): "Theme turned off" when opened with ?safe */}
       <SpendWatch />{/* fork: keeps what bots spend, and which are paused, fresh */}
       <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>

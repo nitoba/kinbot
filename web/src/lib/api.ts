@@ -151,6 +151,10 @@ export const api = {
   logout: () => req("/api/logout"),
   config: (signal?: AbortSignal) => req<{ botsRoot: string; accessLogout?: boolean; executorUrl?: string | null }>("/api/config", { signal }),
   settings: (signal?: AbortSignal) => req<Settings>("/api/settings", { signal }),
+  // fork: your own themes, as T3 Code theme files (server/fork-themes.mts)
+  themes: () => req<{ themes: { id: string; updatedAt: number; file: Record<string, unknown> }[] }>("/api/themes", { cache: "no-store" }),
+  putTheme: (id: string, file: Record<string, unknown>) => req<{ id: string; updatedAt: number; file: Record<string, unknown> }>(`/api/themes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(file) }),
+  deleteTheme: (id: string) => req<{ removed: string }>(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   saveSettings: (patch: Partial<Settings>) => req<Settings & { remoteAccessWarning?: string }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }), // fork: remoteAccessWarning, see server/fork-remote-access.mts
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
   saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),

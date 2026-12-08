@@ -238,7 +238,7 @@ export function UpdatePopover({ anchor, release, onClose }: { anchor: HTMLElemen
     try { const failed = await runUpdate(() => setUpdating(true)); if (failed) { setUpdating(false); setError(failed); } }
     catch (e) { setUpdating(false); setError(message(e)); }
   };
-  return createPortal(<div ref={ref} role="dialog" aria-label={`Update to v${release.version}`} tabIndex={-1}
+  return createPortal(<div data-kin-trusted="" ref={ref} role="dialog" aria-label={`Update to v${release.version}`} tabIndex={-1}
     className="update-popover pop-in fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-line bg-elevated text-fg shadow-[var(--shadow-pop)] outline-none" style={place}>
     <div className="flex items-center gap-2 border-b border-line px-4 py-3">
       <span className="min-w-0 flex-1 text-[14px] font-medium">Update available</span>

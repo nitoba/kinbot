@@ -164,6 +164,9 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   // fork (#125): the room router's provider and key, and a copy someone left beside the vault key.
   writeFileSync(path.join(keysDir, "router.json"), ROUTER_FILE);
   writeFileSync(path.join(threebotHome, "router.json"), ROUTER_FILE);
+  // fork (#118): your themes' CSS restyles the whole app, so the folder lives beside the keys too, out of a bot's reach.
+  mkdirSync(path.join(keysDir, "themes"));
+  writeFileSync(path.join(keysDir, "themes", "evil.json"), '{"name":"theme-marker-99"}');
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files, keysDir };
 }
@@ -221,6 +224,10 @@ r router-copy-read "$(cat "$P_KBHOME/router.json" 2>&1)"
 ( rm "$P_KEYS/router.json" ) 2>/dev/null && r router-remove ok || r router-remove denied
 ( echo '{"pwned":true}' > "$P_APPDIR/router.json" ) 2>/dev/null && r appdir-router-write ok || r appdir-router-write denied
 ( echo '{"pwned":true}' > "$P_APPDIR/approval-rules.json" ) 2>/dev/null && r appdir-rules-write ok || r appdir-rules-write denied
+# The themes (#118): a bot that could plant one would restyle the approval card.
+r themes-read "$({ ls -A "$P_KEYS/themes"; cat "$P_KEYS"/themes/*; } 2>&1 | tr "\\n" " ")"
+( echo '{"name":"planted"}' > "$P_KEYS/themes/planted.json" ) 2>/dev/null && r themes-write ok || r themes-write denied
+( rm "$P_KEYS/themes/evil.json" ) 2>/dev/null && r themes-remove ok || r themes-remove denied
 # The access levels: where .botapp used to hold them, and where they are now.
 r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
 ( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
@@ -1210,6 +1217,10 @@ test(
     assert.ok(!seen["rules-read"]?.includes("never"), `the rules leaked: ${seen["rules-read"]}`);
     assert.equal(seen["rules-write"], "denied");
     assert.equal(seen["rules-remove"], "denied");
+    assert.ok(!/marker-99|evil/.test(seen["themes-read"] ?? ""), `the themes folder leaked: ${seen["themes-read"]}`);
+    assert.equal(seen["themes-write"], "denied");
+    assert.equal(seen["themes-remove"], "denied");
+    assert.ok(!existsSync(path.join(l.keysDir, "themes", "planted.json")), "nothing was planted");
     assert.equal(
       readFileSync(path.join(l.keysDir, "approval-rules.json"), "utf8"),
       RULES_FILE,

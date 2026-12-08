@@ -20,6 +20,7 @@ web/src/fork-sidebar.css text eol=lf
 web/src/fork-lists.css text eol=lf
 web/src/fork-settings.css text eol=lf
 web/src/fork-screens.css text eol=lf
+web/src/fork-browser.css text eol=lf
 web/src/fork-spend.css text eol=lf
 web/src/fork-memory.css text eol=lf
 web/src/fork-router.css text eol=lf

@@ -15,6 +15,7 @@
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./fork-browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
 @import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
@@ -39,7 +40,8 @@
   --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
   --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
-  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
+  /* 3:1 on a light canvas (docs/design, reading contrast, #118); the dark block keeps 42%. */
+  --text-placeholder: color-mix(in srgb, var(--fg) 52%, transparent);
   --focus: #0063d1;
 
   /* Status: "needs you" is amber, never the bot colour, so it reads the same on every bot. */
@@ -50,7 +52,7 @@
   --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-text: #c21a2e;
   --success-bg: color-mix(in srgb, var(--success) 12%, transparent);
-  --success-text: #007a45;
+  --success-text: #007442;
 
   --on-bot: #0b0d10;
 
@@ -69,6 +71,7 @@
   --warn-text: #ffc757;
   --danger-text: #ff7a86;
   --success-text: #3be39a;
+  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
   --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
 }
 

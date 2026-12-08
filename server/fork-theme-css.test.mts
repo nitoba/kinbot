@@ -129,6 +129,7 @@ test("every property that can change layout, size, visibility, motion or hit-tes
     "text-decoration-thickness",
     "color-scheme",
     "forced-color-adjust",
+    "box-shadow",
   ];
   for (const property of dangerous) assert.equal(clean(`.a { ${property}: 0 }`), "", property);
   for (const property of [
@@ -145,7 +146,6 @@ test("every property that can change layout, size, visibility, motion or hit-tes
     "accent-color",
     "caret-color",
     "scrollbar-color",
-    "box-shadow",
   ])
     assert.notEqual(clean(`.a { ${property}: red }`), "", property);
 });

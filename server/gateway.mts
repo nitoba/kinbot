@@ -156,6 +156,7 @@ import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
 import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
@@ -310,6 +311,7 @@ const isolationPaths: IsolationPaths = {
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
+  ownerMemoryDirs: ownerMemoryDirs(homedir()), // fork (#111)
 };
 // fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
@@ -1089,13 +1091,14 @@ function syncAntigravityBridge() {
 const freshBotDirs = new Set<string>();
 /**
  * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
- * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
+ * on; when it is off, only the part that keeps the owner's ai-memory out stays (#111; none in a project's own file).
  */
-async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false, slug?: string) {
+async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false, slug?: string, adopted = false) {
   // fork (#62): Claude runs a sandboxed Bash command without asking, and a command it allows by itself never reaches T3's approval, so the
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
-  const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
+  // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
+  const result = await syncClaudeHardening({ enabled, privacy: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
 
@@ -1121,7 +1124,11 @@ function scheduleCodexRefresh() {
   codexRefresh.unref?.();
 }
 // fork: the fixture asks for a short interval (KINBOT_MCP_POLL_MS) so a test needn't wait 45 s.
-setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000)).unref();
+const mcpPollMs = Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000);
+setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
+// fork (#111): and the owner's own Codex config: the bots' files switch its ai-memory server off with a table of the same transport,
+// and one that no longer matches (the owner removed the server, or changed its kind) would stop a Codex bot from starting.
+setInterval(() => void fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null).then((text) => codexTurnOffs.changed(codexServersToTurnOff(text)) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
 
 const botMcpFingerprints = new Map<string, string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
@@ -1169,7 +1176,10 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir)), 0o600); // fork: stdio servers too
+  // fork (#111): and the owner's ai-memory server switched off, when their own Codex config has it.
+  const turnOff = codexServersToTurnOff(await fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null));
+  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir), turnOff), 0o600); // fork: stdio servers too
+  codexTurnOffs.wrote(turnOff); // fork (#111)
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
@@ -1220,7 +1230,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   const gone = servers.executor ? {} : { executor: undefined };
   await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
-  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug); // fork: never in a file git tracks
+  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug, true); // fork: never in a file git tracks
   await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
   }])), ...gone }));
@@ -1634,7 +1644,7 @@ async function releaseAdopted(slug: string) {
     releasing.add(slug);
     try {
       await withFileLock(adoptedLock(slug), async () => {
-        await hardenClaude(entry.path, false); // fork: Kinbot's sandbox settings come out before the merge is undone
+        await hardenClaude(entry.path, false, false, undefined, true); // fork: Kinbot's sandbox settings come out before the merge is undone
         await undoAdoptionFiles(entry);
         if (entry.codexTrust) await untrustInCodex(entry.path);
         archive = await archiveAdoptedData(cfg.botsRoot, entry);
@@ -1814,7 +1824,7 @@ async function applyApprovalRules(slug: string) {
   if (isolationEnabled(dataRoot)) {
     const adoption = (await readAdopted(cfg.botsRoot)).find((entry) => entry.slug === slug);
     if (!adoption || adoption.files.find((file) => file.path === CONFIG_FILES.claude)?.mode !== "skipped")
-      await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug);
+      await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug, Boolean(adoption));
   }
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }

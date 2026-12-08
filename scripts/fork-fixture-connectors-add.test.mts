@@ -189,9 +189,11 @@ test(
       const servers = JSON.parse(JSON.stringify(parseToml(alpha).mcp_servers)) as Record<string, Record<string, any>>;
       assert.deepEqual(
         Object.keys(servers).toSorted(),
-        ["bot", "mytool"],
+        ["ai-memory", "bot", "mytool"],
         "the gateway's own, and the command server; the lost one isn't written",
       );
+      // #111: the owner's ai-memory server, switched off in every bot.
+      assert.equal(servers["ai-memory"].enabled, false);
       assert.equal(servers.mytool.command, tool, "an absolute path, not the PATH Codex starts with");
       assert.deepEqual(servers.mytool.args, ["--version"]);
       assert.deepEqual(servers.mytool.env, { REGION: "eu" });

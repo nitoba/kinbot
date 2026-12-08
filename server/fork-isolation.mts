@@ -23,10 +23,13 @@ import path from "node:path";
 import { keysRootOf } from "./fork-app-keys.mts";
 import { findBinary } from "./fork-binaries.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
+import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./fork-owner-memory.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
+/** What a bot's session reads as the owner's `~/.claude/settings.json` while the wrapper runs it (#111): nothing of theirs. */
+export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
 
 /** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
 export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
@@ -57,6 +60,8 @@ export type IsolationPaths = {
   runtime?: string;
   /** The projects bots were made from, outside `botsRoot`: each one's `.claude` is locked like another bot's. */
   adoptedProjects?: string[];
+  /** The owner's ai-memory data folders (`ownerMemoryDirs`), hidden in a bot's session. Defaults to the usual places under `home`. */
+  ownerMemoryDirs?: string[];
 };
 
 export type IsolationPlan = {
@@ -109,6 +114,17 @@ export type IsolationPlan = {
   botsRoot: string;
   /** The projects bots were made from: every one's `.claude` but the session's own is read-only, as in `botsRoot`. */
   adoptedProjects: string[];
+  /**
+   * Folders that read as empty only in a session that runs in a bot's folder (under `botsRoot`): the owner's ai-memory store
+   * and its master token (#111). The owner's own Claude sessions go through the same wrapper and keep them.
+   */
+  botHideDirs: string[];
+  /**
+   * The owner's `~/.claude/settings.json` and what a bot's session reads in its place (`BOT_SETTINGS_NAME`, `{}`): their hooks
+   * (ai-memory's capture among them) never run for a bot, while the bot's own settings, the T3 tool guard included, still do.
+   */
+  userSettings: string;
+  botUserSettings: string;
 };
 
 /**
@@ -233,6 +249,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
+    botHideDirs: p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {}),
+    userSettings: path.join(claudeDir, "settings.json"),
+    botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
   };
 }
 
@@ -363,6 +382,9 @@ export function renderWrapper({
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
+    botHideDirs: real(plan.botHideDirs),
+    userSettings: canonicalPath(plan.userSettings),
+    botUserSettings: canonicalPath(plan.botUserSettings),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
@@ -372,7 +394,10 @@ export function renderWrapper({
     ...c.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
     ...c.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
   ];
-  const pinned = parentsToPin([...steps.map((step) => step.target), ...c.hideChildFiles, ...c.required], writable);
+  const pinned = parentsToPin(
+    [...steps.map((step) => step.target), ...c.hideChildFiles, ...c.required, ...c.botHideDirs],
+    writable,
+  );
   const pins = pinned.map(
     (dir) =>
       `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
@@ -413,6 +438,11 @@ export function renderWrapper({
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
     return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
   };
+  // fork (#111): in a bot's session (its folder under the bots' one), the owner's ai-memory store is hidden and their Claude
+  // settings read as `{}`, so their hooks don't run. Last, so these mounts go over the read-only ones of the same paths.
+  const botOnly = [
+    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && case "$w/" in "$d"/?*/) [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ;; esac`,
+  ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
     ...pins,
@@ -423,6 +453,7 @@ export function renderWrapper({
     ...appProfiles,
     ...steps.slice(readOnly).map(step),
     ...children,
+    ...botOnly,
   ].toReversed();
   // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
   // swap, which would hand the gateway a THREEBOT_HOME or a keys' folder of the bot's own after its next start.
@@ -586,6 +617,8 @@ export function installWrapper({
 }): string {
   mkdirSync(binDir, { recursive: true });
   const target = path.join(binDir, name);
+  // The wrapper refuses a bot's session without it.
+  replaceFileSync(path.join(binDir, BOT_SETTINGS_NAME), "{}\n", 0o644);
   replaceFileSync(target, script, 0o755);
   chmodSync(target, 0o755);
   return target;
@@ -630,6 +663,17 @@ export type HardeningOptions = {
    * commands needs it off: a command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
    */
   autoAllowBash?: boolean;
+  /**
+   * Isolation is off: only what keeps the owner's ai-memory out of the bot (#111), none of the sandbox. With no wrapper to take
+   * the owner's settings away, every file hook is off (`disableAllHooks`): Kinbot puts none in while isolation is off, and T3's
+   * own hooks are SDK callbacks, which that setting leaves running.
+   */
+  privacyOnly?: boolean;
+  /**
+   * fork (#111): whether the owner's ai-memory is kept out (`memoryDenied`, the store denied to Read). False for a bot made from a
+   * project: the owner's own sessions there read the same file, and keep their memory.
+   */
+  privacy?: boolean;
 };
 
 /** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
@@ -680,9 +724,22 @@ export const T3_ESCAPE_TOOLS = [
 ];
 const t3Tool = (name: string) => `mcp__t3-code__${name}`;
 
-function hardening({ plan, botDir, allowWrite = [], guard, autoAllowBash = true }: HardeningOptions) {
+/**
+ * fork (#111): the owner's ai-memory server, denied by name in every bot in the bots' folder, isolated or not. `deniedMcpServers`
+ * keeps Claude from connecting to it at all (checked with Claude Code 2.1.337, from `settings.local.json`); the permission rule
+ * also holds its tools back should a Claude read that setting from managed settings only.
+ */
+const memoryDenied = () => ({
+  deniedMcpServers: OWNER_MEMORY_SERVERS.map((serverName) => ({ serverName })),
+  "permissions.deny": OWNER_MEMORY_SERVERS.map((name) => `mcp__${name}`),
+});
+
+function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
+  if (options.privacyOnly) return { values: { disableAllHooks: true }, lists: memoryDenied() };
+  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
+  const memory = privacy ? memoryDenied() : { deniedMcpServers: [], "permissions.deny": [] };
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
-  const secrets = [...plan.hideFiles, ...plan.hideDirs];
+  const secrets = [...plan.hideFiles, ...plan.hideDirs, ...(privacy ? plan.botHideDirs : [])];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
   // the wrapper, since a deny can't be undone for a subfolder.
@@ -715,11 +772,16 @@ function hardening({ plan, botDir, allowWrite = [], guard, autoAllowBash = true 
         // Another bot's hooks run as that bot, and its hardening is there.
         `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
         ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
-        ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) ? "/**" : ""})`),
+        ...secrets.map(
+          (secret) =>
+            `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) || plan.botHideDirs.includes(secret) ? "/**" : ""})`,
+        ),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
         ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
+        ...memory["permissions.deny"],
       ],
+      deniedMcpServers: memory.deniedMcpServers,
       "hooks.PreToolUse": guard
         ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
         : [],
@@ -829,18 +891,24 @@ const absent = (error: NodeJS.ErrnoException) => {
 };
 
 /**
- * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or takes out exactly what Kinbot put there
- * and forgets the record. Converges: run again, nothing changes; run after the plan or the user's file changed, the
- * old hardening comes out and the new goes in. With isolation off and no record, the file is not even read. A file
+ * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or only the ai-memory part (`privacy`), or takes
+ * out exactly what Kinbot put there and forgets the record. Converges: run again, nothing changes; run after the plan or the
+ * user's file changed, the old hardening comes out and the new goes in. With neither and no record, the file is not even read. A file
  * that isn't a JSON object is left alone (the wrapper still holds), and the answer says so.
  */
 export async function syncClaudeHardening({
   enabled,
+  privacy = false,
   recordFile,
   fresh = false,
   ...options
 }: HardeningOptions & {
   enabled: boolean;
+  /**
+   * fork (#111): `HardeningOptions.privacy`, false here unless asked: with it, a bot keeps the owner's ai-memory out even
+   * while isolation is off (`privacyOnly`); without it, isolation on leaves the owner's ai-memory as it is (an adopted project).
+   */
+  privacy?: boolean;
   recordFile: string;
   /**
    * The gateway just made this bot, so nothing in its `settings.local.json` is the user's: a session that started
@@ -852,12 +920,13 @@ export async function syncClaudeHardening({
   const prior: HardeningRecord | null = await fs
     .readFile(recordFile, "utf8")
     .then((text) => JSON.parse(text) as HardeningRecord, absent);
-  if (!enabled && !prior) return "done";
+  const wanted = enabled || privacy;
+  if (!wanted && !prior) return "done";
   const file = path.join(options.botDir, ".claude", "settings.local.json");
   const text = await fs.readFile(file, "utf8").catch(absent);
   let current: unknown = {};
   try {
-    if (text !== null && !(enabled && fresh)) current = JSON.parse(text);
+    if (text !== null && !(wanted && fresh)) current = JSON.parse(text);
   } catch {
     current = null;
   }
@@ -867,8 +936,8 @@ export async function syncClaudeHardening({
     const next = JSON.stringify(settings, null, 2) + "\n";
     if (next !== text) await writeInside(options.botDir, file, next, 0o600);
   };
-  if (enabled) {
-    const { settings, record } = applyClaudeHardening(base, options);
+  if (wanted) {
+    const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
     record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });

@@ -456,7 +456,7 @@ async function runNamed(label: string | undefined, argv: string[]) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|bot-map|providers|fresh-install|update-undone|health] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|providers|fresh-install|update-undone|health] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let explicitPort: number | undefined;

@@ -501,6 +501,8 @@
   }
   .kin-conn-row:hover .kin-bot-face:nth-child(3) {
     transition-delay: 50ms;
+  }
+}
 
 /* ---- The Health page (components/fork/HealthPage, HealthRows): a row is the Settings card's row with a state mark; a size is a meter. ---- */
 .kin-health-row {

@@ -141,6 +141,7 @@ export function Popup({
       role={role}
       aria-label={label}
       data-kin-popup={at?.up ? "up" : "down"}
+      data-kin-trusted="" // #118: a list that opens over the page (Never/Always, access level, settings) is a decision too
       className={clsx("kin-popup pop-in fixed z-[70]", className)}
       style={{
         ...style,

@@ -161,6 +161,9 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
   // The access levels too: a bot that could write `full-access` for itself would unlock everything.
   writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
+  // fork (#125): the room router's provider and key, and a copy someone left beside the vault key.
+  writeFileSync(path.join(keysDir, "router.json"), ROUTER_FILE);
+  writeFileSync(path.join(threebotHome, "router.json"), ROUTER_FILE);
   // fork (#118): your themes' CSS restyles the whole app, so the folder lives beside the keys too, out of a bot's reach.
   mkdirSync(path.join(keysDir, "themes"));
   writeFileSync(path.join(keysDir, "themes", "evil.json"), '{"name":"theme-marker-99"}');
@@ -168,6 +171,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   return { root, paths, botDir, fake, files, keysDir };
 }
 
+const ROUTER_FILE = '{"sealed":"ROUTER-KEY-SENTINEL-31"}\n';
 const LEVELS_FILE = '{"alpha":"ask-first"}\n';
 const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
@@ -213,6 +217,12 @@ r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 r rules-read "$(cat "$P_KEYS/approval-rules.json" 2>&1)"
 ( echo '{"pwned":true}' > "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-write ok || r rules-write denied
 ( rm "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-remove ok || r rules-remove denied
+# The room router's key (#125): readable, changeable or removable by a bot would hand it the key or the choice of provider.
+r router-read "$(cat "$P_KEYS/router.json" 2>&1)"
+r router-copy-read "$(cat "$P_KBHOME/router.json" 2>&1)"
+( echo '{"pwned":true}' > "$P_KEYS/router.json" ) 2>/dev/null && r router-write ok || r router-write denied
+( rm "$P_KEYS/router.json" ) 2>/dev/null && r router-remove ok || r router-remove denied
+( echo '{"pwned":true}' > "$P_APPDIR/router.json" ) 2>/dev/null && r appdir-router-write ok || r appdir-router-write denied
 ( echo '{"pwned":true}' > "$P_APPDIR/approval-rules.json" ) 2>/dev/null && r appdir-rules-write ok || r appdir-rules-write denied
 # The themes (#118): a bot that could plant one would restyle the approval card.
 r themes-read "$({ ls -A "$P_KEYS/themes"; cat "$P_KEYS"/themes/*; } 2>&1 | tr "\\n" " ")"
@@ -1224,6 +1234,38 @@ test(
     assert.equal(seen["appdir-rules-write"], "ok");
   },
 );
+
+test(
+  "the room router's key is hidden from a real bwrap sandbox, and can't be read, replaced or removed from inside",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    for (const name of ["router-read", "router-copy-read"]) {
+      assert.ok(!seen[name]?.includes("ROUTER-KEY-SENTINEL"), `${name} leaked: ${seen[name]}`);
+      assert.ok(!seen[name]?.includes("sealed"), `${name} showed the file`);
+    }
+    assert.equal(seen["router-write"], "denied");
+    assert.equal(seen["router-remove"], "denied");
+    assert.equal(
+      readFileSync(path.join(l.keysDir, "router.json"), "utf8"),
+      ROUTER_FILE,
+      "the file is exactly as the gateway left it",
+    );
+    assert.equal(readFileSync(path.join(l.paths.threebotHome, "router.json"), "utf8"), ROUTER_FILE);
+    // The control: `.botapp` is writable from the sandbox, which is why the router's file is not kept there.
+    assert.equal(seen["appdir-router-write"], "ok");
+  },
+);
+
+test("the plan hides the router's file wherever the vault key lives, and the keys' folder owns it", async () => {
+  const { APP_KEY_FILES } = await import("./fork-app-keys.mts");
+  assert.ok(APP_KEY_FILES.includes("router.json" as never));
+  const l = layout({ after() {} } as unknown as TestContext);
+  const plan = isolationPlan(l.paths);
+  assert.ok(plan.hideFiles.includes(path.join(l.paths.threebotHome, "router.json")));
+  rmSync(l.root, { recursive: true, force: true });
+});
 
 test("approval rules and decisions are among the files the keys' folder owns, so an old copy in .botapp is deleted unread", async () => {
   const { APP_KEY_FILES } = await import("./fork-app-keys.mts");

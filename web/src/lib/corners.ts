@@ -1,16 +1,33 @@
-// Square corners is a per-device look: html[data-corners="square"] zeroes every CSS radius.
+// Corners are a look every device shares (Settings › Appearance › Shape and type; `settings.corners`, applied by
+// lib/fork/themeLook.ts). This file only carries what the per-device "Square corners" switch left behind: until the
+// settings arrive the old choice still shows, and once they do it moves to the shared setting, once.
+import { saveSettings, useApp } from "../store";
+
 const KEY = "bot.corners";
-
-export function squareCorners(): boolean {
+const legacySquare = (): boolean => {
   try { return localStorage.getItem(KEY) === "square"; } catch { return false; }
+};
+
+/** Before the settings are known: show a square-cornered device square at once, so it does not flash round. */
+export function applyCorners() {
+  if (legacySquare()) document.documentElement.dataset.corners = "sharp";
 }
 
-export function applyCorners(square = squareCorners()) {
-  if (square) document.documentElement.dataset.corners = "square";
-  else delete document.documentElement.dataset.corners;
+const forget = () => {
+  try { localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
+};
+
+/**
+ * The device's old choice becomes the shared one, unless the shared one was already changed. The old choice is forgotten only
+ * once the gateway has the new one: a save that fails leaves it, and the next load tries again.
+ */
+export function migrateDeviceCorners(corners: "sharp" | "soft" | "round" | undefined) {
+  if (!legacySquare()) return;
+  if (corners && corners !== "soft") return forget();
+  void saveSettings({ corners: "sharp" }).then(forget, () => {});
 }
 
+export const squareCorners = (): boolean => useApp.getState().settings?.corners === "sharp";
 export function setSquareCorners(square: boolean) {
-  try { if (square) localStorage.setItem(KEY, "square"); else localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
-  applyCorners(square);
+  void saveSettings({ corners: square ? "sharp" : "soft" }).catch(() => {});
 }

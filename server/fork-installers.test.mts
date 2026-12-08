@@ -105,6 +105,7 @@ const VERSION = "0.2.0";
 const FAKE_CLI = `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + argv.join(" ") + "\\n");
+if (argv[0] === "memory" && process.env.MEMORY_FAIL) process.exit(1); // fork (#112): a download that fails
 const restart = argv.join(" ") === "service restart";
 const runtime = (restart && process.env.RESTART_RUNTIME) || (process.versions.bun ? "bun" : "node");
 if (process.env.HEALTH_FILE && (restart || (argv[0] === "up" && !existsSync(process.env.HEALTH_FILE)))) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}", runtime }));
@@ -293,6 +294,7 @@ function machine({
         KINBOT_T3_INSTALL_URL: "https://t3.invalid/t3-install.sh",
         KINBOT_T3_URL: "http://t3.invalid:3773",
         KINBOT_T3_WAIT: "3",
+        KINBOT_MEMORY_INSTALL: "off", // fork (#112): the memory download has a test of its own below
         CURL_LOG: curlLog,
         CALLS_FILE: calls,
         T3_UP_FILE: t3Up,
@@ -492,6 +494,40 @@ const said = (stdout: string) => stdout.split("\n").filter((line) => line !== ""
 const savedLine = () => `Pronto! O Kinbot ${VERSION} está em http://127.0.0.1:3780`;
 const pathHint = (m: ReturnType<typeof machine>) =>
   `Para usar o comando kinbot no terminal, ponha ${m.bin} no seu PATH (ou rode ${m.bin}/kinbot).`;
+
+test(
+  "the installer asks Kinbot to download memory search, and a download that fails never stops the install (#112)",
+  posix,
+  (t) => {
+    const m = machine({ node: false });
+    if (!m.hasBun) return t.skip("needs bun on PATH");
+    const worked = m.run([], { KINBOT_MEMORY_INSTALL: "" });
+    assert.equal(worked.status, 0, worked.stderr);
+    assert.ok(said(worked.stdout).includes("Baixando a busca de memória dos bots..."));
+    assert.ok(m.log().includes("kinbot memory install"), "the fake CLI was asked to `memory install`");
+    assert.ok(
+      said(worked.stdout).indexOf("Baixando a busca de memória dos bots...") <
+        said(worked.stdout).indexOf("Ligando o Kinbot..."),
+      "before it starts",
+    );
+    // Offline, or any failure: the install goes on and says the bots keep their files.
+    const failed = machine({ node: false }).run([], { KINBOT_MEMORY_INSTALL: "", MEMORY_FAIL: "1" });
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.ok(
+      said(failed.stdout).some((line) =>
+        line.startsWith("Não consegui baixar a busca de memória agora. Os bots continuam lendo os arquivos de memória"),
+      ),
+    );
+    assert.ok(
+      said(failed.stdout).some((line) => line.startsWith("Pronto! O Kinbot")),
+      "and it finishes",
+    );
+    // Off by choice: nothing is asked.
+    const off = machine({ node: false });
+    off.run([], { KINBOT_MEMORY: "off", KINBOT_MEMORY_INSTALL: "" });
+    assert.ok(!off.log().includes("kinbot memory install"));
+  },
+);
 
 test("with nothing chosen, the installer installs for Bun, needs no Node, and records no choice", posix, (t) => {
   const m = machine({ node: false });

@@ -366,7 +366,7 @@ test("the chat socket refuses an escaped clear and a batch with a clear in it, a
     ["10"],
     "T3 saw only the batch with no clear in it",
   );
-  assert.deepEqual(messages.map((message) => JSON.parse(message).requestId).sort(), ["7", "9"]);
+  assert.deepEqual(messages.map((message) => JSON.parse(message).requestId).toSorted(), ["7", "9"]);
   socket.close();
 });
 

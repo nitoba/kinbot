@@ -5,7 +5,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -77,7 +77,7 @@ if (bunWithoutSandbox && process.platform !== 'win32') console.error(`fixture: $
 
 // An allowlist, never {...process.env}: ignore production URLs, tokens, NODE_OPTIONS,
 // proxy settings, CF Access, executors, T3_CLI, and the user's actual HOME.
-export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, executorEnv }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; executorEnv?: Record<string, string> } = {}) {
+export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, executorEnv, healthLimits }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; executorEnv?: Record<string, string>; healthLimits?: string /* fork */ } = {}) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535)) throw new Error('Invalid local Executor fixture port');
   if (FIXTURE_ISOLATION === 'node-permissions' && !process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.'); // fork: only Node needs it
   const osSandbox = FIXTURE_ISOLATION === 'macos-sandbox';
@@ -97,6 +97,7 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
     env: {
       PATH: [path.dirname(process.execPath), ...(gitBinary ? [path.dirname(gitBinary)] : [])].join(path.delimiter),
       ...(allowGlobalConfig ? { THREEBOT_ALLOW_GLOBAL_CONFIG: '1' } : {}),
+      ...(healthLimits ? { KINBOT_HEALTH_LIMITS: healthLimits } : {}), // fork: the health scenario's limits, small enough that a fixture can be past them
       ...(gitBinary ? { GIT_CONFIG_NOSYSTEM: '1', XDG_CONFIG_HOME: path.join(root, 'home', '.config') } : {}),
       // os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
       HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), CODEX_HOME: path.join(root, 'codex'),
@@ -183,6 +184,7 @@ async function seed(root: string, scenario = 'basic') {
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt' || scenario === 'connectors') await seedRepo(root); // fork: connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
+  if (scenario === 'health') await seedHealth(root); // fork
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
     from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
@@ -195,6 +197,23 @@ async function seed(root: string, scenario = 'basic') {
     await mkdir(path.join(root, 'home', '.threebot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
     await writeFile(path.join(root, 'home', '.threebot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
   }
+}
+
+/** The health scenario: limits a fixture machine is past, so every state shows: Kinbot's own data and memory over a warning, the disk under its red line. */
+export const HEALTH_LIMITS = JSON.stringify({ kinbotDb: { warn: 1_000, problem: 4_000_000_000 }, memory: { warn: 30_000_000, problem: 3_000_000_000 }, diskFree: { warn: 10 ** 15, problem: 10 ** 14 } });
+
+/** fork: the health scenario's machine: a T3 database of 6 GB with a 300 MB log (sparse files: they take no disk), and a `claude` in ~/.bun/bin that the gateway's PATH doesn't hold. */
+async function seedHealth(root: string) {
+  const userdata = path.join(root, 'home', '.t3', 'userdata');
+  await mkdir(userdata, { recursive: true });
+  for (const [name, size] of [['statev2.sqlite', 6 * 1024 ** 3], ['statev2.sqlite-wal', 300 * 1024 ** 2]] as const) {
+    const handle = await open(path.join(userdata, name), 'w');
+    await handle.truncate(size);
+    await handle.close();
+  }
+  const bin = path.join(root, 'home', '.bun', 'bin');
+  await mkdir(bin, { recursive: true });
+  await writeFile(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 }
 
 async function stopChild(child: ChildProcess | undefined) {
@@ -241,7 +260,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt' || scenario === 'connectors', releases: scenario === 'release-notes', allowGlobalConfig });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt' || scenario === 'connectors', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -439,7 +458,7 @@ async function runNamed(label: string | undefined, argv: string[]) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|bot-map|providers|fresh-install|update-undone] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|providers|fresh-install|update-undone|health] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let explicitPort: number | undefined;
@@ -474,6 +493,7 @@ async function main() {
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
+  if (scenario === 'health') console.log('Scenario: health. The providers scenario\'s providers on a machine whose T3 database is 6 GB with a 300 MB log, whose `claude` is in ~/.bun/bin (not on the gateway\'s PATH), and whose limits are low enough that Kinbot\'s data and memory are past a warning and the disk is past its red line. Open Health, or Needs you.');
   if (scenario === 'fresh-install') console.log('Scenario: fresh-install. A first start ever: no bots, no saved settings, and the first-run guide active at T3 Code. The providers are the providers scenario\'s (one signed in, one to sign in, one to install); nothing does any work.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'spend') console.log('Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.');

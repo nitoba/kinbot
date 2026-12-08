@@ -24,7 +24,7 @@ import { SidebarBrand } from "./fork/SidebarBrand"; // fork
 import { SidebarFooter } from "./fork/SidebarFooter"; // fork
 import { InstallApp } from "./fork/InstallApp"; // fork: "Install app"
 import { RoomsRail, RoomsSection as RoomsList } from "./fork/SidebarRooms"; // fork
-import { useNeedsCount } from "./fork/useNeedsYou"; // fork
+import { useHealthMenuItem, useNeedsCount } from "./fork/useNeedsYou"; // fork
 import { NeedsYouRow } from "./fork/NeedsYouRow"; // fork
 import { AllChatsRow } from "./fork/AllChatsRow"; // fork
 import { RoutinesRow } from "./fork/RoutinesRow"; // fork
@@ -56,7 +56,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const previews = useApp((s) => s.previews);
   // fork: a routine's quiet pass clears the unread marker once the notifier records it (the rosters read quietRuns too).
   useApp((s) => s.quietRuns);
-  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "chats" || s.page === "home" || s.page === "routines" || s.page === "settings" ? null : s.selected); // fork: needs, chats, home, routines, settings
+  const selected = useApp((s) => s.page === "work" || s.page === "needs" || s.page === "health" || s.page === "chats" || s.page === "home" || s.page === "routines" || s.page === "settings" ? null : s.selected); // fork: needs, chats, home, routines, settings
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);
@@ -530,7 +530,7 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
 }
 /** Mounted only while open, so usage is read when asked for rather than for the whole session. */ // fork: exported, the expanded footer opens it
 export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const usagePeak = useUsagePeak();
+  const usagePeak = useUsagePeak(), health = useHealthMenuItem(); // fork: Health
   return (
     <Menu
       x={x}
@@ -539,7 +539,7 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
       items={[
         { label: "Get Threebot for mobile", icon: <Smartphone size={14} />, onSelect: () => openDialog("mobile") },
         { label: "Usage", icon: <Gauge size={14} />, detail: usagePeak === null ? undefined : `${usagePeak}% used`, chevron: true, onSelect: () => { useApp.setState({ settingsPane: "usage" }); openDialog("settings"); } },
-        { label: "Settings", icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") },
+        health, { label: "Settings", icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") }, // fork: Health, with how many need a look
         "divider",
         {
           label: "Log out",

@@ -1,0 +1,181 @@
+// fork: the Health page (issues #69 and #70). It says in plain words what is wrong with Kinbot's service, T3 Code, each AI
+// provider, notifications, access, the disk and memory, and gives each problem one action. It is built from the app's own
+// parts (the Settings card, the Pill, the modal) and keeps to itself: Settings is being rebuilt, and this page must not
+// depend on it. Rows arrive as the gateway answers, and each is bounded to five seconds there, so a slow one never holds
+// the rest. The rows are `HealthRows.tsx`; the numbers and limits are `shared/fork-health.mts`.
+import { ArrowLeft, HeartPulse, RefreshCw, WifiOff } from "lucide-react";
+import { useMemo } from "react";
+import {
+  GROUPS,
+  summaryLine,
+  worstState,
+  type HealthCheck,
+  type HealthState,
+} from "../../../../shared/fork-health.mts";
+import { formatBytes } from "../../../../shared/fork-health.mts";
+import { loadHealth, useHealth, useWatchHealth } from "../../lib/fork/health";
+import { useApp } from "../../store";
+import { Pill } from "../ui";
+import { HealthRow, StateMark } from "./HealthRows";
+import { ShimmerText } from "./Shimmer";
+import { SettingsCard } from "./SettingRows";
+
+/** The rows the page draws as "checking" while the gateway hasn't answered yet, so the first paint is never empty. */
+const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
+  { id: "service", group: "kinbot", title: "Kinbot in the background" },
+  { id: "t3", group: "kinbot", title: "T3 Code" },
+  { id: "providers", group: "providers", title: "AI providers" },
+  { id: "push", group: "reach", title: "Notifications" },
+  { id: "remote", group: "reach", title: "Using it away from this computer" },
+  { id: "data-t3", group: "data", title: "T3 Code's data" },
+  { id: "data-kinbot", group: "data", title: "Kinbot's data" },
+  { id: "memory", group: "data", title: "Kinbot's memory" },
+  { id: "disk", group: "data", title: "Free space" },
+];
+
+const TILE: Record<HealthState | "checking", string> = {
+  ok: "bg-success-bg text-success-text",
+  optional: "bg-fill-2 text-text-subtle",
+  warn: "bg-warn-bg text-warn-text",
+  problem: "bg-danger-bg text-danger-text",
+  checking: "bg-fill-2 text-text-subtle",
+};
+
+function Header({
+  narrow,
+  onBack,
+  state,
+  line,
+}: {
+  narrow: boolean;
+  onBack: () => void;
+  state: HealthState | "checking";
+  line: string;
+}) {
+  const checking = useHealth((s) => s.checking);
+  const restarting = useHealth((s) => s.restarting);
+  return (
+    <header className="shrink-0 px-4 pt-3 pb-3">
+      <div className="mx-auto flex w-full max-w-[720px] items-center gap-3">
+        {narrow && (
+          <button
+            type="button"
+            className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
+            aria-label="Back"
+            onClick={onBack}
+          >
+            <ArrowLeft size={20} aria-hidden="true" />
+          </button>
+        )}
+        <span
+          key={state}
+          aria-hidden="true"
+          className={`kin-count grid size-10 shrink-0 place-items-center rounded-xl ${TILE[state]}`}
+        >
+          <HeartPulse size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[20px] leading-6 font-semibold">Health</h1>
+          <p key={line} className="kin-swap text-[12.5px] text-muted" aria-live="polite">
+            {restarting ? "Restarting Kinbot… this takes a few seconds" : line}
+          </p>
+        </div>
+        <Pill
+          variant="soft"
+          loading={checking}
+          onClick={() => void loadHealth({ fresh: true })}
+          className="max-md:size-11 max-md:px-0"
+          aria-label={checking ? "Checking" : "Check again"}
+        >
+          <RefreshCw size={13} aria-hidden="true" />
+          <span className="max-md:sr-only">{checking ? <ShimmerText>Checking…</ShimmerText> : "Check again"}</span>
+        </Pill>
+      </div>
+    </header>
+  );
+}
+
+/** What was last folded back, in one line, under the page: the schedule's own record (issue #70). */
+function Footnote() {
+  const report = useHealth((s) => s.report);
+  const last = report?.checkpoints.at(-1);
+  if (!report) return null;
+  return (
+    <p className="mt-1 pl-1 text-[12px] leading-5 text-text-subtle">
+      Checked {new Date(report.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.
+      {last && (
+        <>
+          {" "}
+          The database log was last folded back{" "}
+          {new Date(last.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+          {last.ok ? ` (${formatBytes(last.before)} to ${formatBytes(last.after)}).` : ", but it didn't finish."}
+        </>
+      )}
+    </p>
+  );
+}
+
+export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
+  useWatchHealth();
+  const report = useHealth((s) => s.report);
+  const error = useHealth((s) => s.error);
+  const connection = useApp((s) => s.connection);
+  const checks = report?.checks;
+  const state = checks ? worstState(checks) : "checking";
+  const groups = useMemo(
+    () =>
+      GROUPS.map((group) => ({
+        ...group,
+        rows: checks?.filter((check) => check.group === group.id) ?? [],
+        pending: checks ? [] : PLACEHOLDERS.filter((row) => row.group === group.id),
+      })).filter((group) => group.rows.length || group.pending.length),
+    [checks],
+  );
+  return (
+    <div data-page="health" className="kin-health flex min-w-0 flex-1 flex-col bg-chat">
+      <Header narrow={narrow} onBack={onBack} state={state} line={summaryLine(report)} />
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+        <div className="mx-auto w-full max-w-[720px]">
+          {connection !== "open" && (
+            <div
+              role="status"
+              className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
+            >
+              <WifiOff size={14} aria-hidden="true" className="shrink-0" />
+              Kinbot can't be reached right now. What you see may be out of date.
+            </div>
+          )}
+          {error && !report && (
+            <div role="alert" className="mb-5 rounded-lg bg-danger-bg px-3.5 py-2.5 text-[13px] text-danger-text">
+              {error} Check again in a moment.
+            </div>
+          )}
+          {groups.map((group) => (
+            <SettingsCard key={group.id} title={group.title}>
+              {group.rows.map((check) => (
+                <HealthRow key={check.id} check={check} />
+              ))}
+              {group.pending.map((row) => (
+                <div
+                  key={row.id}
+                  data-check={row.id}
+                  data-state="checking"
+                  className="kin-health-row flex items-center gap-3.5 border-b border-line px-4 py-3.5 last:border-b-0"
+                >
+                  <StateMark state="checking" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-medium">{row.title}</div>
+                    <p className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
+                      <ShimmerText>Checking…</ShimmerText>
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </SettingsCard>
+          ))}
+          <Footnote />
+        </div>
+      </div>
+    </div>
+  );
+}

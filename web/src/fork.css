@@ -156,14 +156,16 @@
   background: var(--overlay);
 }
 .kin-sheet {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 560px;
   /* Never taller than the screen below the status bar, and never over the home indicator. */
   max-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
-  min-height: 0;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
+  min-height: min(640px, 76dvh);
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
   border: 1px solid var(--border);
   border-bottom: 0;
   border-radius: 28px 28px 0 0;
@@ -181,7 +183,7 @@
   display: block;
   width: 38px;
   height: 5px;
-  margin: 10px auto 12px;
+  margin: 10px auto 10px;
   border-radius: 3px;
   background: var(--fill-2);
 }
@@ -197,28 +199,45 @@
   border-radius: 14px;
 }
 .kin-sheet .kin-chat-icon {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   margin-top: 0;
-  border-radius: 11px;
+  border-radius: 12px;
+}
+/* The tile of a chat that isn't open is a step darker than the sheet, as on the boards. */
+.kin-sheet .kin-chat-icon:not(.bg-bot-bg) {
+  background: var(--fill-2);
 }
 .kin-sheet .kin-chat-title {
   font-size: 15px;
+  line-height: 20px;
 }
 .kin-sheet .kin-chat-time {
   font-size: 12px;
 }
 .kin-sheet .kin-chat-preview {
   font-size: 13px;
+  line-height: 18px;
 }
-.kin-sheet section > h3 {
+/* A group's header: its name at the left and, on a long list or with "Needs you", its count at the right. */
+.kin-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 8px 6px;
+  color: var(--text-subtle);
   font-size: 12px;
+  font-weight: 600;
+}
+.kin-group-head[data-needs] {
+  color: var(--warn-text);
 }
 .kin-sheet-invite {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
+  text-align: center;
   margin-top: 12px;
   padding: 22px 18px;
   border: 1px dashed var(--border);
@@ -256,6 +275,264 @@
     transition:
       border-color 140ms var(--ease-kin),
       box-shadow 140ms var(--ease-kin);
+  }
+}
+
+/* ---- Chat switcher, the phone's sheet (front 5 of the design audit): bot faces, swipe, lifted menu, Undo. ---- */
+/* The row of bot faces ("Switching bot"): the one on view sits on a tile with its name; the rest are faces. */
+.kin-bot-strip {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 2px 16px 14px;
+  /* Sideways scrolls the faces; a drag down the sheet starts on the grabber, not here. */
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.kin-bot-tile {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 6px 6px;
+  border-radius: 16px;
+}
+.kin-bot-tile[data-here] {
+  min-width: 64px;
+  min-height: 68px;
+}
+.kin-bot-tile:not([data-here]):hover {
+  background: var(--bg-hover);
+}
+.kin-bot-name {
+  display: none;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+}
+.kin-bot-tile[data-here] .kin-bot-name {
+  display: block;
+}
+/* Renaming a chat brings the keyboard up: the faces step aside so the search and "New" stay in view (frame y2dtcJ). */
+.kin-sheet:has(.kin-chat-renaming) .kin-bot-strip {
+  display: none;
+}
+.kin-sheet:has(.kin-chat-renaming) {
+  min-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
+}
+.kin-sheet-find .kin-sheet-search {
+  box-shadow: none;
+}
+.kin-sheet-find .kin-sheet-search:focus-within {
+  box-shadow: 0 0 0 3px var(--bot-ring);
+}
+/* The bot's colour reaches the sheet's "New" button when another bot is on view. */
+.kin-sheet-find button[class*="bg-bot"] {
+  min-width: 83px;
+}
+/* The rename field keeps the row's icon and last words and takes the bot's ring (frame y2dtcJ). */
+.kin-rename-input {
+  min-height: 32px;
+  margin: -4px 0;
+  padding: 0 8px;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 2px var(--bot),
+    0 0 0 5px var(--bot-ring);
+  font-size: 15px;
+  line-height: 20px;
+}
+/* Archived sits at the bottom of the sheet, above the home indicator, whatever the list does. */
+.kin-sheet-archived {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 28px 0 24px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+.kin-sheet-archived:hover {
+  background: var(--bg-hover);
+}
+/* Swipe to archive (frame Icvcj): the face of the row slides left over Pin, Rename and Archive. */
+.kin-swipe {
+  --swipe-blue: #58a6ff;
+  --swipe-blue-ink: #06121f;
+  --swipe-warn-ink: #2a1c00;
+}
+.kin-swipe-face {
+  /* A finger moving up or down scrolls the list; sideways is the row's. */
+  touch-action: pan-y;
+  background: var(--surface-raised);
+  border-radius: 14px;
+}
+.kin-swipe-actions button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.kin-swipe-actions [data-action="pin"] {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-swipe-actions [data-action="rename"] {
+  background: var(--swipe-blue);
+  color: var(--swipe-blue-ink);
+}
+.kin-swipe-actions [data-action="archive"] {
+  background: var(--warn);
+  color: var(--swipe-warn-ink);
+}
+/* A shut row's actions are out of sight, and out of Tab's reach. */
+.kin-swipe:not([data-open], [data-dragging]) .kin-swipe-actions {
+  visibility: hidden;
+}
+/* The long-press menu (frame J41DrP): the sheet dims, the pressed row is lifted under the faces, the menu opens below. */
+.kin-lift {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+}
+.kin-lift-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+}
+.kin-lift-row {
+  position: fixed;
+  z-index: 56;
+  align-items: center;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+}
+.kin-lift .app-menu {
+  min-width: 250px;
+  padding: 6px;
+  border-radius: 16px;
+}
+.kin-lift .app-menu-item {
+  height: 46px;
+  gap: 14px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.kin-lift .app-menu-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-lift .app-menu-item > span:first-child {
+  width: 20px;
+}
+/* The Undo toast (frame hyeWA) floats over the foot of the sheet. */
+.kin-sheet-toast-slot {
+  position: absolute;
+  right: 16px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 16px;
+  z-index: 3;
+  pointer-events: none;
+}
+.kin-sheet-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px 0 16px;
+  border-radius: 14px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  box-shadow: var(--shadow-pop);
+  font-size: 14px;
+  pointer-events: auto;
+}
+.kin-sheet-toast > svg:first-child {
+  color: inherit;
+  opacity: 0.7;
+}
+.kin-sheet-toast-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -6px 0 0;
+  padding: 0 6px;
+  font-weight: 700;
+}
+.kin-undo-ring circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  opacity: 0.85;
+}
+@keyframes kin-undo-run {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+.kin-sheet:has(.kin-sheet-toast) .kin-sheet-list {
+  padding-bottom: 72px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-swipe-face {
+    transition: transform 200ms var(--ease-kin);
+  }
+  .kin-swipe[data-dragging] .kin-swipe-face {
+    transition: none;
+  }
+  .kin-bot-tile {
+    transition:
+      background-color 160ms var(--ease-kin),
+      transform 120ms var(--ease-kin);
+  }
+  .kin-bot-tile:active {
+    transform: scale(0.94);
+  }
+  .kin-sheet-find button[class*="bg-bot"],
+  .kin-sheet-search {
+    transition:
+      background-color 200ms var(--ease-kin),
+      border-color 140ms var(--ease-kin),
+      box-shadow 140ms var(--ease-kin);
+  }
+  .kin-sheet-archived {
+    transition: background-color 140ms var(--ease-kin);
+  }
+  .kin-lift-scrim {
+    animation: kin-sheet-fade 160ms var(--ease-kin);
+  }
+  .kin-lift-row {
+    animation: kin-pop-in 180ms var(--ease-kin);
+  }
+  .kin-undo-ring circle {
+    animation-name: kin-undo-run;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
   }
 }
 
@@ -1963,6 +2240,10 @@ button.kin-draw-card:hover {
   color: var(--face-badge-waiting-fg);
 }
 .kin-face-badge[data-kind="paused"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="stuck"] {
   background: var(--face-badge-waiting);
   color: var(--face-badge-waiting-fg);
 }

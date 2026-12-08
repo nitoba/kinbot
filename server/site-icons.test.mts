@@ -19,6 +19,10 @@ test("only real public hostnames are accepted", () => {
 test("private, loopback and metadata addresses are refused", () => {
   for (const address of ["10.0.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.137", "100.87.182.51", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"]) assert.equal(isPublicAddress(address), false, address);
   for (const address of ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"]) assert.equal(isPublicAddress(address), true, address);
+  // fork (security round 3): the IPv4 inside an IPv6 spelling, as `new URL` writes it in hex, is judged as that IPv4 address
+  for (const host of ["[::ffff:169.254.169.254]", "[::ffff:a9fe:a9fe]", "[::a9fe:a9fe]", "[64:ff9b::a9fe:a9fe]", "[2002:a9fe:a9fe::1]", "[::ffff:7f00:1]", "[::ffff:a00:1]"])
+    assert.equal(isPublicAddress(new URL(`https://${host}/`).hostname), false, host);
+  assert.equal(isPublicAddress("64:ff9b::5db8:d822"), true);
 });
 
 test("the largest declared icon comes first", () => {

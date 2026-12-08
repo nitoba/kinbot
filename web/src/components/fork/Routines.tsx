@@ -203,6 +203,8 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
               <RoutineList
                 groups={groups}
+                now={now}
+                zone={zone}
                 selectedId={view?.id ?? null}
                 narrow={narrow}
                 offline={offline}

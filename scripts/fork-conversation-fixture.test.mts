@@ -42,18 +42,35 @@ test(
           .map((thread: Json) => thread.title)
           .toSorted(),
         [
+          "Ana's birthday · restaurant + gift",
+          "Backup job report",
           "Broken chat",
+          "Budget check",
           "Choose a monitor",
           "Compare VPS providers",
+          "Fix flaky CI",
           "Gift ideas for Ana",
           "Kitchen renovation",
+          "Login refactor",
+          "Migrate to pnpm",
           "New chat",
+          "Notes from standup",
+          "Plan the week",
           "Production server",
+          "Reading list",
+          "Rewrite the README for the open-source release",
+          "Shrink the Docker image",
           "Slow chat",
+          "Trip packing",
           "Trip to Floripa",
         ],
       );
       assert.equal(byTitle("Production server").pendingRuntimeRequest.kind, "command", "an approval waits");
+      assert.equal(
+        byTitle("Fix flaky CI").pendingRuntimeRequest.kind,
+        "command",
+        "and a second one, so Needs you is a group",
+      );
       assert.equal(byTitle("Compare VPS providers").status, "running", "one is working");
       assert.equal(byTitle("Plan 4 days in Florianópolis"), undefined, "the archived chat is not in the live shell");
       assert.equal(

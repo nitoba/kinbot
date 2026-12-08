@@ -98,21 +98,45 @@ export function seedConversation({ threads, items, runs, model }: {
   chat(SLOW_CHAT, 'Slow chat', 3600, { latestVisibleMessage: { id: 'conv-slow-m', role: 'assistant', text: 'This one takes a while to open.', updatedAt: ago(3600) } });
   chat(BROKEN_CHAT, 'Broken chat', 7200, { latestVisibleMessage: { id: 'conv-broken-m', role: 'assistant', text: 'T3 never answers for this one.', updatedAt: ago(7200) } });
 
-  const requests = new Map<string, FixtureRequest[]>([[prod.id, [request]]]);
+  // "Many chats" (the phone sheet's frame OBl5e): a second chat that waits on you, so "Needs you" is a group of two, and enough
+  // chats after it for the group headers to carry counts.
+  const ci = chat('thread-conv-ci', 'Fix flaky CI', 900, { lastVisitedAt: ago(1200) });
+  const ciRequest: FixtureRequest = { id: 'conv-ci-request', kind: 'command', status: 'pending', responseCapability: { type: 'live' }, createdAt: ago(300), resolvedAt: null };
+  add(ci.id, 1, 'user_message', { runId: 'conv-ci-1', messageId: 'conv-ci-m1', createdBy: 'user', creationSource: 'web', attachments: [], startedAt: ago(400), text: 'The CI keeps failing on the same test. Can you pin the Node version?' });
+  add(ci.id, 2, 'approval_request', { runId: 'conv-ci-1', status: 'waiting', startedAt: ago(300), completedAt: null, requestId: ciRequest.id, requestKind: 'command',
+    title: 'Pin Node in the workflow', expiresAt: ago(-20 * 60), reason: 'Sets node-version to 22.18 in the CI workflow.', prompt: 'sed -i s/node-version:.*/node-version:\\ 22.18/ .github/workflows/ci.yml',
+    options: [{ decision: 'accept', label: 'Allow once' }, { decision: 'decline', label: 'Deny' }] });
+  run(ci.id, 'conv-ci-1', 1, 'waiting', 400, null);
+  Object.assign(ci, { status: 'waiting', activeRunId: 'conv-ci-1', latestRunId: 'conv-ci-1', latestRunStartedAt: ago(400), latestRunCompletedAt: null, pendingRuntimeRequest: { id: ciRequest.id, kind: 'command', blocking: true },
+    latestVisibleMessage: { id: 'conv-ci-m2', role: 'assistant', text: 'Wants to pin Node.', updatedAt: ago(300) } });
+  for (const [id, title, hours, text] of [['pnpm', 'Migrate to pnpm', 30, 'Done · lockfile 30% smaller'], ['readme', 'Rewrite the README for the open-source release', 26, 'Draft 3 ready, 1,240 words'],
+    ['birthday', "Ana's birthday · restaurant + gift", 8, 'Booked a table for Saturday'], ['docker', 'Shrink the Docker image', 52, 'From 1.4 GB to 380 MB'],
+    ['standup', 'Notes from standup', 76, 'Three follow-ups saved'], ['backup', 'Backup job report', 100, 'Last 7 nightly runs passed'], ['login', 'Login refactor', 120, 'Session library chosen']] as const)
+    chat(`thread-conv-${id}`, title, hours * 3600, { latestVisibleMessage: { id: `conv-${id}-m`, role: 'assistant', text, updatedAt: ago(hours * 3600) } });
+
+  // Beta has a few chats of its own, so the phone sheet's bot faces show a short list (frame c4wEW) beside Alpha's long one.
+  for (const [id, title, hours, text] of [['week', 'Plan the week', 1, 'Mon focus, Wed review'], ['budget', 'Budget check', 5, 'Three subscriptions to cancel'],
+    ['reading', 'Reading list', 30, '7 papers, 2 marked urgent'], ['packing', 'Trip packing', 72, 'Carry-on only']] as const)
+    chat(`thread-conv-beta-${id}`, title, hours * 3600, { projectId: 'project-beta', latestVisibleMessage: { id: `conv-beta-${id}-m`, role: 'assistant', text, updatedAt: ago(hours * 3600) } });
+
+  const requests = new Map<string, FixtureRequest[]>([[prod.id, [request]], [ci.id, [ciRequest]]]);
   const calls: { threadId: string; decision?: unknown }[] = [];
   return {
     requests, messages, inspect: () => ({ fixtureOnly: true, scenario: 'conversation', calls }), armFailure: () => false,
     respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }) {
       if (tag !== 'orchestration.dispatchCommand' || payload.type !== 'runtime-request.respond') return null;
-      if (payload.threadId !== prod.id || payload.requestId !== request.id || request.status !== 'pending') return { error: 'Unknown conversation request' };
-      request.status = 'resolved';
-      prod.pendingRuntimeRequest = null;
-      Object.assign(prod, { status: 'idle', activeRunId: null, latestRunCompletedAt: ago(0) });
-      const waiting = runs.get(prod.id)!.find((entry) => entry.id === 'conv-prod-2');
-      if (waiting) Object.assign(waiting, { status: 'completed', completedAt: ago(0) });
-      const card = items.get(prod.id)!.find((entry) => entry.id === `${prod.id}-6`);
+      const waiting = [{ chat: prod, entry: request, run: 'conv-prod-2', card: 6 }, { chat: ci, entry: ciRequest, run: 'conv-ci-1', card: 2 }]
+        .find((candidate) => candidate.chat.id === payload.threadId && candidate.entry.id === payload.requestId && candidate.entry.status === 'pending');
+      if (!waiting) return { error: 'Unknown conversation request' };
+      const { chat: answered } = waiting;
+      waiting.entry.status = 'resolved';
+      answered.pendingRuntimeRequest = null;
+      Object.assign(answered, { status: 'idle', activeRunId: null, latestRunCompletedAt: ago(0) });
+      const paused = runs.get(answered.id)!.find((entry) => entry.id === waiting.run);
+      if (paused) Object.assign(paused, { status: 'completed', completedAt: ago(0) });
+      const card = items.get(answered.id)!.find((entry) => entry.id === `${answered.id}-${waiting.card}`);
       if (card) Object.assign(card, { status: 'completed', completedAt: ago(0) });
-      calls.push({ threadId: prod.id, decision: payload.decision });
+      calls.push({ threadId: answered.id, decision: payload.decision });
       return { ok: true };
     },
   } satisfies FixtureInteractions & { messages: Map<string, FixtureMessage[]> };

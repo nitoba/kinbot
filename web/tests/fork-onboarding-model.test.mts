@@ -53,9 +53,14 @@ const task = (patch: Record<string, unknown> = {}) =>
     ...patch,
   }) as ProviderInfo["task"];
 
-test("the rail has six rows: done, current, next, and the T3 row says what it is doing", () => {
+test("the rail has seven rows: done, current, next, and the T3 row says what it is doing", () => {
   const items = rail(state({ at: "providers", outcomes: { t3: "done" } }), live({ connected: ["Claude"] }));
-  assert.equal(Object.keys(items).length, 6);
+  assert.equal(Object.keys(items).length, 7);
+  assert.deepEqual(
+    Object.keys(items),
+    ["t3", "providers", "bot", "connect", "app", "notify", "ready"],
+    "the optional step is the fourth",
+  );
   assert.deepEqual([items.t3!.status, items.providers!.status, items.bot!.status], ["done", "current", "next"]);
   assert.equal(items.t3!.sub, "Connected");
   assert.equal(items.t3!.tone, "good");
@@ -68,8 +73,8 @@ test("the rail has six rows: done, current, next, and the T3 row says what it is
 test("steps after T3 are locked while T3 doesn't answer, and the AI step says why", () => {
   const items = rail(state(), live({ t3: "down" }));
   assert.deepEqual(
-    ["providers", "bot", "app", "notify", "ready"].map((id) => items[id as "bot"]!.status),
-    Array(5).fill("locked"),
+    ["providers", "bot", "connect", "app", "notify", "ready"].map((id) => items[id as "bot"]!.status),
+    Array(6).fill("locked"),
   );
   assert.equal(items.providers!.sub, "Needs T3 Code");
   assert.equal(lockedBy("t3", live({ t3: "down" })), null);
@@ -116,11 +121,19 @@ test("done rows carry what they settled: the provider's name, the bot's, the ins
 });
 
 test("the phone's progress and Home's words", () => {
-  assert.deepEqual(progressOf(state({ at: "providers" })), { at: 2, total: 6 });
-  assert.equal(leftLabel(state({ outcomes: { t3: "done", providers: "done" } })), "4 steps left");
+  assert.deepEqual(progressOf(state({ at: "providers" })), { at: 2, total: 7 });
+  assert.equal(leftLabel(state({ outcomes: { t3: "done", providers: "done" } })), "5 steps left");
   assert.equal(
-    leftLabel(state({ outcomes: { t3: "done", providers: "done", bot: "done", app: "done", notify: "skipped" } })),
+    leftLabel(
+      state({
+        outcomes: { t3: "done", providers: "done", bot: "done", connect: "skipped", app: "done", notify: "skipped" },
+      }),
+    ),
     "1 step left",
+  );
+  assert.match(
+    nextLine(state({ outcomes: { t3: "done", providers: "done", bot: "done" } }), live()),
+    /Next: connect your tools \(optional\)\./,
   );
   assert.match(nextLine(state({ outcomes: { t3: "done" } }), live()), /connect an AI account/);
   assert.match(
@@ -132,7 +145,7 @@ test("the phone's progress and Home's words", () => {
     /first bot/,
   );
   assert.match(
-    nextLine(state({ outcomes: { t3: "done", providers: "done", bot: "done" } }), live()),
+    nextLine(state({ outcomes: { t3: "done", providers: "done", bot: "done", connect: "skipped" } }), live()),
     /install the app/,
   );
 });
@@ -173,16 +186,18 @@ test("the summary says what is set and what was skipped, from what is true now",
       ["t3", "done"],
       ["providers", "done"],
       ["bot", "done"],
+      ["connect", "skipped"],
       ["app", "done"],
       ["notify", "skipped"],
     ],
   );
   assert.equal(all[1]!.text, "maria@example.com");
   assert.equal(all[2]!.text, "Personal assistant · thinks with Claude Sonnet");
-  assert.match(all[4]!.text, /Settings › Notifications/);
+  assert.match(all[5]!.text, /Settings › Notifications/);
+  assert.match(all[3]!.text, /Skipped\. Add them in Settings › Connectors\./);
   const none = summaryOf(state({ at: "ready" }), live(), { account: null, botRole: null, botModel: null });
   assert.deepEqual(
     none.map((row) => row.status),
-    ["done", "skipped", "skipped", "skipped", "skipped"],
+    ["done", "skipped", "skipped", "skipped", "skipped", "skipped"],
   );
 });

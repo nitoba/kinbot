@@ -102,7 +102,7 @@ test("approvals, questions and recent failures are what needs you; working and c
       ["failed-new", "failed"],
     ],
   );
-  assert.deepEqual(needsCounts(items), { all: 4, approval: 1, question: 2, failed: 1 });
+  assert.deepEqual(needsCounts(items), { all: 4, approval: 1, question: 2, failed: 1, stuck: 0, missed: 0 });
 });
 
 test("a request on another machine is classified by the shell that produced the row, not the local store", () => {

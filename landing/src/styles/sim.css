@@ -1,0 +1,2742 @@
+/* Kinbot app simulation. Everything is scoped under .sim-root so it never leaks into the page.
+   Values mirror the Pencil boards (08 · Inset shell · Home, 03 · Room, 09 · Onboarding); the page's
+   own fonts are reused through --font-*. Dark is the default, [data-theme='light'] flips the palette. */
+
+.sim-root {
+  --s-bg: #0b0c0e;
+  --s-page: #111113;
+  --s-card: #18191b;
+  --s-card2: #212225;
+  --s-chip: #272a2d;
+  --s-line: #2e3135;
+  --s-hover: rgba(255, 255, 255, 0.08);
+  --s-press: rgba(255, 255, 255, 0.13);
+  --s-fg: #edeef0;
+  --s-mu: #b0b4ba;
+  --s-so: #8b8f98;
+  --s-ph: #696e77;
+  --s-green: #00c972;
+  --s-green-t: #3be39a;
+  --s-green-bg: rgba(0, 201, 114, 0.11);
+  --s-amber: #ffb020;
+  --s-amber-t: #ffc757;
+  --s-amber-bg: rgba(255, 176, 32, 0.12);
+  --s-amber-line: #ffb020;
+  --s-on-amber: #1a1000;
+  --s-red: #ff4757;
+  --s-red-t: #ff7a86;
+  --s-red-bg: rgba(255, 71, 87, 0.13);
+  --s-blue-t: #5ca8ff;
+  --s-violet-t: #b48cff;
+  --s-pink-t: #ff7cc0;
+  --s-orange-t: #ff9a57;
+  --s-focus: #5ca8ff;
+  --s-btn: #272a2d;
+  --s-btn-fg: #edeef0;
+  --s-primary: #edeef0;
+  --s-on-primary: #111113;
+  --s-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 8px 24px rgba(0, 0, 0, 0.07);
+  --s-window: 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --s-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+
+  --f-body: var(--font-body, 'Geist Variable', ui-sans-serif, system-ui, sans-serif);
+  --f-head: var(--font-heading, 'Bricolage Grotesque Variable', 'Geist Variable', ui-sans-serif, sans-serif);
+  --f-mono: var(--font-code, 'Geist Mono Variable', ui-monospace, SFMono-Regular, monospace);
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root[data-theme='light'] .sim-root {
+  --s-bg: #f0f0f3;
+  --s-page: #fcfcfd;
+  --s-card: #ffffff;
+  --s-card2: #f0f0f3;
+  --s-chip: #e8e8ec;
+  --s-line: #e0e1e6;
+  --s-hover: rgba(0, 0, 0, 0.07);
+  --s-press: rgba(0, 0, 0, 0.12);
+  --s-fg: #1c2024;
+  --s-mu: #60646c;
+  --s-so: #80838d;
+  --s-ph: #8b8d98;
+  --s-green: #00a35c;
+  --s-green-t: #007a45;
+  --s-green-bg: rgba(0, 163, 92, 0.1);
+  --s-amber: #e08a00;
+  --s-amber-t: #9a5b00;
+  --s-amber-bg: rgba(224, 138, 0, 0.13);
+  --s-amber-line: #e08a00;
+  --s-on-amber: #ffffff;
+  --s-red: #d11a2e;
+  --s-red-t: #c4132a;
+  --s-red-bg: rgba(209, 26, 46, 0.09);
+  --s-blue-t: #0063d1;
+  --s-violet-t: #6a35d6;
+  --s-pink-t: #c4136f;
+  --s-orange-t: #b84a00;
+  --s-focus: #0063d1;
+  --s-btn: #e8e8ec;
+  --s-btn-fg: #1c2024;
+  --s-primary: #1c2024;
+  --s-on-primary: #fcfcfd;
+  --s-shadow: 0 1px 3px rgba(20, 24, 40, 0.06), 0 8px 24px rgba(20, 24, 40, 0.06);
+  --s-window: 0 0 0 1px rgba(16, 20, 28, 0.08);
+  --s-card-shadow: 0 10px 30px rgba(20, 24, 40, 0.1);
+}
+
+.sim-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: normal;
+  isolation: isolate;
+  color: var(--s-fg);
+  font-family: var(--f-body);
+  -webkit-font-smoothing: antialiased;
+  opacity: 0;
+  transition: opacity 240ms var(--ease);
+}
+.sim-root[data-ready='true'] {
+  opacity: 1;
+}
+
+.sim-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: var(--s-bg);
+  line-height: 1.25;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 320ms var(--ease);
+}
+.sim-root[data-fading='true'] .sim-stage {
+  opacity: 0;
+}
+
+.sim-root *,
+.sim-root *::before,
+.sim-root *::after {
+  box-sizing: border-box;
+}
+:where(.sim-root) button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.sim-root) input,
+:where(.sim-root) textarea {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+:where(.sim-root) input::placeholder {
+  color: var(--s-ph);
+  opacity: 1;
+}
+.sim-root :focus-visible {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+.sim-root input:focus-visible {
+  outline: 0;
+}
+.sim-root svg {
+  flex: none;
+}
+/* The page's own image rules (the Install card stretches every `img` in its slot to fill it) must not reach into the app. */
+.sim-root.sim-root img:not(.sim-conn__host):not(.sim-mark) {
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  object-fit: fill;
+}
+.sim-head {
+  font-family: var(--f-head);
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.sim-mono {
+  font-family: var(--f-mono);
+}
+
+/* Ink: bot names take their shape's colour. */
+.sim-ink[data-shape='sphere'] { color: var(--s-green-t); }
+.sim-ink[data-shape='squircle'] { color: var(--s-blue-t); }
+.sim-ink[data-shape='hex'] { color: var(--s-orange-t); }
+.sim-ink[data-shape='tablet'] { color: var(--s-violet-t); }
+.sim-ink[data-shape='drop'] { color: var(--s-pink-t); }
+
+/* ---------- Character (the bot's face), drawn the way the app draws it ---------- */
+.sim-char {
+  --s: 36px;
+  --c: #00c972;
+  --c2: #8af7c6;
+  --ex1: 0.345;
+  --ex2: 0.625;
+  --ey: 0.4;
+  --eh: 0.2;
+  position: relative;
+  display: inline-block;
+  width: var(--s);
+  height: var(--s);
+  flex: none;
+  vertical-align: middle;
+}
+.sim-char[data-shape='squircle'] { --ex1: 0.3; --ex2: 0.58; --ey: 0.36; --eh: 0.22; }
+.sim-char[data-shape='hex'] { --ex1: 0.31; --ex2: 0.57; --ey: 0.41; --eh: 0.2; }
+.sim-char[data-shape='tablet'] { --ex1: 0.375; --ex2: 0.595; --ey: 0.39; --eh: 0.2; }
+.sim-char[data-shape='drop'] { --ex1: 0.315; --ex2: 0.565; --ey: 0.53; --eh: 0.2; }
+
+.sim-char__body {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 75% 75% at 34% 26%, var(--c2) 0%, var(--c) 62%, var(--c) 100%);
+  box-shadow:
+    inset 0 calc(var(--s) * -0.07) calc(var(--s) * 0.14) rgba(0, 0, 0, 0.22),
+    inset 0 calc(var(--s) * 0.05) calc(var(--s) * 0.06) rgba(255, 255, 255, 0.35);
+  transition: background-color 200ms var(--ease);
+}
+.sim-char[data-shape='sphere'] .sim-char__body { border-radius: 50%; }
+.sim-char[data-shape='squircle'] .sim-char__body { border-radius: calc(var(--s) * 0.34); }
+.sim-char[data-shape='tablet'] .sim-char__body {
+  left: 13%;
+  right: 13%;
+  border-radius: calc(var(--s) * 0.28);
+}
+.sim-char[data-shape='hex'] .sim-char__body {
+  border-radius: calc(var(--s) * 0.14);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M15.48 1.455C17.039.555 18.961.555 20.52 1.455L31.068 7.545C32.628 8.445 33.588 10.109 33.588 11.91V24.09C33.588 25.891 32.628 27.555 31.068 28.455L20.52 34.545C18.961 35.445 17.039 35.445 15.48 34.545L4.932 28.455C3.372 27.555 2.412 25.891 2.412 24.09V11.91C2.412 10.109 3.372 8.445 4.932 7.545Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M15.48 1.455C17.039.555 18.961.555 20.52 1.455L31.068 7.545C32.628 8.445 33.588 10.109 33.588 11.91V24.09C33.588 25.891 32.628 27.555 31.068 28.455L20.52 34.545C18.961 35.445 17.039 35.445 15.48 34.545L4.932 28.455C3.372 27.555 2.412 25.891 2.412 24.09V11.91C2.412 10.109 3.372 8.445 4.932 7.545Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.sim-char[data-shape='drop'] .sim-char__body {
+  border-radius: 40% 40% 50% 50%;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M18 0c5.04 6.316 16.56 14.526 16.56 21.474q0 2.889-1.261 5.559-1.26 2.669-3.589 4.712-2.33 2.043-5.373 3.149-3.043 1.106-6.337 1.106-3.294 0-6.337-1.106-3.043-1.106-5.373-3.149-2.329-2.043-3.589-4.712-1.261-2.67-1.261-5.559c0-6.948 11.52-15.158 16.56-21.474z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M18 0c5.04 6.316 16.56 14.526 16.56 21.474q0 2.889-1.261 5.559-1.26 2.669-3.589 4.712-2.33 2.043-5.373 3.149-3.043 1.106-6.337 1.106-3.294 0-6.337-1.106-3.043-1.106-5.373-3.149-2.329-2.043-3.589-4.712-1.261-2.67-1.261-5.559c0-6.948 11.52-15.158 16.56-21.474z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.sim-char[data-glow='true'] .sim-char__body {
+  filter: drop-shadow(0 calc(var(--s) * 0.12) calc(var(--s) * 0.45) color-mix(in srgb, var(--c) 50%, transparent));
+}
+
+.sim-char__eye {
+  position: absolute;
+  left: calc(var(--s) * var(--ex1));
+  top: calc(var(--s) * var(--ey));
+  width: calc(var(--s) * 0.12);
+  height: calc(var(--s) * var(--eh));
+  border-radius: calc(var(--s) * 0.06);
+  background: #0b0d10;
+  transform-origin: 50% 50%;
+  transition:
+    transform 240ms var(--ease),
+    height 200ms var(--ease),
+    width 200ms var(--ease),
+    border-radius 200ms var(--ease);
+}
+.sim-char__eye[data-r='true'] {
+  left: calc(var(--s) * var(--ex2));
+}
+.sim-char__eye::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--s) * 0.05);
+  top: calc(var(--s) * 0.024);
+  width: calc(var(--s) * 0.05);
+  height: calc(var(--s) * 0.05);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+}
+.sim-char[data-tiny='true'] .sim-char__eye::after {
+  display: none;
+}
+.sim-char[data-mood='idle'] .sim-char__eye,
+.sim-char[data-mood='waiting'] .sim-char__eye {
+  animation: sim-blink 5.6s infinite;
+  animation-delay: var(--blink, 0s);
+}
+.sim-char[data-mood='working'] .sim-char__eye {
+  animation: sim-look 2.6s var(--ease) infinite alternate;
+  animation-delay: var(--blink, 0s);
+}
+.sim-char[data-mood='thinking'] .sim-char__eye {
+  transform: translate(calc(var(--s) * 0.035), calc(var(--s) * -0.05));
+  animation: sim-think 3.2s var(--ease) infinite alternate;
+  animation-delay: var(--blink, 0s);
+}
+.sim-char[data-mood='done'] .sim-char__eye {
+  height: calc(var(--s) * 0.085);
+  width: calc(var(--s) * 0.14);
+  background: none;
+  border-top: calc(var(--s) * 0.05) solid #0b0d10;
+  border-radius: 999px 999px 0 0;
+  transform: translateY(calc(var(--s) * 0.04));
+}
+.sim-char[data-mood='done'] .sim-char__eye::after,
+.sim-char[data-mood='sleeping'] .sim-char__eye::after,
+.sim-char[data-mood='stuck'] .sim-char__eye::after {
+  display: none;
+}
+.sim-char[data-mood='sleeping'] .sim-char__eye {
+  height: calc(var(--s) * 0.045);
+  width: calc(var(--s) * 0.17);
+  border-radius: 999px;
+  transform: translateY(calc(var(--s) * 0.1));
+}
+.sim-char[data-mood='stuck'] .sim-char__eye {
+  background: none;
+  width: calc(var(--s) * 0.17);
+  height: calc(var(--s) * 0.17);
+  transform: translateY(calc(var(--s) * 0.02)) translateX(calc(var(--s) * -0.025));
+}
+.sim-char[data-mood='stuck'] .sim-char__eye::before,
+.sim-char[data-mood='stuck'] .sim-char__eye::after {
+  content: '';
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: calc(var(--s) * 0.045);
+  margin: 0;
+  border-radius: 999px;
+  background: #0b0d10;
+}
+.sim-char[data-mood='stuck'] .sim-char__eye::before { transform: rotate(45deg); }
+.sim-char[data-mood='stuck'] .sim-char__eye::after { transform: rotate(-45deg); }
+
+.sim-char__dot {
+  position: absolute;
+  left: 51.5%;
+  top: 67%;
+  width: calc(var(--s) * 0.06);
+  height: calc(var(--s) * 0.05);
+  border-radius: 50%;
+  background: #0b0d10;
+}
+.sim-char__mouth {
+  position: absolute;
+  left: 50%;
+  width: calc(var(--s) * 0.16);
+  height: calc(var(--s) * 0.07);
+  margin-left: calc(var(--s) * -0.08);
+  top: calc(var(--s) * 0.6);
+  border-bottom: calc(var(--s) * 0.035) solid #0b0d10;
+  border-radius: 0 0 999px 999px;
+  animation: sim-pop 240ms var(--spring) both;
+}
+
+.sim-char__badge {
+  position: absolute;
+  left: 69.7%;
+  top: 69.7%;
+  width: calc(var(--s) * 0.389);
+  height: calc(var(--s) * 0.389);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #111113;
+  color: var(--c2);
+  animation: sim-pop 260ms var(--spring) both;
+  z-index: 2;
+}
+.sim-char__badge svg {
+  width: 62%;
+  height: 62%;
+}
+.sim-char__badge[data-b='waiting'] { background: #ffb020; color: #1a1000; }
+.sim-char__badge[data-b='done'] { background: #00c972; color: #04140f; }
+.sim-char__badge[data-b='stuck'] { background: #ff4757; color: #fff; }
+.sim-char__badge[data-b='sleeping'] { background: #272a2d; color: #b0b4ba; }
+:root[data-theme='light'] .sim-char__badge[data-b='working'] { background: #fff; box-shadow: 0 0 0 1px rgba(16, 20, 28, 0.1); }
+:root[data-theme='light'] .sim-char__badge[data-b='sleeping'] { background: #e8e8ec; color: #60646c; }
+
+.sim-char[data-pulse='true']::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--s) * -0.12);
+  border-radius: 50%;
+  border: 2px solid var(--c);
+  opacity: 0;
+  animation: sim-ring 1.8s var(--ease) infinite;
+  pointer-events: none;
+}
+.sim-char[data-hop='true'] {
+  animation: sim-hop 560ms var(--spring) both;
+}
+
+/* ---------- Live text (the "shimmer" the app uses for work in progress) ---------- */
+.sim-shimmer {
+  --shim: var(--s-mu);
+  --shim-hl: #fff;
+  background-image: linear-gradient(90deg, var(--shim) 0%, var(--shim) 34%, var(--shim-hl) 50%, var(--shim) 66%, var(--shim) 100%);
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sim-shimmer 2.4s linear infinite;
+}
+:root[data-theme='light'] .sim-shimmer {
+  --shim-hl: rgba(255, 255, 255, 0.95);
+}
+
+/* ---------- Shared atoms ---------- */
+.sim-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--s-chip);
+  color: var(--s-mu);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 200ms var(--ease), color 200ms var(--ease);
+}
+.sim-count[data-tone='amber'] {
+  background: var(--s-amber);
+  color: var(--s-on-amber);
+}
+.sim-count[data-bump='true'] {
+  animation: sim-pop 280ms var(--spring) both;
+}
+.sim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--s-btn);
+  color: var(--s-btn-fg);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease),
+    opacity 140ms var(--ease);
+}
+.sim-btn:hover { background: var(--s-line); }
+.sim-btn:active { transform: scale(0.97); }
+.sim-btn[data-tone='primary'] {
+  background: var(--s-primary);
+  color: var(--s-on-primary);
+}
+.sim-btn[data-tone='primary']:hover { opacity: 0.88; }
+.sim-btn[data-tone='amber'] {
+  background: var(--s-amber);
+  color: var(--s-on-amber);
+}
+.sim-btn[data-tone='amber']:hover { filter: brightness(1.08); }
+.sim-btn:disabled,
+.sim-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+.sim-spin {
+  animation: sim-spin 0.9s linear infinite;
+}
+
+@keyframes sim-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  96.5% { transform: scaleY(0.1); }
+}
+@keyframes sim-look {
+  0% { transform: translateX(calc(var(--s) * 0.012)); }
+  45% { transform: translateX(calc(var(--s) * 0.05)); }
+  100% { transform: translateX(calc(var(--s) * -0.012)) translateY(calc(var(--s) * 0.01)); }
+}
+@keyframes sim-think {
+  0% { transform: translate(calc(var(--s) * 0.035), calc(var(--s) * -0.05)); }
+  100% { transform: translate(calc(var(--s) * -0.02), calc(var(--s) * -0.055)); }
+}
+@keyframes sim-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sim-ring {
+  0% { transform: scale(0.86); opacity: 0.7; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+@keyframes sim-hop {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-14px) scale(1.04); }
+  100% { transform: translateY(0); }
+}
+@keyframes sim-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+@keyframes sim-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes sim-rise {
+  0% { transform: translateY(8px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes sim-fade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes sim-dots {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+/* Pause every looping animation while the sim is paused (offscreen, tab hidden). */
+.sim-root[data-playing='false'] .sim-shimmer,
+.sim-root[data-playing='false'] .sim-spin,
+.sim-root[data-playing='false'] .sim-char__eye,
+.sim-root[data-playing='false'] .sim-char[data-pulse='true']::before,
+.sim-root[data-playing='false'] .sim-dots i,
+.sim-root[data-playing='false'] .sim-dot[data-live='true'],
+.sim-root[data-playing='false'] .sim-pill i,
+.sim-root[data-playing='false'] .sim-rmap__live {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-root *,
+  .sim-root *::before,
+  .sim-root *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+  .sim-shimmer {
+    color: var(--shim);
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+  }
+}
+
+/* =====================================================================================
+   Scene frame, shared bits
+   ===================================================================================== */
+.sim-root {
+  --s-tint: rgba(255, 255, 255, 0.045);
+}
+:root[data-theme='light'] .sim-root {
+  --s-tint: rgba(16, 20, 28, 0.045);
+}
+.sim-scene {
+  position: absolute;
+  inset: 0;
+  transition: opacity 320ms var(--ease);
+}
+.sim-scene[data-fading='true'] {
+  opacity: 0;
+}
+.sim-faces {
+  display: inline-flex;
+  align-items: center;
+}
+.sim-faces > * + * {
+  margin-left: var(--ov, -5px);
+}
+.sim-iconbtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--s-so);
+  flex: none;
+  transition:
+    background-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-iconbtn:hover {
+  background: var(--s-hover);
+  color: var(--s-fg);
+}
+.sim-iconbtn:active {
+  transform: scale(0.93);
+}
+.sim-iconbtn--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.sim-iconbtn--lg {
+  color: var(--s-mu);
+}
+.sim-link {
+  font-size: 12.5px;
+  color: var(--s-mu);
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  transition: color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.sim-link:hover {
+  color: var(--s-fg);
+  background: var(--s-tint);
+}
+.sim-btn--sm {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.sim-btn--ghost,
+.sim-btn--outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+.sim-btn--ghost:hover,
+.sim-btn--outline:hover {
+  background: var(--s-hover);
+}
+.sim-btn--chip {
+  background: var(--s-card2);
+  border-radius: 999px;
+  height: 30px;
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+.sim-btn--chip:hover {
+  background: var(--s-hover);
+}
+.sim-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+.sim-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--s-so);
+  animation: sim-dots 1.1s infinite;
+}
+.sim-dots i:nth-child(2) { animation-delay: 0.15s; }
+.sim-dots i:nth-child(3) { animation-delay: 0.3s; }
+.sim-send {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--s-card2);
+  color: var(--s-so);
+  flex: none;
+  transition:
+    background-color 160ms var(--ease),
+    color 160ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-send:hover {
+  background: var(--s-line);
+  color: var(--s-fg);
+}
+.sim-send:active {
+  transform: scale(0.93);
+}
+.sim-send[data-ready='true'] {
+  background: var(--s-primary);
+  color: var(--s-on-primary);
+}
+.sim-me {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--s-chip);
+  color: var(--s-fg);
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+.sim-me--lg {
+  width: 30px;
+  height: 30px;
+}
+.sim-need-dot {
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--s-amber);
+  color: var(--s-on-amber);
+  font-size: 11px;
+  font-weight: 700;
+  animation: sim-pop 280ms var(--spring) both;
+}
+
+/* =====================================================================================
+   HOME: 1440 x 900 inset shell
+   ===================================================================================== */
+.sim-home {
+  display: flex;
+  padding: 10px 10px 10px 0;
+  background: var(--s-bg);
+}
+.sim-side {
+  width: 264px;
+  height: 100%;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  overflow: hidden;
+  transition: width 240ms ease-out;
+}
+.sim-side__brand {
+  position: relative;
+  height: 48px;
+  flex: none;
+  transition: height 240ms ease-out;
+}
+/* One mark per theme. The selectors are doubled on purpose: the page's own `img { display: block }`
+   rules (the Day section has one) are more specific than a single class and showed both marks stacked. */
+.sim-root .sim-mark {
+  position: absolute;
+  left: 16px;
+  top: 4px;
+  width: 40px;
+  height: 40px;
+  display: block;
+  transition: left 240ms ease-out;
+}
+.sim-root .sim-mark--light {
+  display: none;
+}
+:root[data-theme='light'] .sim-root .sim-mark--dark {
+  display: none;
+}
+:root[data-theme='light'] .sim-root .sim-mark--light {
+  display: block;
+}
+.sim-side__name {
+  position: absolute;
+  left: 68px;
+  top: 14px;
+  font-size: 16px;
+  line-height: 20px;
+  white-space: nowrap;
+  transition: opacity 140ms ease-out;
+}
+.sim-side__toggle {
+  position: absolute;
+  right: 16px;
+  top: 9px;
+  transition:
+    right 240ms ease-out,
+    top 240ms ease-out,
+    background-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-side__toggle svg {
+  animation: sim-fade 200ms var(--ease) both;
+}
+
+.sim-nav {
+  height: 38px;
+  padding: 0 8px;
+  flex: none;
+}
+.sim-nav__row {
+  width: 100%;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 10px 0 16px;
+  border-radius: 12px;
+  color: var(--s-mu);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-nav__row:hover {
+  background: var(--s-tint);
+  color: var(--s-fg);
+}
+.sim-nav__row:active {
+  transform: scale(0.985);
+}
+.sim-nav__row[data-active='true'] {
+  background: var(--s-hover);
+  color: var(--s-fg);
+}
+.sim-nav__icon[data-amber='true'] {
+  color: var(--s-amber-t);
+}
+.sim-nav__icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.sim-nav__label {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.sim-sec {
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 0 18px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: var(--s-so);
+}
+.sim-bot {
+  padding: 0 8px;
+  flex: none;
+}
+.sim-bot__row {
+  width: 100%;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  border-radius: 14px;
+  color: var(--s-mu);
+  transition:
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-bot__row:hover {
+  background: var(--s-tint);
+}
+.sim-bot__row:active {
+  transform: scale(0.985);
+}
+.sim-bot__row[data-active='true'] {
+  background: var(--s-hover);
+}
+.sim-bot__row--add {
+  height: 44px;
+  padding: 0 10px 0 12px;
+  border-radius: 12px;
+}
+.sim-bot__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sim-bot__name {
+  font-size: 14px;
+  color: var(--s-fg);
+  line-height: 1.2;
+}
+.sim-bot__status {
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sim-add {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: var(--s-mu);
+  border: 1.5px dashed var(--s-line);
+}
+.sim-room {
+  padding: 0 8px;
+  flex: none;
+}
+.sim-room__row {
+  width: 100%;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 12px;
+  border-radius: 12px;
+  color: var(--s-mu);
+  transition:
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-room__row:hover {
+  background: var(--s-tint);
+}
+.sim-room__row:active {
+  transform: scale(0.985);
+}
+.sim-room__hash {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--s-card2);
+  color: var(--s-mu);
+}
+.sim-room__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--s-fg);
+  margin-left: 12px;
+}
+.sim-user {
+  height: 52px;
+  padding: 0 8px;
+  flex: none;
+}
+.sim-user__row {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 14px;
+}
+.sim-user__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sim-user__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sim-user__status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--s-so);
+}
+.sim-user__status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--s-green);
+}
+
+/* Collapsed: an icon rail. Width 240 ms ease-out; labels, status lines and counts fade; avatars stay;
+   section headers collapse to a hairline. Icons stay put (the rows only trade a few px of padding). */
+.sim-nav__row,
+.sim-bot__row,
+.sim-room__row,
+.sim-user__row {
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    padding 240ms ease-out,
+    background-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-nav__label,
+.sim-nav__row .sim-count,
+.sim-bot__text,
+.sim-bot__row .sim-count,
+.sim-bot__row .sim-need-dot,
+.sim-room__row .sim-faces,
+.sim-room__dot,
+.sim-user__text,
+.sim-user__row .sim-iconbtn,
+.sim-sec > * {
+  transition: opacity 160ms ease-out;
+}
+.sim-sec {
+  position: relative;
+  transition: height 240ms ease-out;
+}
+.sim-sec::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 50%;
+  height: 1px;
+  background: var(--s-line);
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+.sim-home[data-collapsed='true'] .sim-side {
+  width: 64px;
+}
+.sim-home[data-collapsed='true'] .sim-side__brand {
+  height: 92px;
+}
+.sim-home[data-collapsed='true'] .sim-mark {
+  left: 12px;
+}
+.sim-home[data-collapsed='true'] .sim-side__toggle {
+  right: 17px;
+  top: 54px;
+}
+.sim-home[data-collapsed='true'] .sim-side__name,
+.sim-home[data-collapsed='true'] .sim-nav__label,
+.sim-home[data-collapsed='true'] .sim-nav__row .sim-count,
+.sim-home[data-collapsed='true'] .sim-bot__text,
+.sim-home[data-collapsed='true'] .sim-bot__row .sim-count,
+.sim-home[data-collapsed='true'] .sim-bot__row .sim-need-dot,
+.sim-home[data-collapsed='true'] .sim-room__row .sim-faces,
+.sim-home[data-collapsed='true'] .sim-room__dot,
+.sim-home[data-collapsed='true'] .sim-user__text,
+.sim-home[data-collapsed='true'] .sim-user__row .sim-iconbtn,
+.sim-home[data-collapsed='true'] .sim-sec > * {
+  opacity: 0;
+  pointer-events: none;
+}
+.sim-home[data-collapsed='true'] .sim-sec {
+  height: 14px;
+}
+.sim-home[data-collapsed='true'] .sim-sec::after {
+  opacity: 1;
+}
+.sim-home[data-collapsed='true'] .sim-nav__row {
+  padding-left: 12px;
+}
+.sim-home[data-collapsed='true'] .sim-bot__row {
+  padding-left: 6px;
+}
+.sim-home[data-collapsed='true'] .sim-bot__row--add,
+.sim-home[data-collapsed='true'] .sim-room__row {
+  padding-left: 8px;
+}
+.sim-home[data-collapsed='true'] .sim-user__row {
+  padding-left: 10px;
+}
+.sim-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: var(--s-page);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 0 0 1px var(--s-line),
+    var(--s-shadow);
+  overflow: hidden;
+}
+.sim-home__body {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 40px;
+  overflow: hidden;
+}
+.sim-home__inner {
+  width: 880px;
+  max-width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.sim-home__inner > * {
+  flex: none;
+}
+.sim-greet {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+.sim-greet__crew {
+  display: flex;
+  align-items: flex-end;
+}
+.sim-greet__crew > * + * {
+  margin-left: -10px;
+}
+.sim-greet__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sim-greet__h {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+}
+.sim-greet__p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--s-mu);
+}
+.sim-ask {
+  background: var(--s-card);
+  border-radius: 18px;
+  box-shadow:
+    inset 0 0 0 1px var(--s-line),
+    var(--s-card-shadow);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: box-shadow 160ms var(--ease);
+}
+.sim-ask:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--s-so),
+    var(--s-card-shadow);
+}
+.sim-ask input {
+  font-size: 15px;
+  line-height: 20px;
+  height: 20px;
+  color: var(--s-fg);
+}
+.sim-ask__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sim-picker {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border-radius: 8px;
+  background: var(--s-card2);
+  font-size: 12.5px;
+  color: var(--s-mu);
+  transition:
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-picker:hover {
+  background: var(--s-line);
+}
+.sim-picker:active {
+  transform: scale(0.97);
+}
+.sim-stats {
+  display: flex;
+  gap: 12px;
+}
+.sim-stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  text-align: left;
+  transition:
+    background-color 160ms var(--ease),
+    transform 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+.sim-stat:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 1px var(--s-line-hover, var(--s-so));
+}
+.sim-stat:active {
+  transform: scale(0.985);
+}
+.sim-stat[data-amber='true'] {
+  background: var(--s-amber-bg);
+  box-shadow: inset 0 0 0 1px var(--s-amber-line);
+}
+.sim-stat__h {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+.sim-stat__i {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--s-card2);
+  color: var(--s-mu);
+}
+.sim-stat[data-amber='true'] .sim-stat__i {
+  color: var(--s-amber-t);
+}
+.sim-stat__v {
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.sim-stat__l {
+  font-size: 12.5px;
+  color: var(--s-mu);
+}
+.sim-cols {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  /* the one part of the page that takes the slot's extra (or missing) height */
+  flex: 1 1 auto !important;
+  min-height: 0;
+}
+.sim-cols > .sim-card {
+  overflow: hidden;
+}
+.sim-card {
+  background: var(--s-card);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sim-cont {
+  flex: 1;
+  min-width: 0;
+}
+.sim-today {
+  width: 320px;
+  flex: none;
+}
+.sim-card__h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+.sim-card__h h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.sim-crow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--s-line);
+  height: 53.5px;
+}
+.sim-crow[data-fresh='true'] {
+  animation: sim-rise 320ms var(--ease) both;
+}
+.sim-crow__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-radius: 8px;
+}
+.sim-crow__main:hover .sim-crow__title {
+  text-decoration: underline;
+  text-decoration-color: var(--s-line);
+  text-underline-offset: 3px;
+}
+.sim-crow__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sim-crow__title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.sim-crow__sub {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.sim-crow__time {
+  font-size: 12px;
+  color: var(--s-so);
+  white-space: nowrap;
+}
+.sim-crow__act {
+  display: flex;
+  gap: 6px;
+  animation: sim-pop 260ms var(--spring) both;
+  transform-origin: right center;
+}
+.sim-trow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  height: 49.5px;
+  border-top: 1px solid var(--s-line);
+  text-align: left;
+  border-radius: 0;
+}
+.sim-trow:hover .sim-trow__title {
+  text-decoration: underline;
+  text-decoration-color: var(--s-line);
+  text-underline-offset: 3px;
+}
+.sim-trow__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sim-trow__title {
+  font-size: 13px;
+  line-height: 1.3;
+}
+.sim-trow__bot {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.sim-trow__time {
+  font-size: 12px;
+  color: var(--s-so);
+  white-space: nowrap;
+}
+.sim-mybots {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sim-mybots__h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sim-mybots__h h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.sim-mybots__row {
+  display: flex;
+  gap: 12px;
+}
+.sim-botcard {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  transition:
+    transform 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+.sim-botcard:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px var(--s-so);
+}
+.sim-botcard:active {
+  transform: scale(0.98);
+}
+.sim-botcard__n {
+  font-size: 14px;
+  line-height: 1.2;
+}
+.sim-botcard__s {
+  width: 100%;
+  font-size: 11.5px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--s-mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- Needs you / Routines / Chat views ---- */
+.sim-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  animation: sim-fade 200ms var(--ease) both;
+}
+.sim-phead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 28px 14px;
+  border-bottom: 1px solid var(--s-line);
+  flex: none;
+}
+.sim-phead__i {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--s-chip);
+  display: grid;
+  place-items: center;
+  color: var(--s-amber-t);
+}
+.sim-phead__t h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.sim-phead__t p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--s-so);
+}
+.sim-view__scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--s-line) transparent;
+}
+.sim-view__scroll > * {
+  width: 100%;
+  max-width: 880px;
+  margin-left: auto;
+  margin-right: auto;
+  flex: none;
+}
+.sim-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sim-group h3 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--s-so);
+}
+.sim-clear {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 0 8px;
+  text-align: center;
+  animation: sim-rise 320ms var(--ease) both;
+}
+.sim-clear__t {
+  font-size: 20px;
+}
+.sim-clear p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--s-mu);
+}
+.sim-need {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-amber) 55%, transparent);
+  transition:
+    opacity 240ms var(--ease),
+    box-shadow 240ms var(--ease);
+}
+.sim-need[data-tone='red'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-red) 60%, transparent);
+}
+.sim-need:not([data-state='pending']) {
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  opacity: 0.8;
+}
+.sim-need[data-inline='true'] {
+  margin-left: 42px;
+  max-width: 600px;
+}
+.sim-need__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sim-need__who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sim-need__meta {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+}
+.sim-need__where {
+  color: var(--s-so);
+}
+.sim-need__title {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.sim-need__ago {
+  font-size: 12px;
+  color: var(--s-so);
+}
+.sim-need__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sim-need__code {
+  background: var(--s-card2);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  color: var(--s-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sim-need__code span {
+  color: var(--s-so);
+}
+.sim-need__detail {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--s-mu);
+}
+.sim-need__why {
+  font-size: 12px;
+  color: var(--s-so);
+}
+.sim-need__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sim-need__done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--s-mu);
+}
+.sim-need__done svg {
+  color: var(--s-green-t);
+}
+.sim-need__live {
+  margin-left: auto;
+  color: var(--s-so);
+}
+.sim-rrow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  transition: box-shadow 200ms var(--ease), opacity 200ms var(--ease);
+}
+.sim-rrow[data-state='failed'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-red) 65%, transparent);
+}
+.sim-rrow[data-state='paused'] {
+  opacity: 0.7;
+}
+.sim-rrow__t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sim-rrow__title {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.sim-rrow__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--s-so);
+}
+.sim-chip span {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--s-chip);
+  color: var(--s-mu);
+}
+.sim-chip span[data-tone='green'] { background: var(--s-green-bg); color: var(--s-green-t); }
+.sim-chip span[data-tone='amber'] { background: var(--s-amber-bg); color: var(--s-amber-t); }
+.sim-chip span[data-tone='red'] { background: var(--s-red-bg); color: var(--s-red-t); }
+.sim-rrow__note {
+  width: 150px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--s-so);
+}
+.sim-switch {
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--s-chip);
+  position: relative;
+  flex: none;
+  transition: background-color 180ms var(--ease);
+}
+.sim-switch i {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--s-fg);
+  transition: transform 200ms var(--spring);
+}
+.sim-switch[data-on='true'] {
+  background: var(--s-green);
+}
+.sim-switch[data-on='true'] i {
+  transform: translateX(18px);
+  background: #fff;
+}
+.sim-switch:active i {
+  width: 20px;
+}
+
+.sim-chat__h {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--s-line);
+  flex: none;
+}
+.sim-chat__back {
+  margin-right: 4px;
+  height: 30px;
+}
+.sim-chat__who h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+}
+.sim-chat__status {
+  font-size: 12.5px;
+}
+.sim-chat__scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 22px 28px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--s-line) transparent;
+}
+.sim-chat__col {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sim-msg {
+  display: flex;
+  gap: 12px;
+}
+.sim-msg__c {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sim-msg__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sim-msg__meta b {
+  font-size: 13.5px;
+}
+.sim-msg__meta time {
+  font-size: 11px;
+  color: var(--s-so);
+}
+.sim-msg__b {
+  font-size: 13.5px;
+  line-height: 22px;
+  color: var(--s-fg);
+  min-height: 22px;
+}
+.sim-chat__need {
+  animation: sim-rise 260ms var(--ease) both;
+}
+.sim-chat__composer {
+  margin: 8px 28px 20px;
+  max-width: 760px;
+  width: calc(100% - 56px);
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  transition: box-shadow 160ms var(--ease);
+}
+.sim-chat__composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--s-so);
+}
+.sim-chat__composer input {
+  font-size: 14.5px;
+  line-height: 22px;
+  height: 22px;
+}
+
+/* =====================================================================================
+   ROOM: 860 wide, any height. Flush: rail, conversation and a right column (plan + Bot map) as one
+   surface divided by hairlines, so it never reads as a card inside the slot owner's card.
+   ===================================================================================== */
+.sim-room-scene {
+  display: flex;
+  background: var(--s-page);
+}
+.sim-rail {
+  width: 56px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0 8px;
+  background: var(--s-bg);
+  border-right: 1px solid var(--s-line);
+  overflow: hidden;
+}
+.sim-root .sim-rail .sim-mark {
+  position: static;
+  width: 34px;
+  height: 34px;
+  margin: 2px 0 8px;
+  flex: none;
+}
+.sim-rail__b {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--s-mu);
+  transition:
+    background-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-rail__b:hover {
+  background: var(--s-tint);
+  color: var(--s-fg);
+}
+.sim-rail__b:active,
+.sim-rail__bot:active,
+.sim-rail__add:active {
+  transform: scale(0.92);
+}
+.sim-rail__b[data-amber='true'] {
+  color: var(--s-amber-t);
+}
+.sim-rail__badge {
+  position: absolute;
+  top: 1px;
+  right: -1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--s-amber);
+  color: var(--s-on-amber);
+  font-size: 10.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  animation: sim-pop 280ms var(--spring) both;
+}
+.sim-rail__rule {
+  display: block;
+  width: 22px;
+  height: 1px;
+  background: var(--s-line);
+  margin: 6px 0;
+}
+.sim-rail__bot {
+  padding: 2px;
+  border-radius: 12px;
+  transition: background-color 140ms var(--ease), transform 140ms var(--ease);
+}
+.sim-rail__bot:hover {
+  background: var(--s-tint);
+}
+.sim-rail__add {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--s-line);
+  display: grid;
+  place-items: center;
+  color: var(--s-mu);
+  transition: transform 140ms var(--ease), background-color 140ms var(--ease);
+}
+.sim-rail__add:hover {
+  background: var(--s-tint);
+}
+.sim-rail__room {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--s-mu);
+}
+.sim-rail__room[data-on='true'] {
+  background: var(--s-hover);
+  color: var(--s-fg);
+}
+.sim-rpage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  background: var(--s-page);
+  overflow: hidden;
+  position: relative;
+}
+.sim-rchat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sim-rhead {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--s-line);
+}
+.sim-rhead__h {
+  color: var(--s-so);
+}
+.sim-rhead__n {
+  font-size: 14px;
+  font-weight: 600;
+}
+.sim-rhead__k {
+  font-size: 13px;
+  color: var(--s-so);
+}
+.sim-rhead__pills {
+  display: flex;
+  gap: 6px;
+}
+.sim-mpill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px 0 4px;
+  border-radius: 999px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  font-size: 12px;
+  transition:
+    box-shadow 160ms var(--ease),
+    transform 140ms var(--ease);
+}
+.sim-mpill:hover {
+  box-shadow: inset 0 0 0 1px var(--s-so);
+}
+.sim-mpill:active {
+  transform: scale(0.96);
+}
+.sim-mpill[data-on='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--s-fg);
+}
+.sim-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--s-so);
+  transition: background-color 200ms var(--ease);
+}
+.sim-dot[data-tone='green'] { background: var(--s-green); }
+.sim-dot[data-tone='done'] { background: var(--s-green-t); opacity: 0.55; }
+.sim-dot[data-tone='amber'] { background: var(--s-amber); }
+.sim-dot[data-tone='red'] { background: var(--s-red); }
+.sim-dot[data-live='true'] {
+  animation: sim-ring-dot 1.4s ease-in-out infinite;
+}
+@keyframes sim-ring-dot {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--s-green) 55%, transparent); }
+  60% { box-shadow: 0 0 0 5px transparent; }
+}
+.sim-rthread {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px 6px;
+  scrollbar-width: none;
+  /* a message scrolling under the header fades out instead of being cut mid-line */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.sim-rthread::-webkit-scrollbar {
+  display: none;
+}
+.sim-rthread__col {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.sim-rmsg {
+  display: flex;
+  gap: 10px;
+  transition: opacity 220ms var(--ease);
+}
+.sim-rmsg[data-new='true'] {
+  animation: sim-rise 240ms var(--ease) backwards;
+}
+.sim-rmsg[data-dim='true'] {
+  opacity: 0.32;
+}
+.sim-rmsg__c {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sim-rmsg__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sim-rmsg__meta b {
+  font-size: 13px;
+}
+.sim-rmsg__meta time {
+  font-size: 11px;
+  color: var(--s-so);
+}
+.sim-rmsg__b {
+  font-size: 13px;
+  line-height: 20px;
+  min-height: 20px;
+  color: var(--s-fg);
+}
+.sim-mention {
+  font-weight: 500;
+  background: var(--s-tint);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.sim-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 10px 5px 8px;
+  border-radius: 8px;
+  background: var(--s-card2);
+  font-size: 12px;
+  color: var(--s-mu);
+  animation: sim-rise 200ms var(--ease) both;
+}
+.sim-tool__i {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--s-green-t);
+}
+.sim-tool__ok {
+  animation: sim-pop 240ms var(--spring) both;
+}
+.sim-tool__r {
+  font-size: 11.5px;
+  color: var(--s-so);
+  padding-left: 8px;
+  margin-left: 2px;
+  border-left: 1px solid var(--s-line);
+}
+.sim-tool__l.sim-shimmer {
+  --shim: var(--s-mu);
+}
+.sim-rask {
+  margin-left: 40px;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-amber) 60%, transparent);
+  animation: sim-rise 280ms var(--ease) both;
+  transition: box-shadow 240ms var(--ease);
+}
+.sim-rask[data-state='approved'],
+.sim-rask[data-state='declined'] {
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+.sim-rask__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sim-rask__t {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sim-rask__d {
+  font-size: 12px;
+  color: var(--s-so);
+  margin-top: 1px;
+}
+.sim-rask__a {
+  display: flex;
+  gap: 8px;
+}
+.sim-rask__done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--s-mu);
+}
+.sim-rask__done svg {
+  color: var(--s-green-t);
+}
+.sim-rcomp {
+  margin: 6px 16px 14px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px 8px 14px;
+  border-radius: 14px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  transition: box-shadow 160ms var(--ease);
+}
+.sim-rcomp:focus-within {
+  box-shadow: inset 0 0 0 1px var(--s-so);
+}
+.sim-rcomp input {
+  font-size: 13.5px;
+  line-height: 20px;
+  height: 20px;
+}
+.sim-rcomp__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+}
+.sim-rcomp__row .sim-iconbtn {
+  width: 28px;
+  height: 28px;
+}
+.sim-send--sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+.sim-rside {
+  width: 312px;
+  flex: none;
+  border-left: 1px solid var(--s-line);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sim-rside__h {
+  height: 48px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--s-line);
+}
+.sim-rside__h > span:first-child {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.sim-rside__s {
+  font-size: 11.5px;
+  color: var(--s-so);
+}
+.sim-plan {
+  flex: none;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sim-prow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  transition: opacity 220ms var(--ease);
+}
+.sim-prow[data-dim='true'] {
+  opacity: 0.35;
+}
+.sim-prow__t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sim-prow__l {
+  font-size: 11px;
+  color: var(--s-so);
+}
+.sim-prow__v {
+  font-size: 12.5px;
+  color: var(--s-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sim-prow__sk {
+  font-size: 12.5px;
+  color: var(--s-so);
+}
+.sim-plan__total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 6px 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--s-line);
+  font-size: 12px;
+  color: var(--s-so);
+}
+.sim-plan__sum {
+  font-size: 18px;
+  color: var(--s-fg);
+}
+.sim-plan__sk {
+  width: 56px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--s-chip);
+}
+.sim-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--s-chip);
+  color: var(--s-mu);
+  animation: sim-pop 220ms var(--spring) both;
+}
+.sim-pill i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: sim-dots 1.1s infinite;
+}
+.sim-pill[data-tone='green'] { background: var(--s-green-bg); color: var(--s-green-t); }
+.sim-pill[data-tone='done'] { background: var(--s-green-bg); color: var(--s-green-t); }
+.sim-pill[data-tone='amber'] { background: var(--s-amber-bg); color: var(--s-amber-t); }
+.sim-pill[data-tone='red'] { background: var(--s-red-bg); color: var(--s-red-t); }
+
+.sim-rmap {
+  flex: 1;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--s-line);
+}
+.sim-rmap__h {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px;
+}
+.sim-rmap__t {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.25;
+}
+.sim-rmap__s {
+  display: block;
+  font-size: 11.5px;
+  color: var(--s-so);
+  line-height: 1.25;
+}
+.sim-rmap__live {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--s-green);
+  animation: sim-ring-dot 1.6s ease-in-out infinite;
+}
+.sim-rmap__body {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  padding: 0 8px;
+}
+/* The drawing keeps its 2:1 shape and takes the largest size that fits the free area. */
+.sim-rmap__canvas {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  width: min(100cqw, 200cqh);
+}
+.sim-rmap__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sim-edge {
+  stroke: var(--s-so);
+  stroke-width: 1.6;
+  vector-effect: none;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  transition:
+    stroke-dashoffset 600ms var(--ease),
+    stroke 300ms var(--ease),
+    stroke-width 300ms var(--ease);
+}
+.sim-edge[data-drawn='true'] {
+  stroke-dashoffset: 0;
+}
+.sim-edge[data-lot='true'] {
+  stroke: var(--s-green);
+  stroke-width: 2.2;
+}
+.sim-edge--ghost {
+  stroke: var(--s-line);
+  stroke-dasharray: 0.02 0.035;
+  stroke-dashoffset: 0;
+  stroke-width: 1.4;
+}
+.sim-edge--pulse {
+  stroke: var(--s-green-t);
+  stroke-width: 3;
+  stroke-dasharray: 0.16 3;
+  stroke-dashoffset: 0.16;
+  opacity: 0;
+  transition: none;
+  animation: sim-travel 900ms var(--ease) forwards;
+}
+.sim-edge--pulse[data-dir='ba'] {
+  animation-direction: reverse;
+}
+@keyframes sim-travel {
+  0% { stroke-dashoffset: 0.16; opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { stroke-dashoffset: -1; opacity: 0; }
+}
+.sim-edge-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--s-mu);
+  animation: sim-pop 260ms var(--spring) both;
+}
+.sim-edge-label b {
+  font-weight: 600;
+  animation: sim-pop 240ms var(--spring) both;
+}
+.sim-edge-label[data-lot='true'] {
+  color: var(--s-green-t);
+}
+.sim-node {
+  position: absolute;
+  transform: translate(-50%, -17px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px 3px;
+  border-radius: 12px;
+  transition:
+    opacity 200ms var(--ease),
+    background-color 140ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+.sim-node:hover {
+  background: var(--s-tint);
+}
+.sim-node:active {
+  background: var(--s-hover);
+}
+.sim-node[data-on='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--s-fg);
+}
+.sim-node[data-dim='true'] {
+  opacity: 0.45;
+}
+.sim-node__n {
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+.sim-rmap__f {
+  flex: none;
+  display: flex;
+  gap: 14px;
+  padding: 9px 16px 10px;
+  border-top: 1px solid var(--s-line);
+  font-size: 10.5px;
+  color: var(--s-so);
+}
+.sim-rmap__f span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sim-rmap__f i {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--s-so);
+}
+.sim-rmap__f i[data-k='lot'] {
+  background: var(--s-green);
+  height: 2.5px;
+}
+
+/* =====================================================================================
+   CONNECT: the onboarding step "Connect an AI account", Porcelana guiding
+   ===================================================================================== */
+.sim-conn {
+  background: var(--s-page);
+}
+/* Flush: the slot's owner draws the frame and the radius, so the panel is the whole surface (no card in a card). */
+.sim-conn__panel {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 44px 20px;
+  background: var(--s-page);
+  overflow: hidden;
+}
+.sim-conn__stage {
+  position: relative;
+  flex: none;
+  height: 88px;
+  margin-bottom: 4px;
+}
+.sim-root img.sim-conn__host {
+  position: absolute;
+  left: -24px;
+  top: -8px;
+  width: 112px;
+  height: 112px;
+  animation: sim-fade 260ms var(--ease) both;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.3));
+}
+.sim-bubble {
+  position: absolute;
+  left: 88px;
+  top: 4px;
+  max-width: 300px;
+  padding: 8px 13px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--s-card2);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  animation: sim-rise 260ms var(--ease) both;
+}
+.sim-bubble--static {
+  position: static;
+  animation: none;
+}
+.sim-bubble__a {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--s-fg);
+}
+.sim-bubble__b {
+  font-size: 12.5px;
+  color: var(--s-mu);
+  margin-top: 1px;
+}
+.sim-conn__crew {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.sim-conn__floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--s-line) 50%, transparent);
+}
+.sim-conn__steps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 16px;
+  margin-bottom: 6px;
+}
+.sim-conn__eyebrow {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--s-so);
+  white-space: nowrap;
+}
+.sim-conn__segs {
+  display: flex;
+  gap: 4px;
+  width: 168px;
+}
+.sim-conn__segs i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--s-chip);
+  transition: background-color 260ms var(--ease);
+}
+.sim-conn__segs i[data-s='done'] { background: var(--s-green); }
+.sim-conn__segs i[data-s='cur'] { background: var(--s-fg); }
+.sim-conn__skip {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--s-mu);
+  padding: 3px 6px;
+  border-radius: 6px;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.sim-conn__skip:hover {
+  background: var(--s-tint);
+  color: var(--s-fg);
+}
+.sim-conn__head {
+  animation: sim-fade 240ms var(--ease) both;
+}
+.sim-conn__head h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+.sim-conn__head p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--s-mu);
+}
+.sim-conn__list {
+  /* takes the slot's extra height: the rows grow a little (up to 68 px each) instead of leaving a blank band */
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(5 * 68px);
+  min-height: 0;
+  /* when the slot is short the list is cropped on purpose: the last visible row fades out instead of being cut mid-text */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+  margin-top: 10px;
+  background: var(--s-card2);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.sim-prov {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 6px 14px;
+  min-height: 46px;
+}
+.sim-prov__i {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--s-chip);
+  color: var(--s-mu);
+  flex: none;
+}
+.sim-prov__t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sim-prov__n {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.sim-prov__d {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--s-so);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: sim-fade 240ms var(--ease) both;
+}
+.sim-prov__bar {
+  display: block;
+  width: 190px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--s-chip);
+  overflow: hidden;
+  margin-top: 1px;
+}
+.sim-prov__bar i {
+  display: block;
+  height: 100%;
+  background: var(--s-fg);
+  border-radius: 2px;
+}
+.sim-prov__r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: sim-fade 240ms var(--ease) both;
+}
+.sim-conn__spin {
+  color: var(--s-so);
+  margin-right: 8px;
+}
+.sim-conn__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--s-chip);
+  color: var(--s-mu);
+}
+.sim-conn__chip[data-tone='green'] { background: var(--s-green-bg); color: var(--s-green-t); }
+.sim-conn__chip[data-tone='amber'] { background: var(--s-amber-bg); color: var(--s-amber-t); }
+.sim-prov .sim-btn {
+  position: relative;
+  background: var(--s-btn);
+}
+.sim-prov .sim-btn:hover {
+  background: var(--s-line);
+}
+.sim-btn[data-press='true'] {
+  transform: scale(0.94);
+  background: var(--s-press) !important;
+}
+.sim-cursor {
+  position: absolute;
+  right: -8px;
+  bottom: -12px;
+  color: var(--s-fg);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  animation: sim-cursor 320ms var(--ease) both;
+  pointer-events: none;
+  z-index: 4;
+}
+@keyframes sim-cursor {
+  0% { transform: translate(18px, 22px); opacity: 0; }
+  60% { opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 1; }
+}
+.sim-conn__foot {
+  flex: none;
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sim-conn__note {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--s-green-t);
+}
+.sim-conn__next {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 14px;
+  gap: 8px;
+  position: relative;
+}
+.sim-conn__next[aria-disabled='true'] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.sim-conn__next[data-pulse='true'] {
+  animation: sim-cta 1.6s var(--ease) infinite;
+}
+@keyframes sim-cta {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--s-fg) 45%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 9px transparent; }
+}
+.sim-conn__first {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--s-card2);
+  animation: sim-rise 260ms var(--ease) both;
+}
+
+/* Phone width: the same step, as a 350 px card. */
+.sim-conn[data-compact='true'] {
+  padding: 0;
+}
+.sim-conn[data-compact='true'] .sim-conn__panel {
+  padding: 14px 14px 14px;
+}
+.sim-conn[data-compact='true'] .sim-conn__stage {
+  height: 86px;
+  margin-bottom: 6px;
+}
+.sim-conn[data-compact='true'] .sim-conn__host {
+  width: 76px;
+  height: 76px;
+  left: -14px;
+  top: -6px;
+}
+.sim-conn[data-compact='true'] .sim-bubble {
+  left: 56px;
+  top: 2px;
+  max-width: 220px;
+  padding: 6px 11px;
+}
+.sim-conn[data-compact='true'] .sim-bubble__a { font-size: 12.5px; }
+.sim-conn[data-compact='true'] .sim-bubble__b { font-size: 11.5px; }
+.sim-conn[data-compact='true'] .sim-conn__crew {
+  transform: scale(0.6);
+  transform-origin: right bottom;
+  bottom: 2px;
+}
+.sim-conn[data-compact='true'] .sim-conn__segs { width: 80px; }
+.sim-conn[data-compact='true'] .sim-conn__skip { font-size: 11.5px; padding: 3px 4px; }
+.sim-conn[data-compact='true'] .sim-conn__eyebrow { font-size: 10px; }
+.sim-conn[data-compact='true'] .sim-conn__head h2 { font-size: 22px; }
+.sim-conn[data-compact='true'] .sim-conn__head p { font-size: 12.5px; line-height: 18px; }
+.sim-conn[data-compact='true'] .sim-prov { padding: 7px 12px; gap: 11px; min-height: 52px; }
+.sim-conn[data-compact='true'] .sim-prov__r { gap: 8px; }
+.sim-conn[data-compact='true'] .sim-prov .sim-conn__chip[data-tone='amber'] { display: none; }
+.sim-conn[data-compact='true'] .sim-prov__bar { width: 120px; }
+.sim-conn[data-compact='true'] .sim-conn__foot { gap: 10px; }
+.sim-conn[data-compact='true'] .sim-conn__note { display: none; }
+.sim-conn[data-compact='true'] .sim-conn__next { flex: 1; justify-content: center; }
+
+/* once the simulation is measured and visible, the screenshot underneath it is only a fallback */
+.sim-slot:has(.sim-root[data-ready='true']) > img {
+  visibility: hidden;
+}
+
+/* the simulation always fills its slot, whatever else the slot's owner put inside it */
+.sim-slot {
+  position: relative;
+}
+.sim-slot > .sim-root,
+.sim-slot > astro-island > .sim-root {
+  position: absolute;
+  inset: 0;
+}

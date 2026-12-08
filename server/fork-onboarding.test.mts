@@ -36,9 +36,38 @@ test("complete records the outcome and moves to the next step; the bot's slug is
   assert.equal(state.outcomes.providers, "skipped");
   state = apply(state, { op: "complete", step: "bot", botSlug: "atlas" });
   assert.equal(state.botSlug, "atlas");
+  assert.equal(state.at, "connect", "the optional step for the person's tools comes right after the first bot");
+  state = apply(state, { op: "complete", step: "connect" });
   assert.equal(state.at, "app");
   state = apply(state, { op: "complete", step: "app" });
   assert.equal(state.botSlug, "atlas");
+});
+
+test("Connect your apps is optional: skipping it lands on the same step as completing it, and it is the fourth of seven", () => {
+  assert.deepEqual(STEPS, ["t3", "providers", "bot", "connect", "app", "notify", "ready"]);
+  const done = apply({ ...fresh(), at: "connect" }, { op: "complete", step: "connect" });
+  const skipped = apply({ ...fresh(), at: "connect" }, { op: "skip", step: "connect" });
+  assert.equal(done.at, "app");
+  assert.equal(skipped.at, "app");
+  assert.deepEqual([done.outcomes.connect, skipped.outcomes.connect], ["done", "skipped"]);
+  // A guide saved before the step existed, with no outcome for it, still reads back whole.
+  const old = parseState({
+    status: "paused",
+    at: "app",
+    outcomes: { t3: "done", providers: "done", bot: "done" },
+    updatedAt: 1,
+  });
+  assert.ok(old.ok);
+  // ...and a six-step guide past `connect` counts it as skipped, so "steps left" isn't one too many
+  assert.equal(old.ok && old.value.outcomes.connect, "skipped");
+  assert.equal(old.ok && stepsLeft(old.value), 3, "app, notify and ready are left");
+  const early = parseState({ status: "paused", at: "bot", outcomes: { t3: "done" }, updatedAt: 1 });
+  assert.equal(early.ok && early.value.outcomes.connect, undefined, "a guide before connect still has it ahead");
+  assert.equal(
+    parseState({ status: "active", at: "connect", outcomes: { connect: "skipped" }, updatedAt: 1 }).ok,
+    true,
+  );
+  assert.equal(parseAction({ op: "skip", step: "connect" }).ok, true);
 });
 
 test("the last step has no next one", () => {
@@ -252,7 +281,7 @@ test("concurrent actions run one at a time", async (t) => {
     store.apply({ op: "complete", step: "bot", botSlug: "atlas" }),
   ]);
   const state = await store.get();
-  assert.equal(state.at, "app");
+  assert.equal(state.at, "connect");
   assert.deepEqual(state.outcomes, { t3: "done", providers: "skipped", bot: "done" });
 });
 

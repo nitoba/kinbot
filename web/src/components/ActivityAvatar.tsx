@@ -4,8 +4,9 @@ import { useApp, type ThreadData } from "../store";
 import { deriveActivity, holdStep, holdWake, type Hold, type LocalActivity } from "../lib/avatarActivity";
 import type { AvatarState } from "../lib/character";
 import { isLegacyDefinition } from "../lib/objectAvatars";
-import { badgeForState, PAUSED_STATE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork: status badge
+import { badgeForState, PAUSED_STATE, STUCK_STATE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork: status badge
 import { usePausedFace } from "../lib/fork/spendHooks"; // fork: a bot its cap has stopped
+import { useStuckFace } from "../lib/fork/useStuck"; // fork: a run the watchdog says may be stuck (#57)
 
 // ---------- this browser's own activity per thread (composer, uploads, voice) ----------
 const local = new Map<string, LocalActivity>();
@@ -64,11 +65,15 @@ function useThreadFace(threadId: string | null | undefined, status: string | nul
 }
 
 /** An Avatar that acts out what its thread is doing. Replaces passing a state by hand. */
-export function ActivityAvatar({ threadId, status, quietWaiting, badge, workPose, ...props }: Omit<ComponentProps<typeof Avatar>, "state" | "badge"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean; /** fork: wear the status badge. */ badge?: boolean; /** fork: act out every kind of work as the one full-size working pose, not the engine's folded effects. */ workPose?: boolean }) {
+export function ActivityAvatar({ threadId, status, quietWaiting, badge, workPose, stuck: stuckHere, ...props }: Omit<ComponentProps<typeof Avatar>, "state" | "badge"> & { threadId: string | null | undefined; status: string | null | undefined; quietWaiting?: boolean; /** fork: the watchdog flagged a chat this face stands for (a bot's row), whatever thread it is drawn with. */ stuck?: boolean; /** fork: wear the status badge. */ badge?: boolean; /** fork: act out every kind of work as the one full-size working pose, not the engine's folded effects. */ workPose?: boolean }) {
   const object = useObjectDefinition(props, quietWaiting === true);
   const showsWaiting = object && !isLegacyDefinition(object);
   const face = useThreadFace(threadId, status, { quietWaiting: quietWaiting && !showsWaiting, badge: badge === true }); // fork: one derivation for the pose and the badge
   const paused = usePausedFace(threadId); // fork: it rests, with a badge that says why
-  const state = paused ? PAUSED_STATE : workPose && badgeForState(face.state) === "working" ? "working" : face.state; // fork
-  return <Avatar {...props} state={state} badge={badge ? (paused ? "paused" : face.badge) : undefined} badgeLabel={paused?.label} />;
+  // fork: the watchdog says the run this face is working on may be stuck: it wears the stuck mood and its chip
+  const working = status === "working" || face.badge === "working" || badgeForState(face.state) === "working";
+  const flagged = useStuckFace(working ? threadId : null) !== null; // a hook runs on every render, so it is not behind the `||`
+  const stuck = stuckHere === true || flagged; // `stuckHere`: the roster already said this bot is working and flagged
+  const state = paused ? PAUSED_STATE : stuck ? STUCK_STATE : workPose && badgeForState(face.state) === "working" ? "working" : face.state; // fork
+  return <Avatar {...props} state={state} badge={badge ? (paused ? "paused" : stuck ? "stuck" : face.badge) : undefined} badgeLabel={paused?.label} />;
 }

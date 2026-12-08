@@ -35,8 +35,11 @@ export function cleanRefs(refs: readonly ChatRef[]): ChatRef[] {
   return kept.slice(0, MAX_CHAT_REFS);
 }
 
+/** The link T3 gives a conversation, the one a reference carries and a pasted link points at. */
+export const chatLink = (threadId: string) => `t3-thread://v1/${threadId}`;
+
 function block({ threadId, title }: ChatRef) {
-  return `<chat-reference thread="${threadId}" title="${title}">\nThe person points you at another conversation of yours, "${title}": t3-thread://v1/${threadId}\nOpen it with t3_thread_read (threadId ${threadId}) and use what it says as context for this message.\n</chat-reference>\n\n`;
+  return `<chat-reference thread="${threadId}" title="${title}">\nThe person points you at another conversation of yours, "${title}": ${chatLink(threadId)}\nOpen it with t3_thread_read (threadId ${threadId}) and use what it says as context for this message.\n</chat-reference>\n\n`;
 }
 
 /** The message text with its references in front. Built once per message: a retry or the outbox resends that text as is. */

@@ -3,12 +3,14 @@
 // it isn't, and which bots use it. Opening a row, adding a server, signing in, copying one from another machine and
 // syncing are the same flows as before (`McpServers.tsx`); this file draws the rows.
 //
+// Adding (part 2): `onAdd` opens the add dialog (Import, Popular, Paste JSON, By hand: ./AddMcpDialog.tsx), and a row's faces open the
+// choice of bots (./BotChoice.tsx). The note under this one is from part 1 and kept for where each seam went.
 // Seams for part 2: `onAdd` is the one place a server is added from (it opens the by-hand editor today; the import,
 // popular and pasted-JSON chooser replaces it), and `statusOf` is the one place a row's status is worked out (the
 // per-bot choice and a verify-before-save result join it).
 import { clsx } from "clsx";
 import { ChevronRight, Database, Folder, Globe, Plus, RefreshCw, Search, Terminal } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { botsLabel, botsUsing, matchesServer, mcpStatus, mcpSummary, type McpTarget } from "../../lib/fork/connectors";
 import { asInput, botsOnMachine, gatewaySignIn, mcpApi, type McpList, type McpServer } from "../../lib/mcp";
 import { toast, useApp } from "../../store";
@@ -25,6 +27,10 @@ import {
   useSignInNotices,
 } from "../McpServers";
 import { Pill, Switch } from "../ui";
+import { compatNote, connectorBotsApi, applyBots, choiceOf } from "../../lib/fork/connectorsAdd";
+import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
+import { ChooseBotsDialog } from "./BotChoice";
+import { McpFirstTime } from "./ConnectorsFirstTime";
 import { BotsOn, GroupHead, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
 import { SettingBlock } from "./SettingRows";
 
@@ -46,6 +52,31 @@ function statusOf(name: string, server: McpServer, list: McpList, targets: McpTa
 }
 
 /** `addAsk` counts the phone's "Add a connector" asking for the new-server editor: each new number opens it. */
+/** A server's faces and words as one button that opens the choice of bots. */
+function ChooseBotsButton({
+  name,
+  on,
+  label,
+  onChoose,
+}: {
+  name: string;
+  on: Parameters<typeof BotsOn>[0]["bots"];
+  label: string;
+  onChoose: (name: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-choose-bots={name}
+      aria-label={`Choose bots for ${name}: ${label}`}
+      onClick={() => onChoose(name)}
+      className="-mx-1.5 rounded-lg px-1.5 py-1 transition-[background,transform] hover:bg-active active:scale-[0.97]"
+    >
+      <BotsOn bots={on} label={label} />
+    </button>
+  );
+}
+
 export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
   const bots = useApp((state) => state.bots);
   const machines = useMcpMachines();
@@ -71,12 +102,30 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
   const names = list?.supported ? Object.keys(list.servers).toSorted() : [];
   const shown = list ? names.filter((name) => matchesServer(name, list.servers[name], query)) : [];
   const directPeers = machines.filter((machine) => !machine.local);
-  // Part 2 replaces this with the chooser (import, popular, paste JSON, by hand).
-  const onAdd = () => setEditing({ name: null });
+  const [adding, setAdding] = useState<AddTab | null>(null);
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const [unresolved, setUnresolved] = useState<{ name: string; command: string }[]>([]);
+  // The commands Codex bots can't start on this computer (the one real exception worth a note on a row).
+  const loadCompat = useCallback(
+    (signal?: AbortSignal) => {
+      if (remote) return;
+      connectorBotsApi.get(signal).then(
+        (value) => setUnresolved(value.codex.unresolved),
+        () => {},
+      );
+    },
+    [remote],
+  );
+  useEffect(() => {
+    const request = new AbortController();
+    loadCompat(request.signal);
+    return () => request.abort();
+  }, [loadCompat]);
+  const onAdd = () => setAdding("import");
   const [asked, setAsked] = useState(addAsk);
   if (addAsk !== asked) {
     setAsked(addAsk);
-    if (addAsk > 0) setEditing({ name: null });
+    if (addAsk > 0) setAdding("import");
   }
 
   // What the old pane did on each row: the switch, and Sign out of the MCP Gateway.
@@ -145,19 +194,10 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     );
   } else if (names.length === 0) {
     body = (
-      <div data-mcp-empty className="flex flex-col items-start gap-3 px-4 py-5">
-        <div>
-          <div className="text-[14px] font-semibold">
-            {remote ? `No MCP servers on ${remote.label} yet` : "No MCP servers yet"}
-          </div>
-          <div className="mt-0.5 text-[12.5px] text-text-subtle">
-            Add one to give your bots its tools: a command that runs here, or a web address.
-          </div>
-        </div>
-        <Pill onClick={onAdd} className="max-md:h-11">
-          <Plus size={14} aria-hidden="true" /> Add MCP server
-        </Pill>
-      </div>
+      <McpFirstTime
+        remote={remote?.label}
+        onOpen={(tab) => (tab === "hand" ? setEditing({ name: null }) : setAdding(tab))}
+      />
     );
   } else if (shown.length === 0) {
     body = (
@@ -174,6 +214,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       const label = botsLabel(using.on, using.total);
       const open = () => setEditing({ name });
       const exception = exceptions(list, name, targets);
+      const compat = compatNote(name, unresolved);
       return (
         <div
           key={name}
@@ -191,6 +232,15 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-2 text-[14px] font-semibold">
                 <span className="truncate">{name}</span>
+                {compat && (
+                  <span
+                    data-compat
+                    title="Codex can't start this one: its command isn't on this computer."
+                    className="shrink-0 rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
+                  >
+                    {compat}
+                  </span>
+                )}
                 {exception && (
                   <span
                     data-exception
@@ -211,7 +261,11 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
               <BotsOn bots={using.on} label={label} className="mt-0.5 md:hidden" />
             </span>
           </button>
-          <BotsOn bots={using.on} label={label} className="max-md:hidden" />
+          {label && (
+            <span className="max-md:hidden">
+              <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />
+            </span>
+          )}
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
           {status.action && (
             <Pill
@@ -301,6 +355,38 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       )}
       {list?.supported && !remote && (
         <CopyFromMachine taken={names} onCopy={(copy) => setEditing({ name: null, copy })} />
+      )}
+      {adding && list?.supported && (
+        <AddMcpDialog
+          names={names}
+          targets={targets}
+          environmentId={environmentId}
+          initial={adding}
+          onClose={() => setAdding(null)}
+          onAdded={() => {
+            void reload();
+            loadCompat();
+          }}
+          onByHand={() => {
+            setAdding(null);
+            setEditing({ name: null });
+          }}
+        />
+      )}
+      {choosing && list?.servers[choosing] && (
+        <ChooseBotsDialog
+          title={`Which bots get ${choosing}`}
+          targets={targets}
+          initial={choiceOf(
+            botsUsing(choosing, list.servers[choosing]!, list, targets).on.map((bot) => bot.slug),
+            targets,
+          )}
+          onSave={async (choice) => {
+            await applyBots(choosing, choice, targets, environmentId);
+            await reload();
+          }}
+          onClose={() => setChoosing(null)}
+        />
       )}
       {editing && list && (
         <ServerEditor

@@ -6,6 +6,7 @@ import type { Bot, ThreadShell } from "../types.ts";
 import { botChats, type ChatThread } from "./chats.ts";
 import { chatLive, requestLine, type QuietPass } from "./chatStatus.ts";
 import { requestKindOf } from "./needsYou.ts";
+import { isStuckSignal, type StuckMap } from "./watchdog.ts";
 
 export type RosterTone = "working" | "waiting" | "failed" | "sleeping" | "idle";
 
@@ -32,6 +33,8 @@ export type BotRoster = {
   unread: number;
   /** The bot has no conversation yet. */
   fresh: boolean;
+  /** One of its working chats is one the watchdog says may be stuck (#57): the face is puzzled and the line says so. */
+  stuck?: boolean;
 };
 
 type Threads = Record<string, ChatThread & Parameters<typeof chatLive>[0]>;
@@ -43,6 +46,7 @@ export function rosterOf(
   openThreadId: string | null,
   now: number,
   quiet?: QuietPass,
+  stuck: StuckMap = {},
 ): BotRoster {
   const { main, open } = botChats(bot, threads);
   const rows = [...(main ? [main] : []), ...open];
@@ -52,6 +56,7 @@ export function rosterOf(
   let only: BotRoster["only"] = null;
   let failed = false;
   let unread = 0;
+  let stuckNow = false;
   for (const row of rows) {
     const shell = threads[row.threadId];
     const live = chatLive(shell, undefined, !!shell && !!quiet?.(shell as ThreadShell));
@@ -60,6 +65,7 @@ export function rosterOf(
       waitingKind ??= shell?.pendingRuntimeRequest?.kind ?? null;
     } else if (live.kind === "working") {
       working += 1;
+      if (isStuckSignal(stuck[row.threadId])) stuckNow = true;
       only = { id: row.threadId, title: row.title, main: row.main, open: row.threadId === openThreadId };
     } else if (live.kind === "failed") failed = true;
     if (live.unread && row.threadId !== openThreadId) unread += 1;
@@ -71,7 +77,18 @@ export function rosterOf(
     !!mainShell &&
     unread === 0 &&
     deriveActivity({ shell: mainShell as never, status: undefined }, now).state === "sleeping";
-  return { chats: rows.length, waiting, waitingKind, working, only, failed, sleeping, unread, fresh: !main };
+  return {
+    chats: rows.length,
+    waiting,
+    waitingKind,
+    working,
+    only,
+    failed,
+    sleeping,
+    unread,
+    fresh: !main,
+    ...(stuckNow ? { stuck: true } : {}),
+  };
 }
 
 /** The bot's one status, by RosterState's order. */
@@ -114,6 +131,7 @@ export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLin
   }
   if (state === "failed") return { text: "Something went wrong", tone: "failed" };
   if (state === "working") {
+    if (roster.stuck) return { text: "May be stuck", tone: "waiting" };
     if (roster.only?.open) return { text: "Working in this chat", tone: "working" };
     if (roster.only && phrase) return { text: `${phrase}…`, tone: "working" };
     if (roster.only && !roster.only.main) return { text: `Working on ${roster.only.title}`, tone: "working" };
@@ -136,6 +154,7 @@ export function rostersOf(
   selected: { slug: string | null; threadId: string | null },
   now: number,
   quiet?: QuietPass,
+  stuck: StuckMap = {},
 ): Record<string, BotRoster> {
   const byProject = new Map<string, Threads>();
   for (const [id, thread] of Object.entries(threads)) {
@@ -149,7 +168,7 @@ export function rostersOf(
     const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
     if (main && bot.mainThreadId) own[bot.mainThreadId] = main;
     const open = bot.slug === selected.slug ? (selected.threadId ?? bot.mainThreadId ?? null) : null;
-    result[bot.slug] = rosterOf(bot, own, open, now, quiet);
+    result[bot.slug] = rosterOf(bot, own, open, now, quiet, stuck);
   }
   return result;
 }

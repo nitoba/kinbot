@@ -1,11 +1,13 @@
 // fork: what a chat's long-press / right-click menu does, shared by the desktop column (ChatList) and the phone's bottom
 // sheet (ChatSwitcher): rename, pin, archive, reopen and delete, with the delete confirmation. A chat is renamed in place,
 // on its own row, so the hook hands the rows the `renaming` id and the callbacks; the menu and the dialog it opens are
-// `overlays`, drawn wherever the caller puts them.
+// `overlays`, drawn wherever the caller puts them. The phone's menu (frame J41DrP) adds Copy link, Mark as read and Delete…
+// for an open chat, and lifts the row it belongs to (SheetMenu), so it asks for `sheet`; the column's menu is unchanged.
 import { useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { toast } from "../../store";
-import { archiveChat, deleteChat, pinChat, renameChat } from "../../lib/fork/chatActions";
+import { Archive, ArchiveRestore, CheckCheck, Link, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { markThreadRead, toast } from "../../store";
+import { archiveChat, deleteChat, deleteOpenChat, pinChat, renameChat } from "../../lib/fork/chatActions";
+import { chatLink } from "../../lib/fork/chatRefs";
 import type { ChatRow } from "../../lib/fork/chats";
 import type { Bot } from "../../lib/types";
 import { Menu, type MenuItem, type MenuPoint } from "../ui";
@@ -16,8 +18,31 @@ function run(action: () => Promise<unknown>, failure: string) {
   void action().catch(() => toast(failure));
 }
 
-export function chatMenuItems(bot: Bot, chat: ChatRow, on: { rename: () => void; remove: () => void }): MenuItem[] {
+/** Puts a chat's link on the clipboard, in the form a chat reference carries. Says so, or says why not. */
+export async function copyChatLink(threadId: string) {
+  try {
+    await navigator.clipboard.writeText(chatLink(threadId));
+    toast("Link copied");
+  } catch {
+    toast("Couldn't copy the link.");
+  }
+}
+
+type MenuHandlers = {
+  rename: () => void;
+  remove: () => void;
+  /** The phone's menu: archive through the sheet (which offers Undo), copy the link, and whether there is news to read. */
+  sheet?: { archive: () => void; unread: boolean };
+};
+
+export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuItem[] {
   if (chat.main) return [];
+  const sheet = on.sheet;
+  const copy: MenuItem = {
+    label: "Copy link",
+    icon: <Link size={14} />,
+    onSelect: () => void copyChatLink(chat.threadId),
+  };
   if (chat.archived)
     return [
       {
@@ -25,6 +50,7 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: { rename: () => void;
         icon: <ArchiveRestore size={14} />,
         onSelect: () => run(() => archiveChat(bot, chat.threadId, false), "Couldn't reopen the chat."),
       },
+      ...(sheet ? [copy] : []),
       "divider",
       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, onSelect: on.remove },
     ];
@@ -35,25 +61,34 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: { rename: () => void;
       icon: chat.pinned ? <PinOff size={14} /> : <Pin size={14} />,
       onSelect: () => run(() => pinChat(chat.threadId, !chat.pinned), "Couldn't change the pin."),
     },
+    ...(sheet
+      ? [
+          copy,
+          {
+            label: "Mark as read",
+            icon: <CheckCheck size={14} />,
+            disabled: !sheet.unread,
+            onSelect: () => run(() => markThreadRead(chat.threadId), "Couldn't mark the chat as read."),
+          } satisfies MenuItem,
+        ]
+      : []),
     "divider",
     {
       label: "Archive",
       icon: <Archive size={14} />,
-      onSelect: () => run(() => archiveChat(bot, chat.threadId, true), "Couldn't archive the chat."),
+      onSelect:
+        sheet?.archive ?? (() => run(() => archiveChat(bot, chat.threadId, true), "Couldn't archive the chat.")),
     },
+    ...(sheet
+      ? [{ label: "Delete…", icon: <Trash2 size={14} />, danger: true, onSelect: on.remove } satisfies MenuItem]
+      : []),
   ];
 }
 
-export function useChatMenu(bot: Bot): {
-  /** For ChatItems: open the menu, and which chat is being renamed. */
-  rows: {
-    onMenu: (point: MenuPoint, chat: ChatRow) => void;
-    renaming: string | null;
-    onRename: (chat: ChatRow, title: string) => void;
-  };
-  /** The menu and the delete confirmation, when one is up. */
-  overlays: ReactNode;
-} {
+/** What the phone sheet gives the menu: its Undo-offering archive, and which chats have something unread. */
+export type SheetMenuOptions = { archive: (chat: ChatRow) => void; unread: (chat: ChatRow) => boolean };
+
+export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
   const [menu, setMenu] = useState<{ chat: ChatRow; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ChatRow | null>(null);
@@ -61,32 +96,44 @@ export function useChatMenu(bot: Bot): {
     ? chatMenuItems(bot, menu.chat, {
         rename: () => setRenaming(menu.chat.threadId),
         remove: () => setDeleting(menu.chat),
+        sheet: sheet && { archive: () => sheet.archive(menu.chat), unread: sheet.unread(menu.chat) },
       })
     : [];
+  const close = () => setMenu(null);
   return {
+    /** For ChatItems: open the menu, and which chat is being renamed. */
     rows: {
-      onMenu: (point, chat) => {
+      onMenu: (point: MenuPoint, chat: ChatRow) => {
         point.preventDefault();
         setMenu({ chat, x: point.clientX, y: point.clientY });
       },
       renaming,
-      onRename: (chat, title) => {
+      onRename: (chat: ChatRow, title: string) => {
         setRenaming(null);
         if (title && title !== chat.title) run(() => renameChat(chat.threadId, title), "Couldn't rename the chat.");
       },
     },
+    /** The sheet draws the open menu itself (lifted over its row); null while none is open or for the column. */
+    lifted: sheet && menu && items.length > 0 ? { chat: menu.chat, items, close } : null,
+    /** Starts renaming a chat in its row (the swipe's Rename). */
+    startRename: (chat: ChatRow) => setRenaming(chat.threadId),
+    /** Pins the chat, or unpins it (the swipe's Pin). */
+    pin: (chat: ChatRow) => run(() => pinChat(chat.threadId, !chat.pinned), "Couldn't change the pin."),
+    /** The menu and the delete confirmation, when one is up. */
     overlays: (
       <>
-        {menu && items.length > 0 && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+        {!sheet && menu && items.length > 0 && <Menu items={items} x={menu.x} y={menu.y} onClose={close} />}
         {deleting && (
           <DeleteChatsDialog
             titles={[deleting.title]}
             botName={bot.name}
             onClose={() => setDeleting(null)}
-            onDelete={() => deleteChat(bot, deleting.threadId)}
+            onDelete={() =>
+              deleting.archived ? deleteChat(bot, deleting.threadId) : deleteOpenChat(bot, deleting.threadId)
+            }
           />
         )}
       </>
-    ),
+    ) as ReactNode,
   };
 }

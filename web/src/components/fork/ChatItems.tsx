@@ -105,7 +105,7 @@ export function useWorkingPhrase(threadId: string, on: boolean) {
 const BADGE: Record<string, string> = { approval: "Approval", question: "Question" };
 
 /** The second line of a row: what the chat is doing right now, else its last words. A change cross-fades. */
-function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLive | undefined; selected: boolean }) {
+export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLive | undefined; selected: boolean }) {
   const working = live?.kind === "working" && !chat.archived;
   const phrase = useWorkingPhrase(chat.threadId, working);
   const kind = chat.archived ? null : (live?.kind ?? null);

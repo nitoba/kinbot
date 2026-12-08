@@ -1,16 +1,17 @@
 // One updater at a time. `runtime/update.lock` is made with O_EXCL (only one process can create it) and says who made it: the
-// pid and the boot it ran in. A holder that is dead, or from before the last reboot (whose pid another process may now
-// have), no longer holds it; a live one always does. The updater that can't get it stops and says why.
+// pid, when that process started, and the boot it ran in. A holder that is dead, from before the last reboot, or whose pid now
+// belongs to a process that started at another time (the pid was given out again) no longer holds it; a live one always does.
+// The updater that can't get it stops and says why.
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { lockFile, runtimeDir } from "./fork-update-paths.mts";
-import { bootId, processAlive, sameBoot } from "./fork-update-run.mts";
+import { bootId, processAlive, processStart, sameBoot } from "./fork-update-run.mts";
 
 /** Another updater has the lock. `message` says who, in a sentence for the person who ran the update. */
 export class UpdateBusy extends Error {
   override name = "UpdateBusy";
 }
 
-type Holder = { pid: number; boot: string };
+type Holder = { pid: number; boot: string; start?: string | null };
 /** How long a lock nobody has written to yet is believed to be a holder still writing it. */
 const WRITING_MS = 10_000;
 
@@ -20,13 +21,21 @@ export type Lock = { release(): void };
 function holderOf(file: string, now: number): Holder | "writing" | null {
   try {
     const held = JSON.parse(readFileSync(file, "utf8")) as Partial<Holder>;
-    if (Number.isInteger(held.pid) && typeof held.boot === "string") return { pid: held.pid!, boot: held.boot };
+    if (Number.isInteger(held.pid) && typeof held.boot === "string")
+      return { pid: held.pid!, boot: held.boot, start: typeof held.start === "string" ? held.start : null };
   } catch {} // empty or cut off: see below
   try {
     return now - statSync(file).mtimeMs < WRITING_MS ? "writing" : null;
   } catch {
     return null; // gone since
   }
+}
+
+/** True unless the holder's pid now belongs to a process that started at another time than the one that took the lock. */
+function sameProcess(held: Holder, startOf: (pid: number) => string | null): boolean {
+  if (!held.start) return true; // a lock from before the start was written down, or a system that can't tell
+  const now = startOf(held.pid);
+  return now === null || now === held.start;
 }
 
 /** Takes the lock, or throws UpdateBusy. Whoever takes it lets go with `release()`. */
@@ -37,7 +46,15 @@ export function acquireUpdateLock(
     boot = bootId(),
     alive = processAlive,
     now = Date.now,
-  }: { pid?: number; boot?: string; alive?: (pid: number) => boolean; now?: () => number } = {},
+    startOf = processStart,
+  }: {
+    pid?: number;
+    boot?: string;
+    alive?: (pid: number) => boolean;
+    now?: () => number;
+    /** When a process started; null when that can't be told (then a live pid is believed). */
+    startOf?: (pid: number) => string | null;
+  } = {},
 ): Lock {
   const file = lockFile(home);
   mkdirSync(runtimeDir(home), { recursive: true });
@@ -45,7 +62,7 @@ export function acquireUpdateLock(
     try {
       const fd = openSync(file, "wx", 0o600);
       try {
-        writeSync(fd, `${JSON.stringify({ pid, boot, at: new Date(now()).toISOString() })}\n`);
+        writeSync(fd, `${JSON.stringify({ pid, boot, start: startOf(pid), at: new Date(now()).toISOString() })}\n`);
       } catch (error) {
         rmSync(file, { force: true });
         throw error;
@@ -61,7 +78,9 @@ export function acquireUpdateLock(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const held = holderOf(file, now());
-      const live = held === "writing" || (held !== null && sameBoot(held.boot, boot) && alive(held.pid));
+      const live =
+        held === "writing" ||
+        (held !== null && sameBoot(held.boot, boot) && alive(held.pid) && sameProcess(held, startOf));
       if (live || attempt > 0)
         throw new UpdateBusy(
           held && held !== "writing"

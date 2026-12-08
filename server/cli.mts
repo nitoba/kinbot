@@ -505,16 +505,22 @@ async function rollbackCommand(flags: Flags) {
     if (restore && !backup) refuse(`There is no database backup taken by ${path.basename(target)} to restore.`);
     if (restore && !managed && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
     const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
+    // fork (#85): the gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
+    // started an automatic update there would leave it pending, and the gateway that comes back would count it as failed.
+    const control = serviceControl(spec());
+    let stopped = false;
     if (!backup) {
-      const back = await rollback(home);
-      await skipLeft(left);
-      if (managed) await restartService(spec());
-      say(`Switched back to ${path.basename(back)}.`);
+      try {
+        if (managed) { await control.stop(); stopped = true; }
+        const back = await rollback(home);
+        await skipLeft(left);
+        say(`Switched back to ${path.basename(back)}.`);
+      } finally {
+        if (stopped) await control.start();
+      }
       if (readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
       return;
     }
-    const control = serviceControl(spec());
-    let stopped = false;
     try {
       if (managed) { await control.stop(); stopped = true; }
       // The database first: when it fails nothing else has changed, and the version that runs still matches its data.

@@ -80,6 +80,34 @@ export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "linea
   return threads.filter(botThreadOwner(bots));
 }
 
+/** fork: how long a lock on auto-update.json is believed held; a process that died holding it lets go after this. */
+const STORE_LOCK_STALE_MS = 10_000;
+/**
+ * fork (#85): `work` with `lock` made (O_EXCL), so a change in one process never lands on a copy another process is about to write
+ * back. A lock older than STORE_LOCK_STALE_MS is a holder that died: taken over. Waits at most twice that, then works anyway: a
+ * change that may race is better than one that never happens.
+ */
+async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + 2 * STORE_LOCK_STALE_MS;
+  let held = false;
+  while (!held) {
+    try {
+      await (await fs.open(lock, "wx")).close();
+      held = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) break;
+      const age = await fs.stat(lock).then((st) => Date.now() - st.mtimeMs, () => 0);
+      if (age > STORE_LOCK_STALE_MS) await fs.rm(lock, { force: true });
+      else await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    if (held) await fs.rm(lock, { force: true });
+  }
+}
+
 export function createAutoUpdateStore(file: string) {
   // fork: read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
   // gateway that wrote back the copy it held would undo it (#84, L2).
@@ -90,11 +118,14 @@ export function createAutoUpdateStore(file: string) {
     /** Apply `change(state)` and save; changes run one at a time, each on what the file holds when it runs. */
     update(change: (state: AutoUpdateState) => Partial<AutoUpdateState>): Promise<AutoUpdateState> {
       const next = chain.then(async () => {
-        const s = await read();
-        const state = { ...s, ...change(s) };
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
-        return state;
+        // fork (#85): the gateway and `kinbot rollback` or `kinbot update` (other processes) change this file too; one at a time.
+        return withProcessLock(`${file}.lock`, async () => {
+          const s = await read();
+          const state = { ...s, ...change(s) };
+          await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
+          return state;
+        });
       });
       chain = next.catch(() => {});
       return next;

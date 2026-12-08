@@ -225,49 +225,60 @@ for (const [where, vp, env] of [
   ["share/vite-plus", "/Users/me/.local/share/vite-plus", {}],
   ["VITE_PLUS_HOME", "/opt/tools/vp", { VITE_PLUS_HOME: "/opt/tools/vp/" }],
 ] as const)
-test(`vite-plus's shims and versioned folders are never written; its stable \`bin\` stays on a service's PATH (${where})`, () => {
-  for (const file of [
-    `${vp}/bin/bun`,
-    `${vp}/bin/node`,
-    `${vp}/current/bin/vp`,
-    `${vp}/0.1.14/bin/vp`,
-    `${vp}/js_runtime/node/26.14.0/bin/node`,
-    `${vp}/package_manager/bun/1.4.5/bun/bin/bun.native`,
-  ])
-    assert.equal(isShimPath(file, env), true, file);
-  for (const dir of [
-    `${vp}/package_manager/bun/1.4.5/bun/bin`,
-    `${vp}/js_runtime/node/26.14.0/bin`,
-    "/Users/me/.t3/runtime/versions/0.1.14",
-    "/home/me/.t3/runtime/versions/0.1.14-nightly.3/bin",
-  ])
-    assert.equal(isVersionedDir(dir, env), true, dir);
-  for (const dir of [`${vp}/bin`, `${vp}/current/bin`, "/Users/me/.bun/bin", "/opt/homebrew/bin", "/home/me/.local/bin", "/home/me/.t3/bin"])
-    assert.equal(isVersionedDir(dir, env), false, dir);
-  const saved = process.env.VITE_PLUS_HOME; // serviceSpec reads it from the environment, the way a real install does
-  if ("VITE_PLUS_HOME" in env) process.env.VITE_PLUS_HOME = env.VITE_PLUS_HOME;
-  else delete process.env.VITE_PLUS_HOME;
-  try {
-    const spec = serviceSpec({
-      runtime: "bun",
-      bin: "/Users/me/.bun/bin/bun",
-      cli: "/x/cli.mjs",
-      home: "/h",
-      platform: "darwin",
-      pathEnv: [
-        `${vp}/package_manager/bun/1.4.5/bun/bin`,
-        `${vp}/js_runtime/node/26.14.0/bin`,
+  test(`vite-plus's shims and versioned folders are never written; its stable \`bin\` stays on a service's PATH (${where})`, () => {
+    for (const file of [
+      `${vp}/bin/bun`,
+      `${vp}/bin/node`,
+      `${vp}/current/bin/vp`,
+      `${vp}/0.1.14/bin/vp`,
+      `${vp}/js_runtime/node/26.14.0/bin/node`,
+      `${vp}/package_manager/bun/1.4.5/bun/bin/bun.native`,
+    ])
+      assert.equal(isShimPath(file, env), true, file);
+    for (const dir of [
+      `${vp}/package_manager/bun/1.4.5/bun/bin`,
+      `${vp}/js_runtime/node/26.14.0/bin`,
+      "/Users/me/.t3/runtime/versions/0.1.14",
+      "/home/me/.t3/runtime/versions/0.1.14-nightly.3/bin",
+    ])
+      assert.equal(isVersionedDir(dir, env), true, dir);
+    for (const dir of [
+      `${vp}/bin`,
+      `${vp}/current/bin`,
+      "/Users/me/.bun/bin",
+      "/opt/homebrew/bin",
+      "/home/me/.local/bin",
+      "/home/me/.t3/bin",
+    ])
+      assert.equal(isVersionedDir(dir, env), false, dir);
+    const saved = process.env.VITE_PLUS_HOME; // serviceSpec reads it from the environment, the way a real install does
+    if ("VITE_PLUS_HOME" in env) process.env.VITE_PLUS_HOME = env.VITE_PLUS_HOME;
+    else delete process.env.VITE_PLUS_HOME;
+    try {
+      const spec = serviceSpec({
+        runtime: "bun",
+        bin: "/Users/me/.bun/bin/bun",
+        cli: "/x/cli.mjs",
+        home: "/h",
+        platform: "darwin",
+        pathEnv: [
+          `${vp}/package_manager/bun/1.4.5/bun/bin`,
+          `${vp}/js_runtime/node/26.14.0/bin`,
+          `${vp}/bin`,
+          "/Users/me/.t3/runtime/versions/0.1.14",
+          "/usr/bin",
+        ].join(path.delimiter),
+      });
+      assert.deepEqual(spec.env.PATH.split(path.delimiter).slice(0, 3), [
+        "/Users/me/.bun/bin",
         `${vp}/bin`,
-        "/Users/me/.t3/runtime/versions/0.1.14",
         "/usr/bin",
-      ].join(path.delimiter),
-    });
-    assert.deepEqual(spec.env.PATH.split(path.delimiter).slice(0, 3), ["/Users/me/.bun/bin", `${vp}/bin`, "/usr/bin"]);
-  } finally {
-    if (saved === undefined) delete process.env.VITE_PLUS_HOME;
-    else process.env.VITE_PLUS_HOME = saved;
-  }
-});
+      ]);
+    } finally {
+      if (saved === undefined) delete process.env.VITE_PLUS_HOME;
+      else process.env.VITE_PLUS_HOME = saved;
+    }
+  });
 
 test("a folder that is only named vite-plus is not vite-plus; a home anywhere is, by its `vp` beside the file", () => {
   for (const file of [

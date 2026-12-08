@@ -313,6 +313,29 @@ test(
   },
 );
 
+// fork (#85): a gateway that ran between the skip and the restart could start an automatic update there, and the gateway that came
+// back would count it as failed. The service is stopped before the switch and the skip, and started after them.
+test(
+  "rollback stops the service before it switches and skips the version it left, and starts it after",
+  { skip: process.platform !== "linux" },
+  async (t) => {
+    const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
+    assert.equal(await w.update("0.2.0"), 0);
+    const auto = path.join(w.home, "bots", ".botapp", "auto-update.json");
+    // An automatic update the gateway had started before it was stopped: the skip lets it go.
+    writeFileSync(
+      auto,
+      JSON.stringify({ auto: true, pending: { from: "0.2.0", to: "0.3.0", url: "u", at: new Date().toISOString() } }),
+    );
+    const done = await w.cli("rollback");
+    assert.equal(done.status, 0, done.said);
+    assert.equal(w.current(), "0.1.0");
+    assert.deepEqual(calls(w), ["--user restart", "--user stop", "--user start"]);
+    const saved = JSON.parse(readFileSync(auto, "utf8"));
+    assert.deepEqual([saved.pending ?? null, saved.skip], [null, ["0.2.0"]]);
+  },
+);
+
 test(
   "a restore that fails starts the service again instead of leaving it stopped, and changes no version",
   { skip: process.platform !== "linux" || process.getuid?.() === 0 },

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -487,4 +487,27 @@ test("a turned-away updater leaves the pending release alone while an updater fo
   assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0");
   await store.turnedAway("0.3.0", null);
   assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0", "another release's updater has nothing to let go of");
+});
+
+// fork (#85): the gateway and `kinbot rollback` (another process) change auto-update.json at the same time. Two stores on one file,
+// each with its own queue, stand in for the two processes: no change is lost to the other's write.
+test("changes from two processes to auto-update.json are made one at a time, and none is lost", async () => {
+  const f = path.join(mkdtempSync(path.join(tmpdir(), "tb-auto-")), "auto-update.json");
+  const gateway = createAutoUpdateStore(f), cli = createAutoUpdateStore(f);
+  const versions = (who: string) => Array.from({ length: 15 }, (_, i) => `${who}.${i}`);
+  await Promise.all(
+    [...versions("1"), ...versions("2")].map((v) => (v.startsWith("1") ? gateway : cli).skip(v)),
+  );
+  assert.equal((await gateway.read()).skip?.length, 30);
+  assert.equal(existsSync(`${f}.lock`), false, "the lock is let go");
+});
+
+test("a lock on auto-update.json left by a process that died is taken over", async () => {
+  const f = path.join(mkdtempSync(path.join(tmpdir(), "tb-auto-")), "auto-update.json");
+  writeFileSync(`${f}.lock`, "");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${f}.lock`, old, old);
+  await createAutoUpdateStore(f).skip("0.2.0");
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0"]);
+  assert.equal(existsSync(`${f}.lock`), false);
 });

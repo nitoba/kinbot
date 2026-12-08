@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts";
 import { lockFile, runtimeDir } from "./fork-update-paths.mts";
+import { processStart } from "./fork-update-run.mts";
 
 const home = () => mkdtempSync(path.join(tmpdir(), "tb-lock-"));
 const holder = (h: string, content: string, ageMs = 0) => {
@@ -87,4 +88,33 @@ catch (error) { console.log(error.name); }
   );
   assert.equal(results.filter((r) => r === "won").length, 1, results.join(","));
   assert.equal(results.filter((r) => r === "UpdateBusy").length, 7, results.join(","));
+});
+
+// fork (#85): a lock whose pid was given out again, to a process that answers, would turn every later update away forever.
+const alive = () => true;
+test("a holder whose pid now belongs to a process that started at another time doesn't hold it", () => {
+  const h = home();
+  acquireUpdateLock(h, { pid: 11, boot: "b1", alive, startOf: () => "t1" });
+  assert.equal(JSON.parse(readFileSync(lockFile(h), "utf8")).start, "t1");
+  assert.throws(
+    () => acquireUpdateLock(h, { pid: 12, boot: "b1", alive, startOf: () => "t1" }),
+    UpdateBusy,
+    "the same process",
+  );
+  assert.throws(
+    () => acquireUpdateLock(h, { pid: 12, boot: "b1", alive, startOf: () => null }),
+    UpdateBusy,
+    "can't tell: believed",
+  );
+  acquireUpdateLock(h, { pid: 12, boot: "b1", alive, startOf: (pid) => (pid === 11 ? "t2" : "t9") }).release();
+  // A lock written before the start time was: a live pid still holds it.
+  holder(h, JSON.stringify({ pid: 11, boot: "b1", at: new Date().toISOString() }));
+  assert.throws(() => acquireUpdateLock(h, { pid: 12, boot: "b1", alive, startOf: () => "t2" }), UpdateBusy);
+});
+
+test("this process's start time is what the system says, and the same each time it is asked", (t) => {
+  const own = processStart(process.pid);
+  if (own === null) return t.skip("this system can't tell");
+  assert.equal(processStart(process.pid), own);
+  assert.equal(processStart(-1), null);
 });

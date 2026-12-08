@@ -75,6 +75,8 @@ import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-not
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
+import { localName } from "./fork-local-names.mts"; // fork: the name a request came through (issue #88)
+import { createProfileNames } from "./fork-profile-names.mts"; // fork
 import { createFileOnce, holdsFolder, removeInside, unreadableFolder, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
@@ -146,6 +148,8 @@ import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
+import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
+import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
@@ -248,6 +252,8 @@ function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
 }
 let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
+// fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
+const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
@@ -965,7 +971,7 @@ async function syncProfileGatewaysNow() {
     catch (error) { console.error(`Could not read ${PRODUCT_NAME} profiles:`, error); } // fork
   } else if (!managedProfiles) return;
   if (managedProfiles) managedProfiles.sync(profiles);
-  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir });
+  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir, names: profileNames });
 }
 function botDir(slug: string) {
   if (!SLUG_RE.test(slug)) throw Object.assign(new Error("bad slug"), { status: 400 });
@@ -1350,6 +1356,7 @@ function startMemoryWatcher() {
           console.error(`refreshing ${bot.slug}'s memory snapshot failed`, error);
         }
       }
+      void memoryWire.sync(bots.map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir }))); // fork (#112): the same files, copied into memory search
     } catch (error) {
       console.error("refreshing memory snapshots failed", error);
     } finally {
@@ -1756,6 +1763,13 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
   return null;
 }
 
+// fork (#112): memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
+const memoryWire = createMemoryWire({
+  home: dataRoot, keysDir, sharedFile: path.join(appDir, "shared-memory.md"),
+  roster: async () => (await mainBots.roster()).map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir })),
+  botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
+  send, beforeKeysWrite: checkKeys,
+});
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -1777,7 +1791,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools), // fork: the room_discussion_* tools
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.enabled() ? memoryWire.tools : null), // fork: the room_discussion_* tools, and memory_search and memory_read while memory search is on this machine
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
@@ -1899,13 +1913,15 @@ const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
+const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // fork: https://kinbot.localhost (issue #88)
 // fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
 const gatewayHealth = createGatewayHealth({
   dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
   t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
-  access: accessStatus,
+  access: accessStatus, address: addressSource.report,
+  memorySearch: () => memoryWire.status(), // fork (#112)
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
@@ -2117,6 +2133,7 @@ async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
   const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
   void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
+  void memoryWire.forget(slug); // fork (#112): its key stops working and its copy in memory search goes; the Markdown files are not touched
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({ pool: environmentPool, environmentId: existing.activeEnvironmentId ?? existing.environmentId, projectId: existing.projectId }).catch(() => {});
@@ -2126,6 +2143,7 @@ async function removeBotWithLevel(slug: string) {
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {}); // fork
+  void memoryWire.forget(slug); // fork (#112)
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
@@ -2328,8 +2346,11 @@ const server = http.createServer(async (req, res) => {
       const id = profileRoute[1];
       const subAction = profileRoute[2];
       const local = isLocalProfileRequest(req, profileId, cfg.port);
+      // fork: through Kinbot's name, the profiles' links are names too (issue #88); through the old address they are as before.
+      const viaName = localName(req.headers.host);
       const directory = () => profileDirectory(readProfileList(), profileRootPort, profileId, profileRoot, {
         includeConnectionDetails: !secondaryProfile && local,
+        ...(viaName ? { named: (profile: string) => profileNames.origin(profile) } : {}),
       });
       if (!id && req.method === "GET") return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
       if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed })) return send(res, 403, { error: "Manage profiles from the default profile on this device" });
@@ -2602,6 +2623,7 @@ const server = http.createServer(async (req, res) => {
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
+    if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
@@ -2921,6 +2943,7 @@ setInterval(settleBots, 60_000).unref();
 // Bot instructions may have changed with this version of the gateway.
 refreshAllAgentsMd().catch((e) => console.error("refreshing AGENTS.md failed", e));
 startMemoryWatcher();
+void memoryWire.start(); // fork (#112): never throws; without it the bots keep their memory files
 startMachineMonitor();
 
 // fork (#63): a push before a request with a deadline expires. Silent until T3 sends a deadline.
@@ -2958,6 +2981,7 @@ const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
   providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop(); // fork
+  void memoryWire.stop(); // fork (#112): the store goes with the gateway
   void providers.close(); // fork
   managedProfiles?.stop();
   environmentPool.closeAll();

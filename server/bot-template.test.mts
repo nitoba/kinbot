@@ -61,6 +61,16 @@ test("a memory snapshot is rendered as data, and the Bot edits the file itself",
   assert.doesNotMatch(text, /memory_edit|sourceQuote/);
 });
 
+test("the Memory section tells a Bot to search before it asks, and leaves the memory block and the files as they were (#112)", () => {
+  const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: { userName: "Sam" }, botsRoot: "/bots" });
+  assert.match(text, /If you have the `memory_search` tool, use it before you tell Sam you don't know something or ask them what you may already have been told/);
+  assert.match(text, /`memory_read` opens a result in full/);
+  assert.match(text, /It only reads: you still save what you learn in the files below/);
+  // The files stay the way a Bot writes memory.
+  assert.match(text, /`memory\/MEMORY\.md`, a plain Markdown file you edit like any other file/);
+  assert.match(text, /memory\/tombstones\.json/);
+});
+
 test("Bots act on their own and trust each other, but not outside content", () => {
   const text = render({ userName: "Sam", rules: { alwaysAsk: ["Purchases over $50"], allowWithoutAsking: ["Emails to my team"] } });
   assert.doesNotMatch(text, /Safety and approvals/);

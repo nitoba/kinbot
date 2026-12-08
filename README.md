@@ -66,7 +66,7 @@ The screens show sample data.
 
 - **A messaging app.** An installable app built for phones, with notifications, search, themes and `@` mentions of your bots.
 - **Many chats per bot.** Start a new chat with any bot for each topic, and come back to it from Home.
-- **Memory.** Each bot keeps a Markdown memory file it updates as it learns, plus one shared by all your bots. You can read and edit both in the Memory tab.
+- **Memory.** Each bot keeps a Markdown memory file it updates as it learns, plus one shared by all your bots. You can read and edit both in the Memory tab, and search them there: the bots search too, before they ask you something you already told them. The search runs on your computer (a pinned [ai-memory](https://github.com/akitaonrails/ai-memory) release Kinbot installs and runs by itself, with no network and no AI provider), and the Markdown files stay the source. Kinbot downloads that release itself the first time it starts without it (checksum verified; `KINBOT_MEMORY_INSTALL=off` stops that, `KINBOT_MEMORY=off` turns search off). It runs with the background service Kinbot installs.
 - **Instructions.** Tell each bot how to work in your own words, in Details › Instructions. Kinbot keeps them apart from what it writes itself, and the bot reads them at the start of every session. You can give a bot its role when you create it, and a bot can pass one to a helper it creates.
 - **Access levels.** Pick how much each bot may do on its own: Ask first, Auto-review or Full access.
 - **Routines.** Bots do recurring work on a schedule and tell you how it went.
@@ -96,7 +96,7 @@ A bot runs on whatever T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode
 
 ## Install details
 
-The one command installs [Bun](https://bun.sh) (into `~/.bun`, no sudo) and [T3 Code](https://t3.codes) (the stable channel) only if they are missing, and runs T3 Code as a background service. A T3 Code that is already running on `127.0.0.1:3773`, like the desktop app, is used as it is and never touched. Then it downloads the latest [release](https://github.com/nitoba/kinbot/releases), checks it against the release's SHA-256 sums, installs it in `~/.threebot`, runs `kinbot up` (a T3 token, Kinbot as a background service: systemd on Linux, launchd on macOS), keeps it running after you log out where the system allows (`loginctl enable-linger`) and opens <http://127.0.0.1:3780/?welcome=1>. Running it again changes nothing that is already right, and updates Kinbot when there is a newer release. The same command works on macOS. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
+The one command installs [Bun](https://bun.sh) (into `~/.bun`, no sudo) and [T3 Code](https://t3.codes) (the stable channel) only if they are missing, and runs T3 Code as a background service. A T3 Code that is already running on `127.0.0.1:3773`, like the desktop app, is used as it is and never touched. Then it downloads the latest [release](https://github.com/nitoba/kinbot/releases), checks it against the release's SHA-256 sums, installs it in `~/.threebot`, runs `kinbot up` (a T3 token, Kinbot as a background service: systemd on Linux, launchd on macOS), keeps it running after you log out where the system allows (`loginctl enable-linger`), offers Kinbot the name <https://kinbot.localhost> through [portless](https://portless.sh) (it asks first; on a yes it asks your computer's password once, reuses a portless proxy that already runs, undoes everything if a step fails, and falls back to <http://127.0.0.1:3780>, which always works) and opens Kinbot in the browser. See [the address](docs/install.md#the-address). Running it again changes nothing that is already right, and updates Kinbot when there is a newer release. The same command works on macOS. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
 
 Some names still say Threebot: the data folder `~/.threebot`, settings such as `THREEBOT_HOME`, the service `threebot.service` and the Windows installer. Kinbot is built on [Threebot](#built-on-threebot) and keeps those names so it can keep taking in Threebot's updates. The `threebot` command also still works, as another name for `kinbot`.
 
@@ -109,7 +109,7 @@ irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 kinbot up
 ```
 
-`kinbot up` asks T3 Code for a token, starts Kinbot as a background service (the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first bot.
+`kinbot up` asks T3 Code for a token, starts Kinbot as a background service (the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first bot. `kinbot address setup` gives it the name <https://kinbot.localhost> too, and `kinbot doctor` says what is wrong, if anything.
 
 **On your phone.** Open **Settings → Remote access**:
 
@@ -139,7 +139,7 @@ If T3 Code isn't on port 3773, set `T3_URL` in `.env`. A checkout updates with `
 
 ## How it works
 
-The browser app talks only to a small gateway (it runs on Bun), and the gateway talks to T3 Code. There is no database server: a bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
+The browser app talks only to a small gateway (it runs on Bun), and the gateway talks to T3 Code. There is no database server to set up: a bot is a folder with its config, memory and library, plus a T3 project and thread. The Projects board is one JSON file next to them, streamed to open pages as Server-Sent Events. See [docs/architecture.md](docs/architecture.md).
 
 ```sh
 bun run check   # web tests, build, type checks, lint, server tests, fixture and asset checks

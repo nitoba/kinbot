@@ -345,7 +345,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {visibleEntries.map((e, i) => (
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
               <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
-              <RunSteps entryId={e.id} />{/* fork: the run's steps recorded after this entry */}
+              <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
             </div>
           ))}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}

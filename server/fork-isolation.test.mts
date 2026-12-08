@@ -1286,6 +1286,44 @@ test("a bot with a Never rule on commands has Claude's auto-allow of sandboxed B
   assert.equal(normal.settings.sandbox.autoAllowBashIfSandboxed, true);
 });
 
+// fork (#112): Kinbot's own ai-memory (its data and its root token) is hidden from every session, a bot's included, and the
+// pinned program sits in `runtime/`, which no session can write: the gateway never starts a binary a bot could have swapped.
+test("the wrapper hides Kinbot's own memory store and keeps its program read-only", needsBwrap, async (t) => {
+  const l = layout(t);
+  const plan = isolationPlan(l.paths);
+  const store = path.join(l.paths.threebotHome, "memory", "ai-memory");
+  assert.ok(plan.hideDirs.includes(path.join(l.paths.threebotHome, "memory")));
+  assert.ok(plan.readOnlyDirs.includes(path.join(l.paths.threebotHome, "runtime")));
+  mkdirSync(path.join(store, "auth-tokens"), { recursive: true });
+  writeFileSync(path.join(store, "auth-tokens", "default"), "root_token_112");
+  const program = path.join(l.paths.threebotHome, "runtime", "ai-memory", "3.7.4", "ai-memory");
+  mkdirSync(path.dirname(program), { recursive: true });
+  writeFileSync(program, "#!/bin/sh\necho real\n", { mode: 0o755 });
+  writeFileSync(
+    l.fake,
+    `#!/bin/sh\nprintf 'token=%s\\n' "$(cat "$1" 2>/dev/null)"\nprintf 'store=%s\\n' "$(ls -A "$2" 2>/dev/null | tr '\\n' ,)"\nif (printf '#!/bin/sh\\necho planted\\n' > "$3") 2>/dev/null; then echo write=yes; else echo write=no; fi\nif (rm -f "$3") 2>/dev/null && [ ! -e "$3" ]; then echo remove=yes; else echo remove=no; fi\n`,
+  );
+  chmodSync(l.fake, 0o755);
+  const wrapper = installWrapper({
+    binDir: path.join(l.paths.threebotHome, "bin"),
+    script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+  });
+  for (const cwd of [l.botDir, path.join(l.root, "project")]) {
+    const seen = spawnSync(wrapper, [path.join(store, "auth-tokens", "default"), store, program], {
+      cwd,
+      env: { PATH: process.env.PATH!, HOME: l.paths.home },
+      encoding: "utf8",
+    });
+    assert.equal(seen.status, 0, seen.stderr);
+    assert.match(seen.stdout, /^token=$/m, "the root token reads as empty");
+    assert.match(seen.stdout, /^store=$/m, "the folder reads as empty");
+    assert.match(seen.stdout, /^write=no$/m, "the program can't be overwritten");
+    assert.match(seen.stdout, /^remove=no$/m, "or removed");
+  }
+  assert.equal(readFileSync(program, "utf8"), "#!/bin/sh\necho real\n");
+  assert.equal(readFileSync(path.join(store, "auth-tokens", "default"), "utf8"), "root_token_112");
+});
+
 // fork (#111): the owner's ai-memory store (and its master token) and their Claude settings, hooks included, are out of reach
 // in a bot's session; the owner's own sessions on the same wrapper keep both.
 test(

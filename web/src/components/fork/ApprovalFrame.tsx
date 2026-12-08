@@ -34,8 +34,11 @@ export function ApprovalFrame({
   rule,
   ruleNote,
   old,
+  anchor,
 }: {
   threadId: string;
+  /** The element id the card wears, so a call waiting on it can scroll here ("See below"). */
+  anchor?: string;
   requestKind: string | undefined;
   /** What T3 titled the request ("Run `git revert`"): shown when the card has nothing else to say. */
   title: string | undefined;
@@ -144,6 +147,7 @@ export function ApprovalFrame({
     );
   return (
     <section
+      id={anchor}
       aria-label={headline}
       data-state={pending ? "pending" : "resolved"}
       className={clsx(

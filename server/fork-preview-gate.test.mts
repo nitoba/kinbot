@@ -6,7 +6,13 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
-import { createPreviewGate, mayForward, previewRequest } from "./fork-preview-gate.mts";
+import {
+  createPreviewGate,
+  createStreamRegistry,
+  mayForward,
+  previewHttpRoute,
+  previewRequest,
+} from "./fork-preview-gate.mts";
 import { upgradeT3 } from "./t3-proxy.mts";
 
 const q = (query: string) => new URLSearchParams(query);
@@ -80,8 +86,9 @@ test("a read-only stream forwards acks, pause and resume, and never an input", (
   assert.equal(mayForward("view", "not json", false), false);
 });
 
+let revoked = false; // the thread stops being a Bot's while a stream is open
 const gate = createPreviewGate({
-  ownsThread: async (environmentId, threadId) => environmentId === null && threadId === "bot-thread",
+  ownsThread: async (environmentId, threadId) => !revoked && environmentId === null && threadId === "bot-thread",
   serverTabs: async (_environmentId, threadId) => (threadId === "bot-thread" ? ["tab-1"] : []),
 });
 test("the gate says who is refused: another thread (4403) and a tab the thread does not have (4404)", async () => {
@@ -104,12 +111,19 @@ test("the gate says who is refused: another thread (4403) and a tab the thread d
 const upstreamUrls: string[] = [];
 const upstreamInputs: string[] = [];
 const upstream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+const chatInputs: string[] = [];
 upstream.on("connection", (socket, request) => {
+  if (request.url!.startsWith("/ws")) {
+    // The chat's RPC socket: it records what T3 would have been asked.
+    socket.on("message", (data) => chatInputs.push(data.toString()));
+    return;
+  }
   upstreamUrls.push(request.url!);
   socket.on("message", (data) => upstreamInputs.push(data.toString()));
   socket.send(JSON.stringify({ type: "control", canOperate: true, controller: "agent", generation: 1, dialog: null }));
 });
 await new Promise((resolve) => upstream.once("listening", resolve));
+const streams = createStreamRegistry(2);
 const gateway = http.createServer();
 gateway.on(
   "upgrade",
@@ -121,6 +135,8 @@ gateway.on(
         token: "t3-token",
       }),
       previewGate: gate,
+      streams,
+      recheckMs: 150,
     }),
 );
 await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
@@ -201,4 +217,94 @@ test("another thread is closed with 4403 and a closed tab with 4404, and T3 is n
   const nameless = await connect("/t3/api/preview-stream/ws?tabId=tab-1");
   assert.equal((await nameless.closed).code, 4403);
   assert.deepEqual(upstreamUrls, []);
+});
+
+test("a message's type must be a string: an array or object type is never read as a pause", () => {
+  assert.equal(mayForward("view", JSON.stringify({ type: ["ack"] }), false), false);
+  assert.equal(mayForward("view", JSON.stringify({ type: { toString: "ack" } }), false), false);
+  assert.equal(mayForward("view", JSON.stringify({ type: "ack" }), false), true);
+});
+
+test("the stream's HTTP routes are exactly two: any other spelling of the path is refused", () => {
+  assert.equal(previewHttpRoute("/api/preview-stream/download"), "gate");
+  assert.equal(previewHttpRoute("/api/preview-stream/upload"), "gate");
+  for (const path of [
+    "/api//preview-stream/download",
+    "/api/./preview-stream/download",
+    "/api/preview-stream/download/",
+    "/api/preview%2Dstream/download",
+    "/api/Preview-Stream/download",
+    "/api/preview-stream//download",
+    "/api/preview-stream/ws",
+    "/api/preview-stream",
+    "/api/preview-stream/",
+    "/api/preview-stream/download%2F",
+    "/api/%2e%2e/api/preview-stream/download",
+    "/api/preview%252Dstream/download",
+    "/api/preview-stream\\download",
+  ])
+    assert.equal(previewHttpRoute(path), "deny", path);
+  for (const path of ["/api/orchestration/x", "/api/auth/session", "/api/previews"])
+    assert.equal(previewHttpRoute(path), null, path);
+});
+
+test("a tab has a few viewers, and control is held only while a control stream says so", () => {
+  const registry = createStreamRegistry(2);
+  const a = registry.open("tab")!,
+    b = registry.open("tab")!;
+  assert.equal(registry.open("tab"), null, "the third is refused");
+  assert.notEqual(registry.open("other"), null, "another tab has its own room");
+  registry.hold("tab", a);
+  assert.equal(registry.held("tab"), true);
+  registry.release("tab", a);
+  assert.equal(registry.held("tab"), false);
+  registry.hold("tab", b);
+  registry.close("tab", b);
+  assert.deepEqual(
+    [registry.held("tab"), registry.count("tab")],
+    [false, 1],
+    "a viewer that leaves gives up its control",
+  );
+  assert.notEqual(registry.open("tab"), null, "and its place");
+});
+
+test("a third viewer of a tab is refused (4429) and a stream whose thread stopped being a Bot's is closed", async () => {
+  upstreamUrls.length = 0;
+  const first = await connect("/t3/api/preview-stream/ws?threadId=bot-thread&tabId=tab-1");
+  const second = await connect("/t3/api/preview-stream/ws?threadId=bot-thread&tabId=tab-1");
+  const third = await connect("/t3/api/preview-stream/ws?threadId=bot-thread&tabId=tab-1");
+  assert.equal((await third.closed).code, 4429);
+  await until(() => upstreamUrls.length === 2);
+  revoked = true;
+  assert.equal((await first.closed).code, 4403, "the gate is asked again while the stream is open");
+  assert.equal((await second.closed).code, 4403);
+  revoked = false;
+  const again = await connect("/t3/api/preview-stream/ws?threadId=bot-thread&tabId=tab-1");
+  await until(() => upstreamUrls.length === 3);
+  again.socket.close();
+});
+
+test("the chat socket never carries T3's clearProfile, as text or as a binary frame; other requests pass", async () => {
+  chatInputs.length = 0;
+  const { socket, messages } = await connect("/t3/ws");
+  const request = { _tag: "Request", id: "7", tag: "preview.clearProfile", payload: { profileId: "default" } };
+  socket.send(JSON.stringify(request));
+  socket.send(Buffer.from(JSON.stringify({ ...request, id: "8" })), { binary: true });
+  socket.send(JSON.stringify({ _tag: "Request", id: "9", tag: "preview.list", payload: { threadId: "t" } }));
+  await until(() => chatInputs.length >= 1 && messages.length >= 2);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    chatInputs.map((input) => JSON.parse(input).tag),
+    ["preview.list"],
+    "T3 was asked for nothing else",
+  );
+  const answers = messages.map((message) => JSON.parse(message));
+  assert.deepEqual(
+    answers.map((answer) => [answer["_tag"], answer.requestId, answer.exit["_tag"]]),
+    [
+      ["Exit", "7", "Failure"],
+      ["Exit", "8", "Failure"],
+    ],
+  );
+  socket.close();
 });

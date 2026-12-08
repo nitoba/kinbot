@@ -9,7 +9,9 @@ import {
   clock,
   domainOf,
   isBrowserItem,
+  looksSecret,
   refNames,
+  safePath,
 } from "../src/lib/fork/browserActions.ts";
 import type { TurnItem } from "../src/lib/types.ts";
 
@@ -83,7 +85,7 @@ test("upload says how many files, never their paths; keys and chords read as key
   );
   assert.equal(
     browserActions([call("act", { action: "press", key: "k", modifiers: ["Control"] })])[0]!.text,
-    "Pressed Ctrl+K",
+    "Pressed a key",
   );
   assert.equal(browserActions([call("act", { action: "press", key: "Enter" })])[0]!.text, "Pressed Enter");
 });
@@ -134,4 +136,40 @@ test("snapshot refs, domains and the clock", () => {
   assert.equal(domainOf("::::"), null);
   assert.match(clock("2026-12-08T10:44:51.000Z", "en-GB"), /^\d\d:\d\d:\d\d$/);
   assert.equal(clock(null), "");
+});
+
+const press = (key: string, modifiers: string[] = []) =>
+  browserActions([call("act", { action: "press", key, modifiers })])[0]!.text;
+test("a key is named only when it is a named key: letters and digits could be a password", () => {
+  assert.equal(press("Enter"), "Pressed Enter");
+  assert.equal(press("Escape"), "Pressed Esc");
+  assert.equal(press("ArrowDown"), "Pressed ↓");
+  assert.equal(press("F5"), "Pressed F5");
+  assert.equal(press("Enter", ["Control"]), "Pressed Ctrl+Enter");
+  for (const key of ["a", "Z", "7", " ", "hunter2", "Control"]) assert.equal(press(key), "Pressed a key", key);
+  assert.equal(press("k", ["Control"]), "Pressed a key");
+});
+
+test("a page's path hides what looks like a token, an id or a one-time link; the query never shows", () => {
+  assert.equal(safePath("https://x.test/reset/Zk3j9QpL2mNx8VbT"), "/reset/…");
+  assert.equal(safePath("https://x.test/invite/ab12"), "/invite/…");
+  assert.equal(safePath("https://x.test/auth/callback?code=abc123&state=zzz#frag"), "/auth/callback");
+  assert.equal(safePath("https://x.test/auth/9f8e7d6c5b4a"), "/auth/…");
+  assert.equal(safePath("https://x.test/files/550e8400-e29b-41d4-a716-446655440000/view"), "/files/…/view");
+  assert.equal(safePath("https://x.test/s/aGVsbG8gd29ybGQgdGhpcyBpcyBhIHRva2Vu"), "/s/…");
+  assert.equal(safePath("https://x.test/Notas/Emitir"), "/Notas/Emitir");
+  assert.equal(safePath("https://x.test/login"), "/login");
+  assert.equal(looksSecret("notas"), false);
+  assert.equal(looksSecret("2026-03"), false);
+  assert.equal(looksSecret("a1B2c3D4e5F6"), true);
+  ordinal = 0;
+  const before = call("navigate", { url: "https://www.x.test/home" });
+  const go = call("navigate", { url: "https://www.x.test/app/reset/Zk3j9QpL2mNx8VbT" });
+  assert.deepEqual(
+    browserActions([before, go]).map((action) => action.text),
+    ["Opened x.test", "Went to reset › …"],
+  );
+  const deeper = call("navigate", { url: "https://www.x.test/reset/Zk3j9QpL2mNx8VbT" });
+  assert.equal(browserActions([before, deeper])[1]!.text, "Went to reset › …");
+  assert.ok(!JSON.stringify(browserActions([before, go])).includes("Zk3j9"), "no token in any action");
 });

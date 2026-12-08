@@ -65,13 +65,71 @@ export function mayForward(use: PreviewUse, data: string | Buffer | ArrayBuffer 
           ? data
           : Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)]).toString(),
     );
-    return (
-      !!message && typeof message === "object" && READ_ONLY_MESSAGES.has(String((message as { type?: unknown }).type))
-    );
+    const type = message && typeof message === "object" ? (message as { type?: unknown }).type : undefined;
+    return typeof type === "string" && READ_ONLY_MESSAGES.has(type);
   } catch {
     return false;
   }
 }
+
+/**
+ * What a path under /api/preview-stream may be. The stream's own HTTP routes are exactly two, and nothing else of that name is
+ * served: not `//`, not `./`, not a percent-encoded or differently-cased spelling, not a trailing slash. Returns "gate" for the
+ * two, "deny" for any other spelling or path that decodes to something under the stream, and null for a path that is not the
+ * stream's at all. T3 may decode more than this does, so a doubtful path is never forwarded.
+ */
+export function previewHttpRoute(rawPath: string): "gate" | "deny" | null {
+  if (rawPath === "/api/preview-stream/download" || rawPath === "/api/preview-stream/upload") return "gate";
+  let decoded = rawPath;
+  try {
+    for (let pass = 0; pass < 3; pass++) decoded = decodeURIComponent(decoded);
+  } catch {
+    return /preview|stream/i.test(rawPath) ? "deny" : null;
+  }
+  const flat = decoded.replace(/\\/g, "/").replace(/\/+/g, "/");
+  return /preview[-_ ]?stream/i.test(flat) || /preview[-_ ]?stream/i.test(rawPath) ? "deny" : null;
+}
+
+/**
+ * Who is watching which tab, and who holds control there. A tab has at most `max` viewers (a screen share is not for a crowd:
+ * each one is an encode on the host), and an upload is taken only while a control stream says "you".
+ */
+export function createStreamRegistry(max = 4) {
+  const viewers = new Map<string, Set<number>>();
+  const holders = new Map<string, Set<number>>();
+  let next = 0;
+  return {
+    max,
+    /** A slot for a new viewer, or null when the tab is full. */
+    open(key: string): number | null {
+      const set = viewers.get(key) ?? new Set<number>();
+      if (set.size >= max) return null;
+      const slot = ++next;
+      set.add(slot);
+      viewers.set(key, set);
+      return slot;
+    },
+    close(key: string, viewer: number) {
+      viewers.get(key)?.delete(viewer);
+      if (viewers.get(key)?.size === 0) viewers.delete(key);
+      this.release(key, viewer);
+    },
+    hold(key: string, viewer: number) {
+      holders.set(key, (holders.get(key) ?? new Set()).add(viewer));
+    },
+    release(key: string, viewer: number) {
+      holders.get(key)?.delete(viewer);
+      if (holders.get(key)?.size === 0) holders.delete(key);
+    },
+    held: (key: string) => (holders.get(key)?.size ?? 0) > 0,
+    count: (key: string) => viewers.get(key)?.size ?? 0,
+  };
+}
+export type StreamRegistry = ReturnType<typeof createStreamRegistry>;
+export const streamKey = (environment: string, request: Pick<PreviewRequest, "threadId" | "tabId">) =>
+  JSON.stringify([environment, request.threadId, request.tabId]);
+/** A viewer is refused when its tab is full: the page treats it as a connection that can't watch. */
+export const CLOSE_BUSY = 4429;
 
 export type PreviewVerdict = { ok: true } | { ok: false; code: 4403 | 4404; reason: string };
 
@@ -107,6 +165,8 @@ export function createPreviewGate({
   };
 }
 export type PreviewGate = ReturnType<typeof createPreviewGate>;
+/** How often an open stream is checked again: a thread that stops being a Bot's, or a tab that closed, ends the share. */
+export const RECHECK_MS = 30_000;
 
 /** Close the page's socket with a code the page maps to a state. */
 export function refuse(client: Pick<WebSocket, "close">, verdict: Extract<PreviewVerdict, { ok: false }>) {

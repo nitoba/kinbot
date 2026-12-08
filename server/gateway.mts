@@ -119,7 +119,8 @@ import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIden
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createPreviewGate } from "./fork-preview-gate.mts"; // fork
+import { createPreviewGate, createStreamRegistry, previewHttpRoute, previewRequest, streamKey } from "./fork-preview-gate.mts"; // fork
+import { createProfileClear } from "./fork-preview-clear.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -1722,6 +1723,17 @@ async function environmentForThread(threadId: string): Promise<string | null> {
 }
 const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment });
 // fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
+/** The most a stream download may carry through the gateway: a page, a PDF or a spreadsheet, not a disk image. */
+const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+const previewStreams = createStreamRegistry();
+const profileClear = createProfileClear({
+  gate: (...args) => previewGate(...args),
+  tabProfile: async (environmentId, threadId, tabId) => {
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string; profileId?: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    return (listed?.sessions ?? []).find((session) => session.runtime === "server" && session.tabId === tabId)?.profileId ?? null;
+  },
+  clear: async (environmentId, profileId) => { await environmentPool.call(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.clearProfile", { profileId }, 30_000); },
+});
 const previewGate = createPreviewGate({
   ownsThread: async (environmentId, threadId) => {
     const key = !environmentId || environmentId === readLocalEnvironmentId.last() ? "local" : environmentId;
@@ -2286,6 +2298,11 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
     }
+    // fork (#119): clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
+    if (p === "/api/preview/clear-profile" && req.method === "POST") {
+      const result = await profileClear.handle(await readBody(req, 4096));
+      return send(res, result.status, result.body, { "cache-control": "no-store" });
+    }
     if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), { "cache-control": "no-store" });
     if (p === "/api/events" && req.method === "GET") {
       events.handle(req, res);
@@ -2293,7 +2310,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
-      return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
+      // fork (#119): the stream's HTTP routes are exactly two, and each is as much a Bot's own tab's as its frames are. Any other
+      // spelling of the stream's path is a 404 here, and T3 never sees it.
+      const stream = previewHttpRoute(route.path);
+      let maxBytes: number | undefined;
+      if (stream === "deny") return send(res, 404, { error: "Not found" });
+      const target = await resolveEnvironment(route.environmentId);
+      if (stream === "gate") {
+        const request = previewRequest(url.searchParams, false);
+        const verdict = request ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
+        if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
+        // An upload answers a file picker only a person in control can see: no control stream says "you", no upload.
+        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.held(streamKey(target.baseUrl, request!)))) return send(res, 403, { error: "Take control of the browser first." });
+        if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
+        maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
+      }
+      return await proxyT3(req, res, route.path + url.search, target, { maxBytes });
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
@@ -2707,7 +2739,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams });
 });
 
 // ---------- machines ----------

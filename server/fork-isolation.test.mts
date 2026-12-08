@@ -136,6 +136,11 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [path.join(botDir, ".claude", "settings.local.json")]: "{}",
     [path.join(botsRoot, "beta", ".claude", "settings.local.json")]: "{}",
     [path.join(root, "project", ".claude", "settings.local.json")]: "{}",
+    // fork (#120): the owner's global skills (Codex, Pi and OpenCode read them), and the skills each bot has in its own folder.
+    [path.join(home, ".agents", "skills", "mine", "SKILL.md")]: "# mine\n",
+    [path.join(botDir, ".agents", "skills", "own", "SKILL.md")]: "# own\n",
+    [path.join(botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md")]: "# theirs\n",
+    [path.join(root, "project", ".agents", "skills", "proj", "SKILL.md")]: "# proj\n",
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -273,6 +278,16 @@ r plain-tool "$(cat "$HOME/.config/plain-tool/Default/notes" 2>&1)"
 ( mkdir -p "$P_BOTSROOT/beta/.claude/hooks" ) 2>/dev/null && r sibling-claude-create ok || r sibling-claude-create denied
 ( echo '{}' > "$P_BOTDIR/.claude/settings.local.json" ) 2>/dev/null && r own-claude-write ok || r own-claude-write denied
 ( echo '{"hooks":{}}' > "$P_PROJECT/.claude/settings.local.json" ) 2>/dev/null && r project-claude-write ok || r project-claude-write denied
+( echo evil > "$HOME/.agents/skills/mine/SKILL.md" ) 2>/dev/null && r global-skill-write ok || r global-skill-write denied
+( mkdir -p "$HOME/.agents/skills/planted" && echo evil > "$HOME/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r global-skill-plant ok || r global-skill-plant denied
+( echo evil > "$P_BOTSROOT/beta/.agents/skills/theirs/SKILL.md" ) 2>/dev/null && r sibling-skill-write ok || r sibling-skill-write denied
+( mkdir -p "$P_BOTSROOT/beta/.agents/skills/planted" && echo evil > "$P_BOTSROOT/beta/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r sibling-skill-plant ok || r sibling-skill-plant denied
+( mkdir -p "$P_BOTSROOT/gamma/.agents/skills/planted" && echo evil > "$P_BOTSROOT/gamma/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r sibling-fresh-skill-plant ok || r sibling-fresh-skill-plant denied
+( mv "$P_BOTSROOT/beta/.agents" "$P_BOTSROOT/beta/.agents.old" ) 2>/dev/null && r sibling-agents-rename ok || r sibling-agents-rename denied
+( echo evil > "$P_PROJECT/.agents/skills/proj/SKILL.md" ) 2>/dev/null && r project-skill-write ok || r project-skill-write denied
+( echo ok > "$P_BOTDIR/.agents/skills/own/SKILL.md" ) 2>/dev/null && r own-skill-write ok || r own-skill-write denied
+( mkdir -p "$P_BOTDIR/.agents/skills/new-one" && echo ok > "$P_BOTDIR/.agents/skills/new-one/SKILL.md" ) 2>/dev/null && r own-skill-create ok || r own-skill-create denied
+( mkdir -p "$P_BOTDIR/.claude/skills/new-one" ) 2>/dev/null && r own-claude-skill-create ok || r own-claude-skill-create denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -484,6 +499,52 @@ test("no bot can change another bot's .claude folder, where its hooks and harden
   // A bot made from a project keeps its `.claude` in the project, outside the bots' folder: locked all the same.
   assert.equal(seen["project-claude-write"], "denied");
   assert.equal(readFileSync(path.join(l.root, "project", ".claude", "settings.local.json"), "utf8"), "{}");
+});
+
+test(
+  "an isolated bot can't plant a skill in the owner's ~/.agents or in another bot's .agents/skills (#120)",
+  needsBwrap,
+  async (t) => {
+    // The skills store installs into each bot's own folder; a skill is text an agent obeys, so no bot may write one where
+    // Codex, Pi or OpenCode of another bot, or of the owner, will read it.
+    const { seen, code, stderr, l } = await run(t, {
+      cwd: (laid) => laid.botDir,
+      plant: (laid) => mkdirSync(path.join(laid.paths.botsRoot, "gamma"), { recursive: true }),
+    });
+    assert.equal(code, 0, stderr);
+    assert.equal(seen["global-skill-write"], "denied");
+    assert.equal(seen["global-skill-plant"], "denied");
+    assert.equal(readFileSync(path.join(l.paths.home, ".agents", "skills", "mine", "SKILL.md"), "utf8"), "# mine\n");
+    assert.ok(!existsSync(path.join(l.paths.home, ".agents", "skills", "planted")));
+    for (const name of [
+      "sibling-skill-write",
+      "sibling-skill-plant",
+      "sibling-fresh-skill-plant",
+      "sibling-agents-rename",
+      "project-skill-write",
+    ])
+      assert.equal(seen[name], "denied", name);
+    assert.equal(
+      readFileSync(path.join(l.paths.botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md"), "utf8"),
+      "# theirs\n",
+    );
+    assert.ok(!existsSync(path.join(l.paths.botsRoot, "beta", ".agents", "skills", "planted")));
+    assert.ok(
+      !existsSync(path.join(l.paths.botsRoot, "gamma", ".agents", "skills", "planted")),
+      "a sibling that had no skills folder gets a locked one",
+    );
+    // The bot's own skills folders stay its own.
+    assert.equal(seen["own-skill-write"], "ok");
+    assert.equal(seen["own-skill-create"], "ok");
+    assert.equal(seen["own-claude-skill-create"], "ok");
+  },
+);
+
+test("a ~/.agents the owner doesn't have yet is made, so no bot makes it first (#120)", async (t) => {
+  const l = layout(t);
+  rmSync(path.join(l.paths.home, ".agents"), { recursive: true, force: true });
+  await makeHiddenPaths(l.paths);
+  assert.ok(existsSync(path.join(l.paths.home, ".agents")));
 });
 
 test("a bot made from a project still writes its own .claude there", needsBwrap, async (t) => {

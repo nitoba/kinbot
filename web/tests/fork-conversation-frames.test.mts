@@ -539,14 +539,15 @@ test("a run's items become steps: kind, label, chip, state and how long, without
     steps.map((step) => [step.kind, step.label, step.chip, step.state, step.ms]),
     [
       ["command", "Compared yesterday's 3 commits", "git log -3", "done", 4000],
-      ["edit", "Changed a file", "log/nginx.conf", "done", 4000],
+      ["edit", "Edited", "/srv/app/var/log/nginx.conf", "done", 4000],
       ["web", "Searched the web", "hetzner cx32 price", "done", 4000],
-      ["tool", "P95 probe run", null, "failed", 4000],
+      ["tool", "Used p95_probe_run on Probe", null, "failed", 4000],
       ["agent", "Measured p95 per route", null, "done", 4000],
     ],
   );
   const running = mod.workLog.stepsByRun(stepItems as never).get("run2")!;
   assert.deepEqual([running[0]!.state, running[0]!.ms, running[0]!.label], ["running", null, "Ran a command"]);
+  assert.equal(running[0]!.words.live, "Running a command…", "the label has a present tense for while it runs");
 });
 
 const timedRun = (status: string, started: number, ended: number | null) => ({

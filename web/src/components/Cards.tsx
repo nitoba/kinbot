@@ -120,7 +120,8 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
 }
 
 function CardShell({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={clsx("fade-up my-1.5 w-full max-w-[560px] rounded-[18px] bg-card p-1.5", className)}>{children}</div>;
+  // fork (#118): a request card (a secret, the vault) is a trusted part: a theme's CSS never reaches inside it.
+  return <div data-kin-trusted="" className={clsx("fade-up my-1.5 w-full max-w-[560px] rounded-[18px] bg-card p-1.5", className)}>{children}</div>;
 }
 
 function CardHeader({ icon, title, status }: { icon: React.ReactNode; title: string; status?: React.ReactNode }) {

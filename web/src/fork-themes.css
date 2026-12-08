@@ -616,14 +616,14 @@ html {
   color: var(--tp-text);
   font-size: 12.5px;
   transition:
-    background-color 120ms linear,
-    border-color 120ms linear,
-    color 120ms linear;
+    background-color var(--motion-out) linear,
+    border-color var(--motion-out) linear,
+    color var(--motion-out) linear;
 }
 .kin-preview-frame *,
 .kin-preview-frame {
   transition-property: background-color, border-color, color;
-  transition-duration: 120ms;
+  transition-duration: var(--motion-out);
   transition-timing-function: linear;
 }
 .kin-preview-side {
@@ -966,7 +966,8 @@ html {
   color: var(--danger-text);
 }
 
-/* The picker */
+/* The picker. The pure white and black here are the colour model's own (the saturation square runs white to the hue to black,
+   the handle is white with a dark ring so it shows on any colour): they are not theme colours and no preset or theme changes them. */
 .kin-picker {
   display: flex;
   flex-direction: column;
@@ -1115,7 +1116,7 @@ html {
   flex-shrink: 0;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  transition: background-color 120ms linear;
+  transition: background-color var(--motion-out) linear;
 }
 .kin-role-text {
   min-width: 0;

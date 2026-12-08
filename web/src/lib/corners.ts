@@ -13,11 +13,18 @@ export function applyCorners() {
   if (legacySquare()) document.documentElement.dataset.corners = "sharp";
 }
 
-/** The device's old choice becomes the shared one, unless the shared one was already changed. */
+const forget = () => {
+  try { localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
+};
+
+/**
+ * The device's old choice becomes the shared one, unless the shared one was already changed. The old choice is forgotten only
+ * once the gateway has the new one: a save that fails leaves it, and the next load tries again.
+ */
 export function migrateDeviceCorners(corners: "sharp" | "soft" | "round" | undefined) {
   if (!legacySquare()) return;
-  try { localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
-  if (!corners || corners === "soft") void saveSettings({ corners: "sharp" }).catch(() => {});
+  if (corners && corners !== "soft") return forget();
+  void saveSettings({ corners: "sharp" }).then(forget, () => {});
 }
 
 export const squareCorners = (): boolean => useApp.getState().settings?.corners === "sharp";

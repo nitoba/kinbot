@@ -43,6 +43,7 @@ import "./home-avatar.css";
 import { applyLook, lookOf } from "./lib/fork/themeLook"; // fork: the look every device shares (#118)
 import { useThemes, watchThemes } from "./lib/fork/themeStore"; // fork
 import { migrateDeviceCorners } from "./lib/corners"; // fork
+import { ThemeSafeBanner } from "./components/fork/ThemeSafeBanner"; // fork
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
 import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
@@ -114,6 +115,7 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <ThemeSafeBanner />{/* fork (#118): "Theme turned off" when opened with ?safe */}
       <SpendWatch />{/* fork: keeps what bots spend, and which are paused, fresh */}
       <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>

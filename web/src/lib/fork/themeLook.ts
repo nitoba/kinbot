@@ -2,7 +2,7 @@
 // changed as inline custom properties, one `setProperty` each (never text in a <style>), and its CSS through the sanitizer,
 // written out again from checked parts into one scoped <style>. Corners, font and Interface size are the same kind of switch:
 // an attribute or a variable on <html>, so every device that reads the settings shows the same look.
-import { CSS_SCOPE, cssToText, sanitizeCss } from "../../../../shared/fork-theme-css.mts";
+import { cssToText, sanitizeCss } from "../../../../shared/fork-theme-css.mts";
 import {
   DEFAULT_PRESET,
   hasLightFace,
@@ -24,6 +24,26 @@ export type Look = {
   scale: NonNullable<Settings["uiScale"]>;
 };
 
+/**
+ * The way back from a broken theme: `?safe` (or `?nocss`) on the address turns a theme and its CSS off for this load, whatever
+ * the settings say, and the app says so with "Use default". It is read once, when the page loads.
+ */
+let safeMode = typeof location !== "undefined" && /[?&](?:safe|nocss)(?:[=&]|$)/.test(location.search);
+export const themeSafeMode = () => safeMode;
+export const setThemeSafeMode = (on: boolean) => void (safeMode = on);
+/** Leaves safe mode: the address loses the parameter and the next look is whatever the settings say. */
+export function leaveSafeMode() {
+  safeMode = false;
+  try {
+    const url = new URL(location.href);
+    url.searchParams.delete("safe");
+    url.searchParams.delete("nocss");
+    history.replaceState(history.state, "", url);
+  } catch {
+    /* A page with no history still works. */
+  }
+}
+
 /** What the settings say to show, with your themes at hand. A theme that is not there (yet) is its settings' palette. */
 export function lookOf(
   settings: Partial<Settings> | null | undefined,
@@ -33,7 +53,7 @@ export function lookOf(
   const mode = settings?.theme ?? "dark";
   const dark = mode === "dark" || (mode === "system" && systemDark);
   const palette = isPresetId(settings?.palette) ? settings.palette : DEFAULT_PRESET;
-  const theme = (settings?.themeId && themes.find((t) => t.id === settings.themeId)) || null;
+  const theme = (!safeMode && settings?.themeId && themes.find((t) => t.id === settings.themeId)) || null;
   return {
     dark,
     palette,
@@ -69,7 +89,7 @@ function fade(root: HTMLElement) {
 function applyCss(root: HTMLElement, theme: KinbotTheme | null) {
   const existing = document.getElementById(CSS_ELEMENT_ID);
   // Read through the sanitizer again: what is on the page never depends on what was stored being clean.
-  const text = theme?.css ? cssToText(sanitizeCss(theme.css).rules, CSS_SCOPE) : "";
+  const text = theme?.css ? cssToText(sanitizeCss(theme.css).rules, true) : "";
   if (!text) {
     existing?.remove();
     delete root.dataset.kinCss;

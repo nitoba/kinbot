@@ -156,7 +156,12 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   if (narrow) {
     return (
-      <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 flex-col bg-chat">
+      <div
+        data-page="settings"
+        data-kin-trusted=""
+        style={tint}
+        className="kin-settings flex min-w-0 flex-1 flex-col bg-chat"
+      >
         {shown && editingTheme ? null : shown ? (
           <header className="shrink-0 px-4 pt-2 pb-1">
             <button
@@ -204,7 +209,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     );
   }
   return (
-    <div data-page="settings" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
+    <div data-page="settings" data-kin-trusted="" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
       <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
       <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
         {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}

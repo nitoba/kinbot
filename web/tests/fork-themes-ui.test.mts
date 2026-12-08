@@ -11,7 +11,9 @@ const env = await forkEnv("themes-ui", (path) =>
     `export { ThemeEditor } from ${path("components/fork/ThemeEditor.tsx")};`,
     `export { ThemeImport } from ${path("components/fork/ThemeImport.tsx")};`,
     `export { ThemeExport } from ${path("components/fork/ThemeExport.tsx")};`,
-    `export { applyLook, lookOf } from ${path("lib/fork/themeLook.ts")};`,
+    `export { applyLook, lookOf, setThemeSafeMode, themeSafeMode } from ${path("lib/fork/themeLook.ts")};`,
+    `export { ThemeSafeBanner } from ${path("components/fork/ThemeSafeBanner.tsx")};`,
+    `export { migrateDeviceCorners } from ${path("lib/corners.ts")};`,
     `export { useThemes } from ${path("lib/fork/themeStore.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
   ].join("\n"),
@@ -141,17 +143,82 @@ test("a theme that is not there (yet) is its settings' preset, not an error", ()
   assert.equal(document.documentElement.dataset.palette, "grove");
 });
 
-test("theme CSS goes through the sanitizer again on the page: scoped, nothing that loads, never raw text", () => {
+test("theme CSS goes through the sanitizer again on the page: colours only, scoped to stop at the trusted parts, never raw text", () => {
   const css =
-    ".bubble { color: #ff0066; background: url(https://evil.example/x.png) } @import url(https://evil.example/a.css); .x { position: fixed; inset: 0 }";
+    '.bubble { color: #ff0066; background-image: url(https://evil.example/x.png) } @import url(https://evil.example/a.css); [data-role="yes"] { opacity: .01; padding: 0 140px 0 160px; margin-right: -300px } :root { --fg: #000 }';
   const root = document.documentElement;
   m.applyLook(m.lookOf({ theme: "dark", palette: "kinbot", themeId: "atlas" }, [theme({ css })], false), root);
   const style = document.getElementById("kin-theme-css")!;
-  assert.equal(style.textContent, "html[data-kin-css] .bubble { color: #ff0066; }");
+  assert.equal(
+    style.textContent,
+    "@scope (html[data-kin-css]) to ([data-kin-trusted]) {\n.bubble { color: #ff0066; }\n}",
+  );
+  assert.doesNotMatch(style.textContent!, /opacity|padding|margin|--fg|url|import/);
   assert.equal(root.dataset.kinCss, "");
   m.applyLook(m.lookOf({ theme: "dark", palette: "kinbot", themeId: "" }, [theme({ css })], false), root);
   assert.equal(document.getElementById("kin-theme-css"), null);
   assert.equal(root.dataset.kinCss, undefined);
+});
+
+test("H1: the parts that decide something are marked trusted, so a theme's CSS never reaches them", async () => {
+  const fs = await import("node:fs");
+  const src = new URL("../src/components/", import.meta.url);
+  const marked = (file: string) => fs.readFileSync(new URL(file, src), "utf8").includes('data-kin-trusted=""');
+  for (const file of [
+    "fork/ApprovalFrame.tsx",
+    "fork/ApprovalRuleLine.tsx",
+    "fork/ApprovalRulesList.tsx",
+    "Cards.tsx",
+    "fork/SettingsPage.tsx",
+    "ui.tsx",
+  ])
+    assert.ok(marked(file), `${file} is a trusted part`);
+});
+
+test("M3: opened with ?safe, a theme and its CSS are left off, and the banner says so with Use default", async () => {
+  const root = document.documentElement;
+  const mine = theme({ css: ".bubble { color: red }" });
+  settings = { ...settings, themeId: "atlas" };
+  m.useApp.setState({ settings });
+  m.setThemeSafeMode(true);
+  try {
+    m.applyLook(m.lookOf(settings, [mine], false), root);
+    assert.equal(root.style.getPropertyValue("--bg-chat"), "", "the theme's colours are off");
+    assert.equal(document.getElementById("kin-theme-css"), null, "and so is its CSS");
+    assert.equal(root.dataset.palette, "kinbot");
+    await mount(h(m.ThemeSafeBanner));
+    assert.match(text(), /Theme turned off for now/);
+    await click(button("Use default"));
+    await settle();
+    assert.deepEqual(
+      sent("PUT", "/api/settings").map((c) => c.body),
+      [{ themeId: "" }],
+    );
+    assert.equal(m.themeSafeMode(), false, "and the next look is the settings'");
+    assert.equal($("[role=status]"), null, "the banner is gone");
+  } finally {
+    m.setThemeSafeMode(false);
+  }
+  m.applyLook(m.lookOf({ ...settings, themeId: "atlas" }, [mine], false), root);
+  assert.equal(root.style.getPropertyValue("--bg-chat"), "#0a0f0d", "without ?safe the theme is on again");
+});
+
+test("device corners: the old per-device choice moves to the gateway, and is forgotten only once the gateway has it", async () => {
+  const key = "bot.corners";
+  localStorage.setItem(key, "square");
+  m.useApp.setState({ settings });
+  globalThis.fetch = (async () => Response.json({ error: "down" }, { status: 503 })) as typeof fetch;
+  m.migrateDeviceCorners("soft");
+  await settle();
+  assert.equal(localStorage.getItem(key), "square", "a failed save keeps the old choice for the next load");
+  globalThis.fetch = (async (_url: string, init: RequestInit = {}) =>
+    Response.json({ ...settings, ...JSON.parse(String(init.body)) })) as typeof fetch;
+  m.migrateDeviceCorners("soft");
+  await settle();
+  assert.equal(localStorage.getItem(key), null, "forgotten once saved");
+  localStorage.setItem(key, "square");
+  m.migrateDeviceCorners("round");
+  assert.equal(localStorage.getItem(key), null, "a shared choice already made wins");
 });
 
 test("corners, font and Interface size are switches on <html>: Soft and Geist and 100 % are none", () => {

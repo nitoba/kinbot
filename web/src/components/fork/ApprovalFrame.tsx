@@ -145,6 +145,7 @@ export function ApprovalFrame({
   return (
     <section
       aria-label={headline}
+      data-kin-trusted="" // #118: a theme's CSS never reaches an approval card
       data-state={pending ? "pending" : "resolved"}
       className={clsx(
         "kin-approval fade-up my-2 w-full max-w-[674px] overflow-hidden rounded-[14px] border",

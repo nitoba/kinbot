@@ -49,7 +49,7 @@ if (runs('rest')) {
   run('bun', ['run', 'typecheck'], path.join(root, 'server'));
   run('node', ['--test', TEST_TIMEOUT, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts'))], path.join(root, 'server'));
 }
-if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts', 'scripts/fork-fixture-spend.test.mts', 'scripts/fork-fixture-named.test.mts', 'scripts/fork-fixture-connectors.test.mts', 'scripts/fork-fixture-health.test.mts', 'scripts/fork-fixture-connectors-add.test.mts', 'scripts/fork-fixture-silent.test.mts', 'scripts/fork-fixture-approval-rules.test.mts', 'scripts/fork-fixture-memory.test.mts']); // fork: and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
+if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts', 'scripts/fork-fixture-spend.test.mts', 'scripts/fork-fixture-named.test.mts', 'scripts/fork-fixture-connectors.test.mts', 'scripts/fork-fixture-health.test.mts', 'scripts/fork-fixture-connectors-add.test.mts', 'scripts/fork-fixture-silent.test.mts', 'scripts/fork-fixture-approval-rules.test.mts', 'scripts/fork-fixture-memory.test.mts', 'scripts/fork-fixture-context.test.mts']); // fork (#65): the context meter's fixture; and and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
 if (runs('rest')) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
   run('bun', ['check', '--no-script', '-p', 'telemetry/tsconfig.json', '--no-pretty']);

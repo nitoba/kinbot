@@ -75,6 +75,7 @@ function parsed(value: unknown): any {
 export function previewText(value: unknown): string {
   return String(value ?? "")
     .replace(/^Ultrathink:\s*/i, "")
+    .replace(/^<continued-from thread="[^"]*" title="([^"\n]*)">[\s\S]*?<\/continued-from>\s*/, "Continued from $1") // fork (#65): "Start fresh with a link back"
     .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // fork: @conversation chips
     .replace(/^<reply-context(?:\s[^>]*)?>[\s\S]*?<\/reply-context>\s*/, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
@@ -128,6 +129,7 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
   });
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
+    if (item.type === "user_message" && String(item.text ?? "").trim().toLowerCase() === "/compact" && !item.attachments?.length) continue; // fork (#65): a summary request is no message to preview
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
       const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text); // fork

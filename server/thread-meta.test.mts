@@ -148,3 +148,11 @@ test("a preview marks a quiet pass from the full reply, not its flattened text",
   assert.equal(pass("Nightly checks:\n- lint (pass)"), false);
   assert.equal(pass(`${"Checked everything. ".repeat(20)}(pass)`), true, "a reply longer than the preview");
 });
+
+test("a summary request is no preview, and a continued chat's first message previews as where it came from (#65)", () => {
+  const ask = message(3, "user_message", { text: " /Compact " });
+  assert.equal(latestPreview({ turnItems: [message(1, "user_message", { text: "Why slow?" }), message(2, "assistant_message", { text: "The pool." }), ask, message(4, "compaction", {})] })!.text, "The pool.");
+  assert.equal(latestPreview({ turnItems: [message(1, "user_message", { text: "/compact please" })] })!.text, "/compact please");
+  const block = '<continued-from thread="t1" title="Production server">\nThis chat continues it.\n</continued-from>';
+  assert.equal(previewText(block), "Continued from Production server");
+});

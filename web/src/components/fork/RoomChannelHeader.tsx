@@ -9,6 +9,8 @@ import { openDialog } from "../../store";
 import { Avatar } from "../Avatar";
 import { IconButton } from "../ui";
 import { RoomPanelToggle } from "./RoomWorkspace";
+import { RoomContextMeter, type RoomMemberRow } from "./ContextMeter"; // #65
+import { useMemberContexts } from "../../lib/fork/useChatContext";
 
 export function RoomChannelHeader({
   room,
@@ -25,6 +27,7 @@ export function RoomChannelHeader({
   onMembers: () => void;
 }) {
   const count = room.members.length;
+  const contexts: RoomMemberRow[] = useMemberContexts(room.members);
   const mode = room.settings.mode === "panel" ? "Panel" : "Roundtable";
   return (
     <header
@@ -69,6 +72,7 @@ export function RoomChannelHeader({
             {count} {count === 1 ? "bot" : "bots"}
           </span>
         </button>
+        {contexts.length > 0 && <RoomContextMeter rows={contexts} />}
         <RoomPanelToggle count={needsYou} />
         <button
           type="button"

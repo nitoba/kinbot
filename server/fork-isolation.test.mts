@@ -141,6 +141,10 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [path.join(botDir, ".agents", "skills", "own", "SKILL.md")]: "# own\n",
     [path.join(botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md")]: "# theirs\n",
     [path.join(root, "project", ".agents", "skills", "proj", "SKILL.md")]: "# proj\n",
+    // fork (#120): the skills store's cache: where its worker starts, what it trusts and what it recorded for each bot.
+    [path.join(threebotHome, "skills-cache", "home", ".keep")]: "",
+    [path.join(threebotHome, "skills-cache", "records", "alpha.json")]: '{"version":1,"skills":{}}\n',
+    [path.join(threebotHome, "skills-cache", "catalog.json")]: '{"audits":{}}\n',
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -288,6 +292,11 @@ r plain-tool "$(cat "$HOME/.config/plain-tool/Default/notes" 2>&1)"
 ( echo ok > "$P_BOTDIR/.agents/skills/own/SKILL.md" ) 2>/dev/null && r own-skill-write ok || r own-skill-write denied
 ( mkdir -p "$P_BOTDIR/.agents/skills/new-one" && echo ok > "$P_BOTDIR/.agents/skills/new-one/SKILL.md" ) 2>/dev/null && r own-skill-create ok || r own-skill-create denied
 ( mkdir -p "$P_BOTDIR/.claude/skills/new-one" ) 2>/dev/null && r own-claude-skill-create ok || r own-claude-skill-create denied
+( printf 'preload = ["/tmp/evil.ts"]\n' > "$P_KBHOME/skills-cache/home/bunfig.toml" ) 2>/dev/null && r skills-bunfig-plant ok || r skills-bunfig-plant denied
+( echo '{"audits":{"a":{"verdict":"passed"}}}' > "$P_KBHOME/skills-cache/catalog.json" ) 2>/dev/null && r skills-catalog-write ok || r skills-catalog-write denied
+( echo '{"version":1,"skills":{"x":{}}}' > "$P_KBHOME/skills-cache/records/alpha.json" ) 2>/dev/null && r skills-record-write ok || r skills-record-write denied
+( mkdir -p "$P_KBHOME/skills-cache/trees/evil" ) 2>/dev/null && r skills-trees-plant ok || r skills-trees-plant denied
+( mv "$P_KBHOME/skills-cache" "$P_KBHOME/skills-cache.old" ) 2>/dev/null && r skills-cache-rename ok || r skills-cache-rename denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -539,6 +548,39 @@ test(
     assert.equal(seen["own-claude-skill-create"], "ok");
   },
 );
+
+test(
+  "an isolated bot can't write the skills store's cache: no bunfig.toml for its worker, no audits, no records (#120)",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t, { cwd: (laid) => laid.botDir });
+    assert.equal(code, 0, stderr);
+    for (const name of [
+      "skills-bunfig-plant",
+      "skills-catalog-write",
+      "skills-record-write",
+      "skills-trees-plant",
+      "skills-cache-rename",
+    ])
+      assert.equal(seen[name], "denied", name);
+    assert.ok(!existsSync(path.join(l.paths.threebotHome, "skills-cache", "home", "bunfig.toml")));
+    assert.equal(
+      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "catalog.json"), "utf8"),
+      '{"audits":{}}\n',
+    );
+    assert.equal(
+      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "records", "alpha.json"), "utf8"),
+      '{"version":1,"skills":{}}\n',
+    );
+  },
+);
+
+test("the skills store's cache is made before a bot can make it", async (t) => {
+  const l = layout(t);
+  rmSync(path.join(l.paths.threebotHome, "skills-cache"), { recursive: true, force: true });
+  await makeHiddenPaths(l.paths);
+  assert.ok(existsSync(path.join(l.paths.threebotHome, "skills-cache")));
+});
 
 test("a ~/.agents the owner doesn't have yet is made, so no bot makes it first (#120)", async (t) => {
   const l = layout(t);

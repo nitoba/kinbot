@@ -24,6 +24,9 @@ async function serve(
     audit = { verdict: "passed" } as unknown,
     bots = [bot("atlas"), bot("dev", { model: { instanceId: "codex" } }), bot("vps", { remote: true })],
     sameOrigin = true,
+    power = { hooks: false, allowedTools: null as string | null },
+    never = [] as string[],
+    offered = true,
   } = {},
 ) {
   const started: unknown[] = [];
@@ -67,16 +70,22 @@ async function serve(
           commit: item.slug === "atlas" ? SHA : null,
           upToDate: item.slug === "atlas",
         })),
-      installed: async (cwd: string) => {
+      installed: async (_slug: string, cwd: string) => {
         if (cwd.includes("boom")) throw new Error("spawn bun ENOENT /home/owner/secret");
         return [{ name: "pdf", cwd }];
       },
       updates: async () => [],
-      diff: async (_cwd: string, name: string, to: string | null) => ({ name, to }),
-      remove: async (cwd: string, name: string) => (removed.push(`${cwd}:${name}`), { removed: true }),
+      diff: async (_slug: string, _cwd: string, name: string, to: string | null) => ({ name, to }),
+      permissionsOf: async () => power,
+      remove: async (_slug: string, cwd: string, name: string) => (removed.push(`${cwd}:${name}`), { removed: true }),
       stage: async () => "",
     } as never,
-    catalog: { search: async (input: any) => ({ hits: [input], stale: null }), audit: async () => audit } as never,
+    catalog: {
+      search: async (input: any) => ({ hits: [input], stale: null }),
+      audit: async () => audit,
+      wasOffered: async () => offered,
+    } as never,
+    hasNeverRule: async (slug) => never.includes(slug),
     jobs: jobs as never,
     getBot: async (slug) => bots.find((b) => b.slug === slug) ?? null,
     listBots: async () => bots,
@@ -262,4 +271,64 @@ test("a bot on Codex is told apart from Claude", () => {
   assert.equal(driverOf(bot("a", { model: { instanceId: "claudeAgent" } })), "claude");
   assert.equal(driverOf(bot("a", { model: undefined })), "claude");
   assert.equal(driverOf(bot("a", { model: { instanceId: "cursor" } })), "other");
+});
+
+test("a skill that declares hooks or pre-approves tools needs a yes, and a bot with a Never rule refuses allowed-tools outright", async (t) => {
+  const body = { repo: "anthropics/skills", skill: "pdf", sha: SHA, bots: ["atlas"] };
+  const tools = await serve(t, { power: { hooks: false, allowedTools: "Bash, Read" } });
+  const asked = await tools.call("POST", "/api/skills/install", body);
+  assert.equal(asked.status, 409);
+  assert.equal(asked.body.code, "confirm");
+  assert.deepEqual(asked.body.reasons, [{ kind: "permissions", hooks: false, allowedTools: "Bash, Read" }]);
+  assert.equal((await tools.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
+  const hooks = await serve(t, { power: { hooks: true, allowedTools: null } });
+  assert.equal((await hooks.call("POST", "/api/skills/install", body)).body.reasons[0].hooks, true);
+  assert.equal(
+    (await hooks.call("POST", "/api/skills/install", { ...body, confirm: true })).status,
+    202,
+    "hooks alone are a yes, not a refusal",
+  );
+  const never = await serve(t, { power: { hooks: false, allowedTools: "Bash" }, never: ["atlas"] });
+  const refused = await never.call("POST", "/api/skills/install", { ...body, confirm: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "never-rules");
+  assert.match(refused.body.error, /"Never" rule/);
+  assert.equal(never.started.length, 0, "a yes doesn't get past a Never rule");
+  const plainNever = await serve(t, { never: ["atlas"] });
+  assert.equal(
+    (await plainNever.call("POST", "/api/skills/install", body)).status,
+    202,
+    "a Never rule alone stops nothing that pre-approves nothing",
+  );
+});
+
+test("a commit the store never showed is refused for adding and for opening", async (t) => {
+  const s = await serve(t, { offered: false });
+  const refused = await s.call("POST", "/api/skills/install", {
+    repo: "anthropics/skills",
+    skill: "pdf",
+    sha: SHA,
+    bots: ["atlas"],
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "stale-commit");
+  assert.equal(s.started.length, 0);
+  assert.equal(
+    (await s.call("GET", `/api/skills/detail?repo=anthropics/skills&skill=pdf&sha=${SHA}`)).body.code,
+    "stale-commit",
+  );
+  assert.equal(
+    (await s.call("GET", "/api/skills/detail?repo=anthropics/skills&skill=pdf")).status,
+    200,
+    "the latest version needs no sha",
+  );
+});
+
+test("a skill's name is checked after decoding, so ../ never reaches a folder", async (t) => {
+  const s = await serve(t);
+  for (const name of ["..%2F..%2Fetc", "a%2Fb", "Not%20Safe", "-x"]) {
+    assert.equal((await s.call("GET", `/api/bots/atlas/skills/${name}/diff`)).status, 400, name);
+    assert.equal((await s.call("DELETE", `/api/bots/atlas/skills/${name}`)).status, 400, name);
+  }
+  assert.deepEqual(s.removed, []);
 });

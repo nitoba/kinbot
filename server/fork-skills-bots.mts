@@ -3,10 +3,12 @@
 // install jobs that stream their five steps. A skill goes into the bot's `.claude/skills` and `.agents/skills`, never into the
 // owner's `~/.claude` or `~/.agents`.
 import { randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { folderInside } from "./fork-safe-write.mts";
 import { SKILL_FOLDERS } from "./fork-skills-source.mts";
+import { placeSkill } from "./fork-skills-place.mts";
+import type { SkillRecords } from "./fork-skills-records.mts";
 import type { SkillsEvent, SkillsRunner } from "./fork-skills-runner.mts";
 
 /** `owner/repo` from what a lock calls the source: that already, or a git URL's last two parts (`https://github.com/o/r.git`). */
@@ -101,13 +103,15 @@ export function createSkillsJobs({
   now = Date.now,
   /** Tells T3 to look at the bot's folder again so the next message can use the skill; failing is not failing to install. */
   tellT3 = async () => {},
-  /** Checks the files and the lock after an add; the fixture's runner writes the same ones. */
-  readLockFor = readLock,
+  /** What Kinbot recorded for each bot (kept where a bot can't write), and where the package stages an add before the gateway copies it in. */
+  records,
+  stagingRoot,
 }: {
   runner: SkillsRunner;
   now?: () => number;
   tellT3?: (slug: string) => Promise<void>;
-  readLockFor?: typeof readLock;
+  records: SkillRecords;
+  stagingRoot: string;
 }) {
   const jobs = new Map<string, { job: Job; controller: AbortController }>();
 
@@ -174,39 +178,64 @@ export function createSkillsJobs({
         mark(job, "copying", "active");
       }
     };
+    // The package installs into a folder of Kinbot's own, away from every bot; only then is the result copied into a bot.
+    const staging = path.join(stagingRoot, job.id);
     try {
       for (const bot of bots) await guardBotFolders(bot.cwd, job.skill);
       const result = await runner.call<{
-        results: { slug: string; ok: boolean; installed: string[]; failed: { message: string }[] }[];
+        results: { slug: string; ok: boolean; installed: string[]; failed: { code?: string; message: string }[] }[];
         commit: string;
       }>(
-        { op: "install", repo: job.repo, sha: job.sha, skill: job.skill, bots },
+        {
+          op: "install",
+          repo: job.repo,
+          sha: job.sha,
+          skill: job.skill,
+          bots: bots.map((bot) => ({ slug: bot.slug, cwd: path.join(staging, bot.slug) })),
+        },
         { signal: controller.signal, onEvent, timeoutMs: 300_000 },
       );
       mark(job, "fetched", "done");
       mark(job, "checked", "done");
-      mark(job, "copying", "done");
-      mark(job, "recording", "active");
-      // Recording: the skill is in the bot's lock at the commit that was asked for, and its folder is there.
+      mark(job, "recording", "waiting");
       for (const item of result.results) {
         const bot = outcome(item.slug);
         if (!bot) continue;
         if (!item.ok) {
           bot.state = "failed";
-          bot.message = plainFailure(item.failed[0]?.message);
+          bot.message = plainFailure(item.failed[0]?.message, item.failed[0]?.code);
           continue;
         }
-        const entry = (await readLockFor(byCwd.get(item.slug)!.cwd))[job.skill];
-        if (!entry || entry.commit !== job.sha) {
+        try {
+          controller.signal.throwIfAborted();
+          const mine = byCwd.get(item.slug)!;
+          const placed = await placeSkill(path.join(staging, item.slug), mine.cwd, job.skill, controller.signal);
+          const entry = placed.entry as { commit?: unknown; computedHash?: unknown } | null;
+          if (!entry || entry.commit !== job.sha || typeof entry.computedHash !== "string") {
+            bot.state = "failed";
+            bot.message = "It was copied, but Kinbot couldn't record it, so it isn't counted as added.";
+            continue;
+          }
+          // Recording: Kinbot's own record, where a bot can't write, is what says this came from the store, from where and at which commit.
+          mark(job, "copying", "done");
+          mark(job, "recording", "active");
+          await records.set(item.slug, {
+            name: job.skill,
+            source: job.repo,
+            commit: job.sha,
+            computedHash: entry.computedHash,
+            installedAt: new Date(now()).toISOString(),
+          });
+          bot.state = "added";
+          bot.folders = placed.folders;
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
           bot.state = "failed";
-          bot.message = "It was copied, but Kinbot couldn't record it, so it isn't counted as added.";
-          continue;
+          bot.message = plainFailure((error as Error).message, (error as { code?: string }).code);
         }
-        bot.state = "added";
-        bot.folders = item.installed.map((folder) =>
-          path.relative(byCwd.get(item.slug)!.cwd, folder).split(path.sep).join("/"),
-        );
       }
+      mark(job, "copying", "done");
+      mark(job, "recording", "active");
       mark(job, "recording", "done");
       mark(job, "telling", "active");
       await Promise.allSettled(job.bots.filter((bot) => bot.state === "added").map((bot) => tellT3(bot.slug)));
@@ -227,6 +256,9 @@ export function createSkillsJobs({
         job.error = plainFailure(message, code);
         for (const bot of job.bots) if (bot.state === "failed") bot.message = job.error;
       }
+    } finally {
+      // Whatever the package left half done in staging goes, finished or cancelled.
+      await rm(staging, { recursive: true, force: true }).catch(() => {});
     }
   }
 

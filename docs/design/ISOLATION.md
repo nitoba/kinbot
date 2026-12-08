@@ -113,8 +113,9 @@ O wrapper só cobre o `claude` que o T3 lança. Um bot dentro dele podia pedir a
 
 ### As skills da loja (issue #120)
 
-A loja de skills instala dentro da pasta de **cada bot** (`.claude/skills` e `.agents/skills`, com o `skills-lock.json` na raiz), nunca em `~/.claude` nem em `~/.agents`. Uma skill é texto que o agente obedece, e o Codex, o Pi e o OpenCode leem `.agents/skills` sem sandbox do Kinbot, então o wrapper fecha dois caminhos para plantar uma:
+A loja de skills instala dentro da pasta de **cada bot** (o pacote `skills` roda numa pasta de staging do gateway e o gateway copia o resultado com as checagens de `fork-safe-write.mts`; ver FORK.md, "Security boundary of the store") (`.claude/skills` e `.agents/skills`, com o `skills-lock.json` na raiz), nunca em `~/.claude` nem em `~/.agents`. Uma skill é texto que o agente obedece, e o Codex, o Pi e o OpenCode leem `.agents/skills` sem sandbox do Kinbot, então o wrapper fecha dois caminhos para plantar uma:
 
+- `$THREEBOT_HOME/skills-cache` é somente leitura (cria-se vazia): é a pasta onde o worker da loja começa (um `bunfig.toml` ali rodaria código fora do sandbox), e guarda auditorias, commits, cópias mostradas e o registro de cada bot, que um bot não pode forjar.
 - `~/.agents` é pasta somente leitura (as skills globais do dono). Se não existe, `makeHiddenPaths` a cria vazia ao ligar o isolamento e ao subir o gateway, senão o primeiro bot a criá-la a teria.
 - A pasta `.agents` de **outro** bot é somente leitura na sessão de um bot (a do próprio bot continua gravável). Inteira, e não só `.agents/skills`: uma pasta que contém um ponto de montagem ainda pode ser renomeada e refeita, e o teste com `bwrap` de verdade pegou isso. Se o outro bot não tem `.agents`, o wrapper a cria. Num projeto adotado só se trava a que já existe: o Kinbot não cria pastas no repositório da pessoa.
 

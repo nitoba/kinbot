@@ -143,6 +143,7 @@ import { createSkillsRunner } from "./fork-skills-runner.mts"; // fork (#120): t
 import { createSkillsCatalog } from "./fork-skills-catalog.mts"; // fork
 import { createSkillsStore } from "./fork-skills-store.mts"; // fork
 import { createSkillsJobs } from "./fork-skills-bots.mts"; // fork
+import { createSkillRecords } from "./fork-skills-records.mts"; // fork
 import { createSkillsRoutes } from "./fork-skills-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
@@ -1885,12 +1886,16 @@ const accessRoutes = createAccessRoutes({
 // fork (#120): the skills store. The `skills` package runs in a worker of its own with a clean environment (fork-skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
 const skillsCatalog = createSkillsCatalog({ dataRoot, runner: skillsRunner });
-const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog });
+// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (fork-isolation.mts); so does the staging an add goes through.
+const skillsRecords = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
+const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog, records: skillsRecords });
 const skillsRoutes = createSkillsRoutes({
   store: skillsStore,
   catalog: skillsCatalog,
   jobs: createSkillsJobs({
     runner: skillsRunner,
+    records: skillsRecords,
+    stagingRoot: path.join(dataRoot, "skills-cache", "staging"),
     // Tell T3 to look at the bot's folder again (the same call the Skills dialog's refresh makes). A T3 that can't be reached
     // doesn't undo the add: the skill is in the folder, and T3 finds it on the bot's next message.
     tellT3: async (slug) => {
@@ -1901,6 +1906,7 @@ const skillsRoutes = createSkillsRoutes({
     },
   }),
   getBot, listBots, isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
+  hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });

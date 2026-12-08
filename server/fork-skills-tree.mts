@@ -62,14 +62,19 @@ export function parseFrontmatter(text: string): { meta: Frontmatter; body: strin
       while (i + 1 < lines.length && /^\s+\S|^\s*$/.test(lines[i + 1])) parts.push(lines[++i].trim());
       value = parts.filter(Boolean).join(" ");
     } else if (value === "" && key !== "hooks") {
-      // `key:` with a nested block: skip what is under it.
-      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) i++;
+      // `key:` with a nested block (a list indented under it, or at its own indent): read the items of `allowed-tools`, skip the rest.
+      const items: string[] = [];
+      while (i + 1 < lines.length && /^\s+\S|^-\s/.test(lines[i + 1])) {
+        const item = /^\s*-\s*(.*\S)\s*$/.exec(lines[++i]);
+        if (item) items.push(item[1].replace(/^(["'])(.*)\1$/, "$2"));
+      }
+      if (/^allowed[-_]tools$/.test(key)) value = items.join(", ");
     }
     value = value.replace(/^(["'])(.*)\1$/, "$2");
     if (key === "name") meta.name = value;
     else if (key === "description") meta.description = value;
     else if (key === "license") meta.license = value;
-    else if (key === "allowed-tools") meta.allowedTools = value;
+    else if (/^allowed[-_]tools$/.test(key)) meta.allowedTools = value;
     else if (key === "hooks") meta.hooks = true;
   }
   return { meta, body: text.slice(match[0].length) };

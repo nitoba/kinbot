@@ -3,10 +3,12 @@
 // fetched from GitHub into Kinbot's own cache (`skills-cache/trees`) and read as plain files; nothing in it runs.
 import path from "node:path";
 import { readdir } from "node:fs/promises";
-import { guardBotFolders, plainFailure, readLock, type LockEntry } from "./fork-skills-bots.mts";
+import { plainFailure, readLock, type LockEntry } from "./fork-skills-bots.mts";
+import { removePlaced } from "./fork-skills-place.mts";
+import type { SkillRecords } from "./fork-skills-records.mts";
 import type { Audit, SkillsCatalog } from "./fork-skills-catalog.mts";
 import type { SkillsRunner } from "./fork-skills-runner.mts";
-import { SKILL_FOLDERS, isCommitSha, isOfficialSource, parseGithubSource } from "./fork-skills-source.mts";
+import { SKILL_FOLDERS, isCommitSha, isOfficialSource, isSkillName, parseGithubSource } from "./fork-skills-source.mts";
 import {
   changeNotes,
   describeRuns,
@@ -49,24 +51,16 @@ export type InstalledSkill = {
 
 const stageKey = (repo: string) => repo.replace("/", "__");
 
-/** Whether any copy of a store skill in the bot's folders is no longer what the lock says was added. */
-async function editedHere(cwd: string, name: string, entry: LockEntry | undefined): Promise<boolean> {
-  if (!entry?.computedHash) return false;
-  for (const folder of SKILL_FOLDERS) {
-    const hash = await folderHash(path.join(cwd, ...folder.split("/"), name));
-    if (hash !== null && hash !== entry.computedHash) return true;
-  }
-  return false;
-}
-
 export function createSkillsStore({
   dataRoot,
   runner,
   catalog,
+  records,
 }: {
   dataRoot: string;
   runner: SkillsRunner;
   catalog: SkillsCatalog;
+  records: SkillRecords;
 }) {
   const trees = path.join(dataRoot, "skills-cache", "trees");
   const staging = new Map<string, Promise<string>>();
@@ -165,78 +159,53 @@ export function createSkillsStore({
       return { repo: parsed.repoId, sha: head.sha, skill: parsed.skill, skills };
     },
 
-    /** What each bot has of one skill, from the bots' locks: not added, up to date, or on an older commit. */
+    /** What each bot has of one skill, from Kinbot's own records: not added, up to date, or on an older commit. */
     async where(repo: string, skill: string, sha: string, bots: { slug: string; cwd: string }[]) {
       return Promise.all(
         bots.map(async (bot) => {
-          const entry = (await readLock(bot.cwd))[skill];
+          const entry = (await records.get(bot.slug))[skill];
           const has = Boolean(entry && entry.source.toLowerCase() === repo.toLowerCase());
           return { slug: bot.slug, has, commit: has ? entry!.commit : null, upToDate: has && entry!.commit === sha };
         }),
       );
     },
 
-    /** A bot's skills: the ones from the store (its lock), the ones put there by hand, and whether a store one was edited. */
-    async installed(cwd: string): Promise<InstalledSkill[]> {
-      const { bots } = await runner.call<{
-        bots: Record<
-          string,
-          {
-            name: string;
-            description: string;
-            status: string;
-            source: string | null;
-            lock: { commit?: string } | null;
-            paths: string[];
-          }[]
-        >;
-      }>({ op: "list", cwds: [cwd] }, { timeoutMs: 30_000 });
-      const lock = await readLock(cwd);
-      const seen = new Set<string>();
-      const out: InstalledSkill[] = await Promise.all(
-        (bots[cwd] ?? []).map(async (skill) => {
-          seen.add(skill.name);
-          const tracked = skill.name in lock || skill.status === "tracked" || skill.status === "modified";
-          return {
-            name: skill.name,
-            description: skill.description,
-            origin: tracked ? "store" : "hand",
-            modified: skill.status === "modified" || (await editedHere(cwd, skill.name, lock[skill.name])),
-            repo: tracked ? lock[skill.name]?.source || skill.source : null,
-            commit: lock[skill.name]?.commit ?? skill.lock?.commit ?? null,
-            folders: skill.paths.map((folder) => path.relative(cwd, folder).split(path.sep).join("/")),
-          };
-        }),
-      );
-      // A hand-added skill in `.agents/skills` that the package didn't list (it lists what its agents read).
-      for (const folder of [".agents/skills", ".claude/skills"]) {
-        for (const entry of await readdir(path.join(cwd, ...folder.split("/")), { withFileTypes: true }).catch(
-          () => [],
-        )) {
-          if (!entry.isDirectory() || seen.has(entry.name)) continue;
-          const text = await readText(path.join(cwd, ...folder.split("/"), entry.name), "SKILL.md", 20_000);
+    /**
+     * A bot's skills: what Kinbot recorded as added from the store (and whether a copy was edited since), and the folders it
+     * finds that no record names (put there by hand, or by the bot). The bot's own `skills-lock.json` is never believed.
+     */
+    async installed(slug: string, cwd: string): Promise<InstalledSkill[]> {
+      const recorded = await records.get(slug);
+      const found = new Map<string, InstalledSkill>();
+      for (const folder of SKILL_FOLDERS) {
+        const base = path.join(cwd, ...folder.split("/"));
+        for (const entry of await readdir(base, { withFileTypes: true }).catch(() => [])) {
+          // A link is not a skill: it could point anywhere, and what it points at is not read.
+          if (!entry.isDirectory() || !isSkillName(entry.name)) continue;
+          const dir = path.join(base, entry.name);
+          const text = await readText(dir, "SKILL.md", 20_000);
           if (text === null) continue;
-          seen.add(entry.name);
-          out.push({
+          const record = recorded[entry.name];
+          const before = found.get(entry.name);
+          const hash = record ? await folderHash(dir) : null;
+          found.set(entry.name, {
             name: entry.name,
-            description: parseFrontmatter(text).meta.description ?? "",
-            origin: entry.name in lock ? "store" : "hand",
-            modified: false,
-            repo: lock[entry.name]?.source ?? null,
-            commit: lock[entry.name]?.commit ?? null,
-            folders: [`${folder}/${entry.name}`],
+            description: before?.description || parseFrontmatter(text).meta.description || "",
+            origin: record ? "store" : "hand",
+            modified: Boolean(before?.modified || (record && hash !== null && hash !== record.computedHash)),
+            repo: record?.source ?? null,
+            commit: record?.commit ?? null,
+            folders: [...(before?.folders ?? []), `${folder}/${entry.name}`],
           });
         }
       }
-      return out.toSorted((a, b) => a.name.localeCompare(b.name));
+      return [...found.values()].toSorted((a, b) => a.name.localeCompare(b.name));
     },
 
     /** Which of a bot's store skills have a newer version: the repository moved on AND the skill's folder differs. */
-    async updates(cwd: string): Promise<{ name: string; to: string; toShort: string }[]> {
-      const lock = await readLock(cwd);
+    async updates(slug: string): Promise<{ name: string; to: string; toShort: string }[]> {
       const found: { name: string; to: string; toShort: string }[] = [];
-      for (const [name, entry] of Object.entries(lock)) {
-        if (!entry.commit || !entry.source || !/^[^/]+\/[^/]+$/.test(entry.source)) continue;
+      for (const [name, entry] of Object.entries(await records.get(slug))) {
         try {
           const head = await catalog.head(entry.source);
           if (head.sha === entry.commit) continue;
@@ -256,6 +225,7 @@ export function createSkillsStore({
      * the commit it came from (or the new one) and what is in the bot's folder now.
      */
     async diff(
+      slug: string,
       cwd: string,
       name: string,
       to: string | null,
@@ -268,35 +238,43 @@ export function createSkillsStore({
       notes: string[];
       audit: Audit | null;
     }> {
-      const entry = (await readLock(cwd))[name];
-      if (!entry?.commit) throw Object.assign(new Error("That skill didn't come from the store."), { status: 404 });
+      if (!isSkillName(name))
+        throw Object.assign(new Error("That skill's name isn't one Kinbot can use."), { status: 400 });
+      const entry = (await records.get(slug))[name];
+      if (!entry) throw Object.assign(new Error("That skill didn't come from the store."), { status: 404 });
       const installed = path.join(cwd, ".claude", "skills", name);
       const old = await stage(entry.source, name, entry.commit);
       const target = to ? await stage(entry.source, name, to) : null;
-      const before = old;
       const after = target ?? installed;
-      const files = await diffTrees(before, after);
+      const files = await diffTrees(old, after);
       return {
         from: entry.commit,
         to,
         shortFrom: entry.commit.slice(0, 7),
         shortTo: to ? to.slice(0, 7) : null,
         files,
-        notes: await changeNotes(before, after, files),
+        notes: await changeNotes(old, after, files),
         audit: to ? await catalog.audit(entry.source, name) : null,
       };
     },
 
-    async remove(cwd: string, name: string): Promise<{ removed: boolean }> {
-      if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name))
+    /** What a skill at a commit can do beyond reading: its hooks and the tools its header pre-approves. */
+    async permissionsOf(
+      repo: string,
+      skill: string,
+      sha: string,
+    ): Promise<{ hooks: boolean; allowedTools: string | null }> {
+      const dir = await stage(repo, skill, sha);
+      const { meta } = parseFrontmatter((await readText(dir, "SKILL.md")) ?? "");
+      return { hooks: meta.hooks, allowedTools: meta.allowedTools ?? null };
+    },
+
+    async remove(slug: string, cwd: string, name: string): Promise<{ removed: boolean }> {
+      if (!isSkillName(name))
         throw Object.assign(new Error("That skill's name isn't one Kinbot can use."), { status: 400 });
-      await guardBotFolders(cwd, name);
-      const result = await runner.call<{ removed: string[]; failed: { message: string }[] }>(
-        { op: "remove", cwd, names: [name] },
-        { timeoutMs: 30_000 },
-      );
-      if (result.failed.length) throw Object.assign(new Error(result.failed[0].message), { status: 500 });
-      return { removed: result.removed.includes(name) };
+      const removed = await removePlaced(cwd, name);
+      await records.remove(slug, name);
+      return { removed };
     },
   };
 }

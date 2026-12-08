@@ -6,16 +6,22 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { replaceFile } from "./fork-safe-write.mts";
-import { OFFICIAL_SOURCES, isOfficialSource, parseGithubSource, scriptFiles } from "./fork-skills-source.mts";
+import {
+  OFFICIAL_SOURCES,
+  fixtureEnv,
+  isOfficialSource,
+  parseGithubSource,
+  scriptFiles,
+} from "./fork-skills-source.mts";
 import { parseFrontmatter } from "./fork-skills-tree.mts";
 import type { SkillsRunner } from "./fork-skills-runner.mts";
 
 const HOUR = 3_600_000;
 export const TTL = {
-  search: Number(process.env.KINBOT_SKILLS_SEARCH_TTL_MS) || HOUR,
+  search: Number(fixtureEnv(process.env, "KINBOT_SKILLS_SEARCH_TTL_MS")) || HOUR,
   audit: 24 * HOUR,
   description: 7 * 24 * HOUR,
-  head: Number(process.env.KINBOT_SKILLS_HEAD_TTL_MS) || 10 * 60_000,
+  head: Number(fixtureEnv(process.env, "KINBOT_SKILLS_HEAD_TTL_MS")) || 10 * 60_000,
 };
 
 export type Hit = {
@@ -47,9 +53,11 @@ type Cache = {
   descriptions: Record<string, { at: number; text: string; scripts?: number }>;
   audits: Record<string, { at: number; audit: Audit }>;
   heads: Record<string, { at: number; sha: string; date: string | null }>;
+  /** The commits `head` has answered for each repository: a skill is added only at one of these (never a commit of a fork). */
+  offered: Record<string, { sha: string; at: number }[]>;
 };
 
-const empty = (): Cache => ({ search: {}, descriptions: {}, audits: {}, heads: {} });
+const empty = (): Cache => ({ search: {}, descriptions: {}, audits: {}, heads: {}, offered: {} });
 
 /** What the Popular tab is built from: a handful of searches, merged and sorted by installs. */
 export const POPULAR_QUERIES = [
@@ -102,10 +110,10 @@ export function createSkillsCatalog({
   runner,
   fetchImpl = fetch,
   now = Date.now,
-  apiBase = process.env.KINBOT_SKILLS_API_URL || "https://skills.sh",
-  auditBase = process.env.KINBOT_SKILLS_AUDIT_URL || "https://www.skills.sh",
-  githubApi = process.env.KINBOT_SKILLS_GITHUB_API || "https://api.github.com",
-  probeUrl = process.env.KINBOT_SKILLS_PROBE_URL || "https://github.com",
+  apiBase = fixtureEnv(process.env, "KINBOT_SKILLS_API_URL") || "https://skills.sh",
+  auditBase = fixtureEnv(process.env, "KINBOT_SKILLS_AUDIT_URL") || "https://www.skills.sh",
+  githubApi = fixtureEnv(process.env, "KINBOT_SKILLS_GITHUB_API") || "https://api.github.com",
+  probeUrl = fixtureEnv(process.env, "KINBOT_SKILLS_PROBE_URL") || "https://github.com",
 }: {
   dataRoot: string;
   runner: SkillsRunner;
@@ -222,7 +230,7 @@ export function createSkillsCatalog({
     const missing = old
       ? []
       : hits.filter((hit) => cachedDescription(state, hit.repo, hit.skill) === null).slice(0, 12);
-    const downloads = process.env.SKILLS_DOWNLOAD_URL || apiBase;
+    const downloads = fixtureEnv(process.env, "SKILLS_DOWNLOAD_URL") || apiBase;
     const work = missing.map(async (hit) => {
       try {
         const body = (await getJson(`${downloads}/api/download/${hit.repo}/${hit.skill}`, 6000)) as {
@@ -298,6 +306,8 @@ export function createSkillsCatalog({
       const { sha } = await runner.call<{ sha: string }>({ op: "head", repo }, { timeoutMs: 40_000 });
       const date = await commitDate(repo, sha);
       state.heads[repo] = { at: now(), sha, date };
+      const seen = (state.offered[repo] ??= []).filter((entry) => entry.sha !== sha);
+      state.offered[repo] = [{ sha, at: now() }, ...seen].slice(0, 20);
       persist();
       return { sha, date };
     });
@@ -375,6 +385,11 @@ export function createSkillsCatalog({
 
     head,
     commitDate,
+    /** Whether `head` has told this repository's own default branch was at `sha`: the only commits the store adds. */
+    async wasOffered(repo: string, sha: string): Promise<boolean> {
+      const state = await load();
+      return (state.offered[repo] ?? []).some((entry) => entry.sha === sha);
+    },
   };
 }
 

@@ -9,7 +9,7 @@ import { useApp } from "../store";
  * uses (avatar + name + colour). The user's text deliberately does not go through Markdown: it
  * keeps its literal formatting and only the mentions are replaced.
  */
-export const UserMessageText = memo(function UserMessageText({ text, muted = false }: { text: string; muted?: boolean }) {
+export const UserMessageText = memo(function UserMessageText({ text, muted = false, plain = false }: { text: string; muted?: boolean; plain?: boolean /* fork: a room writes "@Name" as text */ }) {
   const bots = useApp((s) => s.bots);
   // Only the names matter for parsing, and polling replaces the Bot objects even when the names
   // have not changed, so the key is built from names.
@@ -26,7 +26,7 @@ export const UserMessageText = memo(function UserMessageText({ text, muted = fal
     <>
       {segments.map((segment, index) => {
         const bot = segment.bot === undefined ? undefined : byName.get(segment.bot.toLowerCase());
-        return bot ? <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} /> : <span key={index}>{segment.text}</span>;
+        return bot ? <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} plain={plain} /> : <span key={index}>{segment.text}</span>;
       })}
     </>
   );

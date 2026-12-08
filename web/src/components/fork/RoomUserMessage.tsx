@@ -11,11 +11,11 @@ import { YouMark } from "./DiscussionParts";
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
   return (
-    <div data-room-author="you" className="fade-up mt-3 flex items-start gap-2">
-      <YouMark size={26} />
+    <div data-room-author="you" className="fade-up mt-3 flex items-start gap-2.5">
+      <YouMark size={32} />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[12.5px] font-medium">You</span>
+          <span className="text-[13px] font-medium">You</span>
           <span className="text-[11px] text-faint">
             <MessageTime at={turn.at} />
           </span>
@@ -26,9 +26,9 @@ export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: stri
         {turn.text.trim() !== "" && (
           <div
             data-message-body="plain"
-            className="bubble w-fit max-w-full rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap"
+            className="bubble kin-room-msg w-fit max-w-full text-[14px] leading-[22px] whitespace-pre-wrap"
           >
-            <UserMessageText text={turn.text} muted />
+            <UserMessageText text={turn.text} muted plain />
           </div>
         )}
         {turn.status === "queued" && <p className="chat-model-switch">Queued · the room is answering first</p>}

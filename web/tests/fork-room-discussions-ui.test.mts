@@ -664,12 +664,11 @@ test("an @ lists the bots in the room and the ones outside it, sending adds the 
   assert.deepEqual(
     options,
     [
-      ["all", false],
       ["Atlas", false],
       ["Dev", false],
       ["Pesquisa, adds to room", true],
     ],
-    "the members first, then the bots outside",
+    'the room\'s bots first, then the ones outside, and no "all" row',
   );
   assert.match(menu.textContent, /Research and papers/);
   assert.match(menu.textContent, /Adds to room/);
@@ -919,28 +918,61 @@ const leaveRoom = async () => {
 };
 const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } };
 
-/** happy-dom keeps each sheet's own spelling of a value. */
-const sameValue = (value: string) => value.replace(/\s+/g, " ").replace(/\b0\./g, ".");
-test("in a room your bubble is the bots' raised card, with its tail toward your avatar on the left", async () => {
+test("in a room a message is plain text under its author line, yours and the bots' alike", async () => {
   const css = document.createElement("style");
   css.textContent = [
     await readFile(new URL("../src/threebot.css", import.meta.url), "utf8"),
-    await readFile(new URL("../src/fork-screens.css", import.meta.url), "utf8"),
+    await readFile(new URL("../src/fork-conversation.css", import.meta.url), "utf8"),
   ].join("\n");
   document.head.append(css);
   try {
     await mount();
     await withReply();
     await settle();
-    const mine = window.getComputedStyle(find('[data-room-author="you"] [data-message-body=plain]'));
-    const theirs = window.getComputedStyle(find("[data-message-body=markdown]"));
-    assert.equal(mine.borderBottomLeftRadius, "8px", "the tail is on the left, toward the avatar");
-    assert.notEqual(mine.borderBottomRightRadius, "8px", "no right-side tail");
-    assert.equal(sameValue(mine.boxShadow), sameValue(theirs.boxShadow), "the same shadow as a bot's bubble");
-    assert.ok(mine.boxShadow.includes("1px"), "a raised card");
+    const mine = find('[data-room-author="you"] [data-message-body=plain]');
+    const theirs = find("[data-message-body=markdown]");
+    for (const [who, element] of [
+      ["yours", mine],
+      ["a bot's", theirs],
+    ] as const) {
+      const style = window.getComputedStyle(element);
+      assert.equal(style.boxShadow, "none", `${who} has no ring`);
+      assert.equal(style.borderBottomLeftRadius, "0px", `${who} has no tail`);
+      assert.equal(style.paddingLeft, "0px", `${who} sits flush with the author line`);
+      assert.equal(style.fontSize, "14px", `${who} reads at the boards' 14 px`);
+      assert.ok(["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor), `${who} has no fill`);
+      assert.ok(element.className.includes("kin-room-msg"));
+    }
   } finally {
     css.remove();
   }
+});
+
+test('a mention in a room is the name in the text, "@Atlas", not a chip with a face', async () => {
+  await mount();
+  await withReply();
+  await settle();
+  const mentions = all('[data-room-author="you"] .bot-mention');
+  assert.ok(mentions.length > 0, "the person's message mentions a bot");
+  for (const mention of mentions) {
+    assert.match(mention.textContent, /^@\w+$/, "the text reads @Name");
+    assert.equal(mention.querySelector("svg, .kin-face"), null, "no face in it");
+  }
+});
+
+test("the room's composer has + @ / and a mic, and @ opens the bot picker", async () => {
+  await mount();
+  const labels = all(".chat-composer .composer-controls button").map((control) => control.getAttribute("aria-label"));
+  for (const label of ["Composer actions", "Mention a bot or a chat", "Commands", "Start voice input"])
+    assert.ok(labels.includes(label), `the composer has ${label}`);
+  assert.ok(
+    find(".composer-controls").className.includes("kin-composer-wide"),
+    "the input on its own row, the tools under it",
+  );
+  await click(find('button[aria-label="Mention a bot or a chat"]'));
+  await settle();
+  assert.equal(find("textarea").value, "@", "@ types the @");
+  assert.ok(find('[role="listbox"]'), "and the picker opens");
 });
 
 test("'New since' goes where the first unseen message from someone else starts, and stays for the visit", async () => {

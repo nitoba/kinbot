@@ -24,7 +24,7 @@ export function JoinLine({ roomId, roomName, join }: { roomId: string; roomName:
     }
   };
   return (
-    <div data-join-line={join.id} className="fade-up mt-2 flex items-center gap-2 pl-9 text-[12px] text-muted">
+    <div data-join-line={join.id} className="fade-up mt-2 flex items-center gap-2 pl-[42px] text-[12px] text-muted">
       <Avatar shape={bot?.shape ?? "sphere"} color={bot?.color ?? "gray"} picture={bot?.avatarImage} size={16} />
       <span className="min-w-0">
         You added {name} to #{roomName} · it can read this channel from now on

@@ -307,8 +307,8 @@ test("the footer claims only keys that work, on one line: ↵ approve and Esc in
   await mountPage();
   assert.match(
     hints(),
-    /J\s*next\s*K\s*previous\s*↵\s*approve\s*Esc\s*deny/,
-    "the card's no is Deny, so the footer says deny",
+    /J\s*next\s*K\s*previous\s*↵\s*approve\s*Esc\s*decline/,
+    "the card's no is Decline, so the footer says decline",
   );
   assert.ok(document.querySelector("footer")!.className.includes("whitespace-nowrap"), "one line");
   assert.ok(!document.querySelector("footer")!.className.includes("flex-wrap"), "it never wraps");
@@ -316,7 +316,7 @@ test("the footer claims only keys that work, on one line: ↵ approve and Esc in
   assert.match(document.querySelector('section[aria-label="Selected request"]')!.textContent!, /2 of 3/);
   assert.match(hints(), /↵\s*open\s*Esc\s*back/, "a question is answered in its card: ↵ opens, Esc goes back");
   await press("k");
-  assert.match(hints(), /↵\s*approve\s*Esc\s*deny/);
+  assert.match(hints(), /↵\s*approve\s*Esc\s*decline/);
 });
 
 test("a request without a no has no ↵ on its button, since ↵ doesn't approve it here", async () => {
@@ -398,7 +398,7 @@ test("R goes to the reply box; a reply goes out as its own message first, then t
   assert.ok(document.activeElement === replyBox(), "R focuses the reply box");
   await env.typeInto(replyBox(), "first show me the diff");
   assert.ok(
-    document.body.textContent!.includes("↵ sends it, then answers Deny to this request."),
+    document.body.textContent!.includes("↵ sends it, then answers Decline to this request."),
     "it says what sending does",
   );
   await press("Enter", replyBox());
@@ -630,7 +630,7 @@ test("on a phone the approval's decisions sit in a bar at the bottom, Approve fi
   assert.ok(approve, "in the bar");
   assert.ok(approve!.querySelector("svg.lucide-check"), "with the check");
   assert.ok(
-    env.buttonNamed(/^(Deny|Decline)/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
+    env.buttonNamed(/^Decline/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
     "Decline and Always beside each other",
   );
   assert.ok(pane.querySelector("p[aria-label$='last message']"), "the message is plain text, with no face column");

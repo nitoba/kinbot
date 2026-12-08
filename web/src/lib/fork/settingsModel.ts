@@ -97,14 +97,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "Changes show right away. Theme and colours sync across your devices.",
     rows: [
       row("appearance.theme", "Theme", "Follow your system, or pick light or dark."),
-      row("appearance.colours", "Colours", "The palette tints backgrounds. Bots keep their own colour."),
+      row(
+        "appearance.themes",
+        "Themes",
+        "Pick a preset, make your own, or bring one in from T3 Code. Import, export and new theme.",
+      ),
+      row("appearance.size", "Interface size", "Makes everything bigger or smaller, like zoom."),
+      row("appearance.corners", "Corners", "How round buttons, cards and fields are: sharp, soft or round."),
+      row("appearance.font", "Font", "The app's text: Geist, Inter or the system's. Code stays monospace."),
       row("appearance.accent", "Accent", "Use each bot's colour for its buttons, or keep everything neutral."),
       row(
         "appearance.sidebar",
         "Sidebar",
         "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
       ),
-      row("appearance.square-corners", "Square corners", "Make every rounded corner square."),
       row(
         "appearance.fullscreen",
         "Full screen",

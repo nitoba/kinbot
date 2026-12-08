@@ -252,9 +252,10 @@ fi
 
 # ---- 4. Kinbot ----
 VERSION="${THREEBOT_VERSION:-}"
+BUILD_FROM_SOURCE=""
 if [ -z "$VERSION" ]; then
-  # The /latest endpoint only returns stable releases. When a repository has only
-  # pre-releases, GitHub answers 404; use the newest published release instead.
+  # Prefer a published release. GitHub returns an empty list when tags exist but
+  # no release assets have been published yet.
   if fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" 2>/dev/null; then
     VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
   fi
@@ -263,7 +264,15 @@ if [ -z "$VERSION" ]; then
       VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/releases.json" | head -n 1)"
     fi
   fi
-  [ -n "$VERSION" ] || die "não encontrei uma release publicada do Kinbot (estável ou pré-release)"
+  if [ -z "$VERSION" ]; then
+    # No published release yet: build the current main branch locally. This keeps
+    # the one-line installer usable before the first GitHub release is published.
+    fetch "https://raw.githubusercontent.com/$REPO/main/package.json" "$TMP/package.json" \
+      || die "não consegui descobrir a versão do Kinbot nem baixar package.json"
+    VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/package.json" | head -n 1)"
+    [ -n "$VERSION" ] || die "não consegui ler a versão do package.json do Kinbot"
+    BUILD_FROM_SOURCE=1
+  fi
 fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"
@@ -275,8 +284,26 @@ if [ -f "$TARGET/.install-complete" ]; then
   say "O Kinbot $VERSION já está baixado."
 else
   say "Baixando o Kinbot $VERSION..."
-  fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
-  fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
+  if [ -n "$BUILD_FROM_SOURCE" ]; then
+    say "Preparando o Kinbot $VERSION a partir do código-fonte..."
+    fetch "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" "$TMP/source.tar.gz" \
+      || die "não consegui baixar o código-fonte do Kinbot"
+    mkdir -p "$TMP/source"
+    tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
+    (cd "$TMP/source" && "$BUN" run setup) >"$TMP/source-build.log" 2>&1 \
+      || { explain "$TMP/source-build.log"; die "não consegui preparar as dependências do Kinbot"; }
+    mkdir -p "$TMP/release"
+    (cd "$TMP/source" && "$BUN" scripts/pack-release.mts --out "$TMP/release" --version "$VERSION") \
+      >"$TMP/source-pack.log" 2>&1 \
+      || { explain "$TMP/source-pack.log"; die "não consegui empacotar o Kinbot"; }
+  fi
+  if [ -n "$BUILD_FROM_SOURCE" ]; then
+    cp "$TMP/release/$ARCHIVE" "$TMP/$ARCHIVE"
+    cp "$TMP/release/SHA256SUMS" "$TMP/SHA256SUMS"
+  else
+    fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
+    fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
+  fi
   EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
   [ -n "$EXPECTED" ] || die "o SHA256SUMS não tem $ARCHIVE"
   ACTUAL="$(sha256 "$TMP/$ARCHIVE")"

@@ -72,7 +72,10 @@ export function ApprovalRuleLine({
   onNever: () => void;
 }) {
   return (
-    <div className="kin-rule-line flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line px-3.5 py-2 text-[12.5px] text-muted">
+    <div
+      data-kin-trusted=""
+      className="kin-rule-line flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line px-3.5 py-2 text-[12.5px] text-muted"
+    >
       <span className="min-w-0 flex-1 basis-48">
         Remember for {botName}: <span className="kin-rule-scope font-mono text-fg">{describeScope(scope)}</span>
       </span>

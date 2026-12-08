@@ -124,10 +124,10 @@ body,
   height: 100%;
 }
 
-/* Settings → Appearance → Square corners. Bot artwork is SVG paths, so it keeps its shape. */
-[data-corners="square"] *,
-[data-corners="square"] *::before,
-[data-corners="square"] *::after { border-radius: 0 !important; }
+/* Settings → Appearance → Shape and type → Corners: Sharp zeroes every radius. Bot artwork is SVG paths, so it keeps its shape. (fork: was "square", per device; #118) */
+[data-corners="sharp"] *,
+[data-corners="sharp"] *::before,
+[data-corners="sharp"] *::after { border-radius: 0 !important; }
 
 /* Installed on a phone, the app draws under the status bar and home indicator. */
 #root {

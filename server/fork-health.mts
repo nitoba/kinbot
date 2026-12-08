@@ -7,6 +7,7 @@ import { CLI_SPECS } from "./fork-providers-cli.mts";
 import { searchCommand, type CommandSearch } from "./fork-health-path.mts";
 import { checkT3, type T3Range } from "./fork-t3-compat.mts";
 import type { Provider } from "./fork-providers.mts";
+import type { AddressReport } from "./fork-portless.mts"; // fork: the name (issue #88)
 import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from "../shared/fork-health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 
@@ -59,6 +60,8 @@ export type SourceDeps = {
   /** How many devices get notifications; rejects when the push keys can't be read. */
   push: () => Promise<{ devices: number }>;
   access: () => Promise<AccessReport>;
+  /** The name https://kinbot.localhost: set up or not, and whether its proxy and route work. Absent: no row. */
+  address?: () => Promise<AddressReport>;
   /** Whether the file may be named in a fix: while bots are isolated, only one no bot can change. */
   mayUse?: (file: string) => boolean;
 };
@@ -348,6 +351,60 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
       state: "optional",
       message: `Only this computer can open ${PRODUCT_NAME}.`,
       action: { id: "open-remote", label: "Set up" },
+    },
+  ];
+}
+
+/**
+ * The name `https://kinbot.localhost` (issue #88). Not set up is a fine choice, so it is a muted row, never counted. Set up but
+ * not working is a warning, and says which part broke and that the old address still opens Kinbot.
+ */
+export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
+  if (!d.address) return [];
+  const base = { id: "address", group: "reach", title: `${PRODUCT_NAME}'s address` } as const;
+  const a = await d.address();
+  if (!a.configured)
+    return [
+      {
+        ...base,
+        state: "optional",
+        message: `${PRODUCT_NAME} opens at ${a.fallback}. It can have a name instead of a number: https://kinbot.localhost.`,
+        action: { id: "guide", label: "How to set it up" },
+        guide: [
+          "Open a terminal.",
+          "Type: kinbot address setup",
+          "Your computer's password is asked once, to add a certificate and start a small program that makes the name work.",
+          `If anything goes wrong, ${PRODUCT_NAME} keeps opening at ${a.fallback}.`,
+        ],
+      },
+    ];
+  if (a.ready)
+    return [
+      {
+        ...base,
+        state: "ok",
+        message: `${PRODUCT_NAME} opens at ${a.url}. The old address, ${a.fallback}, works too.`,
+        detail: a.routes.join(", ") || undefined,
+      },
+    ];
+  const cause =
+    a.proxy !== "running"
+      ? "the program that makes names work isn't running"
+      : a.trusted === false
+        ? "this computer doesn't trust its certificate"
+        : a.route === "elsewhere"
+          ? "the name goes to another program now"
+          : a.route === "missing"
+            ? `the name isn't registered for ${PRODUCT_NAME}`
+            : "it couldn't be checked";
+  return [
+    {
+      ...base,
+      state: "warn",
+      message: `The address ${a.url ?? "https://kinbot.localhost"} isn't working: ${cause}. ${PRODUCT_NAME} still opens at ${a.fallback}.`,
+      detail: `proxy: ${a.proxy}, certificate: ${a.trusted === null ? "unknown" : a.trusted ? "trusted" : "not trusted"}, name: ${a.route}`,
+      action: { id: "guide", label: "How to fix it" },
+      guide: ["Open a terminal.", "Type: kinbot doctor", "To set the name up again: kinbot address setup"],
     },
   ];
 }

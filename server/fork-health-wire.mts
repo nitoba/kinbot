@@ -22,6 +22,8 @@ import {
 } from "./fork-health.mts";
 import { createHealthRoutes } from "./fork-health-routes.mts";
 import { guiDomain } from "./fork-launchd.mts";
+import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./fork-memory-health.mts"; // issue #112
+import type { MemorySearchStatus } from "../shared/fork-memory.mts";
 import { scheduleRestart, systemdEnvironment, type SpawnDetached } from "./fork-health-service.mts";
 import { LAUNCHD_LABEL, serviceFile, serviceInstalled, serviceSpec } from "./service.mts";
 import { describeLaunchd, launchdIfMac } from "./fork-service-status.mts";
@@ -72,6 +74,7 @@ export function createGatewayHealth({
   providers,
   push,
   access,
+  memorySearch,
   address,
   send,
   readBody,
@@ -97,6 +100,8 @@ export function createGatewayHealth({
   providers: () => Promise<Provider[]>;
   push: SourceDeps["push"];
   access: () => Promise<AccessReport>;
+  /** Memory search's state (issue #112): whether it runs, which ai-memory, how big the store is. */
+  memorySearch?: () => Promise<MemorySearchStatus>;
   /** The name https://kinbot.localhost (issue #88). */
   address?: SourceDeps["address"];
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -177,6 +182,9 @@ export function createGatewayHealth({
     fixed("address", "reach", "The address", () => addressChecks(deps)),
     fixed("push", "reach", "Notifications", () => pushChecks(deps)),
     fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
+    ...(memorySearch
+      ? [fixed(MEMORY_SEARCH_CHECK, "data", "Memory search", async () => [memorySearchCheck(await memorySearch())])]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       title: "Space and memory",

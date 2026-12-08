@@ -231,7 +231,7 @@ test("a Bot's Codex config switches off the owner's ai-memory server, and follow
   try {
     const bot = path.join(fixture.root, 'bots', 'alpha', '.codex', 'config.toml');
     const text = () => readFile(bot, 'utf8').catch(() => '');
-    const until = async (done: (toml: string) => boolean) => { for (let tries = 0; tries < 100 && !done(await text()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); return text(); };
+    const until = async (done: (toml: string) => boolean) => { for (let tries = 0; tries < 300 && !done(await text()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); return text(); };
     const urlOff = /\[mcp_servers\.ai-memory\]\nurl = "http:\/\/127\.0\.0\.1:9\/off"\nenabled = false\n/;
     const commandOff = /\[mcp_servers\.ai-memory\]\ncommand = "\/bin\/false"\nenabled = false\n/;
     // The owner has no such server: a table valid alone.

@@ -71,23 +71,36 @@ const put = (slug: string, rules: unknown) =>
 const path = (slug: string, id?: string) =>
   `/api/bots/${encodeURIComponent(slug)}/approval-rules${id ? `/${encodeURIComponent(id)}` : ""}`;
 
-/** Saves a rule. Rejects with the gateway's own words (for example, that a Never rule blocks that scope). */
+/**
+ * The gateway saved the change but couldn't make it active (the bot's threads didn't move to the mode where T3 asks): `not-applied`.
+ * The list is read again so the rule shows as saved, and the caller says it isn't active yet, never that it is.
+ */
+export const notApplied = (error: unknown) => (error as { code?: string } | null)?.code === "not-applied";
+
+async function change(send: () => Promise<{ rules: unknown }>) {
+  try {
+    return await send();
+  } catch (error) {
+    if (notApplied(error)) await loadApprovalRules();
+    throw error;
+  }
+}
+
+/** Saves a rule. Rejects with the gateway's own words (for example, that a Never rule blocks that scope, or `not-applied`). */
 export async function addApprovalRule(slug: string, effect: RuleEffect, scope: RuleScope) {
-  const { rules } = await apiRequest<{ rules: unknown }>(path(slug), {
-    method: "POST",
-    body: JSON.stringify({ effect, scope }),
-  });
+  const { rules } = await change(() =>
+    apiRequest<{ rules: unknown }>(path(slug), { method: "POST", body: JSON.stringify({ effect, scope }) }),
+  );
   put(slug, rules);
 }
 export async function editApprovalRule(slug: string, id: string, patch: { effect?: RuleEffect; scope?: RuleScope }) {
-  const { rules } = await apiRequest<{ rules: unknown }>(path(slug, id), {
-    method: "PATCH",
-    body: JSON.stringify(patch),
-  });
+  const { rules } = await change(() =>
+    apiRequest<{ rules: unknown }>(path(slug, id), { method: "PATCH", body: JSON.stringify(patch) }),
+  );
   put(slug, rules);
 }
 export async function removeApprovalRule(slug: string, id: string) {
-  const { rules } = await apiRequest<{ rules: unknown }>(path(slug, id), { method: "DELETE" });
+  const { rules } = await change(() => apiRequest<{ rules: unknown }>(path(slug, id), { method: "DELETE" }));
   put(slug, rules);
 }
 

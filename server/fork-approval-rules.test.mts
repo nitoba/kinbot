@@ -16,6 +16,9 @@ import {
   factsOf,
   fingerprint,
   hasNever,
+  hasNeverOnCommands,
+  isPlainCommand,
+  splitPrompt,
   isSimpleCommand,
   modeUnderRules,
   parseRules,
@@ -26,7 +29,7 @@ import {
   type RequestFacts,
   type RuleScope,
 } from "../shared/fork-approval-rules.mts";
-import { createApprovalEnforcer, type ShellThread } from "./fork-approval-enforcer.mts";
+import { createApprovalEnforcer, findApproval, type ShellThread } from "./fork-approval-enforcer.mts";
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts";
 
 const rule = (
@@ -39,7 +42,18 @@ const rule = (
   scope,
   createdAt: "2026-12-07T00:00:00Z",
 });
-const command = (text: string): RequestFacts => ({ kind: "command", command: text, tool: null, app: null });
+const facts = (more: Partial<RequestFacts> = {}): RequestFacts => ({
+  kind: "command",
+  command: null,
+  tool: null,
+  app: null,
+  network: false,
+  permissions: false,
+  own: false,
+  driver: null,
+  ...more,
+});
+const command = (text: string): RequestFacts => facts({ command: text });
 
 // ---------- the model ----------
 
@@ -103,9 +117,9 @@ test("Never wins over Always allow, in either order", () => {
 });
 
 test("tool, app and kind rules cover only what they name", () => {
-  const app: RequestFacts = { kind: "mcp-elicitation", command: null, tool: null, app: "Gmail" };
-  const tool: RequestFacts = { kind: "permission", command: null, tool: "Run mcp_t3-code_launch", app: null };
-  const change: RequestFacts = { kind: "file-change", command: null, tool: null, app: null };
+  const app: RequestFacts = facts({ kind: "mcp-elicitation", tool: null, app: "Gmail" });
+  const tool: RequestFacts = facts({ kind: "permission", tool: "Run mcp_t3-code_launch", app: null });
+  const change: RequestFacts = facts({ kind: "file-change", tool: null, app: null });
   assert.equal(covers("allow", { type: "app", name: "gmail" }, app), true, "case doesn't matter");
   assert.equal(covers("allow", { type: "app", name: "Calendar" }, app), false);
   assert.equal(covers("never", { type: "tool", name: "Run mcp_t3-code_launch" }, tool), true);
@@ -152,11 +166,11 @@ test("a scope is suggested as narrow as the request lets it be, and said in word
     { type: "command", prefix: "cd app" },
     "the first command of a chain",
   );
-  assert.deepEqual(suggestScope({ kind: "mcp-elicitation", command: null, tool: null, app: "Gmail" }), {
+  assert.deepEqual(suggestScope(facts({ kind: "mcp-elicitation", tool: null, app: "Gmail" })), {
     type: "app",
     name: "Gmail",
   });
-  assert.deepEqual(suggestScope({ kind: "file-change", command: null, tool: null, app: null }), {
+  assert.deepEqual(suggestScope(facts({ kind: "file-change", tool: null, app: null })), {
     type: "kind",
     kind: "file-change",
   });
@@ -210,10 +224,14 @@ test("a Never rule moves the bot to the mode where T3 asks; nothing else does", 
   assert.equal(modeUnderRules("full-access", []), "full-access");
   assert.equal(modeUnderRules("full-access", undefined), "full-access");
   assert.equal(hasNever([allow]), false);
-  assert.equal(unmatchedAnswer("full-access", [block]), "accept", "Full access still never asks the person");
-  assert.equal(unmatchedAnswer("auto-review", [block]), null, "the other levels ask");
   assert.equal(
-    unmatchedAnswer("full-access", [allow]),
+    unmatchedAnswer("full-access", [block], command("git status")),
+    "accept",
+    "Full access still never asks the person",
+  );
+  assert.equal(unmatchedAnswer("auto-review", [block], command("git status")), null, "the other levels ask");
+  assert.equal(
+    unmatchedAnswer("full-access", [allow], command("git status")),
     null,
     "no Never rule: T3 asked on its own, so it stays the person's",
   );
@@ -322,7 +340,12 @@ test("the decision log keeps the last answers and survives a restart", async (t)
 
 async function serve(
   t: TestContext,
-  { bots = ["alpha"], origin = true, remote = [] }: { bots?: string[]; origin?: boolean; remote?: string[] } = {},
+  {
+    bots = ["alpha"],
+    origin = true,
+    remote = [],
+    apply,
+  }: { bots?: string[]; origin?: boolean; remote?: string[]; apply?: (slug: string) => Promise<void> } = {},
 ) {
   const dir = tempDir(t);
   const store = createApprovalRuleStore({
@@ -349,6 +372,7 @@ async function serve(
     checkOrigin: () => origin,
     knowsBot: async (slug) => bots.includes(slug),
     isRemote: async (slug) => remote.includes(slug),
+    ...(apply ? { apply } : {}),
   });
   const server = http.createServer((req, res) => {
     void routes.handle(req, res, new URL(req.url!, "http://x")).then((handled) => {
@@ -655,5 +679,429 @@ test("a rule saved while a request waits judges that request again", async () =>
     world.answers.map((a: Answer) => a.decision),
     ["decline"],
     "the new Never rule applies to what already waits",
+  );
+});
+
+// ---------- #62 review: a Never rule never turns into an automatic accept ----------
+
+const permissionTool = (driver: string | null) =>
+  factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "Run x",
+    ...(driver ? { nativeItemRef: { driver } } : {}),
+  })!;
+
+const BLOCKS_RM = [rule("never", { type: "command", prefix: "rm" })];
+const BLOCKS_RM_RF = [rule("never", { type: "command", prefix: "rm -rf" })];
+/** Forms of `rm` the words alone don't show: a path, quotes, a backslash, a launcher, a shell string. Each must be declined. */
+const RM_FORMS = [
+  "rm y",
+  "/bin/rm y",
+  "'rm' y",
+  '"rm" y',
+  "r\\m y",
+  "\\rm y",
+  "sudo rm y",
+  "sudo -n rm y",
+  "env X=1 rm y",
+  "X=1 rm y",
+  "command rm y",
+  "nice rm y",
+  "nice -n 5 rm y",
+  'bash -c "rm y"',
+  "/bin/bash -lc 'rm y'",
+  "sh -c 'cd x && rm y'",
+  "xargs rm",
+  "ls | xargs rm",
+  "cd x; /usr/bin/rm y",
+];
+/** Forms a text rule can't tell are `rm` at all: they must never be an accept, whatever the rules. */
+const UNREADABLE = [
+  "find . -delete",
+  "rm${IFS}-rf y",
+  "$(echo rm) -rf y",
+  "r${x}m -rf y",
+  "python3 -c 'import shutil'",
+  "node -e 'x'",
+  "eval $CMD",
+  "perl -e 'unlink'",
+];
+
+test("a Never rule on `rm` declines every way of spelling it that a person could see through", () => {
+  for (const line of RM_FORMS) assert.equal(decide(BLOCKS_RM, command(line))?.decision, "decline", line);
+  assert.equal(
+    decide(BLOCKS_RM, command("git rm y")),
+    null,
+    "another program's `rm` subcommand is not `rm` at the start",
+  );
+  assert.equal(decide(BLOCKS_RM, command("ls y")), null);
+});
+
+test("a Never rule on `rm -rf` reads its flags as a set", () => {
+  for (const line of [
+    "rm -rf y",
+    "rm -fr y",
+    "rm -r -f y",
+    "rm -f -r y",
+    "rm y -rf",
+    "rm -Rf y",
+    "rm --recursive --force y",
+    "/bin/rm -rf y",
+    "sudo rm -fr y",
+    "rm -rfv y",
+  ])
+    assert.equal(decide(BLOCKS_RM_RF, command(line))?.decision, "decline", line);
+  for (const line of ["rm y", "rm -r y", "rm -f y"])
+    assert.equal(decide(BLOCKS_RM_RF, command(line)), null, `${line} lacks a flag the rule names`);
+});
+
+test("nothing a text rule can't read is ever an accept: not by a rule, not by Full access", () => {
+  const allowEverything = rule("allow", { type: "kind", kind: "command" });
+  for (const line of [...RM_FORMS, ...UNREADABLE]) {
+    for (const rules of [
+      BLOCKS_RM,
+      BLOCKS_RM_RF,
+      [...BLOCKS_RM, allowEverything],
+      [allowEverything, ...BLOCKS_RM_RF],
+    ]) {
+      // A rule accepts only a plain command (a wide allow beside `rm -rf` still accepts `rm y`, which that rule doesn't name).
+      if (decide(rules, command(line))?.decision === "accept")
+        assert.equal(isPlainCommand(line), true, `${line} accepted by a rule though it isn't plain`);
+      // What no rule covers is accepted by Full access only when it is a plain command (`rm y` under a rule on `rm -rf` is).
+      if (decide(rules, command(line)) === null)
+        assert.equal(
+          unmatchedAnswer("full-access", rules, command(line)) === "accept",
+          isPlainCommand(line),
+          `${line} by Full access`,
+        );
+    }
+  }
+});
+
+test("a plain command is what Full access accepts, and a wrapper, a chain or a flag that runs something else is not", () => {
+  for (const line of [
+    "git status",
+    "ls ./build",
+    "npm run build",
+    "git commit -m 'fix: a thing'",
+    "/usr/bin/git status",
+  ])
+    assert.equal(isPlainCommand(line), true, line);
+  for (const line of [
+    ...RM_FORMS.filter(
+      (entry) =>
+        !entry.startsWith("rm ") &&
+        !entry.startsWith("/bin/rm") &&
+        !entry.startsWith("'rm'") &&
+        !entry.startsWith('"rm"'),
+    ),
+    ...UNREADABLE,
+    "git status; ls",
+    "ls && rm y",
+    "git -c core.pager=x log",
+    "git log --output=x",
+    "git fetch --upload-pack=x",
+    "find . -exec rm {} ;",
+    "ls\nrm y",
+  ])
+    assert.equal(isPlainCommand(line), false, line);
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM, command("git status")), "accept");
+  assert.equal(
+    unmatchedAnswer("full-access", BLOCKS_RM, command("sudo git status")),
+    null,
+    "behind sudo: the person's",
+  );
+});
+
+test("Always allow of a program doesn't cover what it runs through its own flags: `find` and `git --output` aren't covered", () => {
+  const find = rule("allow", { type: "command", prefix: "find" });
+  const git = rule("allow", { type: "command", prefix: "git log" });
+  assert.equal(decide([find], command("find . -delete")), null);
+  assert.equal(
+    decide([find], command("find . -name x")),
+    null,
+    "find runs what it is given: never covered by a prefix",
+  );
+  assert.equal(decide([git], command("git log --output=/etc/x")), null);
+  assert.equal(decide([git], command("git log -n 3"))?.decision, "accept");
+  assert.equal(
+    decide([rule("allow", { type: "command", prefix: "git" })], command("/tmp/x/git status")),
+    null,
+    "a file named git elsewhere is not git",
+  );
+});
+
+// Codex's prompts: the command, then `cwd <dir>`, then `network <protocol> <host>`.
+const codexItem = (prompt: string, more: object = {}) => ({
+  type: "approval_request",
+  requestKind: "command",
+  requestId: "req-1",
+  prompt,
+  nativeItemRef: { driver: "codex", nativeId: "x" },
+  ...more,
+});
+
+test("a Codex prompt is the command, then its cwd and network lines: Always allow and Never work on the command", () => {
+  const plain = factsOf(codexItem("git status\ncwd /home/me/project"))!;
+  assert.equal(plain.command, "git status");
+  assert.equal(plain.network, false);
+  assert.equal(
+    decide([rule("allow", { type: "command", prefix: "git status" })], plain)?.decision,
+    "accept",
+    "the `cwd` line is not part of the command",
+  );
+  assert.equal(decide([rule("never", { type: "command", prefix: "git status" })], plain)?.decision, "decline");
+  assert.deepEqual(suggestScope(plain), { type: "command", prefix: "git status" });
+  const net = factsOf(codexItem("curl https://x.test\ncwd /home/me/project\nnetwork https x.test"))!;
+  assert.equal(net.command, "curl https://x.test");
+  assert.equal(net.network, true);
+  assert.equal(
+    decide([rule("allow", { type: "command", prefix: "curl" })], net),
+    null,
+    "a command that reaches the network is never allowed by a rule on its words",
+  );
+  assert.equal(decide([rule("never", { type: "command", prefix: "curl" })], net)?.decision, "decline");
+  const shell = factsOf(codexItem("bash -lc 'rm -rf x'\ncwd /p"))!;
+  assert.equal(decide(BLOCKS_RM_RF, shell)?.decision, "decline", "`bash -lc` is read through");
+  assert.deepEqual(splitPrompt("ls\ncwd /a\nnetwork https h"), { command: "ls", network: true, permissions: false });
+  assert.equal(splitPrompt("a\nb").command, "a\nb", "a command of two lines stays two lines (and is not plain)");
+  assert.equal(isPlainCommand(splitPrompt("a\nb").command!), false);
+});
+
+test("what T3 asks the person even in Full access goes to the person: network, permissions and T3's own MCP servers", () => {
+  const rules = BLOCKS_RM;
+  const net = factsOf(codexItem("curl https://x.test\ncwd /p\nnetwork https x.test"))!;
+  const perms = [
+    factsOf({
+      type: "approval_request",
+      requestKind: "file-change",
+      requestId: "r",
+      prompt: "write /srv/data",
+      nativeItemRef: { driver: "codex" },
+    })!,
+    factsOf({
+      type: "approval_request",
+      requestKind: "file-read",
+      requestId: "r",
+      prompt: "read /srv/data\nread /etc",
+      nativeItemRef: { driver: "codex" },
+    })!,
+    factsOf({
+      type: "approval_request",
+      requestKind: "command",
+      requestId: "r",
+      prompt: "network",
+      nativeItemRef: { driver: "codex" },
+    })!,
+  ];
+  const own = factsOf({
+    type: "approval_request",
+    requestKind: "mcp-elicitation",
+    requestId: "r",
+    prompt: "Push?",
+    pushHooks: { digest: "d" },
+  })!;
+  assert.equal(net.network, true);
+  assert.deepEqual(
+    perms.map((entry) => entry.permissions),
+    [true, true, true],
+  );
+  assert.equal(own.own, true);
+  for (const entry of [net, ...perms, own])
+    assert.equal(unmatchedAnswer("full-access", rules, entry), null, JSON.stringify(entry));
+  // What T3 would have accepted itself in Full access is accepted: a plain command, a real file change, a third-party app.
+  const change = factsOf({
+    type: "approval_request",
+    requestKind: "file-change",
+    requestId: "r",
+    prompt: "update src/a.ts\nadd src/b.ts",
+  })!;
+  const app = factsOf({
+    type: "approval_request",
+    requestKind: "mcp-elicitation",
+    requestId: "r",
+    prompt: "Send?",
+    appName: "Gmail",
+  })!;
+  assert.equal(unmatchedAnswer("full-access", rules, change), "accept");
+  assert.equal(unmatchedAnswer("full-access", rules, app), "accept");
+  // A tool permission: only another driver's, never Codex's and never an unknown driver's.
+  assert.equal(unmatchedAnswer("full-access", rules, permissionTool("claudeAgent")), "accept");
+  assert.equal(unmatchedAnswer("full-access", rules, permissionTool("codex")), null);
+  assert.equal(unmatchedAnswer("full-access", rules, permissionTool(null)), null);
+  assert.equal(
+    unmatchedAnswer(
+      "full-access",
+      rules,
+      factsOf({ type: "approval_request", requestKind: "surprise", requestId: "r" }),
+    ),
+    null,
+    "a kind this model doesn't know",
+  );
+});
+
+test("a rule suggested for a Codex permission request is one line, so the gateway takes it", () => {
+  const browser = factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "Use the browser\nand the network",
+    prompt: "x",
+  })!;
+  const scope = suggestScope(browser)!;
+  assert.deepEqual(scope, { type: "tool", name: "Use the browser" });
+  assert.deepEqual(parseScope(scope), scope);
+  assert.equal(
+    suggestScope(factsOf(codexItem("read /a\nwrite /b", { requestKind: "command" }))),
+    null,
+    "a permissions request has no command to name",
+  );
+});
+
+test("an allow of every command covers plain commands only while a Never rule on commands is there", () => {
+  const all = rule("allow", { type: "kind", kind: "command" });
+  assert.equal(hasNeverOnCommands(BLOCKS_RM), true);
+  assert.equal(
+    hasNeverOnCommands([rule("never", { type: "app", name: "Gmail" })]),
+    false,
+    "an app rule says nothing about commands",
+  );
+  assert.equal(decide([all], command("find . -delete"))?.decision, "accept", "alone, it is the person's own wide rule");
+  assert.equal(
+    decide([all, ...BLOCKS_RM], command("find . -delete")),
+    null,
+    "beside a Never on commands it only covers what it can read",
+  );
+  assert.equal(decide([all, ...BLOCKS_RM], command("ls"))?.decision, "accept");
+});
+
+test("the approval item is found by its own id only", () => {
+  const rows = [
+    { item: { type: "approval_request", requestId: "abc-req-1" } },
+    { type: "approval_request", requestId: "req-1" },
+    { type: "user_input_request", requestId: "req-2" },
+  ];
+  assert.deepEqual(findApproval(rows, "req-1"), { type: "approval_request", requestId: "req-1" });
+  assert.equal(findApproval(rows, "req-"), undefined, "a prefix is not the request");
+  assert.equal(findApproval(rows, "1"), undefined, "a suffix is not the request");
+  assert.equal(findApproval(rows, ""), undefined, "an empty id matches nothing");
+  assert.equal(findApproval(rows, "req-2"), undefined, "a question is not an approval");
+});
+
+test("on a Full access bot with a Never rule, no way of spelling the command comes out as an accept", async () => {
+  for (const line of [...RM_FORMS, ...UNREADABLE]) {
+    const { enforcer, world } = enforcerWorld({ rules: BLOCKS_RM, level: "full-access" });
+    world.setItem({
+      type: "approval_request",
+      requestId: "req-1",
+      requestKind: "command",
+      prompt: `${line}\ncwd /home/me/project`,
+      nativeItemRef: { driver: "codex" },
+    });
+    enforcer.noticeShell(updated(waiting()));
+    await enforcer.idle();
+    assert.ok(
+      world.answers.every((answer: Answer) => answer.decision === "decline"),
+      `${line} was answered ${JSON.stringify(world.answers)}`,
+    );
+  }
+});
+
+test("the same on every level and with an allow rule beside the Never", async () => {
+  for (const level of ["ask-first", "auto-review", "full-access"]) {
+    for (const line of [...RM_FORMS, ...UNREADABLE, "git status; rm -rf y"]) {
+      const { enforcer, world } = enforcerWorld({
+        rules: [...BLOCKS_RM, rule("allow", { type: "kind", kind: "command" })],
+        level,
+      });
+      world.setItem({ type: "approval_request", requestId: "req-1", requestKind: "command", prompt: line });
+      enforcer.noticeShell(updated(waiting()));
+      await enforcer.idle();
+      assert.ok(
+        world.answers.every((answer: Answer) => answer.decision === "decline"),
+        `${level}: ${line} was answered ${JSON.stringify(world.answers)}`,
+      );
+    }
+  }
+});
+
+const waitsFor = async (item: object) => {
+  const { enforcer, world } = enforcerWorld({ rules: BLOCKS_RM, level: "full-access" });
+  world.setItem({ type: "approval_request", requestId: "req-1", ...item });
+  enforcer.noticeShell(updated(waiting()));
+  await enforcer.idle();
+  return world.answers.map((answer: Answer) => answer.decision);
+};
+
+test("network, permissions and T3's own MCP requests wait for the person on a Full access bot, while a plain command is accepted", async () => {
+  assert.deepEqual(
+    await waitsFor({ requestKind: "command", prompt: "curl https://x.test\ncwd /p\nnetwork https x.test" }),
+    [],
+  );
+  assert.deepEqual(await waitsFor({ requestKind: "file-change", prompt: "write /srv/data" }), []);
+  assert.deepEqual(await waitsFor({ requestKind: "file-read", prompt: "read /etc/hosts" }), []);
+  assert.deepEqual(await waitsFor({ requestKind: "mcp-elicitation", prompt: "Push?", pushHooks: { digest: "d" } }), []);
+  assert.deepEqual(await waitsFor({ requestKind: "command", prompt: "sudo ls" }), [], "behind sudo");
+  assert.deepEqual(await waitsFor({ requestKind: "command", prompt: "ls ./build\ncwd /p" }), ["accept"]);
+  assert.deepEqual(await waitsFor({ requestKind: "file-change", prompt: "update a.ts" }), ["accept"]);
+  assert.deepEqual(await waitsFor({ requestKind: "mcp-elicitation", prompt: "Send?", appName: "Gmail" }), ["accept"]);
+});
+
+test("an Always allow rule accepts a Codex command prompt that has a cwd line", async () => {
+  const { enforcer, world } = enforcerWorld({
+    rules: [rule("allow", { type: "command", prefix: "git status" })],
+    level: "ask-first",
+  });
+  world.setItem(codexItem("git status -s\ncwd /home/me/project", { requestId: "req-1" }));
+  enforcer.noticeShell(updated(waiting()));
+  await enforcer.idle();
+  assert.deepEqual(
+    world.answers.map((answer: Answer) => answer.decision),
+    ["accept"],
+  );
+});
+
+// ---------- the routes: a rule is shown as active only once it is ----------
+
+test("a rule that touches a Never is applied before the answer, and a failure is said, never shown as active", async (t) => {
+  const applied: string[] = [];
+  let failing = false;
+  const { call, store } = await serve(t, {
+    apply: async (slug) => {
+      applied.push(slug);
+      if (failing) throw new Error("T3 didn't answer the mode change.");
+    },
+  });
+  assert.equal((await call("POST", "/api/bots/alpha/approval-rules", { effect: "allow", scope: scopeA })).status, 201);
+  assert.deepEqual(applied, [], "an allow changes no mode: nothing to apply");
+  const added = await call("POST", "/api/bots/alpha/approval-rules", { effect: "never", scope: scopeB });
+  assert.equal(added.status, 201);
+  assert.deepEqual(applied, ["alpha"], "applied before the 201");
+  failing = true;
+  const refused = await call("POST", "/api/bots/alpha/approval-rules", {
+    effect: "never",
+    scope: { type: "command", prefix: "rm" },
+  });
+  assert.equal(refused.status, 502);
+  assert.equal(refused.body.code, "not-applied");
+  assert.match(refused.body.error, /Saved, but not active yet: T3 didn't answer the mode change\./);
+  assert.equal(refused.body.rules.length, 3, "the rule is saved, and the answer lists it");
+  assert.equal((await store.get("alpha")).length, 3);
+  const removed = await call(
+    "DELETE",
+    `/api/bots/alpha/approval-rules/${added.body.rules.find((entry: ApprovalRule) => entry.effect === "never").id}`,
+  );
+  assert.equal(removed.status, 502, "taking the last Never away is applied too, and said when it isn't");
+  failing = false;
+  assert.equal(
+    (
+      await call(
+        "DELETE",
+        `/api/bots/alpha/approval-rules/${refused.body.rules.find((entry: ApprovalRule) => entry.effect === "never").id}`,
+      )
+    ).status,
+    200,
   );
 });

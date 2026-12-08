@@ -97,6 +97,11 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
               : "Whatever no rule covers asks you, because T3's reviewer doesn't tell Kinbot what it lets through."}
         </p>
       )}
+      {hasNever(rules) && bot.accessPending && (
+        <p role="status" data-rule-pending="" className="mt-1.5 text-[12.5px] leading-[18px] text-warn-text">
+          Saved, but not active yet: Kinbot hasn't made T3 ask about {bot.name}'s actions. It keeps trying.
+        </p>
+      )}
       {rules.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1.5">
           {rules.map((rule) => (

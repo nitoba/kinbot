@@ -7,6 +7,7 @@ import { ruleOffer } from "../../lib/fork/approvalGuard";
 import {
   addApprovalRule,
   describeScope,
+  notApplied,
   rulesOf,
   useApprovalRules,
   type RuleEffect,
@@ -40,8 +41,11 @@ export function useRuleActions(
             : `${bot.name} is never allowed ${describeScope(offer.scope)}`,
         );
       } catch (error) {
+        const why = error instanceof Error ? error.message : "";
         toast(
-          `Answered, but the rule wasn't saved: ${error instanceof Error ? error.message : "try again in Settings › Permissions"}`,
+          notApplied(error)
+            ? `Answered. The rule is saved but not active yet. ${why}`
+            : `Answered, but the rule wasn't saved: ${why || "try again in Settings › Permissions"}`,
         );
       }
       return true;

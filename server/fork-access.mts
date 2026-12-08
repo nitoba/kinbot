@@ -10,7 +10,7 @@ import {
   parseAccessLevel,
   type AccessLevel,
 } from "../shared/access-level.mts";
-import { modeUnderRules, type ApprovalRule } from "../shared/fork-approval-rules.mts";
+import { hasNever, modeUnderRules, type ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 import { isT3Timeout } from "./t3rpc.mts";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -137,9 +137,53 @@ type ThreadRef = {
   archivedAt?: string | null;
   runtimeMode?: string | null;
   tags?: readonly string[] | null;
-  lineage?: BotChatThread["lineage"];
+  lineage?: (BotChatThread["lineage"] & { rootThreadId?: string | null }) | null;
 };
-type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
+type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null; adopted?: boolean };
+type ThreadLineage = {
+  parentThreadId?: string | null;
+  rootThreadId?: string | null;
+  sideChat?: boolean;
+  workflowStep?: boolean;
+};
+
+/**
+ * Whether a thread is Kinbot's to put at a bot's mode (and, for a "Never" rule, to answer for). The bot's main thread, its
+ * tagged chats and its room threads are; so is whatever one of them started (a subagent, a delegated task: it is the bot
+ * acting). While the bot has a "Never" rule (`underRules`), in a bot's own project (one Kinbot made) every other thread is too: a
+ * routine's, one the bot launched, since a thread that stayed at Full access would ask nothing and the rule couldn't hold. Without
+ * a rule those are left as they were (the person may have made them). Never a side chat or a workflow step, and never the
+ * person's own conversations in an adopted bot's project, which holds them besides.
+ */
+export function ownsThread(
+  bot: BotRef,
+  thread: { id: string; projectId?: string | null; tags?: readonly string[] | null; lineage?: ThreadLineage | null },
+  {
+    roomThreads,
+    byId,
+    underRules = false,
+  }: { roomThreads: ReadonlySet<string>; byId: (id: string) => ThreadRef | undefined; underRules?: boolean },
+): boolean {
+  if (thread.lineage?.sideChat === true || thread.lineage?.workflowStep === true) return false;
+  const direct = (candidate: {
+    id: string;
+    tags?: readonly string[] | null;
+    projectId?: string | null;
+    lineage?: ThreadLineage | null;
+  }) =>
+    candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate as ThreadRef);
+  if (direct(thread)) return true;
+  if (!bot.projectId || thread.projectId !== bot.projectId) return false;
+  const seen = new Set([thread.id]);
+  for (let next = thread.lineage?.parentThreadId ?? thread.lineage?.rootThreadId; next && !seen.has(next);) {
+    seen.add(next);
+    const parent = byId(next);
+    if (!parent) break;
+    if (direct(parent)) return true;
+    next = parent.lineage?.parentThreadId ?? parent.lineage?.rootThreadId;
+  }
+  return underRules && !bot.adopted;
+}
 /** What T3's shell stream sends (`orchestration.subscribeShell`): a snapshot, then one event per changed thread. */
 type ShellEvent = {
   kind: string;
@@ -384,10 +428,12 @@ export function createAccessReconciler({
         room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
       ),
     );
-    const owned = (candidate: ThreadRef) =>
-      candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate);
-    const live = (await withDeadline(snapshot(), callTimeoutMs, "the thread list")).filter(
-      (candidate) => !candidate.archivedAt && owned(candidate),
+    const underRules = hasNever(await rules(slug));
+    const everything = await withDeadline(snapshot(), callTimeoutMs, "the thread list");
+    const byId = new Map(everything.map((candidate) => [candidate.id, candidate]));
+    const live = everything.filter(
+      (candidate) =>
+        !candidate.archivedAt && ownsThread(bot, candidate, { roomThreads, byId: (id) => byId.get(id), underRules }),
     );
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const runtimeMode = await modeFor(slug);

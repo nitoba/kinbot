@@ -8,7 +8,9 @@
 // - "Never allow" declines the request. "Never" wins over every "Always allow" and over every level.
 // - "Always allow" accepts a request that matches exactly its scope, and nothing else.
 // - T3 asks nothing in Full access, so a bot with a "Never" rule runs at T3's `approval-required` mode instead
-//   (`modeUnderRules`) and the gateway answers for the level: Full access accepts what no rule blocks.
+//   (`modeUnderRules`) and the gateway answers for the level. The one rule that ties the rest together: a "Never" rule
+//   never turns into an automatic accept. Full access accepts only what it could read and T3 itself would have
+//   accepted in Full access (`unmatchedAnswer`); anything it can't read with certainty goes to the person.
 
 export type RuleEffect = "allow" | "never";
 export const RULE_EFFECTS = ["allow", "never"] as const;
@@ -30,12 +32,51 @@ export type RuleScope =
 export type ApprovalRule = { id: string; effect: RuleEffect; scope: RuleScope; createdAt: string };
 
 /** What a request says about itself, read from T3's `approval_request` turn item. */
-export type RequestFacts = { kind: string; command: string | null; tool: string | null; app: string | null };
+export type RequestFacts = {
+  kind: string;
+  /** The command line alone: Codex adds `cwd <dir>` and `network <protocol> <host>` lines to the prompt, which are not the command. */
+  command: string | null;
+  tool: string | null;
+  app: string | null;
+  /** The request asks to reach the network (Codex's `network` line, or a permissions request for it). T3 asks the person for it even in Full access. */
+  network: boolean;
+  /** A Codex permissions request (`read <path>`, `write <path>`, `network`): it can carry any kind, and T3 asks the person for it even in Full access. */
+  permissions: boolean;
+  /** One of T3's own MCP servers asking (it carries `pushHooks`): T3 asks the person for it even in Full access. */
+  own: boolean;
+  /** The provider driver the request came from (`nativeItemRef.driver`), when T3 says. */
+  driver: string | null;
+};
 
 export const MAX_RULES = 200;
 export const MAX_TEXT = 200;
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+
+const CWD_LINE = /^cwd\s+\S.*$/u;
+const NETWORK_LINE = /^network\s+\S+\s+\S+.*$/u;
+/** The lines of Codex's permissions prompt (`codexPermissionsApprovalPrompt`): `read <path>`, `write <path>`, `network`. */
+const PERMISSIONS_LINE = /^(?:(?:read|write)\s+\S.*|network)$/u;
+
+/** The command line and what Codex appended to it (`cwd …`, `network …`, in that order, at the end). */
+export function splitPrompt(prompt: string | null): { command: string | null; network: boolean; permissions: boolean } {
+  if (!prompt) return { command: null, network: false, permissions: false };
+  const lines = prompt.split(/\r?\n/u).map((line) => line.trimEnd());
+  while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+  const permissions = lines.length > 0 && lines.every((line) => PERMISSIONS_LINE.test(line.trim()));
+  let network = permissions && lines.some((line) => line.trim() === "network");
+  while (lines.length > 1 && (NETWORK_LINE.test(lines.at(-1)!.trim()) || CWD_LINE.test(lines.at(-1)!.trim()))) {
+    if (NETWORK_LINE.test(lines.at(-1)!.trim())) network = true;
+    lines.pop();
+  }
+  return { command: lines.join("\n").trim() || null, network, permissions };
+}
+
+const firstLine = (value: string | null) =>
+  value
+    ?.split(/\r?\n/u)
+    .find((line) => line.trim())
+    ?.trim() ?? null;
 
 /** The facts of an approval item. Only an `approval_request` has any; null for a question or anything else. */
 export function factsOf(item: unknown): RequestFacts | null {
@@ -44,62 +85,215 @@ export function factsOf(item: unknown): RequestFacts | null {
   if (entry.type !== "approval_request") return null;
   const kind = text(entry.requestKind);
   if (!kind) return null;
+  const prompt = text(entry.prompt);
+  const split = splitPrompt(prompt);
+  const ref = entry.nativeItemRef;
+  const driver = ref && typeof ref === "object" ? text((ref as Record<string, unknown>).driver) : null;
   return {
     kind,
-    command: kind === "command" ? text(entry.prompt) : null,
-    tool: kind === "permission" ? (text(entry.title) ?? text(entry.prompt)) : null,
+    command: kind === "command" ? split.command : null,
+    tool: kind === "permission" ? firstLine(text(entry.title) ?? prompt) : null,
     app: text(entry.appName),
+    network: split.network,
+    permissions: split.permissions,
+    own: entry.pushHooks !== undefined && entry.pushHooks !== null,
+    driver,
   };
 }
 
 /** One line that changes whenever what the request would do changes: the title is wording, not the action. */
 export function fingerprint(facts: RequestFacts | null): string {
-  return facts ? JSON.stringify([facts.kind, facts.command, facts.tool, facts.app]) : "";
+  return facts
+    ? JSON.stringify([facts.kind, facts.command, facts.tool, facts.app, facts.network, facts.permissions, facts.own])
+    : "";
 }
 
 // ---- commands ----
 
+/** A word as the shell reads it once quotes and backslashes are taken away: `'rm'`, `"rm"`, `r\\m` and `\\rm` are all `rm`. */
+const unquote = (word: string) => word.replace(/['"\\]/gu, "");
+/** The file's name in a path: `/bin/rm` is `rm`. */
+const base = (word: string) => unquote(word).split("/").findLast(Boolean) ?? "";
+const wordsOf = (command: string) => unquote(command).trim().split(/\s+/u).filter(Boolean);
+
 /** The parts of a shell line that run on their own: `a && b | c; d` is four commands, and `$(x)` or `` `x` `` runs too. */
 export function commandParts(command: string): string[] {
-  return command
+  return unquote(command)
     .split(/&&|\|\||[;|&\n\r`()]|\$\{?|\{|\}/u)
     .map((part) => part.trim())
     .filter(Boolean);
 }
 
-/** A line that is one plain command: nothing chains, pipes, redirects or substitutes another one. */
+/** A line that is one plain command: nothing chains, pipes, redirects, substitutes or escapes another one. */
 export function isSimpleCommand(command: string): boolean {
   return !/[;|&<>`$(){}\n\r\\]/u.test(command);
 }
 
-const words = (command: string) => command.trim().split(/\s+/u).filter(Boolean);
+/**
+ * Programs that run another program (or a script the line carries): the words after them are the real command, so a rule
+ * on text can't tell what runs. `find` and `xargs` run what they are given (`-exec`, `-delete`), the shells and the
+ * interpreters run a string, and `sudo`, `env`, `nice`… are launchers.
+ */
+const WRAPPERS = new Set([
+  "sudo",
+  "doas",
+  "su",
+  "env",
+  "command",
+  "builtin",
+  "exec",
+  "eval",
+  "source",
+  ".",
+  "nice",
+  "ionice",
+  "nohup",
+  "time",
+  "timeout",
+  "stdbuf",
+  "setsid",
+  "watch",
+  "xargs",
+  "find",
+  "parallel",
+  "flock",
+  "chroot",
+  "runuser",
+  "strace",
+  "ltrace",
+  "unbuffer",
+  "script",
+  "xvfb-run",
+  "busybox",
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ksh",
+  "fish",
+  "csh",
+  "tcsh",
+  "pwsh",
+  "powershell",
+  "cmd",
+  "osascript",
+  "awk",
+  "gawk",
+  "mawk",
+  "lua",
+  "deno",
+  "bun",
+  "node",
+  "nodejs",
+  "npx",
+  "bunx",
+  "pnpx",
+  "uvx",
+  "pipx",
+  "xdg-open",
+  "open",
+]);
+const INTERPRETER = /^(?:python|pypy|perl|ruby|php|tclsh|wish)[0-9.]*$/u;
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
+/** Flags that make a program run something else, or write where it was told. */
+const RISKY_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "--output", "--exec"]);
 
-/** Whether `command` starts with the words of `prefix`, word by word. */
-function startsWithWords(command: string, prefix: string): boolean {
-  const have = words(command);
-  const want = words(prefix);
-  return want.length > 0 && want.length <= have.length && want.every((word, index) => have[index] === word);
+/** Whether a word launches or hides another command (a wrapper, an interpreter, an `X=1` assignment, a `$`). */
+export function isWrapperWord(word: string): boolean {
+  const name = base(word).toLowerCase();
+  return WRAPPERS.has(name) || INTERPRETER.test(name) || ASSIGNMENT.test(unquote(word)) || /[$]/u.test(word);
 }
 
 /**
- * Whether a rule's scope covers a request. "Never" looks at every part of a chained line, so `cd x && rm -rf y` is caught
- * by `rm -rf`. "Always allow" covers only one plain command: `git status; rm -rf /` is not `git status`.
+ * A command that is exactly what it says: one line, nothing chained or substituted, no wrapper or interpreter in front, no
+ * flag that makes it run or write something else. Only such a command is ever accepted without the person.
  */
-export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts): boolean {
+export function isPlainCommand(command: string): boolean {
+  if (!isSimpleCommand(command)) return false;
+  const words = wordsOf(command);
+  if (!words.length || isWrapperWord(words[0])) return false;
+  const git = base(words[0]) === "git";
+  return !words.some(
+    (word) =>
+      RISKY_FLAGS.has(word) ||
+      word.startsWith("--output=") ||
+      word.startsWith("--upload-pack") ||
+      word.startsWith("--receive-pack") ||
+      word.startsWith("--config-env") ||
+      (git && word === "-c"),
+  );
+}
+
+/** Whether `command` starts with the words of `prefix`, word by word (the first word is exactly that program, not a file of that name elsewhere). */
+function startsWithWords(command: string, prefix: string): boolean {
+  const have = wordsOf(command);
+  const want = wordsOf(prefix);
+  return want.length > 0 && want.length <= have.length && want.every((word, index) => have[index] === word);
+}
+
+const LONG_FLAG: Record<string, string> = { "--force": "f", "--recursive": "r" };
+/** The single-letter flags of a word (`-rf` is r and f; `--force` is f), or null for a word that is not a flag cluster. */
+function flagLetters(word: string): string[] | null {
+  if (LONG_FLAG[word]) return [LONG_FLAG[word]];
+  // `-R` and `-r` are the same recursion for the programs a Never rule is likely to name; reading them alike only blocks more.
+  return /^-[A-Za-z0-9]+$/u.test(word) ? [...word.slice(1).replace(/R/gu, "r")] : null;
+}
+/** What may stand before the program a Never rule names: launchers, assignments and options (`sudo -n`, `bash -lc`, `X=1`). */
+// A bare number is an option's value (`nice -n 5 rm`, `timeout 5 rm`).
+const launcher = (word: string) => isWrapperWord(word) || word.startsWith("-") || /^\d+$/u.test(word);
+
+/**
+ * Whether a Never rule's words are in the command: its program anywhere a launcher could have put it (`/bin/rm`, `sudo rm`,
+ * `bash -c "rm …"`, `xargs rm`), its flags as a set (`-rf`, `-fr` and `-r -f` are the same), its other words anywhere after.
+ * This is the "no" side of the line, so it errs toward blocking: more is declined than the words alone say.
+ */
+function neverCoversCommand(prefix: string, command: string): boolean {
+  const want = wordsOf(prefix);
+  if (!want.length) return false;
+  const head = base(want[0]);
+  const letters = new Set<string>();
+  const rest: string[] = [];
+  for (const word of want.slice(1)) {
+    const flags = flagLetters(word);
+    if (flags) flags.forEach((letter) => letters.add(letter));
+    else rest.push(word);
+  }
+  return commandParts(command).some((part) => {
+    const have = wordsOf(part);
+    return have.some((word, at) => {
+      if (base(word) !== head || !have.slice(0, at).every(launcher)) return false;
+      const tail = have.slice(at + 1);
+      const present = new Set(tail.flatMap((entry) => flagLetters(entry) ?? []));
+      return [...letters].every((letter) => present.has(letter)) && rest.every((entry) => tail.includes(entry));
+    });
+  });
+}
+
+/**
+ * Whether a rule's scope covers a request. "Never" looks through quotes, paths and launchers and at every part of a chained
+ * line, so `cd x && rm -rf y`, `/bin/rm -fr y` and `sudo rm -r -f y` are all caught by `rm -rf`. "Always allow" covers only
+ * one plain command (`isPlainCommand`): `git status; rm -rf /` and `find . -delete` are not `git status` or `find`.
+ * `strict`: the bot also has a Never rule on commands, so an allow of every command covers plain commands only.
+ */
+export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts, strict = false): boolean {
   switch (scope.type) {
     case "kind":
-      return facts.kind === scope.kind;
+      if (facts.kind !== scope.kind) return false;
+      return (
+        effect === "never" ||
+        !strict ||
+        scope.kind !== "command" ||
+        (facts.command !== null && isPlainCommand(facts.command))
+      );
     case "app":
       return facts.app !== null && facts.app.toLowerCase() === scope.name.toLowerCase();
     case "tool":
       return facts.tool !== null && facts.tool.toLowerCase() === scope.name.toLowerCase();
     case "command": {
       if (facts.kind !== "command" || !facts.command) return false;
-      if (effect === "allow") return isSimpleCommand(facts.command) && startsWithWords(facts.command, scope.prefix);
-      return (
-        startsWithWords(facts.command, scope.prefix) ||
-        commandParts(facts.command).some((part) => startsWithWords(part, scope.prefix))
-      );
+      if (effect === "allow")
+        return !facts.network && isPlainCommand(facts.command) && startsWithWords(facts.command, scope.prefix);
+      return neverCoversCommand(scope.prefix, facts.command);
     }
   }
 }
@@ -113,7 +307,8 @@ export function decide(rules: readonly ApprovalRule[], facts: RequestFacts | nul
   if (!facts) return null;
   const never = rules.find((rule) => rule.effect === "never" && covers("never", rule.scope, facts));
   if (never) return { decision: "decline", effect: "never", rule: never };
-  const allow = rules.find((rule) => rule.effect === "allow" && covers("allow", rule.scope, facts));
+  const strict = hasNeverOnCommands(rules);
+  const allow = rules.find((rule) => rule.effect === "allow" && covers("allow", rule.scope, facts, strict));
   return allow ? { decision: "accept", effect: "allow", rule: allow } : null;
 }
 
@@ -144,15 +339,20 @@ export function describeScope(scope: RuleScope): string {
 /** The scope a rule made from this request starts with: as narrow as the request lets it be. */
 export function suggestScope(facts: RequestFacts | null): RuleScope | null {
   if (!facts) return null;
+  // A permissions request (`read …`, `write …`, `network`) names no command, tool or app a rule could say in words.
+  if (facts.permissions) return null;
   if (facts.app) return { type: "app", name: facts.app };
   if (facts.kind === "command" && facts.command) {
-    const [first, second] = words(commandParts(facts.command)[0] ?? "");
+    const [first, second] = wordsOf(commandParts(facts.command)[0] ?? "");
     if (!first) return null;
     // `git status` rather than `git`: a second word that is a plain word (not a flag, a path or a value) names the action.
     const plainSecond = second && /^[a-z][a-z0-9:_-]*$/u.test(second) ? second : null;
     return { type: "command", prefix: plainSecond ? `${first} ${plainSecond}` : first };
   }
-  if (facts.kind === "permission" && facts.tool) return { type: "tool", name: facts.tool };
+  if (facts.kind === "permission") {
+    const name = facts.tool?.replace(/\s+/gu, " ").slice(0, MAX_TEXT);
+    return name ? { type: "tool", name } : null;
+  }
   return (APPROVAL_KINDS as readonly string[]).includes(facts.kind)
     ? { type: "kind", kind: facts.kind as ApprovalKind }
     : null;
@@ -225,6 +425,14 @@ export function parseRules(input: unknown): ApprovalRule[] {
 export const hasNever = (rules: readonly ApprovalRule[] | null | undefined) =>
   !!rules?.some((rule) => rule.effect === "never");
 
+/** A Never rule on commands (a command prefix, or every command): the kind a text match can't fully see through. */
+export const hasNeverOnCommands = (rules: readonly ApprovalRule[] | null | undefined) =>
+  !!rules?.some(
+    (rule) =>
+      rule.effect === "never" &&
+      (rule.scope.type === "command" || (rule.scope.type === "kind" && rule.scope.kind === "command")),
+  );
+
 /**
  * The T3 runtime mode a bot runs at. A "Never" rule can only be enforced on what T3 asks about, and T3 asks nothing in
  * Full access (and little in Auto-review, where its reviewer lets safe actions through unseen), so a bot with one runs at
@@ -237,7 +445,33 @@ export function modeUnderRules(mode: string, rules: readonly ApprovalRule[] | nu
     : mode;
 }
 
-/** What a request no rule covers gets while a bot runs under "Never" rules: Full access says yes, the other levels ask the person. */
-export function unmatchedAnswer(level: string, rules: readonly ApprovalRule[]): "accept" | null {
-  return level === "full-access" && hasNever(rules) ? "accept" : null;
+/**
+ * What a request no rule covers gets while a bot runs under "Never" rules. Only Full access answers, and only "yes", and only
+ * for what T3 would itself have accepted in Full access *and* what this model can read with certainty. The rest goes to the
+ * person, never to an automatic accept:
+ *  - T3 asks the person even in Full access for a command that reaches the network, for every Codex permissions request, and
+ *    for its own MCP servers' questions;
+ *  - a command that isn't plain (chained, substituted, quoted into a shell, behind `sudo`, `env`, `bash -c`, `find`…) may hide
+ *    what a Never rule names, so it is the person's to read.
+ */
+export function unmatchedAnswer(
+  level: string,
+  rules: readonly ApprovalRule[],
+  facts: RequestFacts | null,
+): "accept" | null {
+  if (level !== "full-access" || !hasNever(rules) || !facts) return null;
+  if (facts.network || facts.permissions || facts.own) return null;
+  switch (facts.kind) {
+    case "command":
+      return facts.command !== null && isPlainCommand(facts.command) ? "accept" : null;
+    case "file-change":
+    case "file-read":
+    case "mcp-elicitation":
+      return "accept";
+    case "permission":
+      // Another driver's tool permission; Codex's own are the permissions requests above, and an unknown driver is not known to be safe.
+      return facts.driver !== null && facts.driver !== "codex" ? "accept" : null;
+    default:
+      return null;
+  }
 }

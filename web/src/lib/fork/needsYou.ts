@@ -55,14 +55,16 @@ const requestKind = (thread: Pick<ThreadShell, "pendingRuntimeRequest"> | undefi
 
 /**
  * A helper's question that its own bot answers (issue #63): T3 sends a subagent's (or a delegated task's) question to the bot that
- * started it, and only a question `userOnly` (a secret, a sign-in) or an approval is the person's. Such a thread is waiting on
+ * started it, and only a question `userOnly` (a secret, a sign-in) or an approval is the person's. T3 must say `userOnly: false`. Such a thread is waiting on
  * another bot, not on you, so it isn't in Needs you; the page lists it apart so nothing waits without being seen.
  */
 export function waitsOnBot(
   shell: Pick<ThreadShell, "pendingRuntimeRequest" | "lineage" | "delegatedFrom" | "archivedAt"> | undefined,
 ): boolean {
   const request = shell?.pendingRuntimeRequest;
-  if (!shell || !request || shell.archivedAt || request.kind !== "user_input" || request.userOnly === true)
+  // Only an explicit `userOnly: false` says the bot answers it. A request that doesn't say (the installed T3's shell has no such field) stays in
+  // Needs you: a question that vanishes is worse than one that is listed twice.
+  if (!shell || !request || shell.archivedAt || request.kind !== "user_input" || request.userOnly !== false)
     return false;
   return shell.lineage?.relationshipToParent === "subagent" || !!shell.delegatedFrom;
 }

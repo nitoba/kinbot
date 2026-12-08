@@ -158,7 +158,12 @@ type FakeThread = {
   runtimeMode: string;
   archivedAt?: string | null;
   tags?: string[];
-  lineage?: { parentThreadId?: string | null; sideChat?: boolean; workflowStep?: boolean };
+  lineage?: {
+    parentThreadId?: string | null;
+    rootThreadId?: string | null;
+    sideChat?: boolean;
+    workflowStep?: boolean;
+  };
 };
 const TAGGED = ["kinbot:chat"];
 async function world(
@@ -174,7 +179,7 @@ async function world(
   const store = createAccessLevelStore({ file: path.join(dir, "access-levels.json") });
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const bots = [
-    { slug: "alpha", name: "Alpha", projectId: "project-alpha", mainThreadId: "main-alpha" },
+    { slug: "alpha", name: "Alpha", projectId: "project-alpha", mainThreadId: "main-alpha", adopted: true },
     { slug: "beta", name: "Beta", projectId: "project-beta", mainThreadId: "main-beta" },
     // A slug that is also a property of every object: it must still be a bot like any other.
     { slug: "constructor", name: "Constructor", projectId: "project-constructor", mainThreadId: "main-constructor" },
@@ -206,6 +211,21 @@ async function world(
       runtimeMode: "full-access",
       tags: TAGGED,
       lineage: { workflowStep: true },
+    },
+    // fork (#62): what a bot's own threads start: a helper the main thread launched (alpha is adopted, so only lineage says it is
+    // hers), and a routine's thread and one the bot launched in its own project (beta's project is Kinbot's own).
+    {
+      id: "helper1",
+      projectId: "project-alpha",
+      runtimeMode: "full-access",
+      lineage: { parentThreadId: "main-alpha", rootThreadId: "main-alpha" },
+    },
+    { id: "routine-b", projectId: "project-beta", runtimeMode: "full-access" },
+    {
+      id: "launched-b",
+      projectId: "project-beta",
+      runtimeMode: "full-access",
+      lineage: { parentThreadId: "main-beta", rootThreadId: "main-beta" },
     },
     { id: "main-beta", projectId: "project-beta", runtimeMode: "auto" },
     { id: "chat-beta", projectId: "project-beta", runtimeMode: "auto", tags: TAGGED },
@@ -372,7 +392,7 @@ test("a failed dispatch is reported, keeps the saved level, and the next run fin
   });
   await assert.rejects(
     w.reconciler.setLevel("alpha", "full-access", { confirmFullAccess: true }),
-    /1 of 3 chats didn't switch/,
+    /1 of 4 chats didn't switch/,
   );
   assert.equal(await w.store.get("alpha"), "full-access");
   assert.deepEqual(w.modes(["main-alpha", "chat-alpha"]), ["full-access", "auto-accept-edits"]);
@@ -1780,7 +1800,7 @@ test("ensure puts a main thread or chat at the bot's mode once T3 acknowledged i
 test("a level that did not reach T3 is pending and retried with backoff until T3 acknowledges, then it is cleared", async (t) => {
   const w = await world(t, { retryMs: 5, maxRetryMs: 20 });
   w.failOn((command) => command.type === "thread.runtime-mode.set" && command.threadId === "chat-alpha");
-  await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"), /1 of 3 chats didn't switch/);
+  await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"), /1 of 4 chats didn't switch/);
   assert.deepEqual([...w.reconciler.pending()], ["alpha"]);
   assert.deepEqual(w.pendingChanges, ["alpha:true"]);
   assert.equal(
@@ -2007,5 +2027,62 @@ test("an Always allow rule alone does not change the mode, and a Never rule hold
     w.threads.find((thread) => thread.id === threadId)!.runtimeMode,
     "approval-required",
     "a new chat is born where T3 asks",
+  );
+});
+
+test("a helper, a routine's thread and a launched thread follow the bot's mode too, and the person's own conversation in an adopted project does not", async (t) => {
+  const w = await world(t, { autoReview: true });
+  w.ruleSets.set("alpha", [blockRule]);
+  w.ruleSets.set("beta", [blockRule]);
+  await w.reconciler.setLevel("alpha", "full-access", { confirmFullAccess: true });
+  await w.reconciler.setLevel("beta", "full-access", { confirmFullAccess: true });
+  await w.reconciler.reapply("alpha");
+  await w.reconciler.reapply("beta");
+  assert.equal(
+    w.modes(["helper1"])[0],
+    "approval-required",
+    "alpha is adopted: a helper started by its main thread is hers",
+  );
+  assert.deepEqual(
+    w.modes(["routine-b", "launched-b"]),
+    ["approval-required", "approval-required"],
+    "beta's project is Kinbot's own: every thread there is hers",
+  );
+  assert.equal(
+    w.modes(["user-alpha"])[0],
+    "full-access",
+    "the person's own conversation in an adopted bot's project is untouched",
+  );
+  assert.deepEqual(
+    w.modes(["side-alpha", "step-alpha"]),
+    ["full-access", "full-access"],
+    "a side chat and a workflow step are not the bot's",
+  );
+  w.ruleSets.set("beta", []);
+  await w.reconciler.reapply("beta");
+  assert.equal(
+    w.modes(["launched-b"])[0],
+    "full-access",
+    "what the bot started goes back to the level's mode with the last Never rule",
+  );
+  assert.equal(
+    w.modes(["routine-b"])[0],
+    "approval-required",
+    "a thread that is the bot's only while it has a Never rule stays as it was put: stricter, never looser",
+  );
+});
+
+test("without a Never rule a bot's other threads in its project are left as they were: the person may have made them", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("beta", "ask-first");
+  assert.equal(
+    w.modes(["routine-b"])[0],
+    "full-access",
+    "a thread no one started from the bot is not the level's to change",
+  );
+  assert.equal(
+    w.modes(["launched-b"])[0],
+    "approval-required",
+    "what the bot started is the bot acting, so its level applies",
   );
 });

@@ -963,11 +963,19 @@ export function seedNeedsYou({ threads, items, runs, model, rules = false }: {
   present(chat('thread-chat-papers', 'beta', 'Reading 12 papers'), 'Reading 12 papers', 'running', 8);
   if (rules) {
     const commandOptions = [{ decision: 'accept', label: 'Approve and run' }, { decision: 'decline', label: 'Decline' }];
-    // Beta runs at Full access: a Never rule is the only thing that can stop this one (the gateway makes T3 ask, then declines).
-    ask(chat('thread-chat-temp', 'beta', 'Clean the temp folder'), 'Clean the temp folder', 4, 'command', { requestKind: 'command', title: 'Delete the old temp files', prompt: 'rm -rf ./tmp-old', options: commandOptions });
+    // Beta runs at Full access: a Never rule is the only thing that can stop these. The prompts are Codex's: the command, then `cwd`, then `network`.
+    const cwd = '\ncwd /home/sample/project';
+    ask(chat('thread-chat-temp', 'beta', 'Clean the temp folder'), 'Clean the temp folder', 4, 'command', { requestKind: 'command', title: 'Delete the old temp files', prompt: `rm -rf ./tmp-old${cwd}`, options: commandOptions });
+    ask(chat('thread-chat-shell', 'beta', 'Clean through a shell'), 'Clean through a shell', 4, 'command', { requestKind: 'command', title: 'Run a shell', prompt: `bash -lc 'rm -rf ./cache'${cwd}`, options: commandOptions });
+    ask(chat('thread-chat-ls', 'beta', 'List the build'), 'List the build', 4, 'command', { requestKind: 'command', title: 'List the files', prompt: `ls ./build${cwd}`, options: commandOptions });
+    ask(chat('thread-chat-find', 'beta', 'Clean with find'), 'Clean with find', 4, 'command', { requestKind: 'command', title: 'Delete with find', prompt: `find . -name '*.tmp' -delete${cwd}`, options: commandOptions });
+    // T3 asks the person for these even in Full access: a command that reaches the network, a Codex permissions request, and one of T3's own MCP servers.
+    ask(chat('thread-chat-net', 'beta', 'Fetch the page'), 'Fetch the page', 4, 'command', { requestKind: 'command', title: 'Fetch a page', prompt: `curl https://example.com${cwd}\nnetwork https example.com`, options: commandOptions });
+    ask(chat('thread-chat-perms', 'beta', 'Write outside the folder'), 'Write outside the folder', 4, 'file-change', { requestKind: 'file-change', title: 'Allow writes', prompt: 'write /srv/data', options: commandOptions });
+    ask(chat('thread-chat-own', 'beta', 'Push the branch'), 'Push the branch', 4, 'mcp-elicitation', { requestKind: 'mcp-elicitation', title: 'Push the branch', prompt: 'Push feat/x and run this repository\'s hooks?', pushHooks: { digest: 'abc12345' }, options: commandOptions });
     // A request with a deadline: four minutes left, so the card is in its warning state.
     const soon = chat('thread-chat-release', 'alpha', 'Release prep');
-    ask(soon, 'Release prep', 3, 'command', { requestKind: 'command', title: 'Check the working tree', prompt: 'git status', options: commandOptions, expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() });
+    ask(soon, 'Release prep', 3, 'command', { requestKind: 'command', title: 'Check the working tree', prompt: `git status${'\ncwd /home/sample/project'}`, options: commandOptions, expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() });
     Object.assign(soon.pendingRuntimeRequest as object, { expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() });
     // Old and dead requests: three days old, and one whose run ended (T3 can't take an answer any more).
     const old = chat('thread-chat-old', 'alpha', 'Deploy from last week');

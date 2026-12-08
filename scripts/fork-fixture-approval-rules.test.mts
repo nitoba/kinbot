@@ -34,8 +34,8 @@ test(
       assert.equal(beta.accessLevel, "full-access");
       assert.deepEqual((await t3()).calls, []);
 
-      // Beta's chat asks to `rm -rf ./tmp-old`. A Never rule for it is saved: the bot now runs where T3 asks, and the gateway declines
-      // the request that was waiting, at Full access, where T3 itself would never have asked.
+      // Beta's chats ask, in Codex's prompt format (the command, `cwd …`, `network …`). A Never rule for `rm -rf` is saved: the bot now runs
+      // where T3 asks, and the gateway answers what was waiting, at Full access, where T3 itself would never have asked.
       const rule = await fixture.request("/api/bots/beta/approval-rules", "POST", {
         effect: "never",
         scope: { type: "command", prefix: "rm -rf" },
@@ -52,12 +52,35 @@ test(
           ),
         "Beta's chat is moved to the mode where T3 asks",
       );
-      const declined = await until(
+      const answered = await until(
         t3,
-        (state) => state.calls.some((call: Json) => call.threadId === "thread-chat-temp"),
-        "the request is answered",
+        (state) =>
+          ["thread-chat-temp", "thread-chat-shell", "thread-chat-ls"].every((id) =>
+            state.calls.some((call: Json) => call.threadId === id),
+          ),
+        "the plain and the declined requests are answered",
       );
-      assert.equal(declined.calls.find((call: Json) => call.threadId === "thread-chat-temp").decision, "decline");
+      const decision = (id: string) => answered.calls.find((call: Json) => call.threadId === id)?.decision;
+      assert.equal(
+        decision("thread-chat-temp"),
+        "decline",
+        "`rm -rf ./tmp-old` with a `cwd` line: the command is read, not the prompt",
+      );
+      assert.equal(decision("thread-chat-shell"), "decline", "`bash -lc 'rm -rf ./cache'` is `rm -rf` behind a shell");
+      assert.equal(
+        decision("thread-chat-ls"),
+        "accept",
+        "a plain command no rule covers: Full access still never asks the person",
+      );
+      // What the gateway can't read with certainty, and what T3 asks the person for even in Full access, is the person's: never an automatic yes.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const calls = (await t3()).calls as Json[];
+      for (const id of ["thread-chat-find", "thread-chat-net", "thread-chat-perms", "thread-chat-own"])
+        assert.equal(
+          calls.some((call) => call.threadId === id),
+          false,
+          `${id} waits for the person`,
+        );
       const listed = (await fixture.request("/api/approval-rules")).body.rules;
       assert.deepEqual(Object.keys(listed), ["beta"]);
 

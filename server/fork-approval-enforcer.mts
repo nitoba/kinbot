@@ -39,6 +39,20 @@ export type ThreadOwner = { slug: string; level: string };
 /** T3's question or sign-in requests are the person's to answer; only these kinds are approvals. */
 const APPROVAL_KINDS = new Set(["command", "file-change", "file-read", "permission", "mcp-elicitation"]);
 
+/**
+ * The approval item for exactly this request in a thread projection's rows (each a turn item, or `{ item }`). The same id and nothing
+ * that only ends the same way, and never for an empty id (it would match every row).
+ */
+export function findApproval(rows: readonly unknown[], requestId: string): unknown {
+  if (!requestId) return undefined;
+  return rows
+    .map((row) => (row as { item?: unknown } | null)?.item ?? row)
+    .find((item) => {
+      const found = item as { type?: unknown; requestId?: unknown } | null;
+      return found?.type === "approval_request" && found.requestId === requestId;
+    });
+}
+
 export function createApprovalEnforcer({
   rules,
   owner,
@@ -80,7 +94,7 @@ export function createApprovalEnforcer({
         const ruled = decide(bot, facts);
         if (ruled)
           return { decision: ruled.decision, effect: ruled.effect as Decision["effect"], scope: ruled.rule.scope };
-        const level = unmatchedAnswer(mine.level, bot);
+        const level = unmatchedAnswer(mine.level, bot, facts);
         return level ? { decision: level, effect: "level" as const, scope: null } : null;
       };
       const chosen = decision(first);

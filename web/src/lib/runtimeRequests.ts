@@ -48,25 +48,35 @@ export function approvalDecision(item: TurnItem, request?: RuntimeRequest): Appr
 
 const DEFAULT_OPTIONS: ApprovalOption[] = [
   { decision: "accept", label: "Allow once" },
-  { decision: "acceptAlways", label: "Always allow" },
   { decision: "decline", label: "Deny" },
 ];
 
 /**
- * The buttons of an approval card. fork (#63): a card never has none. T3 may send options that are empty, or only ones this app
- * can't read; a card with no button at all is a dead end, so it gets the same "Allow once" and "Deny" it has when T3 sends no
- * options. A set T3 did send is left as it is (a yes with no no is T3's own choice, and a button T3 didn't offer may be refused).
+ * The buttons of an approval card.
+ *
+ * Never T3's `acceptForSession` and `acceptAlways`: T3 keeps those as an allowance for the whole session (every command, not one),
+ * and its later requests then never reach the gateway, so a Never rule could not decline them. "Always allow" is Kinbot's own
+ * rule, with a scope the card shows. This holds for every bot, with or without rules, so a bot's rules mean the same everywhere.
+ *
+ * fork (#63): a card never has none. T3 may send options that are empty, or only ones this app can't read (or only the session-wide
+ * ones); a card with no way to say yes is a dead end, so it gets the same "Allow once" and "Deny" it has when T3 sends no options.
+ * A set T3 did send is otherwise left as it is (a yes with no no is T3's own choice, and a button T3 didn't offer may be refused).
  */
 export function approvalOptions(value: unknown): ApprovalOption[] {
   if (!Array.isArray(value)) return DEFAULT_OPTIONS;
   const parsed = value.flatMap((value: unknown) => {
     const option = record(value);
     const parsedDecision = decision(option?.decision);
-    return option && parsedDecision && typeof option.label === "string"
+    return option &&
+      parsedDecision &&
+      parsedDecision !== "acceptAlways" &&
+      parsedDecision !== "acceptForSession" &&
+      typeof option.label === "string"
       ? [{ decision: parsedDecision, label: option.label, warning: typeof option.warning === "string" ? option.warning : undefined }]
       : [];
   });
-  return parsed.length ? parsed : DEFAULT_OPTIONS;
+  if (!parsed.length) return DEFAULT_OPTIONS;
+  return parsed.some((option) => option.decision === "accept") ? parsed : [DEFAULT_OPTIONS[0], ...parsed];
 }
 
 export function requestQuestions(value: unknown): Question[] {

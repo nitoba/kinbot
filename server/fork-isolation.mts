@@ -623,6 +623,11 @@ export type HardeningOptions = {
   allowWrite?: string[];
   /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
   guard?: string;
+  /**
+   * Whether Claude runs a sandboxed Bash command without asking (`sandbox.autoAllowBashIfSandboxed`). A bot with a Never rule on
+   * commands needs it off: a command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
+   */
+  autoAllowBash?: boolean;
 };
 
 /** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
@@ -673,7 +678,7 @@ export const T3_ESCAPE_TOOLS = [
 ];
 const t3Tool = (name: string) => `mcp__t3-code__${name}`;
 
-function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
+function hardening({ plan, botDir, allowWrite = [], guard, autoAllowBash = true }: HardeningOptions) {
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
   const secrets = [...plan.hideFiles, ...plan.hideDirs];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
@@ -687,7 +692,7 @@ function hardening({ plan, botDir, allowWrite = [], guard }: HardeningOptions) {
     values: {
       "sandbox.enabled": true,
       "sandbox.allowUnsandboxedCommands": false,
-      "sandbox.autoAllowBashIfSandboxed": true,
+      "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
       enableAllProjectMcpServers: false,
     },

@@ -131,7 +131,7 @@ import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
-import { createAccessLevelStore, createAccessReconciler, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
+import { createAccessLevelStore, createAccessReconciler, ownsThread, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
@@ -141,7 +141,8 @@ import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
 import { createExpiryWarner } from "./fork-approval-expiry.mts"; // fork (#63)
-import { createApprovalEnforcer, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
+import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
+import { hasNever, hasNeverOnCommands } from "../shared/fork-approval-rules.mts"; // fork
 import { effectiveAccessLevel } from "../shared/access-level.mts"; // fork
 import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts"; // fork
 import { openChannelToParent } from "./fork-ipc.mts"; // fork
@@ -967,8 +968,9 @@ const accessLevels = createAccessLevelStore({ file: path.join(appDir, "access-le
 const accessPending = new Set<string>();
 // fork: "Always allow" and "Never allow" rules (#62): operator state like the level. A change moves the bot to or from T3's
 // `approval-required` mode (a Never rule needs T3 to ask) and judges what is waiting now again. Both are defined below.
-const approvalRules = createApprovalRuleStore({ file: path.join(appDir, "approval-rules.json"), onChange: (slug) => { events.emit("approval-rules", { slug }); void approvalRulesChanged(slug); } });
-const approvalDecisions = createDecisionLog({ file: path.join(appDir, "approval-decisions.json") });
+// The files are in the keys' folder, outside every folder a bot can write (a rule kept in `.botapp` could be removed by the bot it limits).
+const approvalRules = createApprovalRuleStore({ file: path.join(keysDir, "approval-rules.json"), beforeWrite: checkKeys, onChange: (slug) => events.emit("approval-rules", { slug }) });
+const approvalDecisions = createDecisionLog({ file: path.join(keysDir, "approval-decisions.json"), beforeWrite: checkKeys });
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
@@ -1051,8 +1053,11 @@ const freshBotDirs = new Set<string>();
  * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
  * on; when it is off, what Kinbot put there comes out and the file is the user's again (docs/design/ISOLATION.md).
  */
-async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false) {
-  const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir) });
+async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false, slug?: string) {
+  // fork (#62): Claude runs a sandboxed Bash command without asking, and a command it allows by itself never reaches T3's approval, so the
+  // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
+  const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
+  const result = await syncClaudeHardening({ enabled, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
 }
 
@@ -1113,7 +1118,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
-  await hardenClaude(dir, undefined, fresh); // fork
+  await hardenClaude(dir, undefined, fresh, slug); // fork
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
@@ -1158,7 +1163,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   const gone = servers.executor ? {} : { executor: undefined };
   await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
-  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir); // fork: never in a file git tracks
+  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug); // fork: never in a file git tracks
   await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
     type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
   }])), ...gone }));
@@ -1724,39 +1729,44 @@ const accessReconciler = createAccessReconciler({
   isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
   rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
 });
-// fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when it is its main
-// thread, one of its chats, a room thread, or a subagent of one of those; the person's own conversations in an adopted project are not.
+// fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
+// main thread, a chat, a room thread, whatever one of them started, and in a bot's own project every other thread; not the person's own
+// conversations in an adopted project. A thread that isn't the bot's is never answered: its request goes to the person.
 const approvalEnforcer = createApprovalEnforcer({
   rules: (slug) => approvalRules.get(slug),
   owner: async (thread) => {
-    const shell = thread as ApprovalShellThread & { tags?: string[]; lineage?: { parentThreadId?: string | null; sideChat?: boolean; workflowStep?: boolean } };
-    const roster = await mainBots.roster();
-    const bot = roster.find((candidate) => !!candidate.projectId && candidate.projectId === shell.projectId);
+    const shell = thread as ApprovalShellThread & { tags?: string[] };
+    const bot = (await mainBots.roster()).find((candidate) => !!candidate.projectId && candidate.projectId === shell.projectId);
     if (!bot) return null;
-    const root = shell.lineage?.rootThreadId;
     const roomThreads = new Set((await rooms.list()).flatMap((room) => room.members.flatMap((member) => (member.slug === bot.slug && member.threadId ? [member.threadId] : []))));
-    const own = (id: string | null | undefined) => !!id && (id === bot.mainThreadId || roomThreads.has(id));
-    const tagged = isTaggedChat(bot, { id: shell.id, projectId: shell.projectId, tags: shell.tags, lineage: shell.lineage } as Parameters<typeof isTaggedChat>[1]);
-    if (!own(shell.id) && !tagged && !own(root) && !(root && root !== shell.id && (await shellThreads(false)).some((candidate) => candidate.id === root && isTaggedChat(bot, candidate)))) return null;
+    const all = new Map((await shellThreads(false)).map((candidate) => [candidate.id, candidate]));
+    if (!ownsThread(bot, shell as Parameters<typeof ownsThread>[1], { roomThreads, byId: (id) => all.get(id) as never, underRules: hasNever(await approvalRules.get(bot.slug)) })) return null;
     return { slug: bot.slug, level: effectiveAccessLevel(await accessLevels.get(bot.slug), globalRuntimeMode(await settingsOrDefaults())) };
   },
+  // The item for exactly this request (findApproval): the same id, never one that only ends the same way.
   approval: async (threadId, requestId) => {
+    if (!requestId) return undefined;
     const projection = await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
-    const rows: unknown[] = projection?.turnItems ?? projection?.visibleTurnItems ?? [];
-    return rows.map((row) => (row as { item?: unknown })?.item ?? row).find((item) => {
-      const found = item as { type?: string; requestId?: unknown };
-      return found?.type === "approval_request" && typeof found.requestId === "string" && (found.requestId === requestId || found.requestId.endsWith(requestId) || requestId.endsWith(found.requestId));
-    });
+    return findApproval(projection?.turnItems ?? projection?.visibleTurnItems ?? [], requestId);
   },
   respond: async (threadId, requestId, decision) => (await t3rpc()).dispatch({ type: "runtime-request.respond", threadId, requestId, decision }, { timeoutMs: 15_000 }),
   record: (requestId, effect, scope) => approvalDecisions.record(requestId, effect, scope),
   log: (line) => console.log(line),
 });
-async function approvalRulesChanged(slug: string) {
-  await accessReconciler.reapply(slug).catch((error) => console.warn(`[approvals] couldn't apply ${slug}'s rules to its chats: ${error?.message ?? error}`));
+/**
+ * A bot's rules changed: its threads go to (or back from) the mode where T3 asks, Claude's sandbox stops (or starts) letting a Bash command
+ * through without asking, and what waits is judged again. Rejects when the first two didn't happen: the rule is then saved and not active.
+ */
+async function applyApprovalRules(slug: string) {
+  await accessReconciler.reapply(slug);
+  if (isolationEnabled(dataRoot)) {
+    const adoption = (await readAdopted(cfg.botsRoot)).find((entry) => entry.slug === slug);
+    if (!adoption || adoption.files.find((file) => file.path === CONFIG_FILES.claude)?.mode !== "skipped")
+      await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug);
+  }
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
-const approvalRuleRoutes = createApprovalRuleRoutes({ store: approvalRules, decisions: approvalDecisions, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), knowsBot: async (slug) => (await mainBots.roster()).some((bot) => bot.slug === slug), isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); } });
+const approvalRuleRoutes = createApprovalRuleRoutes({ store: approvalRules, decisions: approvalDecisions, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), knowsBot: async (slug) => (await mainBots.roster()).some((bot) => bot.slug === slug), apply: applyApprovalRules, isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); } });
 // fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);

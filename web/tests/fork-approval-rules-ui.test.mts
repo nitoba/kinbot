@@ -154,6 +154,7 @@ let dismissedStore = createDismissedStore({ file: join(folder, "a", "needs-dismi
 let ruleStore = createApprovalRuleStore({ file: join(folder, "a", "rules.json") });
 let decisionLog = createDecisionLog({ file: join(folder, "a", "decisions.json") });
 let gatewayBase = "";
+let applyFails = false;
 const sendJson = (response: http.ServerResponse, status: number, body: unknown) => {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
@@ -167,7 +168,14 @@ const gateway = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   const common = { send: sendJson, readBody: readJson, requireJson: () => {}, checkOrigin: () => true };
   const dismissed = createDismissedRoutes({ store: dismissedStore, ...common });
-  const rules = createApprovalRuleRoutes({ store: ruleStore, decisions: decisionLog, ...common });
+  const rules = createApprovalRuleRoutes({
+    store: ruleStore,
+    decisions: decisionLog,
+    ...common,
+    apply: async () => {
+      if (applyFails) throw new Error("T3 didn't answer the mode change.");
+    },
+  });
   void dismissed
     .handle(req, res, url)
     .then((handled) => handled || rules.handle(req, res, url))
@@ -187,6 +195,7 @@ const gatewayCalls: string[] = [];
 beforeEach(() => {
   stubT3();
   gatewayCalls.length = 0;
+  applyFails = false;
   const stamp = String(Math.random());
   dismissedStore = createDismissedStore({ file: join(folder, stamp, "needs-dismissed.json") });
   ruleStore = createApprovalRuleStore({ file: join(folder, stamp, "rules.json") });
@@ -414,6 +423,42 @@ test("the bot's own panel lists its rules under its access level, and a rule can
   assert.equal(panel.querySelectorAll("[data-rule]").length, 0);
 });
 
+test("a Never rule the gateway couldn't make active is shown as saved but not active, never as active", async () => {
+  applyFails = true;
+  setApp({}, {}, { atlas: { ...atlas, accessPending: true } });
+  await env.mount(h(mod.ApprovalRulesPerBot, {}));
+  await settle();
+  await env.click(env.buttonNamed(/Add a rule for Atlas/));
+  await env.typeInto(document.querySelector('input[aria-label="Name or command"]'), "rm -rf");
+  await env.click(env.buttonNamed("Add rule"));
+  await settle();
+  assert.match(
+    document.querySelector('[role="alert"]')!.textContent!,
+    /Saved, but not active yet: T3 didn't answer the mode change\./,
+  );
+  assert.equal(
+    document.querySelectorAll('[data-bot="atlas"] [data-rule]').length,
+    1,
+    "the list shows the rule the gateway kept",
+  );
+  assert.ok(document.querySelector("[data-rule-pending]"), "and says it isn't active yet");
+  assert.deepEqual(
+    (await ruleStore.get("atlas")).map((rule) => rule.effect),
+    ["never"],
+  );
+});
+
+test("answering with Never allow when the rule can't be made active says so in words", async () => {
+  applyFails = true;
+  setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "rm -rf ./tmp-old") });
+  await mountPage([needs("ls", "Clean up", atlas, 1)]);
+  await open("ls");
+  await env.click(env.buttonNamed(/^\s*Never allow/, pane().querySelector(".kin-rule-line")!));
+  await settle();
+  assert.equal(dispatched.find((command) => command.type === "runtime-request.respond")?.decision, "decline");
+  assert.match(toast(), /Answered\. The rule is saved but not active yet\./);
+});
+
 // ---------- #63 ----------
 
 test("a request that waited three days says so and can be dismissed from Needs you on every device", async () => {
@@ -498,32 +543,65 @@ test("a helper's question its own bot answers is not Needs you, and is listed ap
   assert.match(section.textContent!, /A helper asked Atlas a question\. It reaches you only if Atlas can't answer/);
 });
 
-test("only a helper's plain question waits on another bot: an approval, a secret and a chat's own question wait on you", () => {
+test("only a helper's question T3 says is the bot's to answer waits on another bot: an approval, a secret, a chat's own question and one that doesn't say wait on you", () => {
   const sub = { relationshipToParent: "subagent", parentThreadId: "p", rootThreadId: "p" };
   const asks = (kind: string, extra: object = {}, lineage: object = sub) => ({
     pendingRuntimeRequest: { id: "r", kind, blocking: true, ...extra },
     lineage,
     archivedAt: null,
   });
-  assert.equal(mod.workFacts(asks("user_input")).waitsOnBot, true);
+  assert.equal(mod.workFacts(asks("user_input", { userOnly: false })).waitsOnBot, true, "T3 says the bot answers it");
+  assert.equal(
+    mod.workFacts(asks("user_input")).waitsOnBot,
+    false,
+    "a question that doesn't say stays in Needs you: it must not vanish",
+  );
+  assert.equal(mod.workFacts(asks("user_input", { userOnly: undefined })).waitsOnBot, false);
   assert.equal(
     mod.workFacts(asks("user_input", { userOnly: true })).waitsOnBot,
     false,
     "a secret is only yours to answer",
   );
-  assert.equal(mod.workFacts(asks("command")).waitsOnBot, false, "an approval is always yours");
+  assert.equal(mod.workFacts(asks("command", { userOnly: false })).waitsOnBot, false, "an approval is always yours");
   assert.equal(
-    mod.workFacts(asks("user_input", {}, { relationshipToParent: null, parentThreadId: null, rootThreadId: "x" }))
-      .waitsOnBot,
+    mod.workFacts(
+      asks("user_input", { userOnly: false }, { relationshipToParent: null, parentThreadId: null, rootThreadId: "x" }),
+    ).waitsOnBot,
     false,
     "a chat's own question is yours",
   );
   assert.equal(
-    mod.workFacts({ ...asks("user_input"), delegatedFrom: { environmentId: "laptop", threadId: "t" } }).waitsOnBot,
+    mod.workFacts({
+      ...asks("user_input", { userOnly: false }),
+      delegatedFrom: { environmentId: "laptop", threadId: "t" },
+    }).waitsOnBot,
     true,
     "a task delegated from another machine asks its parent",
   );
-  assert.equal(mod.workFacts({ ...asks("user_input"), archivedAt: ago(1) }).waitsOnBot, false);
+  assert.equal(mod.workFacts({ ...asks("user_input", { userOnly: false }), archivedAt: ago(1) }).waitsOnBot, false);
+});
+
+test("a helper's question with no userOnly in T3's shell stays in Needs you", () => {
+  const sub = { relationshipToParent: "subagent", parentThreadId: "p", rootThreadId: "p" };
+  const shellOf = (extra: object) => ({
+    pendingRuntimeRequest: { id: "r", kind: "user_input", blocking: true, ...extra },
+    lineage: sub,
+    archivedAt: null,
+  });
+  const helperRow = (extra: object) => ({
+    ...needs("helper", "Helper", atlas, 3, { requestKind: "question" }),
+    ...mod.workFacts(shellOf(extra)),
+  });
+  assert.deepEqual(
+    mod.needsItems([helperRow({})], now, {}).map((item) => item.id),
+    ["helper"],
+    "no userOnly: it stays",
+  );
+  assert.deepEqual(
+    mod.needsItems([helperRow({ userOnly: false })], now, {}).map((item) => item.id),
+    [],
+    "T3 says the bot answers it: it leaves",
+  );
 });
 
 test("a stale click can't answer a request that changed: nothing is sent, and the person is told", async () => {
@@ -545,11 +623,11 @@ test("a stale click can't answer a request that changed: nothing is sent, and th
 });
 
 test("a card is never left with no buttons, whatever T3 sends as options; a set T3 did send is left alone", () => {
-  assert.deepEqual(decisions(undefined), ["accept", "acceptAlways", "decline"]);
-  assert.deepEqual(decisions([]), ["accept", "acceptAlways", "decline"], "empty options are not an empty card");
+  assert.deepEqual(decisions(undefined), ["accept", "decline"], "no session-wide or permanent allowance, for any bot");
+  assert.deepEqual(decisions([]), ["accept", "decline"], "empty options are not an empty card");
   assert.deepEqual(
     decisions([{ decision: "mystery", label: "?" }, { label: "no decision" }, null, 7]),
-    ["accept", "acceptAlways", "decline"],
+    ["accept", "decline"],
     "options the app can't read are no options",
   );
   assert.deepEqual(decisions([{ decision: "accept", label: "Yes" }]), ["accept"], "a yes with no no is T3's own set");

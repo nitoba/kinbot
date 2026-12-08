@@ -1,19 +1,23 @@
-// fork: a bot's "Always allow" and "Never allow" rules (issue #62) and what the gateway answered with them. The rules are
-// operator state, one JSON file next to the access levels (<appDir>/approval-rules.json): a bot is told to edit its own
-// folder, so a rule kept there could be removed by the bot it limits. The model (scopes, matching, "Never" wins) is
-// shared/fork-approval-rules.mts; answering T3's requests with them is fork-approval-enforcer.mts.
+// fork: a bot's "Always allow" and "Never allow" rules (issue #62) and what the gateway answered with them. The files are
+// kept in the keys' folder (`~/.config/kinbot/keys/<install>/`, fork-app-keys.mts), which the isolation wrapper hides whole and
+// no bot-writable folder holds: a bot is told to edit its own folder, and `.botapp` under the bots' folder is writable from
+// inside its sandbox, so a rule kept there could be removed by the bot it limits. (The access levels still are in `.botapp`:
+// the same move, with a migration, is a follow-up.) The model (scopes, matching, "Never" wins) is shared/fork-approval-rules.mts;
+// answering T3's requests with them is fork-approval-enforcer.mts.
 //   GET    /api/approval-rules                 -> { rules: { [slug]: ApprovalRule[] } }
 //   POST   /api/bots/:slug/approval-rules      { effect, scope }          -> 201 { rules }  (the same rule twice is one rule)
 //   PATCH  /api/bots/:slug/approval-rules/:id  { effect?, scope? }        -> { rules }
 //   DELETE /api/bots/:slug/approval-rules/:id                             -> { rules }
 //   GET    /api/approval-decisions             -> { decisions: { [requestId]: Decision } }: what the gateway answered, for the card
-// A change is told to `onChange`, so every tab and device (and the access reconciler, which moves a bot to and from
-// T3's `approval-required` mode when its first "Never" rule comes or its last one goes) follows at once.
+// A change is told to `onChange`, so every tab and device follows at once. A change to a bot that has, or had, a Never rule is
+// also `apply`'d before the answer: the bot's threads are moved to (or back from) the mode where T3 asks. If that fails the
+// rule is saved but not active, and the answer says so (502 `not-applied`) instead of showing it as active.
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
+  hasNever,
   MAX_RULES,
   parseEffect,
   parseRules,
@@ -35,10 +39,13 @@ export function createApprovalRuleStore({
   now = () => new Date(),
   newId = randomUUID,
   onChange = () => {},
+  beforeWrite = () => {},
 }: {
   file: string;
   now?: () => Date;
   newId?: () => string;
+  /** Run before every write: it throws when the folder is no longer the real, closed one (`assertAppKeys`). */
+  beforeWrite?: () => void;
   /** Told the slug whose rules changed, after the change was saved. */
   onChange?: (slug: string) => void;
 }) {
@@ -69,6 +76,7 @@ export function createApprovalRuleStore({
     return bySlug;
   }
   async function write(bySlug: ReadonlyMap<string, readonly ApprovalRule[]>) {
+    beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(Object.fromEntries(bySlug), null, 2) + "\n");
   }
@@ -136,7 +144,16 @@ export type Decision = {
 const MAX_DECISIONS = 300;
 
 /** The last answers the gateway gave, by request id, kept on disk so a card reads "Blocked by a Never rule" after a restart. */
-export function createDecisionLog({ file, now = () => new Date() }: { file: string; now?: () => Date }) {
+export function createDecisionLog({
+  file,
+  now = () => new Date(),
+  beforeWrite = () => {},
+}: {
+  file: string;
+  now?: () => Date;
+  /** Run before every write, like the rule store's. */
+  beforeWrite?: () => void;
+}) {
   let state: Map<string, Decision> | null = null;
   let chain: Promise<unknown> = Promise.resolve();
   const queued = <T,>(job: () => Promise<T>): Promise<T> => {
@@ -166,6 +183,7 @@ export function createDecisionLog({ file, now = () => new Date() }: { file: stri
         decisions.delete(requestId);
         decisions.set(requestId, { effect, scope, at: now().toISOString() });
         while (decisions.size > MAX_DECISIONS) decisions.delete(decisions.keys().next().value!);
+        beforeWrite();
         await fs.mkdir(path.dirname(file), { recursive: true });
         await replaceFile(file, JSON.stringify(Object.fromEntries(decisions), null, 2) + "\n");
       }),
@@ -186,6 +204,7 @@ export function createApprovalRuleRoutes({
   checkOrigin,
   knowsBot = async () => true,
   isRemote = async () => false,
+  apply = async () => {},
 }: {
   store: ApprovalRuleStore;
   decisions: DecisionLog;
@@ -197,6 +216,8 @@ export function createApprovalRuleRoutes({
   knowsBot?: (slug: string) => Promise<boolean>;
   /** The bot's threads live on another machine's T3, which the gateway can't answer for: a rule would be saved and never applied. */
   isRemote?: (slug: string) => Promise<boolean>;
+  /** Makes the bot's threads follow its rules (the mode where T3 asks, Claude's sandbox settings). Rejects when it couldn't. */
+  apply?: (slug: string) => Promise<void>;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
@@ -228,9 +249,34 @@ export function createApprovalRuleRoutes({
           true
         );
       try {
+        const before = await store.get(slug);
+        // A change that touches a bot with a Never rule moves its threads to (or back from) the mode where T3 asks, before the
+        // answer: a rule that isn't active yet is never shown as active.
+        const done = async (status: number, rules: readonly ApprovalRule[]) => {
+          if (hasNever(before) || hasNever(rules)) {
+            try {
+              await apply(slug);
+            } catch (error) {
+              return (
+                send(
+                  res,
+                  502,
+                  {
+                    error: `Saved, but not active yet: ${(error as Error)?.message ?? error} Kinbot keeps trying.`,
+                    code: "not-applied",
+                    rules,
+                  },
+                  noStore,
+                ),
+                true
+              );
+            }
+          }
+          return (send(res, status, { rules }, noStore), true);
+        };
         if (req.method === "DELETE") {
           if (!id) return false;
-          return (send(res, 200, { rules: await store.remove(slug, id) }, noStore), true);
+          return await done(200, await store.remove(slug, id));
         }
         requireJson(req);
         const body = (await readBody(req, 8 << 10)) ?? {};
@@ -248,19 +294,14 @@ export function createApprovalRuleRoutes({
               ),
               true
             );
-          return (send(res, 201, { rules: await store.add(slug, effect, scope) }, noStore), true);
+          return await done(201, await store.add(slug, effect, scope));
         }
         if (!id) return false;
         if ((body.effect !== undefined && !effect) || (body.scope !== undefined && !scope))
           return (send(res, 400, { error: "That isn't a valid rule.", code: "bad-rule" }, noStore), true);
-        return (
-          send(
-            res,
-            200,
-            { rules: await store.update(slug, id, { ...(effect ? { effect } : {}), ...(scope ? { scope } : {}) }) },
-            noStore,
-          ),
-          true
+        return await done(
+          200,
+          await store.update(slug, id, { ...(effect ? { effect } : {}), ...(scope ? { scope } : {}) }),
         );
       } catch (error) {
         const failed = error as { status?: number; code?: string; message?: string };

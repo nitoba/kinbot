@@ -11,7 +11,15 @@ import path from "node:path";
 import { swappableLink } from "./fork-safe-write.mts";
 
 /** What the gateway keeps in the folder: the session and device-cookie keys, the password hash, the push keys. */
-export const APP_KEY_FILES = ["session-secret", "device-secret", "access.json", "push.json"] as const;
+export const APP_KEY_FILES = [
+  "session-secret",
+  "device-secret",
+  "access.json",
+  "push.json",
+  // The approval rules (#62) and what the gateway answered with them: a bot must not be able to take its own "Never" away.
+  "approval-rules.json",
+  "approval-decisions.json",
+] as const;
 
 /**
  * What a version from before the keys' folder kept loose in `.botapp` and may be taken in, once, while bots aren't

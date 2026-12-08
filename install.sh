@@ -82,13 +82,27 @@ shim_path() {
 # runtimes it downloads, its versions. A project folder that is merely named vite-plus doesn't count; a home moved anywhere
 # else still does, by vite-plus's own `vp` next to the file. Same rule as isVitePlusPath in server/fork-runtime.mts.
 vite_plus_path() {
+  vite_plus_layout "$1" && return 0
+  case "$1" in */*) ;; *) return 1 ;; esac
+  vp_dir="${1%/*}"
+  [ -e "$vp_dir/vp" ] || return 1
+  # A `vp` beside it means vite-plus's home only in that home's layout: `bun add -g vite-plus` and `npm i -g vite-plus` also put
+  # a `vp` next to a real Bun or Node. Its home holds the runtimes it downloads beside `bin`, and its `bun` and `node` link to `vp`.
+  if [ -d "${vp_dir%/*}/package_manager" ] || [ -d "${vp_dir%/*}/js_runtime" ]; then return 0; fi
+  [ -L "$1" ] || return 1
+  vp_target="$(readlink -f "$1" 2>/dev/null || readlink "$1" 2>/dev/null || true)"
+  [ -n "$vp_target" ] && vite_plus_layout "$vp_target"
+}
+# fork (#84): vite-plus's own `vp`, or a file inside its home's layout.
+vite_plus_layout() {
+  case "${1##*/}" in vp) return 0 ;; esac
   for entry in bin package_manager js_runtime current '[0-9]*'; do
     case "$1" in */.vite-plus/$entry/*|*/share/vite-plus/$entry/*) return 0 ;; esac
     if [ -n "${VITE_PLUS_HOME:-}" ]; then
       case "$1" in "${VITE_PLUS_HOME%/}"/$entry/*) return 0 ;; esac
     fi
   done
-  case "$1" in */*) [ -e "${1%/*}/vp" ] ;; *) return 1 ;; esac
+  return 1
 }
 # fork: the Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
 # Otherwise the `node` on PATH, unless that is a per-shell path: then the real binary behind it.
@@ -100,10 +114,29 @@ stable_node() {
   found="$(command -v node)"
   if shim_path "$found"; then
     real="$(readlink -f "$found" 2>/dev/null || true)"
-    if [ -z "$real" ] || shim_path "$real"; then real="$("$found" -p process.execPath)"; fi
+    if [ -z "$real" ] || shim_path "$real"; then
+      # fork (#84): vite-plus's `node` is never run: it downloads a Node for every new HOME and answers with a versioned folder
+      # that goes away when it switches. A stable `node` further down PATH is used instead, as stableRuntime does.
+      if vite_plus_path "$found" || vite_plus_path "$real"; then
+        real="$(path_node)"
+        [ -n "$real" ] || die "O node do seu PATH é do vite-plus, que troca de versão sozinho. Instale o Node.js 22.18 ou mais novo (https://nodejs.org) ou use --runtime bun."
+      else real="$("$found" -p process.execPath)"; fi
+    fi
     found="$real"
   fi
   printf '%s' "$found"
+}
+# fork (#84): the first `node` on PATH that is neither a shim nor vite-plus's, and new enough; nothing when there is none.
+path_node() {
+  pn_rest="$PATH"
+  while [ -n "$pn_rest" ]; do
+    pn_dir="${pn_rest%%:*}"
+    case "$pn_rest" in *:*) pn_rest="${pn_rest#*:}" ;; *) pn_rest="" ;; esac
+    if [ -n "$pn_dir" ] && [ -x "$pn_dir/node" ] && ! shim_path "$pn_dir/node" && node_ok "$pn_dir/node"; then
+      printf '%s' "$pn_dir/node"; return 0
+    fi
+  done
+  return 0
 }
 
 # fork: everything below runs from `main`, called on the last line, so a download cut short runs nothing at all.
@@ -133,7 +166,8 @@ OS="$(uname -s)"
 
 command -v tar >/dev/null 2>&1 || die "preciso do tar"
 [ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
-[ "$RUNTIME_NAME" = bun ] || node_ok "$(command -v node)" \
+# fork (#84): vite-plus's `node` isn't run to ask its version (stable_node looks past it, or says why it can't).
+[ "$RUNTIME_NAME" = bun ] || vite_plus_path "$(command -v node)" || node_ok "$(command -v node)" \
   || die "Precisa do Node.js 22.18 ou mais novo; aqui tem o $(node --version)"
 
 TMP="$(mktemp -d)"

@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -775,7 +776,10 @@ for (const vitePlus of VITE_PLUS_HOMES)
         `#!/bin/sh\necho "vite-plus bun $*" >> "${path.join(m.root, "calls.log")}"\nexec "${real("bun")}" "$@"\n`,
       );
       chmodSync(path.join(shim, "bun"), 0o755);
-      if (vitePlus.vp) writeFileSync(path.join(shim, "vp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      if (vitePlus.vp) {
+        writeFileSync(path.join(shim, "vp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+        mkdirSync(path.join(vpHome, "package_manager"));
+      }
       const result = m.run([], { PATH: `${shim}:${m.tools}`, ...vitePlus.env?.(vpHome) });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(
@@ -799,12 +803,28 @@ test("install.sh's shim_path knows vite-plus by its layout, wherever its home is
   };
   const dir = testDir("tb-shim-");
   const script = path.join(dir, "shim.sh");
-  writeFileSync(script, fn("shim_path") + fn("vite_plus_path"));
+  writeFileSync(script, fn("shim_path") + fn("vite_plus_path") + fn("vite_plus_layout"));
   // A file named like a version in the folder it runs from: the `[0-9]*` in vite_plus_path is never expanded against it.
   writeFileSync(path.join(dir, "0.1.14"), "");
   const moved = path.join(dir, "moved", "bin");
   mkdirSync(moved, { recursive: true });
   writeFileSync(path.join(moved, "vp"), "");
+  mkdirSync(path.join(dir, "moved", "js_runtime"));
+  // A home moved where no layout tells, but its `node` links to its `vp`.
+  const linked = path.join(dir, "linked", "bin");
+  mkdirSync(path.join(dir, "linked", "current", "bin"), { recursive: true });
+  writeFileSync(path.join(dir, "linked", "current", "bin", "vp"), "");
+  mkdirSync(linked);
+  writeFileSync(path.join(linked, "vp"), "");
+  symlinkSync(path.join(dir, "linked", "current", "bin", "vp"), path.join(linked, "node"));
+  // `bun add -g vite-plus` and `npm i -g vite-plus`: a `vp` beside a real Bun or Node, which stay what they are.
+  const global = path.join(dir, "brew", "bin");
+  mkdirSync(path.join(dir, "brew", "Cellar"), { recursive: true });
+  mkdirSync(global);
+  writeFileSync(path.join(global, "vp"), "");
+  writeFileSync(path.join(global, "bun"), "");
+  writeFileSync(path.join(dir, "brew", "Cellar", "node"), "");
+  symlinkSync(path.join(dir, "brew", "Cellar", "node"), path.join(global, "node"));
   const shim = (file: string, env: Record<string, string> = {}) =>
     spawnSync("/bin/sh", ["-c", `. "${script}"; shim_path "$1"`, "sh", file], {
       cwd: dir,
@@ -818,6 +838,7 @@ test("install.sh's shim_path knows vite-plus by its layout, wherever its home is
     "/Users/me/.vite-plus/0.1.14/bin/vp",
     "/home/me/.local/share/vite-plus/bin/bun",
     path.join(moved, "bun"),
+    path.join(linked, "node"),
     "/home/me/.volta/bin/node",
   ])
     assert.equal(shim(file), true, file);
@@ -835,8 +856,70 @@ test("install.sh's shim_path knows vite-plus by its layout, wherever its home is
     "/home/me/.bun/bin/bun",
     "/usr/bin/bun",
     "bun",
+    path.join(global, "bun"),
+    path.join(global, "node"),
   ])
     assert.equal(shim(file, { VITE_PLUS_HOME: file.startsWith("/opt/vpx") ? "/opt/vp" : "" }), false, file);
+});
+
+// fork (#84): `bun add -g vite-plus` puts ~/.bun/bin/vp next to the official Bun, and `npm i -g vite-plus` puts a `vp` in Homebrew's
+// bin next to its bun. Both Buns are real: the installer took them for vite-plus's, fetched Bun again, and died on a false version error.
+for (const where of ["~/.bun/bin (bun add -g vite-plus)", "Homebrew's bin (npm i -g vite-plus)"])
+  test(`a \`vp\` beside a real Bun in ${where} doesn't stop the install: that Bun is used`, posix, (t) => {
+    const inBunHome = where.startsWith("~");
+    const m = machine({ bun: !inBunHome });
+    if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+    const dir = inBunHome ? path.join(m.home, ".bun", "bin") : m.tools;
+    mkdirSync(dir, { recursive: true });
+    if (inBunHome) copyFileSync(path.join(m.root, "fake-bun"), path.join(dir, "bun"));
+    chmodSync(path.join(dir, "bun"), 0o755);
+    writeFileSync(path.join(dir, "vp"), `#!/bin/sh\necho "vp $*" >> "${path.join(m.root, "calls.log")}"\n`, {
+      mode: 0o755,
+    });
+    const result = m.run([], { PATH: `${dir}:${m.tools}` });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      m.log().filter((line) => /^(vp|bun-installer)/.test(line)),
+      [],
+      "Bun's installer never ran",
+    );
+    assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, path.join(dir, "bun")));
+  });
+
+// fork (#84): vite-plus's `node` is never run to ask where it is: it downloads a Node for every new HOME and answers with a versioned
+// folder. A real `node` further down PATH is written instead; with none, the installer says why.
+// vite-plus in ~/.vite-plus: its `bin/node` links to its `vp`, a fake that logs when it runs.
+function vitePlusNode(m: ReturnType<typeof machine>) {
+  const vpHome = path.join(m.home, ".vite-plus");
+  mkdirSync(path.join(vpHome, "current", "bin"), { recursive: true });
+  mkdirSync(path.join(vpHome, "bin"));
+  const vp = path.join(vpHome, "current", "bin", "vp");
+  writeFileSync(vp, `#!/bin/sh\necho "vp $*" >> "${path.join(m.root, "calls.log")}"\nexit 1\n`, { mode: 0o755 });
+  symlinkSync(vp, path.join(vpHome, "bin", "vp"));
+  symlinkSync(vp, path.join(vpHome, "bin", "node"));
+  return { PATH: `${path.join(vpHome, "bin")}:${m.tools}` };
+}
+
+test("--runtime node: vite-plus's `node` is never run; a real node further down PATH is written", posix, (t) => {
+  const m = machine();
+  if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
+  const result = m.run(["--runtime", "node"], vitePlusNode(m));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    m.log().filter((line) => line.startsWith("vp")),
+    [],
+    "vite-plus's node never ran",
+  );
+  assert.ok(m.wrapper().includes(`exec "${m.tools}/node" `), m.wrapper());
+  // No other node: the installer stops and says why, still without running it.
+  const alone = machine({ node: false });
+  const none = alone.run(["--runtime", "node"], vitePlusNode(alone));
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /node do seu PATH é do vite-plus/);
+  assert.deepEqual(
+    alone.log().filter((line) => line.startsWith("vp")),
+    [],
+  );
 });
 
 test("a Bun older than 1.4.4 is replaced by the one Bun's installer puts in BUN_INSTALL, not touched", posix, (t) => {

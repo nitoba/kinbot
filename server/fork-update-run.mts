@@ -253,13 +253,23 @@ export function processStart(pid: number): string | null {
     if (start) return `proc:${start}`;
   } catch {} // not Linux, or gone
   if (process.platform === "linux" || process.platform === "win32") return null;
+  return psStart(pid);
+}
+
+/**
+ * `ps -o lstart` for `pid`, the same whoever asks. ps writes that date in the caller's locale and time zone: the launchd gateway (no
+ * LANG) and a `kinbot rollback` from Terminal (LANG=pt_BR.UTF-8, a local TZ) would read two dates for one process and take a live
+ * holder's lock. So ps always runs in the C locale and UTC.
+ */
+export function psStart(pid: number, env: NodeJS.ProcessEnv = process.env): string | null {
   try {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
       timeout: 2000,
       stdio: ["ignore", "pipe", "ignore"],
+      env: { ...env, LC_ALL: "C", LANG: "C", LC_TIME: "C", TZ: "UTC0" },
     }).trim();
-    return out ? `ps:${out}` : null;
+    return out ? `ps-utc:${out}` : null;
   } catch {
     return null;
   }

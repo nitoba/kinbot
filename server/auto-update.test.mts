@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -510,4 +510,40 @@ test("a lock on auto-update.json left by a process that died is taken over", asy
   await createAutoUpdateStore(f).skip("0.2.0");
   assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0"]);
   assert.equal(existsSync(`${f}.lock`), false);
+});
+
+// fork (#85): processes that all find one stale lock each took it over: a later one removed the lock an earlier one had just made, and
+// two wrote auto-update.json at once, a change lost (16 rounds in 20 under Bun). Twelve stores on one file stand in for the processes.
+test("a stale lock on auto-update.json is taken over by one process at a time, and no change is lost", async () => {
+  for (let round = 0; round < 20; round++) {
+    const f = file();
+    writeFileSync(`${f}.lock`, "");
+    const old = new Date(Date.now() - 15_000);
+    utimesSync(`${f}.lock`, old, old);
+    await Promise.all(Array.from({ length: 12 }, (_, i) => createAutoUpdateStore(f).skip(`0.${i}.0`)));
+    assert.equal((await createAutoUpdateStore(f).read()).skip?.length, 12, `round ${round}`);
+    assert.equal(existsSync(`${f}.lock`), false);
+  }
+});
+
+// fork (#85): auto-update.json is in .botapp, which a bot can write: a folder at the lock's name made every write throw EISDIR.
+test("a folder at the lock's name never stops a write: an empty one is removed, a full one is written past", async () => {
+  const f = file();
+  mkdirSync(`${f}.lock`);
+  await createAutoUpdateStore(f).skip("0.2.0");
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0"]);
+  assert.equal(existsSync(`${f}.lock`), false, "the empty folder is gone");
+  mkdirSync(`${f}.lock`);
+  writeFileSync(path.join(`${f}.lock`, "x"), "");
+  const warn = console.warn;
+  const warned: unknown[] = [];
+  console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+  try {
+    await createAutoUpdateStore(f).skip("0.3.0");
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0", "0.3.0"]);
+  assert.match(String(warned[0]), /folder with files in it/);
+  assert.ok(existsSync(path.join(`${f}.lock`, "x")), "what is in it is left alone");
 });

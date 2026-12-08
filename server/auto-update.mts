@@ -82,10 +82,41 @@ export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "linea
 
 /** fork: how long a lock on auto-update.json is believed held; a process that died holding it lets go after this. */
 const STORE_LOCK_STALE_MS = 10_000;
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
+/** Removes `file`, or the empty folder at its name (a bot can write the folder it is in). False when a full folder is there. */
+async function remove(file: string): Promise<boolean> {
+  const st = await fs.lstat(file).catch(() => null);
+  if (!st) return true;
+  if (!st.isDirectory()) return fs.rm(file, { force: true }).then(() => true);
+  return fs.rmdir(file).then(() => true, (error) => errorCode(error) === "ENOENT");
+}
+const ageOf = (file: string) => fs.lstat(file).then((st) => Date.now() - st.mtimeMs, () => 0);
+/**
+ * Removes the stale `lock` when it is still stale, one process at a time: two that both saw it stale would otherwise each remove it,
+ * the second taking the lock the first had just made. Who makes `<lock>.steal` (O_EXCL) looks again and removes it; the others wait.
+ * False when the lock can't be removed (a full folder at its name).
+ */
+async function stealStale(lock: string): Promise<boolean> {
+  const steal = `${lock}.steal`;
+  try {
+    await (await fs.open(steal, "wx")).close();
+  } catch (error) {
+    if (errorCode(error) !== "EEXIST") throw error;
+    // Its maker died between making it and removing it: let it go, and try again on the next turn.
+    if ((await ageOf(steal)) > STORE_LOCK_STALE_MS && !(await remove(steal))) return false;
+    return true;
+  }
+  try {
+    return (await ageOf(lock)) > STORE_LOCK_STALE_MS ? await remove(lock) : true;
+  } finally {
+    await fs.rm(steal, { force: true });
+  }
+}
 /**
  * fork (#85): `work` with `lock` made (O_EXCL), so a change in one process never lands on a copy another process is about to write
  * back. A lock older than STORE_LOCK_STALE_MS is a holder that died: taken over. Waits at most twice that, then works anyway: a
- * change that may race is better than one that never happens.
+ * change that may race is better than one that never happens. So does a lock that can't be taken at all (a full folder at its name).
  */
 async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise<T> {
   const deadline = Date.now() + 2 * STORE_LOCK_STALE_MS;
@@ -95,10 +126,17 @@ async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise
       await (await fs.open(lock, "wx")).close();
       held = true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) break;
-      const age = await fs.stat(lock).then((st) => Date.now() - st.mtimeMs, () => 0);
-      if (age > STORE_LOCK_STALE_MS) await fs.rm(lock, { force: true });
-      else await new Promise((resolve) => setTimeout(resolve, 20));
+      if (errorCode(error) !== "EEXIST" || Date.now() > deadline) break;
+      const st = await fs.lstat(lock).catch(() => null);
+      // A folder is never a lock this code made: a bot can write the folder auto-update.json is in.
+      const free = st?.isDirectory()
+        ? await remove(lock)
+        : !st || Date.now() - st.mtimeMs <= STORE_LOCK_STALE_MS || (await stealStale(lock));
+      if (!free) {
+        console.warn(`${lock} is a folder with files in it, so auto-update.json is written without its lock.`);
+        break;
+      }
+      if (st && !st.isDirectory()) await pause();
     }
   }
   try {

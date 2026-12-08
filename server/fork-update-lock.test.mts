@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts";
 import { lockFile, runtimeDir } from "./fork-update-paths.mts";
-import { processStart } from "./fork-update-run.mts";
+import { processStart, psStart } from "./fork-update-run.mts";
 
 const home = () => mkdtempSync(path.join(tmpdir(), "tb-lock-"));
 const holder = (h: string, content: string, ageMs = 0) => {
@@ -117,4 +117,37 @@ test("this process's start time is what the system says, and the same each time 
   if (own === null) return t.skip("this system can't tell");
   assert.equal(processStart(process.pid), own);
   assert.equal(processStart(-1), null);
+});
+
+// fork (#85): BSD ps writes `lstart` in the caller's locale and time zone. The launchd gateway (no LANG) and a `kinbot rollback` from
+// Terminal (pt_BR, a local TZ) read two dates for one live process, and the second took the first one's lock.
+test("a process's start time is the same whatever locale and time zone ask for it", (t) => {
+  const sp = psStart(process.pid, {
+    ...process.env,
+    LANG: "pt_BR.UTF-8",
+    LC_ALL: "pt_BR.UTF-8",
+    TZ: "America/Sao_Paulo",
+  });
+  if (sp === null) return t.skip("no ps here");
+  assert.equal(psStart(process.pid, { ...process.env, LANG: "", LC_ALL: "", TZ: "Asia/Tokyo" }), sp);
+  assert.equal(psStart(process.pid, { PATH: process.env.PATH }), sp);
+  assert.match(sp, /^ps-utc:/);
+});
+
+test("a holder whose start time was read another way (an older version) is believed while its pid lives", () => {
+  const h = home();
+  holder(
+    h,
+    JSON.stringify({ pid: 11, boot: "b1", start: "ps:Mon Dec  8 07:11:12 2026", at: new Date().toISOString() }),
+  );
+  assert.throws(
+    () =>
+      acquireUpdateLock(h, {
+        pid: 12,
+        boot: "b1",
+        alive: () => true,
+        startOf: () => "ps-utc:Mon Dec  8 10:11:12 2026",
+      }),
+    UpdateBusy,
+  );
 });

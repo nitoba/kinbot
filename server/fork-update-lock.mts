@@ -31,11 +31,14 @@ function holderOf(file: string, now: number): Holder | "writing" | null {
   }
 }
 
+/** How a start time was read (`proc:`, `ps-utc:`): two read different ways can't be compared. */
+const kind = (start: string) => start.slice(0, start.indexOf(":") + 1);
 /** True unless the holder's pid now belongs to a process that started at another time than the one that took the lock. */
 function sameProcess(held: Holder, startOf: (pid: number) => string | null): boolean {
   if (!held.start) return true; // a lock from before the start was written down, or a system that can't tell
   const now = startOf(held.pid);
-  return now === null || now === held.start;
+  // Read another way (a holder from an older version): can't tell, so the live pid is believed.
+  return now === null || kind(now) !== kind(held.start) || now === held.start;
 }
 
 /** Takes the lock, or throws UpdateBusy. Whoever takes it lets go with `release()`. */

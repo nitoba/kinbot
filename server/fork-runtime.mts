@@ -2,7 +2,7 @@
 // `--runtime` and KINBOT_RUNTIME pick Node (the way back) for what is written to disk (the systemd unit, the
 // launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { replaceFileSync } from "./fork-safe-write.mts";
@@ -152,11 +152,30 @@ const inVitePlusHome = (file: string, entry: string, env: Record<string, string 
   const rest = underVitePlusHome(file, env);
   return rest !== null && new RegExp(`^${SEP}${entry}`).test(rest);
 };
-/** A file vite-plus owns: inside its home's layout, or next to vite-plus's own `vp` (a home moved anywhere else). */
+const VP_NAMES = ["vp", "vp.exe"];
+/** vite-plus's own `vp`, or a file inside its home's layout. */
+const inVitePlusLayout = (file: string, env: Record<string, string | undefined>) =>
+  VP_NAMES.includes(path.basename(file)) || inVitePlusHome(file, VITE_PLUS_ENTRY, env);
+const isLink = (file: string) => {
+  try {
+    return lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+/**
+ * A file vite-plus owns: its `vp`, inside its home's layout, or next to its `vp` in a home moved anywhere else. A `vp` beside a file
+ * counts only in that home's layout (the runtimes it downloads beside `bin`), or when the file is a link into vite-plus (its `bun`
+ * and `node` link to `vp`): `bun add -g vite-plus` and `npm i -g vite-plus` also put a `vp` next to a real Bun or Node.
+ */
 export function isVitePlusPath(file: string, env: Record<string, string | undefined> = process.env): boolean {
-  if (inVitePlusHome(file, VITE_PLUS_ENTRY, env)) return true;
+  if (inVitePlusLayout(file, env)) return true;
   const dir = path.dirname(file);
-  return dir !== file && (existsSync(path.join(dir, "vp")) || existsSync(path.join(dir, "vp.exe")));
+  if (dir === file || !VP_NAMES.some((name) => existsSync(path.join(dir, name)))) return false;
+  const home = path.dirname(dir);
+  if (["package_manager", "js_runtime"].some((entry) => existsSync(path.join(home, entry)))) return true;
+  const target = isLink(file) ? real(file) : null;
+  return target !== null && inVitePlusLayout(target, env);
 }
 export const isShimPath = (file: string, env: Record<string, string | undefined> = process.env): boolean =>
   SHIM_DIRS.some((re) => re.test(file)) || isVitePlusPath(file, env);

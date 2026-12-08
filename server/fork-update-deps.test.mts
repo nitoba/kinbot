@@ -126,3 +126,32 @@ test("on Linux the service is stopped and started by its systemd unit", async ()
     "systemctl --user restart threebot.service",
   ]);
 });
+
+/** A launchctl whose bootout fails with `bootout`, and whose print fails with `print` (or finds a running job). */
+const failing = (bootout: Error, print: Error | null) => async (_command: string, args: string[]) => {
+  if (args[0] === "bootout") throw bootout;
+  if (args[0] === "print" && print) throw print;
+  return "\tstate = running\n";
+};
+
+// fork (#85): a rollback stops the service first. On a Mac whose job isn't loaded (an update whose restart failed: when people roll
+// back), `launchctl bootout` fails with "3: No such process", and the rollback stopped there. Not loaded is stopped.
+test("on macOS a job that isn't loaded is already stopped; any other bootout failure still stops the caller", async () => {
+  const spec = serviceSpec({ cli: "/x/cli.mjs", home: "/h" });
+  const noSuch = Object.assign(
+    new Error("launchctl bootout gui/501/dev.kinbot failed (3): Boot-out failed: 3: No such process"),
+    { code: 3 },
+  );
+  await serviceControl(spec, { platform: "darwin", exec: failing(noSuch, null) }).stop();
+  const odd = Object.assign(new Error("launchctl bootout failed (5): Boot-out failed: 5: Input/output error"), {
+    code: 5,
+  });
+  const notFound = Object.assign(new Error('Could not find service "dev.kinbot" in domain for user gui: 501'), {
+    code: 113,
+  });
+  await serviceControl(spec, { platform: "darwin", exec: failing(odd, notFound) }).stop();
+  await assert.rejects(
+    serviceControl(spec, { platform: "darwin", exec: failing(odd, null) }).stop(),
+    /Input\/output error/,
+  );
+});

@@ -280,7 +280,7 @@ for (const [where, vp, env] of [
     }
   });
 
-test("a folder that is only named vite-plus is not vite-plus; a home anywhere is, by its `vp` beside the file", () => {
+test("a folder that is only named vite-plus is not vite-plus; a home anywhere is, by its `vp` and its layout", () => {
   for (const file of [
     "/home/me/code/vite-plus/node_modules/.bin/bun",
     "/home/me/code/vite-plus/bin/bun",
@@ -294,8 +294,37 @@ test("a folder that is only named vite-plus is not vite-plus; a home anywhere is
   const bun = s.binary("anywhere", "bin", "bun");
   assert.equal(isShimPath(bun, {}), false, "no vp beside it");
   s.binary("anywhere", "bin", "vp");
-  assert.equal(isShimPath(bun, {}), true, "vite-plus's vp beside it");
+  assert.equal(isShimPath(bun, {}), false, "a vp beside it, with no vite-plus home around it");
+  mkdirSync(path.join(s.dir, "anywhere", "package_manager"));
+  assert.equal(isShimPath(bun, {}), true, "vite-plus's vp beside it, in its home's layout");
+  // Its `bun` and `node` are links to its `vp`: that says vite-plus too, wherever the home is.
+  const vp = s.binary("moved", "current", "bin", "vp");
+  s.binary("moved", "bin", "vp");
+  assert.equal(isShimPath(s.link(vp, "moved", "bin", "node"), {}), true, "a link to vp");
+  assert.equal(isShimPath(vp, {}), true, "vite-plus's vp itself");
 });
+
+// fork (#84): `bun add -g vite-plus` puts ~/.bun/bin/vp next to the official Bun, and `npm i -g vite-plus` puts a `vp` in Homebrew's
+// bin next to its node and bun. Those are the real runtimes: the installer died re-downloading Bun, and stableRuntime threw.
+test(
+  "a `vp` from `bun add -g vite-plus` or `npm i -g` beside a real Bun or Node doesn't make it vite-plus's",
+  symlinks,
+  () => {
+    const s = sandbox();
+    const bun = s.binary(".bun", "bin", "bun");
+    s.link(s.binary(".bun", "install", "global", "node_modules", "vite-plus", "bin", "vp"), ".bun", "bin", "vp");
+    assert.equal(isShimPath(bun, {}), false, "~/.bun/bin/bun");
+    const cellar = s.binary("homebrew", "Cellar", "node", "26.1.0", "bin", "node");
+    const node = s.link(cellar, "homebrew", "bin", "node");
+    s.binary("homebrew", "bin", "vp");
+    assert.equal(isShimPath(node, {}), false, "Homebrew's node link");
+    assert.equal(
+      stableRuntime("node", { pathEnv: path.dirname(node), current: "bun", execPath: bun }),
+      node,
+      "the node beside vp is the one written",
+    );
+  },
+);
 
 test(
   "a Bun run from vite-plus's versioned folder writes Bun's own install instead, when that is new enough",

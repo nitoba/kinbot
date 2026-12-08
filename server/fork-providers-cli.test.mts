@@ -67,6 +67,18 @@ const until = async (check: () => boolean, ms = 3000) => {
   while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(check(), "timed out waiting");
 };
+/**
+ * The pids a fake program wrote with `echo $$ > file`. The shell creates the file before it writes the line, so the
+ * file can exist and still be empty: wait for each whole line, not for the file.
+ */
+const writtenPids = async (root: string, ...names: string[]) => {
+  const line = (name: string) => {
+    const file = path.join(root, name);
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  };
+  await until(() => names.every((name) => line(name).endsWith("\n")));
+  return names.map((name) => Number(line(name)));
+};
 
 test("a Claude login's link is read from its output, and only once the line is complete", () => {
   assert.deepEqual(parseSignIn(CLAUDE_OUTPUT), {
@@ -180,8 +192,8 @@ test("stopping a login stops its helpers too, and a stopped one is not left behi
       env: cliEnv({ HOME: root }),
     },
   );
-  await until(() => existsSync(path.join(root, "helper")) && existsSync(path.join(root, "main")));
-  const [helper, main] = ["helper", "main"].map((name) => Number(readFileSync(path.join(root, name), "utf8")));
+  t.after(() => proc.kill()); // a failed check would leave it running
+  const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   await proc.kill();
   assert.equal(alive(main), false, "the program is gone");
@@ -198,8 +210,8 @@ test("a program that ignores the polite stop is killed after the grace period", 
     cwd: root,
     killGraceMs: 150,
   });
-  await until(() => existsSync(path.join(root, "main")));
-  const pid = Number(readFileSync(path.join(root, "main"), "utf8"));
+  t.after(() => proc.kill()); // a failed check would leave it running
+  const [pid] = await writtenPids(root, "main");
   await proc.kill();
   await until(() => !alive(pid));
 });
@@ -289,8 +301,8 @@ test("a flow left by a gateway that died is stopped when the next one starts, an
     registry: flowRegistry(file),
   });
   void proc.exited;
-  await until(() => existsSync(path.join(root, "helper")) && existsSync(path.join(root, "main")));
-  const [helper, main] = ["helper", "main"].map((name) => Number(readFileSync(path.join(root, name), "utf8")));
+  t.after(() => proc.kill()); // a failed check would leave it running
+  const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   // The gateway is SIGKILLed: nothing ran `kill()`. The next one sweeps the file.
   assert.equal(await flowRegistry(file).sweep(), 1);
@@ -342,8 +354,8 @@ test("without /proc, a flow left by a gateway that died is stopped through ps, w
     registry: flowRegistry(file, { procfs: false }),
   });
   void proc.exited;
-  await until(() => existsSync(path.join(root, "helper")) && existsSync(path.join(root, "main")));
-  const [helper, main] = ["helper", "main"].map((name) => Number(readFileSync(path.join(root, name), "utf8")));
+  t.after(() => proc.kill()); // a failed check would leave it running
+  const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   assert.equal(await flowRegistry(file, { procfs: false }).sweep(), 1);
   await until(() => !alive(main) && !alive(helper));

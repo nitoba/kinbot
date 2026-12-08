@@ -150,6 +150,15 @@ const withTransportDeadline = <T,>(work: Promise<T>, options?: { timeoutMs?: num
 };
 
 const noDelay = async () => {};
+/** Polls `check` until it holds, for up to 5 s. */
+const waitFor = async (check: () => boolean, label: string) => {
+  const started = Date.now();
+  while (Date.now() - started < 5_000) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`timed out waiting for ${label}`);
+};
 const never = (_command: Record<string, any>) => false;
 
 // A fake T3: threads with a mode, a shell listing them, and a dispatch that can be delayed.
@@ -1854,7 +1863,8 @@ test("a reopened chat gets its mode first and is unarchived only after that is a
   const gate = new Promise<void>((resolve) => (release = resolve));
   w.setDelay(async () => void (await gate)); // T3 is slow to acknowledge the mode write
   const reopening = w.reconciler.reopenChat("alpha", "old-alpha");
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Wait for the mode write to reach T3, however slow the lookup before it is; T3 holds its answer until release().
+  await waitFor(() => w.commands.length > 0, "the mode write");
   assert.deepEqual(
     w.commands.map((command) => command.type),
     ["thread.runtime-mode.set"],
@@ -1894,15 +1904,6 @@ test("only the bot's own chats can be reopened through its route", async (t) => 
   await assert.rejects(w.reconciler.reopenChat("ghost", "old-alpha"), { status: 404 });
   assert.deepEqual(w.commands, [], "nothing was sent for any of them");
 });
-
-const waitFor = async (check: () => boolean, label: string) => {
-  const started = Date.now();
-  while (Date.now() - started < 5_000) {
-    if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`timed out waiting for ${label}`);
-};
 
 test("a Kinbot thread whose mode is changed in T3 Code is put back from the shell stream, once, and nothing else is", async (t) => {
   const w = await world(t);

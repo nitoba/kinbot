@@ -17,6 +17,7 @@ import { useApp } from "../../store";
 import { Pill } from "../ui";
 import { KinbotMark } from "./KinbotMark";
 import { OnboardingCrew } from "./OnboardingCrew";
+import { ConnectStep } from "./OnboardingConnect";
 import { FirstBotStep } from "./OnboardingFirstBot";
 import { Step, type StepContext } from "./OnboardingParts";
 import { AppStep, NotifyStep, ProvidersStep, ReadyStep, T3Step } from "./OnboardingSteps";
@@ -25,6 +26,7 @@ const BODIES: Record<StepId, () => React.JSX.Element> = {
   t3: T3Step,
   providers: ProvidersStep,
   bot: FirstBotStep,
+  connect: ConnectStep,
   app: AppStep,
   notify: NotifyStep,
   ready: ReadyStep,

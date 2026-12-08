@@ -1060,19 +1060,19 @@ export function seedMcp({ projects, items, stamp, sample = false }: { projects: 
     const stdio = (command: string, args: string[], env: McpVariable[] = []): McpEntry => ({ enabled: true, transport: { type: 'stdio', command, args, env } });
     const http = (url: string): McpEntry => ({ enabled: true, transport: { type: 'http', url, headers: [] } });
     settings.mcpServers = {
-      filesystem: stdio('npx', ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents']),
-      github: { ...http('https://api.githubcopilot.com/mcp/'), enabled: false },
       playwright: stdio('npx', ['@playwright/mcp@latest']),
-      context7: http('https://mcp.context7.com/mcp'),
-      'brave-search': stdio('uvx', ['brave-search-mcp'], [{ name: 'BRAVE_API_KEY', value: '', sensitive: true }]),
-      postgres: { ...stdio('uvx', ['postgres-mcp', '--access-mode=restricted']), enabled: false },
+      context7: http('https://mcp.context7.example.invalid/mcp'),
     };
     settings.projectSettingsOverrides = {
-      'project-alpha': { mcpServers: { postgres: { enabled: true } } },
-      'project-beta': { mcpServers: { github: { enabled: true } } },
       'project-gamma': { mcpServers: { playwright: { enabled: false } } },
     };
   }
+  // fork: T3's Labs MCP Gateway (`mcpGateway.*`), off until a test turns it on (`fixture.gateway`), as in the T3 installed here, which has none.
+  // The sign-in page is never visited: a test finishes it by completing with an address that carries a `code`.
+  let gatewayOn = false;
+  const gatewaySignedIn = new Set<string>();
+  const gatewayServers = () => Object.entries(settings.mcpServers).filter(([, entry]) => entry.transport?.type === 'http')
+    .map(([name]) => ({ name, signedIn: gatewaySignedIn.has(name), signInRequired: true }));
   const wire = () => JSON.parse(JSON.stringify({ providerModelPreferences: {}, ...settings }));
   const effective = (projectId?: string) => {
     const own = (projectId && settings.projectSettingsOverrides[projectId]?.mcpServers) || {};
@@ -1089,6 +1089,20 @@ export function seedMcp({ projects, items, stamp, sample = false }: { projects: 
     inspect: () => ({ secrets: Object.fromEntries(vault), signIns, settings: wire() }),
     armFailure: () => false,
     respond(tag: string, payload: any): FixtureResponse | null {
+      if (tag === 'fixture.gateway') { gatewayOn = payload?.on === true; return { value: { on: gatewayOn } }; }
+      if (tag.startsWith('mcpGateway.')) {
+        if (!gatewayOn) return { error: `Unknown request ${tag}` };
+        if (tag === 'mcpGateway.servers') return { value: { servers: gatewayServers() } };
+        const name = String(payload?.name ?? '');
+        if (!settings.mcpServers[name]) return { error: `No server named ${name}` };
+        if (tag === 'mcpGateway.signIn.start') return { value: { authorizationUrl: `https://auth.example.invalid/authorize?server=${encodeURIComponent(name)}`, signedInAt: gatewaySignedIn.has(name) ? '2026-01-01T12:00:00.000Z' : null } };
+        if (tag === 'mcpGateway.signIn.complete') {
+          if (!/[?&]code=/.test(String(payload?.callbackUrl))) return { error: `Couldn't finish the sign-in to ${name}.` };
+          gatewaySignedIn.add(name);
+          return { value: { signedInAt: '2026-01-01T12:00:00.000Z' } };
+        }
+        if (tag === 'mcpGateway.signOut') { gatewaySignedIn.delete(name); return { value: {} }; }
+      }
       if (tag === 'server.getSettings') return { value: wire() };
       if (tag === 'server.updateSettings') {
         const patch = payload?.patch ?? {};

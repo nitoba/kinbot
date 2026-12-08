@@ -76,8 +76,9 @@ export type IsolationPlan = {
   /** Folders made writable again inside a read-only one. */
   writableDirs: string[];
   /**
-   * Files Claude writes itself, so the wrapper leaves them writable, but a bot's tools may not: `~/.claude.json` holds
-   * the user's MCP servers, which start outside Claude's sandbox (and in the user's own `claude`).
+   * Files another tool keeps the user's MCP servers in, which start outside Claude's sandbox (and in the user's own tool): the
+   * wrapper leaves `~/.claude.json` writable (Claude rewrites it all the time), but a bot's tools may not write it; the same for
+   * Cursor's `~/.cursor/mcp.json`. `~/.codex` is a read-only folder in the wrapper; Claude Desktop's file is under `~/.config`.
    */
   toolLockedFiles: string[];
   /**
@@ -224,7 +225,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     readOnlyFiles,
     readOnlyDirs,
     writableDirs,
-    toolLockedFiles: [path.join(p.home, ".claude.json")],
+    // fork (#102): Cursor reads ~/.cursor/mcp.json for every project, so a server a bot wrote there would start in the user's own Cursor.
+    toolLockedFiles: [path.join(p.home, ".claude.json"), path.join(p.home, ".cursor", "mcp.json")],
     appDataDirs: [configDir],
     noSwappableLinks: [p.threebotHome, keysRoot],
     noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],

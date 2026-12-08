@@ -21,6 +21,8 @@ import { useApp } from "../../store";
 import { AppIcon } from "../AppIcon";
 import { ConnectApps } from "../ConnectApps";
 import { Pill } from "../ui";
+import { EXECUTOR_DENIED_NOTE, connectorBotsApi, executorBots, type BotsChoice } from "../../lib/fork/connectorsAdd";
+import { ChooseBotsDialog } from "./BotChoice";
 import { BotsOn, GroupHead, Notice, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
 import { ExecutorSetup } from "./ExecutorSetup";
 import { SettingBlock } from "./SettingRows";
@@ -182,6 +184,35 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
   const [replacing, setReplacing] = useState(false);
   const [done, setDone] = useState<{ title: string; message: string } | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // Which bots get Executor: the gateway keeps the ones that don't (a bot made later gets it). Executor can't narrow one app to some
+  // bots with a personal token, so the choice is for Executor as a whole and every app row says the same.
+  const [except, setExcept] = useState<string[]>([]);
+  // The gateway can't read its own list (the file isn't a private file of yours): no bot gets Executor until a choice is saved.
+  const [denied, setDenied] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const request = new AbortController();
+    connectorBotsApi.get(request.signal).then(
+      (value) => {
+        setExcept(value.executor.except);
+        setDenied(value.denied);
+      },
+      () => {},
+    );
+    return () => request.abort();
+  }, [ready]);
+  const getting = useMemo(() => (denied ? [] : executorBots(visible, except)), [visible, except, denied]);
+  const gettingLabel = botsLabel(getting, visible.length);
+  const targets = useMemo(() => visible.map((bot) => ({ bot, projectId: bot.slug })), [visible]);
+  const saveBots = async (choice: BotsChoice) => {
+    const on = choice.mode === "all" ? visible.map((bot) => bot.slug) : choice.slugs;
+    const next = await connectorBotsApi.setExecutorExcept(
+      visible.map((bot) => bot.slug).filter((slug) => !on.includes(slug)),
+    );
+    setExcept(next.executor.except);
+    setDenied(false);
+  };
   // A new ask opens the dialog (derived in render, not in an effect: the state follows the prop, nothing outside it).
   const [asked, setAsked] = useState(addAsk);
   if (addAsk !== asked) {
@@ -228,6 +259,13 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
     const connected = apps.status && !apps.status.error ? connectedCount(apps.status.connections) : null;
     body = (
       <>
+        {denied && (
+          <div data-executor-denied className="border-b border-line px-4 py-3">
+            <Notice tone="warn" title="Bots don't have Executor right now">
+              {EXECUTOR_DENIED_NOTE}
+            </Notice>
+          </div>
+        )}
         {done && (
           <div className="border-b border-line px-4 py-3">
             <Notice tone="good" title={done.title}>
@@ -255,6 +293,17 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
               </span>
             </span>
           </button>
+          {gettingLabel && (
+            <button
+              type="button"
+              data-choose-executor-bots
+              aria-label={`Choose which bots get Executor: ${gettingLabel}`}
+              onClick={() => setChoosing(true)}
+              className="-mx-1.5 rounded-lg px-1.5 py-1 transition-[background,transform] hover:bg-active active:scale-[0.97] max-md:hidden"
+            >
+              <BotsOn bots={getting} label={gettingLabel} />
+            </button>
+          )}
           {problem ? (
             <StatusPill tone={problem.kind === "token" ? "bad" : "warn"}>
               {problem.kind === "token" ? "Token rejected" : "Not answering"}
@@ -328,7 +377,7 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
                   </span>
                 </span>
               </button>
-              <BotsOn bots={visible} label={botsLabel(visible, visible.length)} className="max-md:hidden" />
+              <BotsOn bots={getting} label={gettingLabel} className="max-md:hidden" />
               {row.pill && <StatusPill tone="warn">{row.pill}</StatusPill>}
               {row.action && (
                 <Pill
@@ -364,6 +413,18 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
         Your accounts, through Executor. It keeps the logins; bots never see your passwords.
       </GroupHead>
       <div className="settings-card overflow-hidden rounded-[16px]">{body}</div>
+      {choosing && (
+        <ChooseBotsDialog
+          title="Which bots get Executor"
+          targets={targets}
+          initial={
+            except.length === 0 && !denied ? { mode: "all" } : { mode: "some", slugs: getting.map((bot) => bot.slug) }
+          }
+          note="Executor connects all your apps at once: a bot gets every app or none. A personal token can't narrow one app to some bots. Bots made later get Executor."
+          onSave={saveBots}
+          onClose={() => setChoosing(false)}
+        />
+      )}
       {dialog && <ConnectApps onClose={closeDialog} onBack={closeDialog} initialUrl={dialog.url} />}
     </SettingBlock>
   );

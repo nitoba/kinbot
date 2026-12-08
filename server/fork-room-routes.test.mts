@@ -569,3 +569,23 @@ test("a discussion's members can be cut down to one; a channel still needs two",
   const refused = await call("PATCH", `/api/rooms/${channel.id}`, { members: ["alpha"] });
   assert.equal(refused.status, 400);
 });
+
+test('fork (#125): a bot brought in by an @mention gets its "good at" line in a room on the router', async (t) => {
+  const { call, rooms, channelWithDiscussion } = await setup(t);
+  const { channel } = await channelWithDiscussion();
+  await rooms.update(channel.id, {
+    settings: { defaultResponder: "router" },
+    routing: { alpha: "Servers", beta: "Code" },
+  });
+  const gamma = bots.find((bot) => bot.slug === "gamma")!;
+  gamma.label = "Docs and notes";
+  try {
+    assert.equal(
+      (await call("POST", `/api/rooms/${channel.id}/messages`, { text: "join us", mentions: ["gamma"] })).status,
+      202,
+    );
+  } finally {
+    gamma.label = "";
+  }
+  assert.deepEqual((await rooms.get(channel.id))!.routing, { alpha: "Servers", beta: "Code", gamma: "Docs and notes" });
+});

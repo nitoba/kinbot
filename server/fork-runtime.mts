@@ -126,12 +126,40 @@ const SHIM_DIRS = [
   /[\\/]\.asdf[\\/]shims[\\/]/,
   /[\\/]mise[\\/]shims[\\/]/,
   /[\\/]\.nodenv[\\/]shims[\\/]/,
-  // fork (#84): vite-plus. Its `bin/bun` and `bin/node` are links to its own `vp`, which picks a version by folder and HOME (and
-  // downloads it, about 300 MB, for every new HOME); what it runs is under `package_manager/bun/<v>` or `js_runtime/node/<v>`,
-  // which goes away when it switches versions. Nothing of it is ever written.
-  /[\\/]vite-plus[\\/]/,
 ];
-export const isShimPath = (file: string): boolean => SHIM_DIRS.some((re) => re.test(file));
+/**
+ * fork (#84): vite-plus. Its `bin/bun` and `bin/node` are links to its own `vp`, which picks a version by folder and HOME (and
+ * downloads it, about 300 MB, for every new HOME); what it runs is under `package_manager/bun/<v>` or `js_runtime/node/<v>`,
+ * which goes away when it switches versions. Its home is `~/.vite-plus` by default, VITE_PLUS_HOME when that is set, or an XDG
+ * `share/vite-plus`; only vite-plus's own layout in it counts, so a project folder that happens to be named vite-plus doesn't.
+ */
+const SEP = String.raw`[\\/]`;
+const VITE_PLUS_HOME_DIR = String.raw`(?:\.vite-plus|share${SEP}vite-plus)`;
+// What vite-plus keeps in its home: its links, the runtimes it downloads, and each of its own versions (`current` links to one).
+const VITE_PLUS_ENTRY = String.raw`(?:bin|package_manager|js_runtime|current|\d[^\\/]*)${SEP}`;
+// The ones named after a version, which go away when vite-plus switches.
+const VITE_PLUS_VERSIONED = String.raw`(?:package_manager|js_runtime|\d[^\\/]*)(?:${SEP}|$)`;
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The part of `file` after VITE_PLUS_HOME (starting with a separator), or null when it is outside it or none is set. */
+function underVitePlusHome(file: string, env: Record<string, string | undefined>): string | null {
+  const home = env.VITE_PLUS_HOME?.trim().replace(/[\\/]+$/, "");
+  if (!home) return null;
+  const m = new RegExp(`^${escapeRe(home)}(${SEP}.*)$`).exec(file);
+  return m ? m[1] : null;
+}
+const inVitePlusHome = (file: string, entry: string, env: Record<string, string | undefined>) => {
+  if (new RegExp(`${SEP}${VITE_PLUS_HOME_DIR}${SEP}${entry}`).test(file)) return true;
+  const rest = underVitePlusHome(file, env);
+  return rest !== null && new RegExp(`^${SEP}${entry}`).test(rest);
+};
+/** A file vite-plus owns: inside its home's layout, or next to vite-plus's own `vp` (a home moved anywhere else). */
+export function isVitePlusPath(file: string, env: Record<string, string | undefined> = process.env): boolean {
+  if (inVitePlusHome(file, VITE_PLUS_ENTRY, env)) return true;
+  const dir = path.dirname(file);
+  return dir !== file && (existsSync(path.join(dir, "vp")) || existsSync(path.join(dir, "vp.exe")));
+}
+export const isShimPath = (file: string, env: Record<string, string | undefined> = process.env): boolean =>
+  SHIM_DIRS.some((re) => re.test(file)) || isVitePlusPath(file, env);
 /** A folder that disappears at reboot (fnm's per-shell one): it is left out of a service's PATH too. */
 export const isVanishingDir = (dir: string): boolean => /fnm_multishells([\\/]|$)/.test(dir);
 /**
@@ -139,9 +167,8 @@ export const isVanishingDir = (dir: string): boolean => /fnm_multishells([\\/]|$
  * (`package_manager/bun/1.4.5/...`, `js_runtime/node/26.14.0/bin`) and T3 Code's own `runtime/versions/<version>`. A service's
  * PATH is written once, so such a folder in it would go stale; the tool's stable folder (vite-plus's `bin`) is kept.
  */
-export const isVersionedDir = (dir: string): boolean =>
-  /[\\/]vite-plus[\\/](?:package_manager|js_runtime)[\\/]/.test(dir) ||
-  /[\\/]runtime[\\/]versions[\\/]\d[^\\/]*(?:[\\/]|$)/.test(dir);
+export const isVersionedDir = (dir: string, env: Record<string, string | undefined> = process.env): boolean =>
+  inVitePlusHome(dir, VITE_PLUS_VERSIONED, env) || /[\\/]runtime[\\/]versions[\\/]\d[^\\/]*(?:[\\/]|$)/.test(dir);
 
 /** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
 export const MIN_BUN = [1, 4, 4] as const;

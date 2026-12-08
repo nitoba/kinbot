@@ -219,39 +219,71 @@ test("a service's PATH leaves out fnm's per-shell folder, which is wiped at rebo
 
 // fork (#84): what the real-Mac test found. vite-plus's `bin/bun` links to its `vp`; the Bun it runs is in a folder named after
 // its version, which goes away when vite-plus switches.
-test("vite-plus's shims and versioned folders are never written; its stable `bin` stays on a service's PATH", () => {
-  const vp = "/Users/me/.local/share/vite-plus";
+// Its home is ~/.vite-plus by default, VITE_PLUS_HOME when that is set, or an XDG share/vite-plus.
+for (const [where, vp, env] of [
+  ["~/.vite-plus", "/Users/me/.vite-plus", {}],
+  ["share/vite-plus", "/Users/me/.local/share/vite-plus", {}],
+  ["VITE_PLUS_HOME", "/opt/tools/vp", { VITE_PLUS_HOME: "/opt/tools/vp/" }],
+] as const)
+test(`vite-plus's shims and versioned folders are never written; its stable \`bin\` stays on a service's PATH (${where})`, () => {
   for (const file of [
     `${vp}/bin/bun`,
     `${vp}/bin/node`,
     `${vp}/current/bin/vp`,
+    `${vp}/0.1.14/bin/vp`,
+    `${vp}/js_runtime/node/26.14.0/bin/node`,
     `${vp}/package_manager/bun/1.4.5/bun/bin/bun.native`,
   ])
-    assert.equal(isShimPath(file), true, file);
+    assert.equal(isShimPath(file, env), true, file);
   for (const dir of [
     `${vp}/package_manager/bun/1.4.5/bun/bin`,
     `${vp}/js_runtime/node/26.14.0/bin`,
     "/Users/me/.t3/runtime/versions/0.1.14",
     "/home/me/.t3/runtime/versions/0.1.14-nightly.3/bin",
   ])
-    assert.equal(isVersionedDir(dir), true, dir);
-  for (const dir of [`${vp}/bin`, "/Users/me/.bun/bin", "/opt/homebrew/bin", "/home/me/.local/bin", "/home/me/.t3/bin"])
-    assert.equal(isVersionedDir(dir), false, dir);
-  const spec = serviceSpec({
-    runtime: "bun",
-    bin: "/Users/me/.bun/bin/bun",
-    cli: "/x/cli.mjs",
-    home: "/h",
-    platform: "darwin",
-    pathEnv: [
-      `${vp}/package_manager/bun/1.4.5/bun/bin`,
-      `${vp}/js_runtime/node/26.14.0/bin`,
-      `${vp}/bin`,
-      "/Users/me/.t3/runtime/versions/0.1.14",
-      "/usr/bin",
-    ].join(path.delimiter),
-  });
-  assert.deepEqual(spec.env.PATH.split(path.delimiter).slice(0, 3), ["/Users/me/.bun/bin", `${vp}/bin`, "/usr/bin"]);
+    assert.equal(isVersionedDir(dir, env), true, dir);
+  for (const dir of [`${vp}/bin`, `${vp}/current/bin`, "/Users/me/.bun/bin", "/opt/homebrew/bin", "/home/me/.local/bin", "/home/me/.t3/bin"])
+    assert.equal(isVersionedDir(dir, env), false, dir);
+  const saved = process.env.VITE_PLUS_HOME; // serviceSpec reads it from the environment, the way a real install does
+  if ("VITE_PLUS_HOME" in env) process.env.VITE_PLUS_HOME = env.VITE_PLUS_HOME;
+  else delete process.env.VITE_PLUS_HOME;
+  try {
+    const spec = serviceSpec({
+      runtime: "bun",
+      bin: "/Users/me/.bun/bin/bun",
+      cli: "/x/cli.mjs",
+      home: "/h",
+      platform: "darwin",
+      pathEnv: [
+        `${vp}/package_manager/bun/1.4.5/bun/bin`,
+        `${vp}/js_runtime/node/26.14.0/bin`,
+        `${vp}/bin`,
+        "/Users/me/.t3/runtime/versions/0.1.14",
+        "/usr/bin",
+      ].join(path.delimiter),
+    });
+    assert.deepEqual(spec.env.PATH.split(path.delimiter).slice(0, 3), ["/Users/me/.bun/bin", `${vp}/bin`, "/usr/bin"]);
+  } finally {
+    if (saved === undefined) delete process.env.VITE_PLUS_HOME;
+    else process.env.VITE_PLUS_HOME = saved;
+  }
+});
+
+test("a folder that is only named vite-plus is not vite-plus; a home anywhere is, by its `vp` beside the file", () => {
+  for (const file of [
+    "/home/me/code/vite-plus/node_modules/.bin/bun",
+    "/home/me/code/vite-plus/bin/bun",
+    "/home/me/node_modules/vite-plus/bin/node",
+    "/opt/tools/vpx/bin/bun",
+  ])
+    assert.equal(isShimPath(file, { VITE_PLUS_HOME: "/opt/tools/vp" }), false, file);
+  for (const dir of ["/home/me/code/vite-plus/js_runtime/node/1/bin", "/home/me/code/vite-plus/package_manager"])
+    assert.equal(isVersionedDir(dir, {}), false, dir);
+  const s = sandbox();
+  const bun = s.binary("anywhere", "bin", "bun");
+  assert.equal(isShimPath(bun, {}), false, "no vp beside it");
+  s.binary("anywhere", "bin", "vp");
+  assert.equal(isShimPath(bun, {}), true, "vite-plus's vp beside it");
 });
 
 test(
@@ -259,9 +291,9 @@ test(
   symlinks,
   () => {
     const s = sandbox();
-    const native = s.binary("vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun.native");
+    const native = s.binary(".vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun.native");
     const pathEnv = s.join(
-      path.dirname(s.link(native, "vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun")),
+      path.dirname(s.link(native, ".vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun")),
     );
     const bunInstall = path.join(s.dir, ".bun");
     const own = s.binary(".bun", "bin", "bun");

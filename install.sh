@@ -74,9 +74,21 @@ node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".")
 # links to its `vp`, which picks a Bun by folder and HOME and runs it from a folder named after that version). Never persisted.
 shim_path() {
   case "$1" in
-    */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*|*/vite-plus/*) return 0 ;;
+    */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*) return 0 ;;
   esac
-  return 1
+  vite_plus_path "$1"
+}
+# fork (#84): a file in vite-plus's home (~/.vite-plus, VITE_PLUS_HOME, or an XDG share/vite-plus), by its layout: its `bin`, the
+# runtimes it downloads, its versions. A project folder that is merely named vite-plus doesn't count; a home moved anywhere
+# else still does, by vite-plus's own `vp` next to the file. Same rule as isVitePlusPath in server/fork-runtime.mts.
+vite_plus_path() {
+  for entry in bin package_manager js_runtime current '[0-9]*'; do
+    case "$1" in */.vite-plus/$entry/*|*/share/vite-plus/$entry/*) return 0 ;; esac
+    if [ -n "${VITE_PLUS_HOME:-}" ]; then
+      case "$1" in "${VITE_PLUS_HOME%/}"/$entry/*) return 0 ;; esac
+    fi
+  done
+  case "$1" in */*) [ -e "${1%/*}/vp" ] ;; *) return 1 ;; esac
 }
 # fork: the Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
 # Otherwise the `node` on PATH, unless that is a per-shell path: then the real binary behind it.

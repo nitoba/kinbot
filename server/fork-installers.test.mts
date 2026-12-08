@@ -747,26 +747,81 @@ test("no Bun: Bun's official installer runs once, into ~/.bun, and the launcher 
 });
 
 // fork (#84): on the real Mac the launcher and the service named vite-plus's shim and its versioned Bun, and every run of that shim
-// with a new HOME downloaded a Bun of its own.
-test("a version manager's `bun` (vite-plus) is never run nor written: Bun's own install in ~/.bun is", posix, (t) => {
-  const m = machine({ bun: false });
-  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
-  const shim = path.join(m.home, ".local", "share", "vite-plus", "bin");
-  mkdirSync(shim, { recursive: true });
-  writeFileSync(
-    path.join(shim, "bun"),
-    `#!/bin/sh\necho "vite-plus bun $*" >> "${path.join(m.root, "calls.log")}"\nexec "${real("bun")}" "$@"\n`,
-  );
-  chmodSync(path.join(shim, "bun"), 0o755);
-  const result = m.run([], { PATH: `${shim}:${m.tools}` });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(
-    m.log().filter((line) => /^(vite-plus|bun-installer)/.test(line)),
-    ["bun-installer BUN_INSTALL=unset"],
-    "the shim never ran; Bun's installer put Bun in ~/.bun",
-  );
-  assert.match(result.stdout, /gerenciador de versões/);
-  assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun));
+// with a new HOME downloaded a Bun of its own. vite-plus lives in ~/.vite-plus by default, in VITE_PLUS_HOME when that is set,
+// and anywhere else its `vp` sits next to the `bun` link; each one is a fake shim in a temp HOME that logs when it runs.
+const VITE_PLUS_HOMES: { name: string; home: (m: { home: string; root: string }) => string; env?: (dir: string) => Record<string, string>; vp?: boolean }[] = [
+  { name: "~/.vite-plus (its default)", home: (m) => path.join(m.home, ".vite-plus") },
+  { name: "~/.local/share/vite-plus", home: (m) => path.join(m.home, ".local", "share", "vite-plus") },
+  { name: "VITE_PLUS_HOME", home: (m) => path.join(m.root, "tools-vp"), env: (dir) => ({ VITE_PLUS_HOME: `${dir}/` }) },
+  { name: "a home with its `vp` beside `bun`", home: (m) => path.join(m.root, "elsewhere"), vp: true },
+];
+for (const vitePlus of VITE_PLUS_HOMES)
+  test(`a version manager's \`bun\` (vite-plus in ${vitePlus.name}) is never run nor written: Bun's own install in ~/.bun is`, posix, (t) => {
+    const m = machine({ bun: false });
+    if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+    const vpHome = vitePlus.home(m);
+    const shim = path.join(vpHome, "bin");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(
+      path.join(shim, "bun"),
+      `#!/bin/sh\necho "vite-plus bun $*" >> "${path.join(m.root, "calls.log")}"\nexec "${real("bun")}" "$@"\n`,
+    );
+    chmodSync(path.join(shim, "bun"), 0o755);
+    if (vitePlus.vp) writeFileSync(path.join(shim, "vp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const result = m.run([], { PATH: `${shim}:${m.tools}`, ...vitePlus.env?.(vpHome) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      m.log().filter((line) => /^(vite-plus|bun-installer)/.test(line)),
+      ["bun-installer BUN_INSTALL=unset"],
+      "the shim never ran; Bun's installer put Bun in ~/.bun",
+    );
+    assert.match(result.stdout, /gerenciador de versões/);
+    assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun));
+  });
+
+// fork (#84): install.sh's shim_path, on its own, agrees with isShimPath in server/fork-runtime.mts: vite-plus by its layout, not by
+// any folder that happens to be named vite-plus.
+test("install.sh's shim_path knows vite-plus by its layout, wherever its home is", posix, () => {
+  const text = readFileSync(installSh, "utf8");
+  const fn = (name: string) => {
+    const m = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}\\n`, "m").exec(text);
+    assert.ok(m, `${name} is in install.sh`);
+    return m[0];
+  };
+  const dir = testDir("tb-shim-");
+  const script = path.join(dir, "shim.sh");
+  writeFileSync(script, fn("shim_path") + fn("vite_plus_path"));
+  // A file named like a version in the folder it runs from: the `[0-9]*` in vite_plus_path is never expanded against it.
+  writeFileSync(path.join(dir, "0.1.14"), "");
+  const moved = path.join(dir, "moved", "bin");
+  mkdirSync(moved, { recursive: true });
+  writeFileSync(path.join(moved, "vp"), "");
+  const shim = (file: string, env: Record<string, string> = {}) =>
+    spawnSync("/bin/sh", ["-c", `. "${script}"; shim_path "$1"`, "sh", file], { cwd: dir, env: { PATH: process.env.PATH ?? "", ...env } })
+      .status === 0;
+  for (const file of [
+    "/Users/me/.vite-plus/bin/bun",
+    "/Users/me/.vite-plus/package_manager/bun/1.4.5/bun/bin/bun.native",
+    "/Users/me/.vite-plus/js_runtime/node/26.14.0/bin/node",
+    "/Users/me/.vite-plus/current/bin/vp",
+    "/Users/me/.vite-plus/0.1.14/bin/vp",
+    "/home/me/.local/share/vite-plus/bin/bun",
+    path.join(moved, "bun"),
+    "/home/me/.volta/bin/node",
+  ])
+    assert.equal(shim(file), true, file);
+  assert.equal(shim("/opt/vp/bin/bun", { VITE_PLUS_HOME: "/opt/vp/" }), true, "VITE_PLUS_HOME");
+  assert.equal(shim("/opt/vp/package_manager/bun/1.4.5/bun/bin/bun", { VITE_PLUS_HOME: "/opt/vp" }), true, "VITE_PLUS_HOME");
+  for (const file of [
+    "/opt/vp/bin/bun",
+    "/opt/vpx/bin/bun",
+    "/home/me/code/vite-plus/node_modules/.bin/bun",
+    "/home/me/code/vite-plus/bin/bun",
+    "/home/me/.bun/bin/bun",
+    "/usr/bin/bun",
+    "bun",
+  ])
+    assert.equal(shim(file, { VITE_PLUS_HOME: file.startsWith("/opt/vpx") ? "/opt/vp" : "" }), false, file);
 });
 
 test("a Bun older than 1.4.4 is replaced by the one Bun's installer puts in BUN_INSTALL, not touched", posix, (t) => {

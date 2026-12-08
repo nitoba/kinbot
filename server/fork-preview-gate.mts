@@ -52,6 +52,25 @@ export function previewRequest(search: URLSearchParams, control: boolean): Previ
   return { threadId, tabId, use, query };
 }
 
+/**
+ * The ids of the requests in a chat-socket frame that ask T3 to `preview.clearProfile`, or null when none does. The frame is
+ * parsed, never searched for the name: a JSON escape (`"preview\u002eclearProfile"`) spells it differently, and T3 also takes a
+ * batch, an array of requests. A frame that is not JSON is none of this (T3 would refuse it), so it passes unchanged.
+ */
+export function clearProfileRequests(frame: string): unknown[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(frame);
+  } catch {
+    return null;
+  }
+  const hits = (Array.isArray(parsed) ? parsed : [parsed]).filter(
+    (item): item is { tag: string; id?: unknown } =>
+      !!item && typeof item === "object" && (item as { tag?: unknown }).tag === "preview.clearProfile",
+  );
+  return hits.length ? hits.map((item) => item.id) : null;
+}
+
 /** What a page may send up a read-only stream: the link's own acks and the pause that saves data. */
 const READ_ONLY_MESSAGES = new Set(["ack", "pause", "resume"]);
 export function mayForward(use: PreviewUse, data: string | Buffer | ArrayBuffer | Buffer[], binary: boolean): boolean {
@@ -96,7 +115,8 @@ export function previewHttpRoute(rawPath: string): "gate" | "deny" | null {
  */
 export function createStreamRegistry(max = 4) {
   const viewers = new Map<string, Set<number>>();
-  const holders = new Map<string, Set<number>>();
+  /** Who holds control of a tab: each control stream that T3 told "you", with the session that opened it. */
+  const holders = new Map<string, Map<number, string>>();
   let next = 0;
   return {
     max,
@@ -114,14 +134,16 @@ export function createStreamRegistry(max = 4) {
       if (viewers.get(key)?.size === 0) viewers.delete(key);
       this.release(key, viewer);
     },
-    hold(key: string, viewer: number) {
-      holders.set(key, (holders.get(key) ?? new Set()).add(viewer));
+    hold(key: string, viewer: number, session = "") {
+      holders.set(key, (holders.get(key) ?? new Map<number, string>()).set(viewer, session));
     },
     release(key: string, viewer: number) {
       holders.get(key)?.delete(viewer);
       if (holders.get(key)?.size === 0) holders.delete(key);
     },
     held: (key: string) => (holders.get(key)?.size ?? 0) > 0,
+    /** Whether this session's own control stream holds the tab: another session's does not give it the right. */
+    heldBy: (key: string, session: string) => [...(holders.get(key)?.values() ?? [])].includes(session),
     count: (key: string) => viewers.get(key)?.size ?? 0,
   };
 }

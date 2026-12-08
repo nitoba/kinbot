@@ -136,3 +136,56 @@ test("another thread or a missing tab is refused at the first step, and a reques
     400,
   );
 });
+
+test("a token is its session's own: another session can neither spend it nor burn it", async () => {
+  const fx = setup();
+  const mine = await fx.route.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "session-a");
+  const theirs = await fx.route.handle(
+    { step: "confirm", threadId: "bot", tabId: "tab-2", token: mine.body.token },
+    "session-b",
+  );
+  assert.equal(theirs.status, 409);
+  assert.deepEqual(fx.cleared, []);
+  const done = await fx.route.handle(
+    { step: "confirm", threadId: "bot", tabId: "tab-2", token: mine.body.token },
+    "session-a",
+  );
+  assert.equal(done.status, 200, "the owner's own token still works after the other session's try");
+  assert.deepEqual(fx.cleared, ["work"]);
+});
+
+test("a session keeps a few tokens and asks a few times a minute; another session's room is its own", async () => {
+  const fx = setup();
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await fx.route.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "session-a")).status,
+      200,
+    );
+  assert.equal(
+    (await fx.route.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "session-a")).status,
+    429,
+    "too many waiting",
+  );
+  assert.equal(
+    (await fx.route.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "session-b")).status,
+    200,
+    "another session is not affected",
+  );
+  const rate = setup();
+  const limited = createProfileClear({
+    gate: createPreviewGate({ ownsThread: async () => true, serverTabs: async () => ["tab-2"] }),
+    now: () => 1000,
+    perSession: 100,
+    prepareLimit: 3,
+    tabProfile: async () => "work",
+    clear: async () => undefined,
+  });
+  for (let i = 0; i < 3; i++)
+    assert.equal((await limited.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "s")).status, 200);
+  assert.equal(
+    (await limited.handle({ step: "prepare", threadId: "bot", tabId: "tab-2" }, "s")).status,
+    429,
+    "a minute's asks",
+  );
+  assert.equal(rate.cleared.length, 0);
+});

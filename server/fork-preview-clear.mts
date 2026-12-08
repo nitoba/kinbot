@@ -7,7 +7,14 @@ import { randomBytes } from "node:crypto";
 import type { PreviewGate } from "./fork-preview-gate.mts";
 
 export type ClearResult = { status: number; body: Record<string, unknown> };
-type Pending = { environment: string; threadId: string; tabId: string; profileId: string; expires: number };
+type Pending = {
+  session: string;
+  environment: string;
+  threadId: string;
+  tabId: string;
+  profileId: string;
+  expires: number;
+};
 
 /** The profile a tab uses is shared when it is the default one: T3 Code's own, and the owner's other tabs and Bots'. */
 const text = (value: unknown, max = 200) =>
@@ -20,6 +27,8 @@ export function createProfileClear({
   clear,
   now = Date.now,
   ttlMs = 60_000,
+  perSession = 5,
+  prepareLimit = 20,
 }: {
   gate: PreviewGate;
   /** The profile the thread's tab uses, from T3's own list (never from the page), or null when the tab is not there. */
@@ -27,13 +36,22 @@ export function createProfileClear({
   clear: (environmentId: string | null, profileId: string) => Promise<void>;
   now?: () => number;
   ttlMs?: number;
+  /** Tokens one session may have waiting. */
+  perSession?: number;
+  /** `prepare` calls one session may make a minute. */
+  prepareLimit?: number;
 }) {
   const pending = new Map<string, Pending>();
+  const prepares = new Map<string, number[]>();
   const sweep = () => {
     for (const [token, entry] of pending) if (entry.expires <= now()) pending.delete(token);
   };
 
-  async function prepare(body: Record<string, unknown>, environmentId: string | null): Promise<ClearResult> {
+  async function prepare(
+    body: Record<string, unknown>,
+    environmentId: string | null,
+    session: string,
+  ): Promise<ClearResult> {
     const threadId = text(body.threadId),
       tabId = text(body.tabId);
     if (!threadId || !tabId) return { status: 400, body: { error: "Name a thread and a tab." } };
@@ -43,15 +61,36 @@ export function createProfileClear({
     if (!profileId) return { status: 404, body: { error: "That tab has no profile to clear." } };
     if (profileId === "incognito") return { status: 400, body: { error: "A private tab keeps nothing to clear." } };
     sweep();
-    if (pending.size >= 50) return { status: 429, body: { error: "Too many clears waiting. Try again in a minute." } };
+    // A session asks a few times a minute and keeps a few tokens: another session's asks never use its room.
+    const recent = (prepares.get(session) ?? []).filter((at) => at > now() - 60_000);
+    const waiting = [...pending.values()].filter((entry) => entry.session === session).length;
+    if (recent.length >= prepareLimit || waiting >= perSession || pending.size >= 200) {
+      prepares.set(session, recent);
+      return { status: 429, body: { error: "Too many clears asked for. Try again in a minute." } };
+    }
+    prepares.set(session, [...recent, now()]);
     const token = randomBytes(18).toString("hex");
-    pending.set(token, { environment: environmentId ?? "local", threadId, tabId, profileId, expires: now() + ttlMs });
+    pending.set(token, {
+      session,
+      environment: environmentId ?? "local",
+      threadId,
+      tabId,
+      profileId,
+      expires: now() + ttlMs,
+    });
     return { status: 200, body: { profileId, shared: isSharedProfile(profileId), token, expiresInMs: ttlMs } };
   }
 
-  async function confirm(body: Record<string, unknown>, environmentId: string | null): Promise<ClearResult> {
+  async function confirm(
+    body: Record<string, unknown>,
+    environmentId: string | null,
+    session: string,
+  ): Promise<ClearResult> {
     const token = text(body.token, 100);
     const entry = token ? pending.get(token) : undefined;
+    // The token is the session's own: another browser, even one signed in as the owner, can neither spend it nor burn it.
+    if (entry && entry.session !== session)
+      return { status: 409, body: { error: "That confirmation has expired. Ask again." } };
     if (token) pending.delete(token); // single use, whatever happens next
     if (
       !entry ||
@@ -79,13 +118,13 @@ export function createProfileClear({
   }
 
   /** `{ step: "prepare" }` or `{ step: "confirm", token, typed }`. */
-  async function handle(body: Record<string, unknown>): Promise<ClearResult> {
+  async function handle(body: Record<string, unknown>, session = "none"): Promise<ClearResult> {
     const environmentId =
       body.environmentId === undefined || body.environmentId === null ? null : text(body.environmentId, 128);
     if (body.environmentId !== undefined && body.environmentId !== null && environmentId === null)
       return { status: 400, body: { error: "Invalid environment." } };
-    if (body.step === "prepare") return prepare(body, environmentId);
-    if (body.step === "confirm") return confirm(body, environmentId);
+    if (body.step === "prepare") return prepare(body, environmentId, session);
+    if (body.step === "confirm") return confirm(body, environmentId, session);
     return { status: 400, body: { error: "Unknown step." } };
   }
   return { handle };

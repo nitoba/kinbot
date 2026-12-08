@@ -229,6 +229,27 @@ test("a saved key is reused only for the same service, never handed to another",
     sameService({ kind: "builtin", vendor: "openai", model: "a" }, { kind: "builtin", vendor: "gemini", model: "a" }),
     false,
   );
+  // The key's place counts too: moving it from a header into the address (where logs keep it), another header, another scheme.
+  assert.equal(await store.savedKeyFor({ ...mine, placement: { in: "query", name: "key", scheme: "raw" } }), null);
+  assert.equal(await store.savedKeyFor({ ...mine, placement: { ...mine.placement, name: "x-other" } }), null);
+  assert.equal(await store.savedKeyFor({ ...mine, placement: { ...mine.placement, scheme: "Bearer" } }), null);
+  assert.equal(
+    await store.savedKeyFor({
+      ...mine,
+      placement: { in: "header", name: "x-api-key", scheme: "prefix", prefix: "Api-Key" },
+    }),
+    null,
+  );
+  assert.equal(
+    await store.savedKeyFor({ ...mine, placement: { ...mine.placement, name: "X-API-KEY" } }),
+    KEY,
+    "a header name is not case sensitive",
+  );
+  assert.equal(
+    await store.savedKeyFor({ ...mine, url: "http://decide.example.com/v1/x" }),
+    null,
+    "nor over another scheme",
+  );
   await assert.rejects(
     store.save({ kind: "builtin", vendor: "openai", model: "gpt-6-luna" }, null, { ms: 1, at: "x" }),
     /Paste the API key/,

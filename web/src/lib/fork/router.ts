@@ -184,9 +184,35 @@ export function formReady(form: FormState, hasSavedKey: boolean): boolean {
   );
 }
 
+/**
+ * Whether the saved key still goes where it was meant to: the same vendor, or the same host over the same scheme with the key
+ * in the same place (the gateway's `sameService`). Anything else needs the key pasted again.
+ */
+export function keyStillApplies(saved: ProviderView | null, form: FormState): boolean {
+  if (!saved?.hasKey || saved.kind !== form.tab) return false;
+  if (form.tab === "builtin") return saved.vendor === form.vendor;
+  if (form.tab !== "custom") return false;
+  try {
+    const [from, to] = [new URL(saved.url), new URL(form.url.trim())];
+    const place = saved.placement;
+    if (!place || from.host !== to.host || from.protocol !== to.protocol) return false;
+    const now = draftOf(form);
+    const next = now.kind === "custom" ? now.placement : null;
+    return (
+      !!next &&
+      place.in === next.in &&
+      place.name.toLowerCase() === next.name.toLowerCase() &&
+      place.scheme === next.scheme &&
+      (place.prefix ?? "") === (next.prefix ?? "")
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** "What Kinbot will send": the lines of the request, the key shown by its hint. */
 export function previewOf(form: FormState, saved: ProviderView | null): string[] {
-  const hint = form.key.trim() ? keyHint(form.key.trim()) : (saved?.keyHint ?? null);
+  const hint = form.key.trim() ? keyHint(form.key.trim()) : keyStillApplies(saved, form) ? saved!.keyHint : null;
   return requestPreview(draftOf(form), form.tab === "local" ? null : (hint ?? "(the key goes here)"));
 }
 

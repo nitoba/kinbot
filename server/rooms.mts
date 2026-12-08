@@ -134,7 +134,11 @@ export type Room = {
   turns: RoomTurn[];
   /** fork: set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
   parentId?: string | null;
-  /** fork (#125): what each member is good at, in a line the person wrote; the room router reads these and no bot can change them. */
+  /**
+   * fork (#125): what each member is good at, in a line the person wrote; the room router reads these. Only the room's own
+   * routes write them (no bot tool does), but the rooms live in `.botapp/threebot.db`, which a bot can write while bots are
+   * isolated: moving room settings and these lines out of a bot's reach is a follow-up, not something this field enforces.
+   */
   routing?: Record<string, string>;
 };
 
@@ -286,6 +290,8 @@ export type CreateRoomInput = {
   pinned?: unknown;
   members: BotIdentity[];
   settings?: unknown;
+  /** fork (#125): the lines of "What each bot is good at", kept as the update route keeps them: one plain short line per member. */
+  routing?: unknown;
   /** fork: the channel a discussion room belongs to; the fork's discussions module is the only caller that sets it. */
   parentId?: string | null;
 };
@@ -424,6 +430,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           members,
           formerMembers: [],
           turns: [],
+          ...(input.routing && typeof input.routing === "object" ? { routing: routingLines(input.routing, members) } : {}), // fork (#125)
           ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // fork: a discussion's room names its channel in the same write that creates it
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {

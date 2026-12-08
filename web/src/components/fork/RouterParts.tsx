@@ -132,15 +132,15 @@ export function ProviderCard({
   );
 }
 
-/** Under the page: where the key lives and what the router reads. Hidden on a phone, where the board has none. */
+/** Under the page: where the key lives and what the router reads. On a phone too: what is sent is not something to hide. */
 export function KeptNote() {
   return (
     <p
       data-router-note
-      className="flex items-center gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12px] leading-[18px] text-text-subtle max-md:hidden"
+      className="flex items-start gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12px] leading-[18px] text-text-subtle"
     >
-      <Lock size={13} aria-hidden="true" className="shrink-0" />
-      The key is kept with Kinbot's secrets. Bots never see it, and the router only reads the room's last few messages.
+      <Lock size={13} aria-hidden="true" className="mt-[3px] shrink-0" />
+      The key is kept with Kinbot's secrets. Bots never see it. It reads the room's last few messages (text only).
     </p>
   );
 }

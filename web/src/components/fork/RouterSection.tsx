@@ -123,7 +123,13 @@ function RemoveConfirm({ view, onKeep, onRemoved }: { view: RouterView; onKeep: 
     }
   };
   return (
-    <div data-router-remove role="alertdialog" aria-label={text.title} className="settings-card rounded-[16px] p-4">
+    <div
+      data-router-remove
+      data-kin-trusted
+      role="alertdialog"
+      aria-label={text.title}
+      className="settings-card rounded-[16px] p-4"
+    >
       <div className="text-[14px] font-semibold">{text.title}</div>
       <p className="mt-1 text-[12.5px] text-text-subtle">{text.body}</p>
       {problem && (

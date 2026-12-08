@@ -400,3 +400,20 @@ export function mergeRouting(
   }
   return out;
 }
+
+/**
+ * A room on the router (or one that already has lines) gives every member a line: what the person wrote, else the bot's
+ * role, copied once. Runs where members arrive without the room's settings route: a room created on the router, a bot
+ * brought in by an @mention. Writes only when something is missing.
+ */
+export async function seedRouting(
+  rooms: { update(id: string, patch: Record<string, unknown>): Promise<Room> },
+  room: Room,
+  roster: readonly { slug: string; label?: string }[],
+): Promise<Room> {
+  if (room.settings.defaultResponder !== "router" && !room.routing) return room;
+  const merged = mergeRouting(room, Object.fromEntries(roster.map((bot) => [bot.slug, bot.label])));
+  return JSON.stringify(merged) === JSON.stringify(room.routing ?? {})
+    ? room
+    : rooms.update(room.id, { routing: merged });
+}

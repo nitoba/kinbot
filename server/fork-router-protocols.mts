@@ -321,6 +321,10 @@ export async function callDecision(
     json = JSON.parse(await readCapped(res));
   } catch (error) {
     if (error instanceof RouterCallError) throw error;
+    // The time ran out while the body was still coming: a slow provider, not a reply in the wrong language.
+    const name = (error as Error | undefined)?.name;
+    if (name === "TimeoutError" || name === "AbortError")
+      throw new RouterCallError("timeout", `No answer within ${timeoutMs / 1000} s.`);
     throw bad("the reply is not JSON");
   }
   return decode(endpoint.protocol, json, question.candidates);

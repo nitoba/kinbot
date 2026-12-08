@@ -159,11 +159,26 @@ export const needsModel = (provider: ProviderDraft) =>
 
 export const needsKey = (provider: ProviderDraft) => provider.kind !== "local";
 
-/** A saved key is reused only for the same service: another vendor or host would be handed a key it never saw. */
+/**
+ * A saved key is reused only where it was meant to go: the same vendor, or the same host over the same scheme and with the
+ * key in the same place. Another host, a move from a header to the address (where logs keep it) or another header name is
+ * a new place for it, and the person pastes it again.
+ */
 export function sameService(a: ProviderDraft, b: ProviderDraft): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "builtin" && b.kind === "builtin") return a.vendor === b.vendor;
-  if (a.kind === "custom" && b.kind === "custom") return new URL(a.url).host === new URL(b.url).host;
+  if (a.kind === "custom" && b.kind === "custom") {
+    const [from, to] = [new URL(a.url), new URL(b.url)];
+    const [x, y] = [a.placement, b.placement];
+    return (
+      from.host === to.host &&
+      from.protocol === to.protocol &&
+      x.in === y.in &&
+      x.name.toLowerCase() === y.name.toLowerCase() &&
+      x.scheme === y.scheme &&
+      (x.prefix ?? "") === (y.prefix ?? "")
+    );
+  }
   return false;
 }
 

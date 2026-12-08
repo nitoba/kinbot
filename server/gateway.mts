@@ -1864,7 +1864,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
-const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
+const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, changed: () => events.emit("router"), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
 const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   store: connectorBots,
   codexUnresolved: async () => {

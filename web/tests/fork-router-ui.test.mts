@@ -165,7 +165,7 @@ test("with a model the card says it works, has Test and Edit, and the page has t
   assert.equal((q('[aria-label="Daily limit"]') as HTMLInputElement).value, "500");
   assert.match(
     text(q("[data-router-note]")),
-    /The key is kept with Kinbot's secrets\. Bots never see it, and the router only reads the room's last few messages\./,
+    /The key is kept with Kinbot's secrets\. Bots never see it\. It reads the room's last few messages \(text only\)\./,
   );
   assert.ok(!document.body.textContent!.includes("sk-or-v1"), "never the key");
 });
@@ -373,6 +373,44 @@ for (const [name, result, tone, title, action] of RESULTS) {
   });
 }
 
+test("editing a saved custom model: a new address asks for the key again instead of sending the saved one", async () => {
+  router = {
+    ...READY,
+    provider: {
+      ...SAVED,
+      kind: "custom",
+      vendor: null,
+      label: "decide.mycompany.dev",
+      url: "https://decide.mycompany.dev/v1/systemone",
+      placement: { in: "header", name: "x-api-key", scheme: "raw" },
+    },
+  };
+  await section();
+  await click(buttonNamed("Edit"));
+  assert.equal(buttonNamed("Save")!.disabled, false);
+  await typeInto(byId("router-address"), "https://other.example.net/v1/systemone");
+  assert.ok(buttonNamed("Save")!.disabled, "the key has to be pasted again");
+  assert.equal(byId("router-key")!.placeholder, "Paste the key again: it goes somewhere new");
+  assert.ok(!text(q("[data-router-preview]")).includes("sk-or-…7f2a"));
+  await typeInto(byId("router-key"), "sk-live-abcdefghijklmn7f2a");
+  assert.equal(buttonNamed("Save")!.disabled, false);
+});
+
+test("what only the person may confirm is marked trusted: the provider form and Remove", async () => {
+  router = { ...READY, rooms: [{ id: "r1", name: "infra" }] };
+  await section();
+  await click(buttonNamed("Edit"));
+  assert.ok(q("[data-router-form][data-kin-trusted]"));
+  await click(buttonNamed("Remove"));
+  assert.ok(q("[data-router-remove][data-kin-trusted]"));
+});
+
+test("the page says what leaves the computer, on a phone too", async () => {
+  router = { ...READY };
+  await section();
+  assert.match(text(q("[data-router-note]")), /It reads the room's last few messages \(text only\)\./);
+});
+
 test("an edit makes the last result stale, and Cancel leaves the saved model as it was", async () => {
   router = { ...READY };
   await section();
@@ -479,7 +517,11 @@ test("the phone's card is a line of status and two wide buttons, with no note", 
   const line = q("[data-status-line]")!;
   assert.match(text(line), /Works · 180 ms/);
   assert.match(line.className, /md:hidden/);
-  assert.match(q("[data-router-note]")!.className, /max-md:hidden/);
+  assert.doesNotMatch(
+    q("[data-router-note]")!.className,
+    /max-md:hidden/,
+    "what leaves the computer is said on a phone too",
+  );
   assert.match(q("[data-router-card] button")!.className, /max-md:h-11/, "44 px targets");
 });
 

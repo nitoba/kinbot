@@ -186,6 +186,24 @@ test("editing with the key field blank keeps the saved key, for the same address
   assert.equal(other.json.result.kind, "auth");
 });
 
+test("editing with the key field blank asks for the key again when only its place changes", async (t) => {
+  const s = await setup(t);
+  await s.call("PUT", "/api/router", s.custom(KEY));
+  const moved = await s.call(
+    "PUT",
+    "/api/router",
+    s.custom(undefined, { placement: { in: "query", name: "key", scheme: "raw" } }),
+  );
+  assert.equal(moved.json.saved, false, "the saved key isn't put in the address on its own");
+  assert.equal(s.fake.seen.filter((c) => c.url.includes("key=")).length, 0, "and nothing was sent with it there");
+  assert.equal(
+    (await s.call("PUT", "/api/router", s.custom(KEY, { placement: { in: "query", name: "key", scheme: "raw" } }))).json
+      .saved,
+    true,
+    "pasting it again is the person's choice",
+  );
+});
+
 test("a provider that answers in the wrong language, redirects or is too slow gets a plain message", async (t) => {
   let mode: Mode = "html";
   const s = await setup(t, () => mode);

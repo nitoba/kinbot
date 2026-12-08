@@ -319,3 +319,15 @@ test("a reply that isn't JSON, is empty or is too large is a bad reply", async (
     );
   }
 });
+
+test("a body that is still coming when the time runs out is a timeout, not a reply in the wrong language", async () => {
+  const { base } = await fake((_, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"answers": '); // and then nothing
+  });
+  await assert.rejects(
+    callDecision(endpoint(base, "systemone"), { state: "S", candidates: BOTS }, { timeoutMs: 200 }),
+    (error: unknown) =>
+      error instanceof RouterCallError && error.kind === "timeout" && /No answer within 0\.2 s/.test(error.message),
+  );
+});

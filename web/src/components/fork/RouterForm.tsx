@@ -13,6 +13,7 @@ import {
   formReady,
   inputOf,
   keysLink,
+  keyStillApplies,
   pickProtocol,
   pickVendor,
   previewOf,
@@ -279,8 +280,8 @@ export function RouterForm({
     if (focusKey) key.current?.focus();
   }, [focusKey]);
 
-  const hasSavedKey =
-    !!saved?.hasKey && saved.kind === form.tab && (form.tab !== "builtin" || saved.vendor === form.vendor);
+  // The saved key stands in for a blank field only where it was meant to go: another host, scheme or place asks for it again.
+  const hasSavedKey = keyStillApplies(saved, form);
   const ready = formReady(form, hasSavedKey);
   /** Any edit makes the last result stale. */
   const set = (next: FormState) => {
@@ -339,7 +340,7 @@ export function RouterForm({
   ) : undefined;
 
   return (
-    <div data-router-form className="settings-card flex flex-col gap-4 rounded-[16px] p-4">
+    <div data-router-form data-kin-trusted className="settings-card flex flex-col gap-4 rounded-[16px] p-4">
       <Tabs value={form.tab} onChange={changeTab} />
       {form.tab === "builtin" && <BuiltIn form={form} set={set} />}
       {form.tab === "custom" && <Custom form={form} set={set} address={address} />}
@@ -375,9 +376,11 @@ export function RouterForm({
             autoComplete="off"
             spellCheck={false}
             placeholder={
-              saved?.hasKey && hasSavedKey
-                ? `${saved.keyHint ?? "Saved"} · paste a new one to replace it`
-                : "Paste the key"
+              hasSavedKey
+                ? `${saved?.keyHint ?? "Saved"} · paste a new one to replace it`
+                : saved?.hasKey
+                  ? "Paste the key again: it goes somewhere new"
+                  : "Paste the key"
             }
             value={form.key}
             onChange={(event) => set({ ...form, key: event.target.value })}

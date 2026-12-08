@@ -17,6 +17,7 @@ import {
   inputOf,
   isPicking,
   keysLink,
+  keyStillApplies,
   pickProtocol,
   pickVendor,
   previewOf,
@@ -303,4 +304,50 @@ test("the router's stylesheet moves only behind no-preference, uses tokens, and 
   assert.match(stripped, /kin-router-perk 180ms/);
   assert.match(stripped, /kin-router-glance 300ms/);
   assert.match(stripped, /kin-router-check 160ms/);
+});
+
+test("the saved key stands in, and shows in the preview, only where it was meant to go", () => {
+  const saved = {
+    ...(view().provider as ProviderView),
+    kind: "custom" as const,
+    vendor: null,
+    label: "decide.mycompany.dev",
+    url: "https://decide.mycompany.dev/v1/systemone",
+    placement: { in: "header" as const, name: "x-api-key", scheme: "raw" as const },
+  };
+  const same = formOf(saved);
+  assert.equal(keyStillApplies(saved, same), true);
+  assert.equal(keyStillApplies(saved, { ...same, model: "another" }), true, "a model change moves nothing");
+  assert.equal(
+    keyStillApplies(saved, { ...same, url: "https://evil.example.net/v1/systemone" }),
+    false,
+    "another host",
+  );
+  assert.equal(
+    keyStillApplies(saved, { ...same, url: "http://decide.mycompany.dev/v1/systemone" }),
+    false,
+    "another scheme",
+  );
+  assert.equal(
+    keyStillApplies(saved, { ...same, where: "query", name: "key" }),
+    false,
+    "from a header into the address",
+  );
+  assert.equal(keyStillApplies(saved, { ...same, name: "x-other" }), false);
+  assert.equal(keyStillApplies(saved, { ...same, scheme: "Bearer" }), false);
+  assert.equal(keyStillApplies(saved, { ...same, tab: "builtin" }), false);
+  assert.equal(keyStillApplies(null, same), false);
+  assert.ok(previewOf(same, saved).join("\n").includes("sk-or-…7f2a"));
+  const moved = { ...same, url: "https://evil.example.net/v1/systemone" };
+  assert.ok(
+    !previewOf(moved, saved).join("\n").includes("sk-or-…7f2a"),
+    "the hint isn't shown beside an address it won't go to",
+  );
+  assert.match(previewOf(moved, saved).join("\n"), /\(the key goes here\)/);
+  assert.equal(formReady(moved, keyStillApplies(saved, moved)), false, "Save waits for the key");
+  assert.equal(
+    keyStillApplies(view().provider as ProviderView, { ...blankForm("builtin"), vendor: "openrouter" }),
+    true,
+  );
+  assert.equal(keyStillApplies(view().provider as ProviderView, { ...blankForm("builtin"), vendor: "openai" }), false);
 });

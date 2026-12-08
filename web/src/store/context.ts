@@ -28,7 +28,7 @@ export type ThreadData = {
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };
-export type Dialog = null | "new-bot" | "settings" | "search" | "connect-apps" | { kind: "connect-apps"; url: string } | { kind: "delete-bot"; slug: string } | "adopt-project" | { kind: "rename-bot"; slug: string } | { kind: "computer"; slug: string } | { kind: "main-bot"; intent: MainBotIntent; initialSlug?: string } | { kind: "room"; id?: string } | "mobile" | { kind: "whats-new" }; // fork: the release notes dialog
+export type Dialog = null | "new-bot" | "settings" | "search" | "connect-apps" | { kind: "connect-apps"; url: string } | { kind: "delete-bot"; slug: string } | "adopt-project" | { kind: "rename-bot"; slug: string } | { kind: "computer"; slug: string } | { kind: "main-bot"; intent: MainBotIntent; initialSlug?: string } | { kind: "room"; id?: string } | "mobile" | { kind: "whats-new" } | { kind: "share"; id: string }; // fork: the release notes dialog
 
 export type SearchFilter = "All" | "Messages" | "Bots" | "Rooms" | "Routines" | "Files" | "Apps";
 export type SearchSession = { query: string; filter: SearchFilter; index: number; scrollTop: number };
@@ -106,6 +106,8 @@ export type State = {
   routineRuns: Record<string, RoutineRunRef>;
   /** A run-ref read failed for this task; the list must not present the old ref as current. */
   routineRunsStale: Record<string, boolean>;
+  /** Thread id → the latest run whose routine reply was a quiet (pass): it does not mark the Bot unread. */
+  quietRuns: Record<string, string>;
   threadData: Record<string, ThreadData>;
   selected: string | null;
   selectedThreadId: string | null;
@@ -122,7 +124,7 @@ export type State = {
   toast: string | null;
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
-  page: "projects" | "map" | "room" | "work" | "needs" | "chats" | "home" | "routines" | "settings" | null; // fork: needs, chats, home, routines, settings
+  page: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | null; // fork: needs, health, chats, home, routines, settings
   /** fork: the Settings section that is open (a SectionId), or null: General on a wide screen, the list of sections on a phone. */
   settingsSection: string | null;
   /** fork: the routine the Routines page opens on, when another page sent the person to one. */
@@ -174,6 +176,7 @@ export const useApp = create<State>(() => ({
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},
+  quietRuns: {},
   threadData: {},
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,

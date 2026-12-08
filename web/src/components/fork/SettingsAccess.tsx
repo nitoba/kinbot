@@ -1,50 +1,16 @@
-// fork: the "Access" sections of the Settings page: Vault, Machines, Remote access and Computer. The Vault, the machines
-// list, the ways in and the MCP servers are Threebot's own panes, put inside the page; the computer's details and the
-// remote desktop are rows here so they save the way every other field does.
-import { Plug } from "lucide-react";
+// fork: Settings › Computer (board "07 · Settings · Computer"): what the bots' desktop is, its address and how bots drive it,
+// and this computer's details. The address and the note are rows here so they save the way every other field does. The
+// Vault, Machines and Remote access have their own files (SettingsVault, SettingsMachines, SettingsRemote).
+import { Blocks, Monitor, Plug } from "lucide-react";
 import { useState } from "react";
-import { clsx } from "clsx";
 import type { Settings } from "../../lib/types";
 import { changeSettings, saveSettings, useApp } from "../../store";
 import { ConnectApps } from "../ConnectApps";
 import { EnvironmentError, useEnvironment } from "../SettingsDialog";
-import { MachinesPane } from "../MachinesPane";
-import { McpServersPane } from "../McpServers";
-import { RemoteAccessPane } from "../RemoteAccess";
-import { VaultPane } from "../Vault";
 import { Pill } from "../ui";
-import { ActionRow, FieldStatus, Setting, SettingBlock, SettingsCard, TextSetting } from "./SettingRows";
+import { ActionRow, FieldStatus, Setting, SettingsCard, TextSetting } from "./SettingRows";
+import { Panel, StatusPill } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
-
-export function VaultSection() {
-  return (
-    <SettingBlock id="vault.items">
-      <VaultPane />
-    </SettingBlock>
-  );
-}
-
-export function MachinesSection() {
-  const field = useFieldSave();
-  return (
-    <SettingBlock id="machines.linked">
-      {field.state.kind !== "idle" && (
-        <div className="mb-3 pl-1">
-          <FieldStatus field={field} />
-        </div>
-      )}
-      <MachinesPane save={(patch) => field.run(() => saveSettings(patch))} />
-    </SettingBlock>
-  );
-}
-
-export function RemoteAccessSection() {
-  return (
-    <SettingBlock id="remote.ways">
-      <RemoteAccessPane />
-    </SettingBlock>
-  );
-}
 
 function InfoRow({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -87,16 +53,11 @@ function ComputerCard() {
   return (
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
-      <SettingsCard>
+      <SettingsCard title="This computer">
         <Setting id="computer.info">
-          <span
-            className={clsx(
-              "shrink-0 rounded-full px-2.5 py-1 text-[12px]",
-              connection === "open" ? "bg-success-bg text-success-text" : "bg-warn-bg text-warn-text",
-            )}
-          >
+          <StatusPill tone={connection === "open" ? "ok" : "warn"} dot>
             {connection === "open" ? "Connected" : connection === "connecting" ? "Connecting" : "Disconnected"}
-          </span>
+          </StatusPill>
         </Setting>
         <InfoRow title={state.kind === "ready" ? state.value.label : "Server"}>This computer</InfoRow>
         <InfoRow title="Bots folder">{botsRoot || "Not reported"}</InfoRow>
@@ -112,18 +73,53 @@ function ComputerCard() {
   );
 }
 
+/** What the bots' desktop is right now: T3's browser, or the remote desktop whose address is saved below. */
+function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
+  const host = (() => {
+    try {
+      return desktop ? new URL(desktop.url).host : "";
+    } catch {
+      return desktop?.url ?? "";
+    }
+  })();
+  return (
+    <div className="mb-7">
+      <Panel>
+        <div className="flex items-center gap-4 p-4 max-sm:flex-col max-sm:items-stretch">
+          <span
+            aria-hidden="true"
+            className="grid h-24 w-40 shrink-0 place-items-center rounded-xl border border-line bg-app text-text-subtle max-sm:w-full"
+          >
+            <Monitor size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] leading-5 font-semibold">
+              {desktop ? "Bots use a remote desktop" : "Bots use T3's browser"}
+            </div>
+            <p className="mt-1 text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">
+              {desktop
+                ? `The Computer view shows ${host}.`
+                : "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view."}
+            </p>
+          </div>
+          {desktop && <UseT3Browser />}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
 function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
   return (
-    <SettingsCard title="Remote desktop">
+    <SettingsCard title="Connection">
       <TextSetting
         id="computer.desktop"
         label="Remote desktop address"
         type="url"
-        className="w-72 max-w-full"
+        className="w-72 max-w-full font-mono"
         value={desktop?.url ?? ""}
         placeholder="https://my-server.ts.net:6080/vnc.html?autoconnect=1&resize=scale"
         check={desktopAddressProblem}
-        extra={desktop ? <UseT3Browser /> : undefined}
         save={(url) =>
           changeSettings((settings) => ({ desktop: url ? { url, howTo: settings?.desktop?.howTo ?? "" } : null }))
         }
@@ -148,15 +144,22 @@ export function ComputerSection({ settings }: { settings: Settings }) {
   const [apps, setApps] = useState(false);
   return (
     <>
-      <ComputerCard />
+      <DesktopCard desktop={settings.desktop ?? null} />
       <RemoteDesktop desktop={settings.desktop ?? null} />
-      <SettingBlock id="computer.mcp">
-        <McpServersPane />
-      </SettingBlock>
+      <ComputerCard />
       <SettingsCard>
+        <ActionRow
+          id="computer.connectors"
+          icon={<Blocks size={17} />}
+          onClick={() => useApp.setState({ settingsSection: "connectors" })}
+        />
         <ActionRow id="computer.connect-apps" icon={<Plug size={17} />} onClick={() => setApps(true)} />
       </SettingsCard>
-      {apps && <ConnectApps onClose={() => setApps(false)} onBack={() => setApps(false)} />}
+      {
+        apps && (
+          <ConnectApps onClose={() => setApps(false)} />
+        ) /* fork: no onBack: it would only close, a second way out beside × */
+      }
     </>
   );
 }

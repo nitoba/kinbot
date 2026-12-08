@@ -9,6 +9,7 @@ import type { FieldState } from "../../lib/fork/fieldSave";
 import { Switch } from "../ui";
 import { Select } from "../SettingsParts";
 import { Highlight } from "./Highlight";
+import { Segmented } from "./SettingsKit";
 import { useFieldSave, useFieldStatus, type FieldSave } from "./useFieldSave";
 
 /** What the page is searching for, and the rows of the open section that match it. */
@@ -75,30 +76,51 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
   );
 }
 
-/** A titled card. `note` is the line under the card. */
+/** A titled card. `note` is the line under the card. `id` makes it a row of the model: a search lights up its words. */
 export function SettingsCard({
+  id,
   title,
   hint,
   note,
   children,
 }: {
+  id?: string;
   title?: string;
   hint?: string;
   note?: ReactNode;
   children: ReactNode;
 }) {
+  const { query, hits } = useContext(SettingsView);
+  const hit = !!id && !!query && !!hits?.has(id);
   return (
-    <section className="mb-7" aria-label={title}>
+    <section
+      aria-label={title}
+      data-setting={id}
+      data-match={hit || undefined}
+      className={clsx("mb-7", hit && "rounded-[16px] bg-bot-bg p-2.5 -m-2.5 mb-[18px]")}
+    >
       {title && (
         <div className="mb-2 pl-1">
-          <h3 className="text-[13px] font-medium text-text-subtle">{title}</h3>
-          {hint && <p className="mt-0.5 text-[12.5px] text-text-subtle">{hint}</p>}
+          <h3 className="text-[14px] leading-5 font-medium">
+            <Highlight text={title} query={hit ? query : null} />
+          </h3>
+          {hint && (
+            <p className="mt-0.5 text-[12.5px] text-text-subtle">
+              <Highlight text={hint} query={hit ? query : null} />
+            </p>
+          )}
         </div>
       )}
       <div className="settings-card overflow-hidden rounded-[16px]">{children}</div>
       {note && <p className="mt-2 pl-1 text-[12.5px] leading-5 text-text-subtle">{note}</p>}
     </section>
   );
+}
+
+/** Whether the page is searching and this row matches: a control that isn't a `Setting` marks itself with it. */
+export function useRowMatch(id: string) {
+  const { query, hits } = useContext(SettingsView);
+  return !!query && !!hits?.has(id);
 }
 
 function useRow(id: string) {
@@ -170,14 +192,41 @@ export function Setting({
   );
 }
 
+/** Anything on a page that a search can point at: it carries the row's id and lights up when the row matches. */
+export function Target({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
+  const hit = useRowMatch(id);
+  return (
+    <div
+      role="group"
+      aria-label={entryOf(id).label}
+      data-setting={id}
+      data-match={hit || undefined}
+      className={clsx(hit && "rounded-[16px] bg-bot-bg p-2.5 -m-2.5", className)}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** A row that is one button across the card (make a bot, open Skills). */
-export function ActionRow({ id, icon, onClick }: { id: string; icon: ReactNode; onClick: () => void }) {
+export function ActionRow({
+  id,
+  icon,
+  onClick,
+  "aria-label": ariaLabel,
+}: {
+  id: string;
+  icon: ReactNode;
+  onClick: () => void;
+  "aria-label"?: string;
+}) {
   const { entry, query, hit } = useRow(id);
   return (
     <button
       type="button"
       data-setting={id}
       data-match={hit || undefined}
+      aria-label={ariaLabel}
       onClick={onClick}
       className={clsx(
         "flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0 hover:bg-hover",
@@ -263,6 +312,37 @@ export function SelectSetting<T extends string>({
   return (
     <Setting id={id} field={field} stack={stack}>
       <Select label={label} value={shown} onChange={choose} options={options} />
+    </Setting>
+  );
+}
+
+/** A row whose control is a few text choices (Bot colour / Neutral): the pick shows at once and saves. */
+export function SegmentedSetting<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  save,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  save: (value: T) => Promise<unknown>;
+}) {
+  const field = useFieldSave();
+  const { shown, pick, clear } = usePicked(value);
+  return (
+    <Setting id={id} field={field}>
+      <Segmented
+        label={label}
+        value={shown}
+        options={options}
+        onChange={(next) => {
+          pick(next);
+          void field.run(() => save(next)).then((ok) => ok && clear());
+        }}
+      />
     </Setting>
   );
 }

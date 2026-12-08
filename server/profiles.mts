@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { get, type IncomingMessage } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
+import { type AddressInfo, type Server } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
+import { canHoldPort, listenRefusing } from "./fork-port-hold.mts"; // fork
+import { forwardedFromThisMachine, localName, viaLocalProxy } from "./fork-local-names.mts"; // fork
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
@@ -592,31 +594,39 @@ export async function removeProfile(home: string, primaryPort: number, id: strin
   return removed;
 }
 
-async function pickProfilePort(primaryPort: number, avoidPorts: Set<number>): Promise<number> {
-  const canBind = (port: number) => new Promise<boolean>((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "EADDRINUSE" || error.code === "EACCES") resolve(false);
-      else reject(error);
-    });
-    probe.listen(port, "127.0.0.1", () => {
-      probe.close(error => error ? reject(error) : resolve(true));
-    });
-  });
+/**
+ * Listeners bound to a new profile's port, held until its gateway takes them over (see `startOnce`), so
+ * nothing else can take the port between picking it and the gateway listening on it.
+ */
+const heldListeners = new Map<string, Server>();
+function releaseHeldListener(id: string) {
+  const held = heldListeners.get(id);
+  heldListeners.delete(id);
+  held?.close();
+}
+
+/**
+ * Picks a free port for a new profile. On Linux the listener stays open and is held for the gateway (`fork-port-hold.mts`
+ * says how it is let go); elsewhere the port is only probed and let go at once (`held` is null).
+ */
+export async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>, platform: NodeJS.Platform = process.platform): Promise<{ port: number; held: Server | null }> {
+  const hold = canHoldPort(platform); // fork
+  const bind = async (port: number) => {
+    const listener = await listenRefusing(port, "127.0.0.1", hold);
+    if (!listener) return null;
+    const bound = (listener.address() as AddressInfo).port;
+    if (hold) return { port: bound, held: listener };
+    await new Promise<void>(resolve => listener.close(() => resolve()));
+    return { port: bound, held: null };
+  };
   let candidate = primaryPort + 1;
   for (let tried = 0; tried < 200; tried++, candidate++) {
     if (candidate > 65535) candidate = 3781;
     if (avoidPorts.has(candidate)) continue;
-    if (await canBind(candidate)) return candidate;
+    const bound = await bind(candidate);
+    if (bound) return bound;
   }
-  return new Promise<number>((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const port = (probe.address() as AddressInfo).port;
-      probe.close(error => error ? reject(error) : resolve(port));
-    });
-  });
+  return (await bind(0))!;
 }
 
 export async function addLocalProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts = [], name, color, avatar, t3Url, token, t3SecretsDir }: {
@@ -643,8 +653,16 @@ export async function addLocalProfile({ home, primaryPort, primaryT3Url, primary
       if (Number.isInteger(parsedPort) && parsedPort > 0) avoidPorts.add(parsedPort);
     } catch { /* ignore */ }
   }
-  const port = await pickProfilePort(primaryPort, avoidPorts);
-  return addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts, id, ...style, port, ...connection });
+  const { port, held } = await bindProfilePort(primaryPort, avoidPorts);
+  try {
+    const profile = await addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts, id, ...style, port, ...connection });
+    releaseHeldListener(profile.id);
+    if (held) heldListeners.set(profile.id, held);
+    return profile;
+  } catch (error) {
+    held?.close();
+    throw error;
+  }
 }
 
 
@@ -652,10 +670,14 @@ export function isLocalProfileRequest(req: IncomingMessage, id: string, port: nu
   const host = req.headers.host;
   const address = req.socket.remoteAddress;
   const loopbackHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  // fork: a proxy's headers still refuse the request, unless it is the exact shape a portless proxy on this machine sends
+  // (issue #88): loopback hops and this process's own name in X-Forwarded-Host. A lone X-Forwarded-Proto is refused as before.
+  const proxied = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers);
   return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "")
-    && !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers)
+    && forwardedFromThisMachine(req.headers)
+    && (!proxied || viaLocalProxy(req.headers))
     && (id === primary.id
-      ? loopbackHosts.includes(host ?? "")
+      ? loopbackHosts.includes(host ?? "") || localName(host)
       : host === `${profileHost(id)}:${port}` || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
 }
 
@@ -764,14 +786,28 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
+      // fork: a new profile's port (Linux) is held here from the moment it was picked. The gateway binds beside it
+      // (`KINBOT_PROFILE_PORT_HELD`) and says `bound`; this side then lets go at once, so only the gateway listens, and
+      // also when it ends or after 30 s. fork-port-hold.mts has the whole sequence.
+      const held = heldListeners.get(profile.id);
+      const holding = !!held && (held.address() as AddressInfo | null)?.port === profile.port;
+      if (held && !holding) releaseHeldListener(profile.id);
       const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
         ...inherited, THREEBOT_HOME: dir, THREEBOT_PROFILE_ROOT: home, THREEBOT_PROFILE_ID: profile.id,
         THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
+        ...(holding ? { KINBOT_PROFILE_PORT_HELD: "1" } : {}), // fork
         ...t3, STATIC_DIR: staticDir,
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
       }) });
       entry.child = child;
       entry.channel = openParentChannel(child); // fork
+      if (holding) {
+        const release = () => releaseHeldListener(profile.id);
+        entry.channel?.on("message", (message) => { if ((message as { type?: unknown } | null)?.type === "bound") release(); });
+        child.once("exit", release);
+        child.once("error", release);
+        setTimeout(release, 30_000).unref();
+      }
       entry.healthyTimer = setTimeout(() => {
         entry.healthyTimer = undefined;
         if (entry.child === child && wanted(entry)) {
@@ -819,6 +855,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
 
   function stopEntry(id: string, entry: Entry) {
     running.delete(id);
+    releaseHeldListener(id);
     clearEntryTimers(entry);
     const child = entry.child;
     if (child && child.pid !== undefined && child.exitCode === null && child.signalCode === null) {

@@ -2,8 +2,14 @@
 // person does it: the page mounted in happy-dom with the Work overview's rows handed in and T3 answered by the test.
 // No assertion compares a DOM element itself (a failing one once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, test } from "node:test";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before as beforeAll, beforeEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
+import { createDismissedRoutes, createDismissedStore } from "../../server/fork-needs-dismissed.mts";
 
 type Mod = {
   NeedsYouPage: unknown;
@@ -14,6 +20,8 @@ type Mod = {
   ) => { setText: (text: string) => void; getSnapshot: () => { text: string } };
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { page: string } };
+  useDismissed: { setState: (patch: object) => void };
+  receiveDismissed: (list: unknown) => void;
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
 const env = await forkEnv<Mod>(
@@ -22,6 +30,8 @@ const env = await forkEnv<Mod>(
              export { APPROVAL_ARM_MS } from ${path("lib/fork/needsYou.ts")};
              export { chatDraft } from ${path("lib/chatDrafts.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
+             export { useDismissed } from ${path("lib/fork/needsDismissed.ts")};
+             export { receiveDismissed } from ${path("lib/fork/needsDismissedSync.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -143,10 +153,58 @@ function stubT3() {
   t3.stream = () => ({ cancel() {}, done: new Promise(() => {}) });
 }
 
+// The dismissed failures live on the gateway: the page talks to the gateway's own store and routes over real HTTP, so what one
+// client dismisses is what the next client that loads finds. `gatewayDown` makes it refuse, like a gateway that can't save.
+const folder = mkdtempSync(join(tmpdir(), "needs-page-"));
+let gatewayStore = createDismissedStore({ file: join(folder, "a", "needs-dismissed.json") });
+let gatewayDown = false;
+let gatewayBase = "";
+const sendJson = (response: http.ServerResponse, status: number, body: unknown) => {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+};
+const readJson = async (request: http.IncomingMessage) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+};
+const gateway = http.createServer((req, res) => {
+  if (gatewayDown) return sendJson(res, 500, { error: "disk full" });
+  const routes = createDismissedRoutes({
+    store: gatewayStore,
+    send: sendJson,
+    readBody: readJson,
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  void routes
+    .handle(req, res, new URL(req.url ?? "/", "http://x"))
+    .then((handled) => handled || sendJson(res, 404, {}));
+});
+beforeAll(async () => {
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  gatewayBase = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
+});
+after(() => {
+  gateway.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
 const realFetch = globalThis.fetch;
+let gatewayCalls: string[] = [];
 beforeEach(() => {
   stubT3();
-  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  gatewayDown = false;
+  gatewayCalls = [];
+  gatewayStore = createDismissedStore({ file: join(folder, String(Math.random()), "needs-dismissed.json") });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("/api/needs/dismissed")) {
+      gatewayCalls.push(`${init?.method ?? "GET"} ${url}`);
+      return realFetch(gatewayBase + url, init);
+    }
+    return Response.json([]);
+  }) as typeof fetch;
   mod.useApp.setState({
     bots: { atlas, dev },
     threads: {
@@ -158,7 +216,10 @@ beforeEach(() => {
     archivedThreads: {},
     rooms: [],
     toast: null,
+    offline: false,
   });
+  mod.useDismissed.setState({ dismissed: {}, loaded: false });
+  mod.receiveDismissed({});
 });
 afterEach(async () => {
   globalThis.fetch = realFetch;
@@ -244,14 +305,18 @@ test("the detail has the context, the bot's last message, the amber approval car
 
 test("the footer claims only keys that work, on one line: ↵ approve and Esc in the card's word, else open and back", async () => {
   await mountPage();
-  assert.match(hints(), /J\s*K\s*move\s*↵\s*approve\s*Esc\s*deny/, "the card's no is Deny, so the footer says deny");
+  assert.match(
+    hints(),
+    /J\s*next\s*K\s*previous\s*↵\s*approve\s*Esc\s*decline/,
+    "the card's no is Decline, so the footer says decline",
+  );
   assert.ok(document.querySelector("footer")!.className.includes("whitespace-nowrap"), "one line");
   assert.ok(!document.querySelector("footer")!.className.includes("flex-wrap"), "it never wraps");
   await press("j");
   assert.match(document.querySelector('section[aria-label="Selected request"]')!.textContent!, /2 of 3/);
   assert.match(hints(), /↵\s*open\s*Esc\s*back/, "a question is answered in its card: ↵ opens, Esc goes back");
   await press("k");
-  assert.match(hints(), /↵\s*approve\s*Esc\s*deny/);
+  assert.match(hints(), /↵\s*approve\s*Esc\s*decline/);
 });
 
 test("a request without a no has no ↵ on its button, since ↵ doesn't approve it here", async () => {
@@ -333,7 +398,7 @@ test("R goes to the reply box; a reply goes out as its own message first, then t
   assert.ok(document.activeElement === replyBox(), "R focuses the reply box");
   await env.typeInto(replyBox(), "first show me the diff");
   assert.ok(
-    document.body.textContent!.includes("↵ sends it, then answers Deny to this request."),
+    document.body.textContent!.includes("↵ sends it, then answers Decline to this request."),
     "it says what sending does",
   );
   await press("Enter", replyBox());
@@ -492,4 +557,218 @@ test("on a phone the detail has back, the hand, '1 of 3' and the arrows, and the
   assert.ok(pane.querySelector("button[aria-label^='Open chat']"), "the context bar is the way to the chat");
   assert.ok(!pane.querySelector(".kin-approval-key"), "no key hints on a phone");
   assert.ok(!pane.querySelector("textarea"), "the phone frame has no reply box");
+});
+
+// ---- front 3 of the design audit: the red failed state, the 720 column, the Always menu, Resolved today, the phone bar ----
+const routineFailed = {
+  ...failed("backups", "Backups", atlas, 90),
+  facts: { kind: "routine", taskId: "task-backups" },
+};
+
+test("a failed run is red in the list and, for a routine, the detail has Try again and Open", async () => {
+  const calls: [string, unknown][] = [];
+  (mod.t3 as { call: unknown }).call = async (tag: string, payload: unknown) => {
+    calls.push([tag, payload]);
+    return {};
+  };
+  await mountPage(false, [rows[0], routineFailed]);
+  const option = document.getElementById("needs-backups")!;
+  assert.ok(option.className.includes("border-danger"), "the row has the red border, apart from the amber asks");
+  assert.ok(!document.getElementById("needs-prod")!.className.includes("border-danger"));
+  await env.click(option);
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.ok(env.buttonNamed(/^Open/, pane), "Open");
+  const again = env.buttonNamed(/^Try again/, pane);
+  assert.ok(again, "Try again, because a routine opened this run");
+  await env.click(again);
+  assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-backups" }]], "the same call as Run now");
+});
+
+test("a failed run that no routine opened has Open but no Try again", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  await env.click(document.getElementById("needs-backups"));
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.ok(env.buttonNamed(/^Open/, pane));
+  assert.ok(!env.buttonNamed(/^Try again/, pane));
+});
+
+test("the detail column is 720 wide and the approval card fills it", async () => {
+  await mountPage();
+  await env.click(document.getElementById("needs-prod"));
+  const column = document.querySelector('section[aria-label="Selected request"] .kin-swap > div')!;
+  assert.ok(column.className.includes("max-w-[720px]"), column.className);
+  assert.ok(
+    column.className.includes("[&_.kin-approval]:max-w-none"),
+    "the card is not held to the conversation's 560",
+  );
+  assert.ok(document.querySelector("textarea")!.parentElement!.parentElement!.className.includes("max-w-[720px]"));
+});
+
+test("the Always menu has two-line choices with icons: allow once, then full access in amber", async () => {
+  await mountPage();
+  await env.click(document.getElementById("needs-prod"));
+  await env.click(env.buttonNamed(/^Always for Atlas/));
+  const menu = document.querySelector('[data-always-menu][role="menu"]')!;
+  assert.ok(menu, "the menu opens");
+  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  assert.equal(items.length >= 2, true);
+  assert.match(items[0]!.textContent!, /Allow this once\s*Same as Approve/);
+  assert.ok(items[0]!.querySelector("svg"), "an icon on each choice");
+  const last = items.at(-1)!;
+  assert.match(last.textContent!, /Give Atlas full access…\s*Atlas stops asking\. Your Always Ask rules still apply\./);
+  assert.ok(last.querySelector(".text-warn-text"), "full access is amber");
+});
+
+test("on a phone the approval's decisions sit in a bar at the bottom, Approve first and full width", async () => {
+  await mountPage(true);
+  await env.click(document.getElementById("needs-prod"));
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  const approvalCard = pane.querySelector(".kin-approval")!;
+  assert.ok(!env.buttonNamed(/^Approve and run/, approvalCard), "not in the card");
+  const bar = pane.lastElementChild!;
+  const approve = env.buttonNamed(/^Approve and run/, bar);
+  assert.ok(approve, "in the bar");
+  assert.ok(approve!.querySelector("svg.lucide-check"), "with the check");
+  assert.ok(
+    env.buttonNamed(/^Decline/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
+    "Decline and Always beside each other",
+  );
+  assert.ok(pane.querySelector("p[aria-label$='last message']"), "the message is plain text, with no face column");
+});
+
+test("all clear: what was resolved today comes first, with how each ended", async () => {
+  const prod = { ...prodData.items["prod-item"], status: "completed" };
+  await mountPage();
+  // The request is answered: it leaves the list while the page is open.
+  mod.useApp.setState({
+    threadData: {
+      prod: {
+        ...prodData,
+        items: { ...prodData.items, "prod-item": { ...prod, decision: "decline" } },
+        requests: { "prod-request": { ...prodData.requests["prod-request"], status: "resolved", decision: "decline" } },
+      },
+    },
+  });
+  const page = (list: unknown[]) =>
+    h(mod.WorkRows.Provider, { value: list }, h(mod.NeedsYouPage, { narrow: false, onBack: () => {} }));
+  await env.render(page([rows[1]]));
+  await env.render(page([]));
+  const resolved = document.querySelector('section[aria-label="Resolved today"]')!;
+  assert.ok(resolved, "the list says what was resolved");
+  assert.match(resolved.textContent!, /Run a command on prod\s*Declined/);
+  assert.ok(!document.body.textContent!.includes("Nothing needs you."), "the plain line gives way to the list");
+  assert.equal(document.querySelector("footer"), null, "no key hints when nothing is left to move through");
+});
+
+/** Lets a request to the gateway and the page's answer to it finish. */
+const settleGateway = () =>
+  env.mod.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  });
+const detail = () => document.querySelector('section[aria-label="Selected request"]')!;
+
+test("a Failed item has Dismiss; dismissing it empties the list, and the chat's other actions stay", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  assert.match(detail().textContent!, /Atlas's run failed/);
+  assert.ok(env.buttonNamed("Open chat", detail()), "Open chat is still there");
+  const dismiss = env.buttonNamed("Dismiss", detail());
+  assert.ok(dismiss, "a failure can be dismissed");
+  await env.click(dismiss);
+  await settleGateway();
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+  assert.deepEqual(
+    tabs().map((tab) => tab.textContent),
+    ["All0", "Approvals0", "Questions0", "Failed0"],
+  );
+});
+
+test("an approval has no Dismiss: it leaves by being answered", async () => {
+  await mountPage();
+  assert.ok(!env.buttonNamed("Dismiss", detail()), "the first item is the approval");
+});
+
+test("Dismiss goes to the gateway, keyed by the chat and the time it failed", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(gatewayCalls.includes("POST /api/needs/dismissed"), `the gateway was told: ${gatewayCalls.join(", ")}`);
+  assert.deepEqual(await gatewayStore.get(), { backups: run.at });
+});
+
+test("the item leaves on another client after it reloads: a phone's dismiss empties the desktop's list", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  await env.unmount();
+  // Another device: nothing in memory, the same work rows, the page loads and asks the gateway.
+  mod.useDismissed.setState({ dismissed: {}, loaded: false });
+  mod.receiveDismissed({});
+  await mountPage(false, [run]);
+  await settleGateway();
+  assert.ok(!document.getElementById("needs-backups"), "it is not listed on the other client");
+  assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
+});
+
+test("a dismissal from another device that arrives while the page is open takes the item off at once", async () => {
+  const run = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [run]);
+  assert.ok(document.getElementById("needs-backups"));
+  await env.mod.act(async () => {
+    mod.receiveDismissed({ backups: run.at });
+    await env.flush();
+  });
+  assert.ok(!document.getElementById("needs-backups"));
+});
+
+test("a gateway that can't save puts the item back and says so", async () => {
+  await mountPage(false, [failed("backups", "Backups", atlas, 90)]);
+  gatewayDown = true;
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(document.getElementById("needs-backups"), "still listed: nothing was saved");
+  assert.match(
+    String((mod.useApp as unknown as { getState: () => { toast: string } }).getState().toast),
+    /Couldn't dismiss/,
+  );
+});
+
+test("a failure that was dismissed comes back when the chat fails again", async () => {
+  const first = failed("backups", "Backups", atlas, 90);
+  await mountPage(false, [first]);
+  await env.click(env.buttonNamed("Dismiss", detail()));
+  await settleGateway();
+  assert.ok(!document.getElementById("needs-backups"), "dismissed");
+  await env.unmount();
+  await mountPage(false, [{ ...first, at: ago(1) }]);
+  await settleGateway();
+  assert.ok(document.getElementById("needs-backups"), "a newer failure is a new item");
+});
+
+test("offline, the approval can't be answered: Approve and Decline are off, with the reason, and ↵ does nothing", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  const approval = detail().querySelector(".kin-approval")!;
+  const approve = env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement;
+  assert.ok(approve.disabled, "Approve is off");
+  const decide = [...approval.querySelectorAll<HTMLButtonElement>("button[data-decision]")];
+  assert.ok(decide.length >= 2 && decide.every((button) => button.disabled), "every decision is off");
+  assert.match(approval.textContent!, /Can't reach T3 Code\. Approve when it's back/, "and it says why");
+  await armed();
+  await press("Enter", document.getElementById("needs-prod")!);
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "nothing is sent, and nothing is queued");
+});
+
+test("back online, the same approval answers again and the reason goes", async () => {
+  mod.useApp.setState({ offline: true });
+  await mountPage();
+  await env.mod.act(async () => {
+    mod.useApp.setState({ offline: false });
+    await env.flush();
+  });
+  const approval = detail().querySelector(".kin-approval")!;
+  assert.ok(!(env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement).disabled);
+  assert.ok(!approval.textContent!.includes("Can't reach T3 Code"));
 });

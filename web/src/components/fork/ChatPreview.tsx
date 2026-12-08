@@ -1,6 +1,6 @@
 // fork: the preview beside the All chats list ("Preview Panel" in docs/design): the chat's last messages, and the two
 // things to do with it. It reads the thread like the chat does (a bounded subscription), so a reply shows as it lands.
-import { Archive, ArchiveRestore, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, Hand, Trash2, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { previewMessages, type AllChatRow } from "../../lib/fork/allChats";
 import { botTokens } from "../../lib/fork/botTokens";
@@ -8,7 +8,7 @@ import { roomThreadsOf } from "../../lib/fork/chatSearch";
 import type { Bot } from "../../lib/types";
 import { useApp, watchThread } from "../../store";
 import { Avatar } from "../Avatar";
-import { Pill } from "../ui";
+import { Highlight } from "./Highlight";
 import { Skeleton } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
 import { faceStatusOf } from "../../lib/fork/faceBadge";
@@ -22,7 +22,10 @@ export function ChatPreview({
   onArchive,
   onReopen,
   onDelete,
+  query = null,
 }: {
+  /** What the list was searched for: lit in the messages, and the way in says "Open at match". */
+  query?: string | null;
   row: AllChatRow;
   bot: Bot;
   offline: boolean;
@@ -91,7 +94,7 @@ export function ChatPreview({
           message.role === "user" ? (
             <div key={message.id} className="flex justify-end">
               <p className="max-w-[300px] rounded-2xl rounded-br-[5px] bg-fill-2 px-3 py-2 text-[13px] break-words whitespace-pre-wrap text-fg">
-                {message.text}
+                <Highlight text={message.text} query={query} />
               </p>
             </div>
           ) : (
@@ -99,22 +102,39 @@ export function ChatPreview({
               <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={24} />
               <div className="min-w-0 flex-1">
                 <p className="font-display text-[12.5px] font-semibold text-bot-text">{bot.name}</p>
-                <p className="line-clamp-[12] text-[13px] break-words whitespace-pre-wrap text-fg">{message.text}</p>
+                <p className="line-clamp-[12] text-[13px] break-words whitespace-pre-wrap text-fg">
+                  <Highlight text={message.text} query={query} />
+                </p>
               </div>
             </div>
           ),
         )}
+        {row.state === "approval" && (
+          <p className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn-bg px-3 py-2 text-[12.5px] font-medium text-warn-text">
+            <Hand size={13} aria-hidden="true" /> Approval waiting in this chat
+          </p>
+        )}
       </div>
       <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
         {row.archived ? (
-          <Pill variant="ghost" onClick={onDelete} disabled={offline} className="min-h-9">
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={offline}
+            className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
+          >
             <Trash2 size={14} aria-hidden="true" /> Delete
-          </Pill>
+          </button>
         ) : (
           !row.main && (
-            <Pill variant="ghost" onClick={onArchive} disabled={offline} className="min-h-9">
+            <button
+              type="button"
+              onClick={onArchive}
+              disabled={offline}
+              className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
+            >
               <Archive size={14} aria-hidden="true" /> Archive
-            </Pill>
+            </button>
           )
         )}
         <span className="flex-1" />
@@ -131,9 +151,9 @@ export function ChatPreview({
           <button
             type="button"
             onClick={onOpen}
-            className="flex h-9 items-center rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot"
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot"
           >
-            Open chat
+            {query ? "Open at match" : "Open chat"} <ArrowUpRight size={14} aria-hidden="true" />
           </button>
         )}
       </footer>

@@ -262,7 +262,7 @@ test("every place that opened the modal opens the page, on the section it asked 
     ["models", "models"],
     ["access", "remote-access"],
     ["updates", "updates"],
-    ["mcp", "computer"],
+    ["mcp", "connectors"],
   ];
   for (const [pane, section] of asked) {
     useApp.setState({ page: null, settingsPane: pane });
@@ -363,7 +363,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups, thirteen sections, the open one marked", async () => {
+test("the side navigation: four groups, fourteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -374,7 +374,7 @@ test("the side navigation: four groups, thirteen sections, the open one marked",
     [
       ["You", ["General", "Appearance", "Notifications"]],
       ["Bots", ["Bots", "Permissions", "Models"]],
-      ["Access", ["Vault", "Machines", "Remote access", "Computer"]],
+      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
   );
@@ -491,11 +491,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 13);
+  assert.equal($$("[data-section]", nav).length, 14);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 13);
+  assert.equal($$("[data-section]", nav).length, 14);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -807,7 +807,7 @@ test("the remote desktop address is checked before it is saved", async () => {
 
 test("a rule is added, kept in order with other saves, and shows its own state", async () => {
   await open("permissions");
-  await click(button("Add Rule", row("permissions.allow")));
+  await click(labeled("Add a rule", row("permissions.allow")));
   const area = $("textarea")!;
   await type(area, "Emails to my team");
   await click(button("Add rule"));
@@ -841,9 +841,9 @@ test("Appearance saves each pick at once and shows it before the answer", async 
     if (req.method === "PUT") await held.promise;
     return defaultHandler(req);
   };
-  await click($("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(2)"));
+  await click($("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(3)"));
   assert.equal(
-    $("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(2)")!.getAttribute("aria-checked"),
+    $("[role=radiogroup][aria-label=Theme] [role=radio]:nth-child(3)")!.getAttribute("aria-checked"),
     "true",
     "shown while it saves",
   );
@@ -910,8 +910,8 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 13);
-  assert.match($("[data-section=appearance]")!.textContent!, /Dark · AMOLED/);
+  assert.equal($$("[data-section]").length, 14);
+  assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("general.name"), "the list shows no settings");
 
@@ -961,6 +961,20 @@ const CHANGED: Record<string, string> = {
   Save: "the remote desktop address and note save by themselves, like every other field",
   Skills: "a row of Bots whose name also says what Skills are",
   "Connect appsSearch plugins": "Connect apps is a row of Computer, and its name also says what it is",
+  "Make a Bot from a projectPick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.":
+    "the Bots header has From a project",
+  "Turn back into a plain project": "it is in the bot's … menu on Bots",
+  "Follow System": "the theme tile is called System",
+  "Dark onlyAMOLED": "the colour chips say the name first, then Dark only",
+  "Dark onlyGraphite": "the colour chips say the name first, then Dark only",
+  Black: "Accent's choices are Bot colour and Neutral",
+  "Bot color": "Accent's choices are Bot colour and Neutral",
+  "Add Rule": "a rule list ends with + Add a rule",
+  All0: "the Vault shows Logins and Contact info as two lists, not tabs with counts",
+  Logins0: "the Vault shows Logins and Contact info as two lists, not tabs with counts",
+  Payments0: "the Vault shows Logins and Contact info as two lists, not tabs with counts",
+  "Contact info0": "the Vault shows Logins and Contact info as two lists, not tabs with counts",
+  "New item": "the Vault's button is Add item",
 };
 
 /** The modal's overview is a list of links to panes, which the side navigation replaces; these three are actions. */

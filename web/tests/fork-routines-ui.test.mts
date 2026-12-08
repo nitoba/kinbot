@@ -277,6 +277,17 @@ beforeEach(() => {
             runId: "r0",
             source: "execution",
           },
+          {
+            // A run that ended with "(pass)": the gateway classifies it, the page says it was quiet.
+            id: "e3",
+            taskId: "brief",
+            at: ago(2 * DAY + 4 * HOUR),
+            status: "passed",
+            trigger: "scheduled",
+            threadId: "atlas-main",
+            runId: "r-1",
+            source: "execution",
+          },
         ],
       });
     return Response.json([]);
@@ -465,11 +476,16 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
     /On the T3 server's clock/,
     "a time zone of its own isn't drawn: the schedule has none",
   );
-  assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access|skip runs/);
+  assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access/);
   assert.match(editor().textContent, /Where Atlas answers/);
   assert.match(editor().textContent, /Atlas's chat/);
   assert.match(editor().textContent, /Tell me/);
-  assert.match(editor().textContent, /When it finishes/);
+  assert.match(editor().textContent, /Notify me with the result/);
+  assert.match(
+    editor().textContent,
+    /skip runs with nothing to act on/,
+    "a quiet pass never notifies, and the row says so",
+  );
 });
 
 test("with T3 in another zone, a schedule, its next run and the editor read on T3's clock, which is named", async () => {
@@ -762,7 +778,7 @@ test("a deleted routine saved as new keeps its alerts off", async () => {
     await flush();
   });
   await pick("brief");
-  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  const finish = editor().querySelector('[role="switch"][aria-label="Notify me with the result"]');
   assert.equal(finish.getAttribute("aria-checked"), "false", "this routine's alert is off");
   await type(editor().querySelector("input:not([type])"), "Morning brief");
   await deleteElsewhere("brief");
@@ -895,9 +911,11 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   });
   assert.ok(fetched.some((call) => call.url.startsWith("/api/routine-history?task=brief")));
   const runs = [...editor().querySelectorAll("[data-run]")];
-  assert.equal(runs.length, 2);
+  assert.equal(runs.length, 3);
   assert.match(runs[0].textContent, /completed.*7:30 AM · On schedule/);
   assert.match(runs[1].textContent, /failed.*Yesterday 8:00 AM · Run now/);
+  assert.match(runs[2].textContent, /Quiet · nothing to report.*On schedule/, "a quiet pass says so, not 'passed'");
+  assert.doesNotMatch(runs[2].textContent, /passed/i);
   assert.match(editor().textContent, /42 runs/);
   assert.match(editor().textContent, /Some history may be missing/);
   await click(byText("Open the run", runs[0]));
@@ -1043,7 +1061,7 @@ test("this page and the Needs you page agree on what is waiting on you", async (
 test("when it finishes is the routine's own alert, saved with the routine", async () => {
   await render();
   await pick("brief");
-  const finish = editor().querySelector('[role="switch"][aria-label="Tell me when it finishes"]');
+  const finish = editor().querySelector('[role="switch"][aria-label="Notify me with the result"]');
   assert.equal(
     finish.getAttribute("aria-checked"),
     "true",

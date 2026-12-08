@@ -287,7 +287,7 @@ test("the State and Bot filters show archived chats and one bot's chats", async 
   assert.deepEqual(shown(), ["Choose a monitor, Atlas", "Production server, Atlas", "Main, Atlas"]);
 });
 
-test("a search lights up the words, counts the matches and says archived chats weren't searched", async () => {
+test("a search looks in archived chats too (State switches to All), lights up the words and counts the matches", async () => {
   searchAnswer = {
     matches: [
       {
@@ -303,27 +303,36 @@ test("a search lights up the words, counts the matches and says archived chats w
   };
   await render();
   await typeSearch("postgres pool");
-  assert.deepEqual(shown(), ["Production server, Atlas"], "only chats, and archived ones wait for the State filter");
+  assert.deepEqual(
+    shown(),
+    ["Production server, Atlas", "Black Friday traffic prep, Dev"],
+    "only chats, archived included",
+  );
   assert.equal(
     [...page().querySelectorAll("mark")].map((m) => m.textContent).join("|"),
-    "Postgres pool|pool",
+    "Postgres pool|pool|Postgres pool",
     "the match is lit",
   );
   assert.ok(page().textContent.includes("2 matches"));
-  assert.match(page().textContent, /2 results in 1 chat · archived not searched/);
-  await chooseFilter("State", "All");
-  assert.deepEqual(shown(), ["Production server, Atlas", "Black Friday traffic prep, Dev"]);
   assert.match(page().textContent, /3 results in 2 chats · archived included/);
+  assert.match(page().textContent, /State\s*All/, "the State filter says All while searching");
+  assert.ok(page().querySelector("[data-state='archived']"), "the archived result wears its chip");
+  assert.ok(page().querySelector("svg.lucide-message-square"), "each match line has the message icon");
+  await chooseFilter("State", "Open");
+  assert.deepEqual(shown(), ["Production server, Atlas"], "picking Open while searching keeps archived out");
+  assert.match(page().textContent, /2 results in 1 chat · archived not searched/);
 });
 
-test("a search with no chat says where it looked and offers to look in archived chats too", async () => {
+test("a search with no chat says where it looked", async () => {
   await render();
   await typeSearch("kubernetes");
   assert.deepEqual(shown(), []);
+  assert.match(page().textContent, /No chats match “kubernetes”/);
+  assert.ok(!page().textContent.includes("in Open"), "archived chats were searched too");
+  await chooseFilter("State", "Open");
   assert.match(page().textContent, /No chats match “kubernetes” in Open/);
   assert.ok(page().textContent.includes("Archived chats weren't searched."));
   await click(byText("Search archived too", page()));
-  assert.match(page().textContent, /No chats match “kubernetes”/);
   assert.ok(!page().textContent.includes("in Open"));
 });
 
@@ -381,6 +390,9 @@ test("main conversations can't be archived from the bar, and archived chats are 
   await click(byText("Delete forever", toolbar()));
   const confirm = document.querySelector("[data-bot-modal]");
   assert.match(confirm.textContent, /Delete “Black Friday traffic prep” forever\?/);
+  // Frame I6YFw: a red-tinted trash tile and the question in the body, no title row with a ×.
+  assert.ok(confirm.querySelector(".bg-danger-bg svg.lucide-trash-2"), "the red trash tile");
+  assert.equal(confirm.querySelector("h2")?.textContent, "Delete “Black Friday traffic prep” forever?");
   assert.equal(
     dispatched.some((c) => c.type === "thread.delete"),
     false,
@@ -392,6 +404,15 @@ test("main conversations can't be archived from the bar, and archived chats are 
     ["old"],
   );
   assert.deepEqual(shown(), []);
+});
+
+test("selected rows are a neutral grey, not tinted with the bot's colour (frame MmbSe)", async () => {
+  await render();
+  await click(byText("Select", page()));
+  await pickRows("Choose a monitor");
+  const row = page().querySelector('[data-chat-row] [role=checkbox][aria-checked="true"]').closest("[data-chat-row]");
+  assert.ok(row.className.includes("bg-active"), row.className);
+  assert.ok(!row.className.includes("--bot-bg"), "no bot tint");
 });
 
 test("offline, the page says so and Archive and Delete are off", async () => {

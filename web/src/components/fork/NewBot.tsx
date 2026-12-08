@@ -4,9 +4,10 @@
 // away what was typed, and focus lands on each step's first field. The form's data and rules are
 // lib/fork/newBot.ts; making the bot and setting its access is lib/fork/newBotActions.ts.
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { FolderGit2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, FolderGit2, Sparkles, Upload, X } from "lucide-react";
 import { clsx } from "clsx";
 import { AvatarEditorDialog } from "../AvatarEditor";
+import { BotImportPreview } from "../BotArchive";
 import { Modal, Pill, Spinner } from "../ui";
 import { openDialog, toast } from "../../store";
 import { parseBotBundle } from "../../lib/botTemplates";
@@ -17,6 +18,7 @@ import { FullAccessConfirm } from "./AccessLevel";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { RolePreview, RoleStep } from "./NewBotRole";
 import { FileButton } from "./FileButton";
+import { ModalFooter } from "./ModalFooter";
 import { useNewBotForm } from "./useNewBotForm";
 
 const primary =
@@ -55,8 +57,11 @@ export function NewBot() {
     if (form.validate()) setStep(2);
   };
 
+  // A ZIP exported from another Kinbot opens the shared review dialog; a JSON template fills this form.
+  const [zip, setZip] = useState<File | null>(null);
   const importFile = async (file: File | undefined) => {
     if (!file) return;
+    if (/\.zip$/i.test(file.name)) return setZip(file);
     try {
       const filled = applyBundle(draft, parseBotBundle(await file.text()));
       setWhole(filled);
@@ -85,15 +90,14 @@ export function NewBot() {
       <Modal
         onClose={requestClose}
         label={step === 1 ? "Make a new bot" : `What should ${name || "it"} do?`}
-        className="kin-new-bot w-[720px] max-w-full [&_.bot-mobile-only-header]:hidden"
+        className="kin-new-bot w-[720px] max-w-full"
+        bare
       >
         <div ref={sheet} style={botTokens(draft.avatar.color)} onKeyDown={onKeyDown} className="flex min-h-0 flex-col">
           <div className="flex items-start gap-3 px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <div className="text-[11.5px] font-semibold text-bot-text">Step {step} of 2</div>
-              <h2 className="text-[19px] font-semibold">
-                {step === 1 ? "Make a new bot" : `What should ${name || "it"} do?`}
-              </h2>
+              <h2 className="kin-modal-title">{step === 1 ? "Make a new bot" : `What should ${name || "it"} do?`}</h2>
               <p className="text-[13px] text-muted">
                 {step === 1
                   ? "Pick a face. You can change everything later."
@@ -137,7 +141,7 @@ export function NewBot() {
               {error}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-fill-1 px-5 py-3.5">
+          <ModalFooter className="flex-wrap">
             {step === 1 ? (
               <>
                 <button
@@ -151,7 +155,7 @@ export function NewBot() {
                 </button>
                 <FileButton
                   inputLabel="Import a Bot file"
-                  accept=".json,.threebot.json"
+                  accept=".json,.threebot.json,.zip"
                   onFiles={([file]) => void importFile(file)}
                   className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
@@ -160,6 +164,7 @@ export function NewBot() {
               </>
             ) : (
               <button type="button" data-action disabled={locked} onClick={() => setStep(1)} className={outline}>
+                <ArrowLeft size={14} aria-hidden="true" className="mr-1.5" />
                 Back
               </button>
             )}
@@ -175,6 +180,7 @@ export function NewBot() {
                 </button>
                 <button type="button" data-action onClick={next} className={primary}>
                   Next
+                  <ArrowRight size={14} aria-hidden="true" />
                 </button>
               </>
             ) : (
@@ -185,16 +191,17 @@ export function NewBot() {
                 onClick={() => void run(draft)}
                 className={primary}
               >
-                {busy && <Spinner />}
+                {busy ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}
                 {created ? "Set access" : `Create ${name}`}
                 <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-sans text-[10.5px]" aria-hidden="true">
                   ↵
                 </kbd>
               </button>
             )}
-          </div>
+          </ModalFooter>
         </div>
       </Modal>
+      {zip && <BotImportPreview initialFile={zip} onClose={() => setZip(null)} onComplete={closeDialog} />}
       {drawing && (
         <AvatarEditorDialog
           initial={draft.avatar}
@@ -217,14 +224,14 @@ export function NewBot() {
           className="w-[400px] max-w-full"
         >
           <p className="p-4 text-[13.5px] text-muted">Nothing is made yet. What you picked and typed here is lost.</p>
-          <div className="flex justify-end gap-2 border-t border-line p-3">
+          <ModalFooter>
             <Pill variant="soft" autoFocus onClick={() => setDiscarding(false)}>
               Keep editing
             </Pill>
             <Pill variant="danger" onClick={closeDialog}>
               Discard
             </Pill>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
     </>

@@ -1,6 +1,6 @@
 // fork: the status badge on a bot's face (Guide · Characters). It draws whatever kind it is given; which kind a face
 // wears comes from lib/fork/faceBadge.ts, from the same state that picks the character's pose.
-import { Hand, Moon, X } from "lucide-react";
+import { Hand, Moon, Pause, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BADGE_GLYPH_MIN, badgeDiameter, FACE_BADGE_LABEL, type FaceBadgeKind } from "../../lib/fork/faceBadge";
 import { reducedMotion } from "../../lib/fork/faceMotion";
@@ -21,7 +21,7 @@ function Glyph({ kind, size }: { kind: FaceBadgeKind; size: number }) {
       </svg>
     );
   }
-  const Icon = kind === "waiting" ? Hand : kind === "sleeping" ? Moon : X;
+  const Icon = kind === "waiting" ? Hand : kind === "sleeping" ? Moon : kind === "paused" ? Pause : X;
   return <Icon size={size} strokeWidth={kind === "failed" ? 3 : 2.4} aria-hidden="true" />;
 }
 
@@ -37,12 +37,15 @@ export function FaceBadge({
   surface = "chat",
   ready = true,
   silent = false,
+  label,
 }: {
   kind: FaceBadgeKind | null;
   size: number;
   surface?: FaceSurface;
   ready?: boolean;
   silent?: boolean;
+  /** Says why a "paused" chip is paused; any other kind keeps its own label. */
+  label?: string;
 }) {
   const diameter = badgeDiameter(size);
   // What the chip shows is kept apart from `kind`, so it can outlive a null while it leaves. It follows `kind` during
@@ -69,7 +72,9 @@ export function FaceBadge({
   return (
     <span
       key={view.kind}
-      {...(silent ? { "aria-hidden": true } : { role: "img", "aria-label": FACE_BADGE_LABEL[view.kind] })}
+      {...(silent
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": (view.kind === "paused" && label) || FACE_BADGE_LABEL[view.kind] })}
       className="kin-face-badge"
       data-kind={view.kind}
       data-surface={surface}

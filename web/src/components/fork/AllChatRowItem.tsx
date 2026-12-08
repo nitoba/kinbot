@@ -1,7 +1,7 @@
 // fork: one chat of the All chats list: the bot's face (a checkbox while selecting), the title, the bot's name and the
 // last words, what the chat is doing, and when. A search shows the lines it found under the title.
 import { clsx } from "clsx";
-import { Archive, Check, CircleHelp, Hand, TriangleAlert } from "lucide-react";
+import { Archive, Check, CircleHelp, Hand, MessageSquare, TriangleAlert } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { rowTime, type AllChatRow, type ChatState } from "../../lib/fork/allChats";
 import { botTokens } from "../../lib/fork/botTokens";
@@ -86,6 +86,7 @@ export function AllChatRowItem(props: RowProps) {
   const pill = row.archived ? "archived" : row.state;
   const time = rowTime(row.at, now);
   const preview = row.empty ? "No messages yet" : row.preview;
+  const inlineBot = !!found && found.snippets.length > 0;
   const face = (
     <StatusFace
       bot={bot}
@@ -149,7 +150,7 @@ export function AllChatRowItem(props: RowProps) {
       className={clsx(
         "kin-all-row group relative flex items-center gap-1 rounded-lg px-1.5",
         cursor ? "bg-active" : "hover:bg-hover",
-        checked && "bg-[var(--bot-bg)]",
+        checked && "bg-active",
         flash && "kin-flash",
       )}
     >
@@ -183,27 +184,36 @@ export function AllChatRowItem(props: RowProps) {
         className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 pr-1 text-left max-md:min-h-14"
       >
         <span className="min-w-0 flex-1">
-          <span
-            className={clsx(
-              "block truncate text-[13.5px]",
-              row.unread ? "font-semibold" : "font-medium",
-              row.archived ? "text-muted" : "text-fg",
-            )}
-          >
-            {found ? <Highlight text={row.title} query={found.query} /> : row.title}
-          </span>
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
-            <span className="shrink-0 font-display font-semibold text-bot-text">{row.botName}</span>
-            {found && row.archived && <StatePill kind="archived" />}
+          <span className="flex min-w-0 items-baseline gap-2">
             <span
               className={clsx(
-                "min-w-0 truncate",
-                row.state === "approval" || row.state === "question" ? "text-warn-text" : "text-muted",
+                "truncate text-[13.5px]",
+                row.unread ? "font-semibold" : "font-medium",
+                row.archived ? "text-muted" : "text-fg",
               )}
             >
-              · {preview}
+              {found ? <Highlight text={row.title} query={found.query} /> : row.title}
             </span>
+            {/* A search result names its bot beside the title, then lists the lines it found below. */}
+            {inlineBot && (
+              <span className="shrink-0 font-display text-[12px] font-semibold text-bot-text">{row.botName}</span>
+            )}
+            {found && row.archived && <StatePill kind="archived" />}
           </span>
+          {!inlineBot && (
+            <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
+              <span className="shrink-0 font-display font-semibold text-bot-text">{row.botName}</span>
+              {found && row.archived && <StatePill kind="archived" />}
+              <span
+                className={clsx(
+                  "min-w-0 truncate",
+                  row.state === "approval" || row.state === "question" ? "text-warn-text" : "text-muted",
+                )}
+              >
+                · {preview}
+              </span>
+            </span>
+          )}
           {narrow &&
             (found && found.count > 0 ? (
               <span className="mt-0.5 block text-[11.5px] text-muted">{matches(found.count)}</span>
@@ -265,8 +275,11 @@ export function FoundLines({ query, snippets }: { query: string; snippets: reado
   return (
     <ul className="mb-1 flex flex-col gap-1 pl-[46px] pr-3 text-[12.5px] leading-5 text-muted max-md:pl-[54px]">
       {snippets.slice(0, 2).map((snippet, index) => (
-        <li key={index} className="line-clamp-2">
-          <Highlight text={excerpt(snippet, query)} query={query} />
+        <li key={index} className="flex items-start gap-2">
+          <MessageSquare size={12} aria-hidden="true" className="mt-[5px] shrink-0 text-text-subtle" />
+          <span className="line-clamp-2 min-w-0">
+            <Highlight text={excerpt(snippet, query)} query={query} />
+          </span>
         </li>
       ))}
     </ul>

@@ -3,7 +3,7 @@
 // before the answer. Chat.tsx wraps its transcript in WorkLogProvider once, with the items and runs it already holds, so
 // no message subscribes to the thread on its own. The data is lib/fork/workLog.ts's; this draws it.
 import { clsx } from "clsx";
-import { Check, ChevronRight, CircleCheck, FilePen, GitBranch, Globe, Search, Terminal, Wrench, X } from "lucide-react";
+import { ChevronRight, CircleCheck, FilePen, GitBranch, Globe, Search, Terminal, Wrench, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { usePhone } from "../../lib/fork/usePhone";
@@ -26,6 +26,7 @@ import type { Bot, Run, TurnItem } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
 import { MessageTime } from "../Cards";
+import { EnterApproves } from "./approvalKeys";
 import { ShimmerText } from "./Shimmer";
 
 type WorkLog = {
@@ -66,7 +67,11 @@ export function WorkLogProvider({
   );
   const byId = useMemo(() => Object.fromEntries(runs.map((run) => [run.id, run])), [runs]);
   const value = useMemo(() => ({ steps, heads, places, runs: byId }), [steps, heads, places, byId]);
-  return <WorkLogContext value={value}>{children}</WorkLogContext>;
+  return (
+    <WorkLogContext value={value}>
+      <EnterApproves value>{children}</EnterApproves>
+    </WorkLogContext>
+  );
 }
 
 /** The clock a live counter reads: it ticks every second while `on`, and never otherwise. */
@@ -100,7 +105,8 @@ export function StepTimeline({ steps }: { steps: readonly WorkStep[] }) {
   return (
     <ol aria-label="Work steps" className="kin-steps my-1 flex flex-col">
       {steps.map((step, index) => {
-        const Icon = step.state === "done" ? Check : step.state === "failed" ? X : ICON[step.kind];
+        // A step shows what it did (the boards' neutral icon per kind); only a failure swaps it, for a red cross.
+        const Icon = step.state === "failed" ? X : ICON[step.kind];
         return (
           <li
             key={step.id}
@@ -110,7 +116,7 @@ export function StepTimeline({ steps }: { steps: readonly WorkStep[] }) {
             className="kin-step relative flex min-h-[30px] items-center gap-3 text-[13px]"
           >
             <span className="kin-step-node relative z-[1] grid size-5 shrink-0 place-items-center rounded-full bg-fill-1 text-muted">
-              <Icon size={11} strokeWidth={step.state === "done" ? 3 : 2} aria-hidden="true" />
+              <Icon size={11} strokeWidth={2} aria-hidden="true" />
             </span>
             <span className={clsx("min-w-0 truncate", step.state === "running" ? "text-fg" : "text-muted")}>
               {step.state === "running" ? <ShimmerText>{step.label}</ShimmerText> : step.label}
@@ -173,7 +179,7 @@ export function BotTurn({
       {head && (
         <RunHead bot={bot} identity={identity} threadId={threadId} run={run} at={at} steps={fold ? all : null} />
       )}
-      <div className={clsx("kin-turn", !phone && "pl-[38px]", head && "pt-1")}>
+      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")}>
         {!fold && before.length > 0 && <StepTimeline steps={before} />}
         {children}
         {!head && <MessageTime at={at} className="mt-0.5 block px-1" />}
@@ -192,7 +198,7 @@ export function RunSteps({ entryId }: { entryId: string }) {
   const shown = phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed;
   if (shown.length === 0) return null;
   return (
-    <div className={clsx("kin-turn", !phone && "pl-[38px]")}>
+    <div className={clsx("kin-turn", !phone && "pl-[46px]")}>
       <StepTimeline steps={shown} />
     </div>
   );
@@ -222,7 +228,7 @@ function RunHead({
   const worked = steps ? null : workedLine(run, now);
   return (
     <div className="kin-msg-head fade-up">
-      <div className="flex items-center gap-2.5 px-0.5">
+      <div className="flex items-center gap-3.5 px-0.5">
         {working ? (
           <ActivityAvatar
             threadId={threadId}
@@ -230,12 +236,13 @@ function RunHead({
             shape={identity.shape}
             color={identity.color}
             picture={identity.avatarImage}
-            size={28}
+            size={32}
+            workPose
           />
         ) : (
-          <Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={28} />
+          <Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={32} />
         )}
-        <span className="font-display text-[14px] font-semibold" style={{ color: botTextColor(identity.color) }}>
+        <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
         <span className="text-[12px] text-muted">
@@ -304,23 +311,24 @@ export function LiveWork({
       <span role="status" className="sr-only">
         {(identity.name || bot.name) + " is working"}
       </span>
-      <div className="flex items-center gap-2.5 px-0.5">
+      <div className="flex items-center gap-3.5 px-0.5">
         <ActivityAvatar
           threadId={threadId}
           status="working"
           shape={identity.shape}
           color={identity.color}
           picture={identity.avatarImage}
-          size={28}
+          size={32}
+          workPose
         />
-        <span className="font-display text-[14px] font-semibold" style={{ color: botTextColor(identity.color) }}>
+        <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
         <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
           <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
         </span>
       </div>
-      <div className="pt-1 pl-[38px]">
+      <div className="pt-1 pl-[46px]">
         <StepTimeline steps={list} />
         {!busy && phrase && (
           <p key={phrase} aria-hidden="true" className="kin-swap py-1 text-[13px]">

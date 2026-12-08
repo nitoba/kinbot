@@ -7,6 +7,8 @@ import { requestKindOf } from "./needsYou.ts";
 import type { FaceStatus } from "./faceBadge.ts";
 
 export type ChatKind = "working" | "approval" | "question" | "failed";
+/** Whether a thread's latest run was a routine's quiet pass. The store knows (`quietRoutinePass`); these modules only ask. */
+export type QuietPass = (thread: ThreadShell) => boolean;
 export type ChatLive = {
   /** What the chat is doing for the user right now; null when it is quiet. */
   kind: ChatKind | null;
@@ -50,9 +52,10 @@ function unreadOf(thread: LiveShell) {
  * A chat's live state. `phrase` is the working line the open conversation holds (what its latest step is doing); a
  * chat the app has not loaded has none, and says only "Working…".
  */
-export function chatLive(thread: LiveShell | undefined, phrase?: string | null): ChatLive {
+export function chatLive(thread: LiveShell | undefined, phrase?: string | null, quiet = false): ChatLive {
   if (!thread) return { kind: null, unread: false, line: null };
-  const unread = unreadOf(thread);
+  // `quiet`: the run that ended was a routine's quiet pass ("(pass)"): nothing to read, so nothing is unread.
+  const unread = !quiet && unreadOf(thread);
   if (thread.pendingRuntimeRequest) {
     const kind = requestKindOf(thread.pendingRuntimeRequest.kind);
     return { kind, unread, line: requestLine(thread.pendingRuntimeRequest.kind) };

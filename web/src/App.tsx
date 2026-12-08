@@ -1,18 +1,18 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { useWatchSpend } from "./lib/fork/spendStore"; // fork
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx"; // fork
 import { usePresence } from "./lib/fork/presence"; // fork: the details panel slides in and out
 import { Avatar } from "./components/Avatar";
 import { BotMapPage as BotMap } from "./components/fork/BotMapPage"; // fork: the Bot map as an org chart (components/BotMap.tsx is left untouched and unused)
 import { Chat } from "./components/Chat";
 import { RemoteThread } from "./components/RemoteThread";
-import { ComputerOverlay } from "./components/Computer";
-import { ConnectApps } from "./components/ConnectApps";
 import { Details } from "./components/Details";
+import { ConnectApps } from "./components/ConnectApps";
 import { RenameBotDialog } from "./components/NewBotDialog";
+import { SearchDialog } from "./components/SearchDialog"; // fork: ⌘K opens at once (and is one chunk with the app)
 import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
 import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
 import { AdoptProjectDialog } from "./components/fork/AdoptProject"; // fork: Kinbot's "Make a bot from a project" (delivery 8)
-import { SearchDialog } from "./components/SearchDialog";
 import { WhatsNew } from "./components/fork/WhatsNew"; // fork
 import { UpdateNotice } from "./components/fork/UpdateNotice"; // fork: "New version · Reload"
 import { OpenOnPhone as MobileDialog } from "./components/fork/OpenOnPhone"; // fork: Kinbot's Open on phone (the QR beside its routes)
@@ -20,25 +20,27 @@ import { SettingsPage } from "./components/fork/SettingsPage"; // fork: Settings
 import { UsageStatsPrompt } from "./components/UsageStats";
 import { Sidebar } from "./components/Sidebar";
 import { useAutoUpdateNotice } from "./components/RemoteAccess";
-import { ProjectsPage } from "./components/Projects";
-import { RoomDialog } from "./components/Rooms";
 import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the room beside its discussions
 import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Threebot's list (components/Work.tsx)
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
+import { HealthPage } from "./components/fork/HealthPage"; // fork: the Health page
+import { useWatchHealth } from "./lib/fork/health"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
 import { RoutinesPage } from "./components/fork/Routines"; // fork
 import { HomePage } from "./components/fork/Home"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
-import { boot, botStatus, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
+import { boot, botMainThreadKey, botStatus, mainThread, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, type MainBotIntent } from "./store";
+import { appBadgeCount, syncAppBadge } from "./lib/notification";
+import { threadDot } from "./lib/notificationDots";
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
 import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
 import { navigationFor, navigationUrl, readNavigation, restoreNavigation } from "./lib/navigation";
 import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
-import { DEFAULT_PALETTE, isDarkMode } from "./lib/themes";
+import { DEFAULT_PALETTE, isDarkMode, PALETTES } from "./lib/themes";
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
 import { ChatList } from "./components/fork/ChatList"; // fork
 import { settingsShortcut } from "./lib/fork/settingsShortcut"; // fork
@@ -46,6 +48,12 @@ import { Radio } from "./components/fork/Checkbox"; // fork: the app's radio, no
 import { KinbotMark } from "./components/fork/KinbotMark"; // fork
 import { useFavicon, useMarkState } from "./lib/fork/useMarkState"; // fork
 import { FirstRun } from "./components/fork/FirstRun"; // fork: the first-run guide takes the place of the whole shell while it is active
+
+// Upstream loads what a person opens on demand. The fork's own screens above stay in the main bundle, as before.
+const ComputerOverlay = lazy(() => import("./components/ComputerOverlay").then((module) => ({ default: module.ComputerOverlay })));
+const ShareDialog = lazy(() => import("./components/ShareDialog").then((module) => ({ default: module.ShareDialog })));
+const ProjectsPage = lazy(() => import("./components/Projects").then((module) => ({ default: module.ProjectsPage })));
+const RoomDialog = lazy(() => import("./components/RoomDialog").then((module) => ({ default: module.RoomDialog })));
 
 function useTheme() {
   const theme = useApp((s) => s.settings?.theme ?? "dark");
@@ -55,8 +63,8 @@ function useTheme() {
     const apply = () => {
       const dark = isDarkMode(theme, mq.matches);
       document.documentElement.classList.toggle("dark", dark);
-      // AMOLED has no light face; a light mode with it falls back to our own light palette.
-      document.documentElement.dataset.palette = !dark && palette === "amoled" ? "midnight" : palette;
+      // fork: Kinbot is the default palette. A theme with no light face (AMOLED, Graphite) falls back to our own light palette in light mode.
+      document.documentElement.dataset.palette = dark || PALETTES.find((p) => p.id === palette)?.light ? palette : "midnight";
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim() || "#000000");
     };
     apply();
@@ -106,9 +114,17 @@ export default function App() {
       {/* Mounted from the first paint and filled on transitions only: a live region added with its
           text is skipped by screen readers, and the first paint is not an event worth announcing. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <SpendWatch />{/* fork: keeps what bots spend, and which are paused, fresh */}
       <FirstRun><Shell /></FirstRun>
     </ErrorBoundary>
   );
+}
+
+/** fork: the one place that watches spend for the whole app; faces, chats and Needs you read what it keeps. */
+function SpendWatch() {
+  useWatchSpend({ passive: true });
+  useWatchHealth({ passive: true }); // fork: the brand's link and Needs you only need to know what is wrong
+  return null;
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -133,10 +149,14 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 function useTitleBadge() {
   const bots = useApp((s) => s.bots);
   const threads = useApp((s) => s.threads);
+  const previews = useApp((s) => s.previews);
+  const quietRuns = useApp((s) => s.quietRuns);
   useEffect(() => {
     const n = Object.values(bots).filter((b) => !b.hidden && ["unread", "waiting"].includes(botStatus(b))).length;
     document.title = n ? `(${n}) ${PRODUCT_NAME}` : PRODUCT_NAME;
-  }, [bots, threads]);
+    // The PWA icon badge is for what needs a person (amber) only: unread replies and routine noise stay out.
+    syncAppBadge(appBadgeCount(Object.values(bots).filter((bot) => !bot.hidden).map((bot) => threadDot(mainThread(bot)))));
+  }, [bots, threads, previews, quietRuns]);
 }
 
 function WorkScope({ open, children }: { open: boolean; children: ReactNode }) {
@@ -154,13 +174,14 @@ function Shell() {
   const sidebarCompact = useApp((s) => s.sidebarCompact);
   const selectedThreadId = useApp((s) => s.selectedThreadId);
   const settings = useApp((s) => s.settings);
-  // A thread on a machine Threebot reaches only through T3's link reads over the gateway.
-  const remoteLinked = useApp((s) => { const route = machineOf(s.selectedThreadId, s.machines)?.route; return route === "linked" || route === "none"; });
   const projectsOn = useProjectsOn();
   // Settings → Beta → Projects board off: the page (and links to it) lead home instead.
   const page = useApp((s) => (s.page === "projects" && !projectsOn ? null : s.page));
   const selectedRoom = useApp((s) => s.selectedRoom);
   const bot = selected ? bots[selected] ?? historicalBots[selected] : undefined;
+  const activeThreadId = selectedThreadId ?? (bot ? botMainThreadKey(bot) : null);
+  // A thread on a machine Threebot reaches only through T3's link reads over the gateway.
+  const remoteLinked = useApp((s) => { const route = machineOf(activeThreadId, s.machines)?.route; return route === "linked" || route === "none"; });
   const narrow = useNarrow();
   useNavigationHistory(narrow);
 
@@ -178,6 +199,7 @@ function Shell() {
       <div className={narrow && (bot || page) ? "hidden" : "contents"}><Sidebar wide={narrow} /></div>
       {!narrow && !sidebarCompact && <ColumnDivider column="sidebar" />}
       <main data-inset={narrow ? undefined : ""} className={narrow ? bot || page ? "flex min-w-0 flex-1 overflow-hidden" : "hidden" : "kin-inset flex min-w-0 flex-1"}>{/* fork: the page in one rounded container (fork-inset.css) */}
+        <Suspense fallback={<div className="grid flex-1 place-items-center bg-chat text-muted"><Spinner size={18} /></div>}>
         {page === "projects" ? (
           <ErrorBoundary key="projects"><ProjectsPage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "map" ? (
@@ -186,6 +208,8 @@ function Shell() {
           <WorkPage onBack={narrow ? () => history.back() : undefined} />
         ) : page === "needs" ? ( // fork: the Needs you page
           <NeedsYouPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
+        ) : page === "health" ? ( // fork: the Health page
+          <ErrorBoundary key="health"><HealthPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "home" ? ( // fork: the Home page
           <ErrorBoundary key="home"><HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary>
         ) : page === "chats" ? ( // fork: the All chats page
@@ -199,18 +223,19 @@ function Shell() {
         ) : bot ? (
           <ErrorBoundary key={bot.slug}>
             {!narrow && !remoteLinked && <ChatList bot={bot} />}{/* fork: the bot's chats */}
-            {remoteLinked
-              ? <RemoteThread bot={bot} threadId={selectedThreadId!} onBack={narrow ? () => history.back() : undefined} />
-              : <Chat bot={bot} threadId={selectedThreadId ?? bot.mainThreadId} onBack={narrow ? () => history.back() : undefined} />}
+            {remoteLinked && activeThreadId
+              ? <RemoteThread bot={bot} threadId={activeThreadId} onBack={narrow ? () => history.back() : undefined} />
+              : <Chat bot={bot} threadId={activeThreadId} onBack={narrow ? () => history.back() : undefined} />}
             {/* fork: the panel stays mounted for its leave (it slides out; on a phone its dim fades out) */}
             {detailsPresence.mounted && <div data-leaving={detailsPresence.leaving ? "" : undefined} className={clsx("kin-details-wrap", narrow ? "fixed inset-0 z-40 flex justify-end bg-[var(--overlay)]" : "contents")} onClick={(event) => { if (narrow && event.target === event.currentTarget) setDetailsOpen(false); }}>
               {!narrow && <ColumnDivider key="divider" column="details" />}
-              <Details key="details" bot={bot} threadId={remoteLinked ? bot.mainThreadId : selectedThreadId ?? bot.mainThreadId} />
+              <Details key="details" bot={bot} threadId={remoteLinked ? botMainThreadKey(bot) : activeThreadId} />
             </div>}
           </ErrorBoundary>
         ) : settings ? (
           <Welcome />
         ) : null}
+        </Suspense>
       </main>
       <Dialogs />
     </div>
@@ -302,11 +327,13 @@ function Dialogs() {
   const bots = useApp((s) => s.bots);
   return (
     <>
+      <Suspense fallback={null}>
       {typeof dialog === "object" && dialog?.kind === "computer" && <ComputerOverlay slug={dialog.slug} />}
       {dialog === "new-bot" && <NewBot />}
       {dialog === "adopt-project" && <AdoptProjectDialog />}
       {dialog === "search" && <SearchDialog />}
       {dialog === "mobile" && <MobileDialog />}
+      {typeof dialog === "object" && dialog?.kind === "share" && <ShareDialog shareId={dialog.id} />}
       {typeof dialog === "object" && dialog?.kind === "whats-new" && <WhatsNew />} {/* fork: the release notes dialog */}
       {dialog === "connect-apps" && <ConnectApps />}
       {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
@@ -316,6 +343,7 @@ function Dialogs() {
         ? <MainBotDialog intent={{ kind: "delete", slug: dialog.slug }} />
         : <DeleteBotDialog slug={dialog.slug} />)}
       {typeof dialog === "object" && dialog?.kind === "main-bot" && <MainBotDialog intent={dialog.intent} initialSlug={dialog.initialSlug} />}
+      </Suspense>
       <UsageStatsPrompt />
       <UpdateNotice /> {/* fork */}
       {toastMsg && <div className="pop-in fixed bottom-6 left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl bg-pill px-4 py-2 text-[13px] text-pill-fg shadow-[var(--shadow-pop)]" role="status">{toastMsg}{toastLink && <> <a href={toastLink.href} target="_blank" rel="noopener noreferrer" onClick={toastLink.open && ((e) => { e.preventDefault(); toastLink.open!(); useApp.setState({ toast: null, toastLink: null }); })} className="font-medium underline underline-offset-2">{toastLink.label}</a></>}</div>}

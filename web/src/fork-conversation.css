@@ -169,10 +169,6 @@
 .kin-steps .kin-step:first-child::before {
   display: none;
 }
-.kin-step[data-state="done"] .kin-step-node {
-  background: var(--success-bg);
-  color: var(--success-text);
-}
 .kin-step[data-state="failed"] .kin-step-node {
   background: var(--danger-bg);
   color: var(--danger-text);
@@ -322,8 +318,56 @@
   background: var(--fill-2) !important;
   color: var(--fg) !important;
 }
-.kin-conv .kin-turn [data-message-body="markdown"] > .bubble {
+/* The bot's reply is text, not a box: Threebot's ring (threebot.css), its 560 px cap (index.css) and its 15 px type are
+ * cleared too, so it runs the width of the 720 px column in the boards' 14 px / 22 px. A room's messages (.kin-room-msg,
+ * the person's and the bots') read the same. Four classes outrank threebot.css's `.chat-view .md.bubble` whatever the
+ * load order. */
+.kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
+.chat-view .md.bubble.kin-room-msg,
+.chat-view [data-message-body="plain"].bubble.kin-room-msg {
   background: transparent;
   border-radius: 0;
+  box-shadow: none;
+  max-width: none;
   padding-inline: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* One 720 px column, as on the boards: messages, approval card and composer. Threebot's own rule (index.css, wide
+ * screens) lets them grow to 992 / 960 px; two classes outrank it. */
+.chat-view .chat-messages {
+  max-width: 752px;
+}
+.chat-view .composer-content {
+  max-width: 720px;
+}
+/* The approval card lines up with the reply's text, under the head's 32 px face and its gap (46 px), as on the boards. */
+@media (min-width: 761px) {
+  .kin-conv .kin-approval {
+    width: calc(100% - 46px);
+    margin-left: 46px;
+  }
+}
+/* The person's bubble in a bot's chat: the boards' 460 px, 14 px / 22 px. */
+.kin-conv .bubble[data-message-body="plain"] {
+  max-width: 460px;
+  padding: 11px 15px;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* A room message sits right under its author line: no block padding of its own either. */
+.chat-view .md.bubble.kin-room-msg,
+.chat-view [data-message-body="plain"].bubble.kin-room-msg {
+  padding: 0;
+}
+/* A mention is the name in the text, "@Atlas": the body's colour and weight, underlined on hover. */
+.kin-mention {
+  color: inherit;
+  font-weight: inherit;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
+  .kin-conv .bubble[data-message-body="plain"] {
+    font-size: 15px;
+  }
 }

@@ -3,23 +3,28 @@ import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/fork/homeBox"; // fork
 import { loadProviderStates, onProvidersChanged } from "../lib/fork/providers"; // fork: every provider and its sign-in state
-import { allT3Clients, t3, threadKey, threadTarget } from "../lib/t3";
+import { allT3Clients, setLocalEnvironment, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
+import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
 import { get, keepBoot, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
-import { refreshBots, refreshRoutineAlerts, subscribeTasks } from "./botsSlice";
+import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
+import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
-import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell } from "./threadsSlice";
-import { openAllChats, openBotMap, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
+import { rememberNodes } from "../lib/nodeFailover";
+import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell, syncRemoteShells } from "./threadsSlice";
+import { openAllChats, openBotMap, openHealth, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
 
 let booted = false;
 let runtimeStarted = false;
 let bootRequest: Promise<void> | null = null;
 let routeRoomOpened = false;
+let heldShare: string | null = null;
+const PENDING_SHARE = "bot.pendingShare";
 let forgetListener: BroadcastChannel | null = null;
 
 export function boot(): Promise<void> {
@@ -60,6 +65,7 @@ async function initialize() {
   set({ auth: "loading" });
   try {
     leaveLoginRoute();
+    holdShareRoute();
     const cachedBoot = await readBoot();
     if (cachedBoot) {
       openFromCopy(cachedBoot);
@@ -87,7 +93,11 @@ async function initialize() {
 
 async function confirmLaunch() {
   const session = await api.session().catch(() => null);
-  if (!session) return get().connection === "open" ? undefined : set({ offline: true });
+  if (!session) {
+    // Offline on the saved copy: the share sheet still opens, and sends once the connection is back.
+    openShareRoute();
+    return get().connection === "open" ? undefined : set({ offline: true });
+  }
   if (!session.authenticated) return signedOut(session);
   try {
     const revision = storeShared.botsRevision;
@@ -108,7 +118,7 @@ async function confirmLaunch() {
   }
 }
 
-export function openRoute(bots: Bot[], historical: Bot[]) { // fork: exported for the Settings deep-link test
+export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {}) { // fork: exported for the Settings deep-link test
   const route = new URLSearchParams(location.search);
   const routeRoom = /^[A-Za-z0-9_-]{1,64}$/.test(route.get("room")?.trim() ?? "") ? route.get("room")!.trim() : null;
   const routeBot = bots.find((b) => b.slug === route.get("bot")) ?? historical.find((b) => `archived:${b.mainThreadId}` === route.get("bot"));
@@ -117,6 +127,7 @@ export function openRoute(bots: Bot[], historical: Bot[]) { // fork: exported fo
   else if (route.get("page") === "map") openBotMap();
   else if (route.get("page") === "work") openWork();
   else if (route.get("page") === "needs") openNeeds(); // fork
+  else if (route.get("page") === "health") openHealth(); // fork
   else if (route.get("page") === "chats") openAllChats(); // fork
   else if (route.get("page") === "routines") openRoutines(); // fork
   else if (route.get("page") === "home") openHome(); // fork
@@ -126,12 +137,39 @@ export function openRoute(bots: Bot[], historical: Bot[]) { // fork: exported fo
     routeRoomOpened = true;
     selectRoom(routeRoom);
   }
+  // Last, so opening Work or the Bot Map above can't close the sheet it would have opened.
+  if (share) openShareRoute();
+}
+
+/**
+ * Take ?share=<id> out of the URL before anything renders, and hold it until the sheet opens.
+ * Navigation history rewrites the URL as soon as the app mounts, and an expired session goes
+ * through sign-in first; sessionStorage keeps the id through both in this tab.
+ */
+function holdShareRoute() {
+  const id = shareIdFromSearch(location.search);
+  if (!id) return;
+  heldShare = id;
+  // Without storage the URL is the only copy that survives a sign-in reload, so it stays.
+  try { sessionStorage.setItem(PENDING_SHARE, id); } catch { return; }
+  const query = withoutShareParam(location.search);
+  history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+}
+
+/** A share hands the app one route: the sheet over whatever was open, once the session is known. */
+function openShareRoute() {
+  let stored: string | null = null;
+  try { stored = sessionStorage.getItem(PENDING_SHARE); sessionStorage.removeItem(PENDING_SHARE); } catch { /* storage may be unavailable */ }
+  const id = heldShare ?? (isShareId(stored) ? stored : null);
+  heldShare = null;
+  if (id) set({ dialog: { kind: "share", id } });
 }
 
 function openFromCopy(cachedBoot: CachedBoot) {
   storeShared.copied = true;
   set({ botsRoot: cachedBoot.botsRoot, executorUrl: cachedBoot.executorUrl, settings: cachedBoot.settings, bots: Object.fromEntries(cachedBoot.bots.map((b) => [b.slug, b])), historicalBots: Object.fromEntries(cachedBoot.historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
-  openRoute(cachedBoot.bots, cachedBoot.historical);
+  // The share waits for confirmLaunch: an expired session must keep it through sign-in.
+  openRoute(cachedBoot.bots, cachedBoot.historical, { share: false });
   void hydrateRooms();
   void loadRooms().catch(() => {});
   startRuntime();
@@ -231,12 +269,14 @@ function startRuntime() {
     onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
     onMcp: notifyMcpChange,
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
+    onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
       void loadMachines();
       notifyMcpChange();
       void loadOnboarding(); // fork: a change while the stream was out
+      void loadDismissed(); // fork
     },
   });
   runtimeStarted = true;
@@ -246,6 +286,7 @@ export function resetBootForTest() {
   booted = false;
   bootRequest = null;
   routeRoomOpened = false;
+  heldShare = null;
   storeShared.forgetting = false;
 }
 
@@ -280,7 +321,24 @@ export async function loadVault() {
 
 export async function loadMachines(fresh = false) {
   const result = await api.machines(fresh).catch(() => null);
-  if (result) set({ machines: result.machines });
+  if (result) {
+    // Only a T3 that answered names this machine; "local" is a placeholder, so keep the last id seen.
+    const local = result.machines?.find((machine) => machine.local);
+    if (local?.status === "online") setLocalEnvironment(local.environmentId);
+    // A link opened before this answer named this machine by id: open it as the local thread it is.
+    const selected = get().selectedThreadId;
+    const target = selected ? threadTarget(selected) : null;
+    set({ machines: result.machines, ...(target && !target.environmentId && target.threadId !== selected ? { selectedThreadId: target.threadId } : {}) });
+    syncRemoteShells(result.machines);
+    syncRemoteTasks(result.machines);
+    // Remember peer Threebot URLs so this browser/PWA can fail over if this host goes down.
+    const nodes: Array<{ url: string; label: string; environmentId?: string }> = (result.machines ?? []).flatMap((m) =>
+      m.threebotUrl ? [{ url: m.threebotUrl, label: m.label, environmentId: m.environmentId }] : []);
+    if (typeof location !== "undefined" && location.origin.startsWith("http")) {
+      nodes.push({ url: location.origin, label: local?.label ?? location.hostname, environmentId: local?.environmentId });
+    }
+    if (nodes.length) rememberNodes(nodes);
+  }
   return result;
 }
 

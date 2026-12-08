@@ -13,6 +13,8 @@
 @import "./fork-lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
+@import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -32,6 +34,7 @@
   --surface-raised: var(--bg-elevated);
   --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
   --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
   --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
   --focus: #0063d1;
@@ -352,9 +355,9 @@
 }
 
 /* A discussion's card under the reply it hangs from (the channel). */
-/* Every discussion card starts where the bot bubbles do: past the 26px avatar and the 8px gap of a reply row. */
+/* Every discussion card starts where a message's text does: past the 32px avatar and the 10px gap of a room row. */
 .kin-disc-cards {
-  margin-left: 34px;
+  margin-left: 42px;
 }
 .kin-disc-card {
   display: inline-flex;
@@ -418,11 +421,15 @@
   padding-inline: 12px;
 }
 .kin-settings [data-pill] {
-  height: 34px;
+  height: 36px;
   max-width: 100%;
   flex-shrink: 0;
-  padding-inline: 16px;
-  font-size: 14px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+.kin-settings [data-pill="soft"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .kin-settings .appearance-themes,
 .kin-settings .appearance-palettes,
@@ -456,19 +463,38 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
 }
-/* A footer is the canvas colour, a step below the panel, with no rule above it. */
+/* The footer (components/fork/ModalFooter.tsx): the canvas colour, a step below the panel, a hairline above it, the actions on
+ * the right and an optional note on the left. This is the one footer: boards "Give full access", "Delete forever", "Connect apps". */
 .kin-modal-foot {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 14px 20px;
+  padding: 13px 20px;
+  border-top: 1px solid var(--border);
   background: var(--bg-chat);
 }
+.kin-modal-foot > .kin-modal-foot-note {
+  flex: 1;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* A footer of actions only (Cancel, then the one that does it) sits at the end, like the dialog frames' footers. */
+.kin-modal-foot-end {
+  justify-content: flex-end;
+}
 .kin-modal .dialog-footer {
-  padding: 14px 20px;
-  border-top: 0;
+  padding: 13px 20px;
+  border-top: 1px solid var(--border);
   background: var(--bg-chat);
+}
+/* A dialog opens on its first field or on the panel (lib/fork/modalFocus.ts): the panel itself never draws a ring. */
+.kin-modal:focus {
+  outline: none;
 }
 /* The head of a modal that draws its own (title and subtitle, a face above them). */
 .kin-modal-title {
@@ -477,6 +503,9 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.3;
+}
+.kin-modal > .bot-modal-header > .bot-modal-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
 }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .kin-modal > .bot-modal-header {
@@ -621,12 +650,12 @@
 .kin-delete-foot {
   flex-wrap: wrap;
 }
-.kin-delete-note {
+.kin-delete-foot > .kin-modal-foot-note {
   flex: 1 1 160px;
   max-width: 200px;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .kin-delete-note {
+  .kin-delete-foot > .kin-modal-foot-note {
     flex-basis: 100%;
     max-width: none;
   }
@@ -1405,10 +1434,15 @@
   .kin-apps-foot {
     display: flex;
   }
-  .kin-apps-foot > span {
-    flex: 1;
-    color: var(--text-subtle);
-    font-size: 12px;
+  /* A flex column: the dialog's parts are ordered by index.css (header 0, search 1, chips 2, list 3), and the foot, with no
+   * order of its own, drew right under the search instead of at the bottom. It is the last. */
+  .connect-apps-sheet > .kin-apps-foot {
+    order: 4;
+  }
+  .kin-apps-foot > .kin-modal-foot-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .kin-modal > .bot-modal-header .connected-count {
     height: 30px;
@@ -1925,6 +1959,10 @@ button.kin-draw-card:hover {
   --face-badge-ring: var(--bg-elevated);
 }
 .kin-face-badge[data-kind="waiting"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="paused"] {
   background: var(--face-badge-waiting);
   color: var(--face-badge-waiting-fg);
 }

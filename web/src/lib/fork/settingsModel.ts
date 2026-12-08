@@ -10,6 +10,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "connectors"
   | "vault"
   | "machines"
   | "remote-access"
@@ -100,13 +101,13 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "appearance.sidebar",
         "Sidebar",
-        "Collapsed shows faces only; expanded shows names and live status. ⌘B switches. Only on this device.",
+        "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
       ),
-      row("appearance.square-corners", "Square corners", "Make every rounded corner square. Only on this device."),
+      row("appearance.square-corners", "Square corners", "Make every rounded corner square."),
       row(
         "appearance.fullscreen",
         "Full screen",
-        "Hide the status bar. Comes back after a tap if you leave the app. Only on this device.",
+        "Hide the status bar on mobile. Comes back after a tap.",
         "fullscreen",
       ),
     ],
@@ -120,7 +121,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "notifications.device",
         "Push on this device",
-        "Turn push notifications on or off, see the browser's permission and the devices that get them, and send a test notification.",
+        "Approvals, questions, failed routines and finished work reach you even with the tab closed.",
       ),
     ],
   },
@@ -128,18 +129,29 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "bots",
     group: "bots",
     label: "Bots",
-    subtitle: "Every bot and the section it is in. Make one from a project, or turn it back.",
+    subtitle: "Sections group bots in the sidebar and the bot map. Drag to reorder.",
     rows: [
       row("bots.new", "New bot", "Start a bot with its own face, name and model."),
       row(
         "bots.adopt",
-        "Make a Bot from a project",
+        "From a project",
         "Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.",
       ),
+      row("bots.section", "New section", "Add an empty section to put bots in. Drag a bot into it, or use its “…”."),
       row(
         "bots.list",
         "Your Bots",
         "Each bot, its folder and the section it is in. A bot made from a project can turn back into a plain project.",
+      ),
+      row(
+        "bots.import",
+        "Import Bot…",
+        "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory, skills and routines before anything is written.",
+      ),
+      row(
+        "bots.spending",
+        "Spending limits",
+        "Cap what each bot may spend in a month. It warns at 80% and pauses at 100%, and you can continue anyway.",
       ),
       row("bots.skills", "Skills", "What your Bots know how to do, and the ones you add."),
     ],
@@ -148,12 +160,21 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "permissions",
     group: "bots",
     label: "Permissions",
-    subtitle: "How much each bot can do before it asks you. Your Always Ask rules apply to every bot.",
+    subtitle:
+      "How much each bot can do before it asks you. Your Always ask rules go to every bot as instructions; T3 doesn't enforce them.",
     rows: [
       row("permissions.default", "Approvals", "The default for new bots: provider approval checks before actions run."),
       row("permissions.per-bot", "Access per bot", "Ask first, Auto-review or Full access, one bot at a time."),
-      row("permissions.always-ask", "Always Ask", "Stop and ask when an action matches these rules."),
-      row("permissions.allow", "Allow without Asking", "Continue automatically when an action matches these rules."),
+      row(
+        "permissions.always-ask",
+        "Always ask",
+        "Bots are told to stop and ask when an action matches, even with full access.",
+      ),
+      row(
+        "permissions.allow",
+        "Allow without asking",
+        "Bots are told they can go on without asking when an action matches.",
+      ),
       row(
         "permissions.chat-permissions",
         "Chats can give permissions",
@@ -193,15 +214,34 @@ export const SECTIONS: readonly SettingsSection[] = [
     ],
   },
   {
+    id: "connectors",
+    group: "access",
+    label: "Connectors",
+    subtitle: "Apps and tools bots can use. Connect once, then choose which bots get each one.",
+    rows: [
+      row(
+        "connectors.apps",
+        "Apps",
+        "Your accounts, through Executor. It keeps the logins; bots never see your passwords.",
+      ),
+      row(
+        "connectors.mcp",
+        "MCP servers",
+        "Tools that run on this computer or at a web address. Each one says which bots get it.",
+      ),
+    ],
+  },
+  {
     id: "vault",
     group: "access",
     label: "Vault",
-    subtitle: "Logins and contact info your bots can use. Encrypted on this machine.",
+    subtitle:
+      "Logins and contact info your bots can use. Encrypted on this machine; bots never see a password, only use it.",
     rows: [
       row(
         "vault.items",
         "Vault items",
-        "Logins and contact info your Bots can use: add, search, import from a CSV, reveal and copy.",
+        "Search, add, import from a CSV, reveal, copy and export your logins and contact info.",
       ),
     ],
   },
@@ -209,12 +249,17 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "machines",
     group: "access",
     label: "Machines",
-    subtitle: "Computers linked to this app. Coding work runs where you choose.",
+    subtitle: "Computers linked to this Kinbot. Coding work runs where you choose.",
     rows: [
       row(
         "machines.linked",
         "Linked computers",
-        "The computers your T3 Code links, and where coding work runs: worktrees and test runs. Each Bot can choose differently in its details.",
+        "The computers your T3 Code links or Tailscale finds, and failover between Kinbot nodes.",
+      ),
+      row(
+        "machines.work",
+        "Where work runs",
+        "Where coding work starts (repos, builds, tests), and where it goes while that computer is away. Each Bot can choose differently in its details.",
       ),
     ],
   },
@@ -222,12 +267,12 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "remote-access",
     group: "access",
     label: "Remote access",
-    subtitle: "Open Kinbot on your phone and other computers.",
+    subtitle: "Open Kinbot on your phone and other computers. Pick one way in; you can turn on more.",
     rows: [
       row(
         "remote.ways",
         "Ways in",
-        "Tailscale, a Cloudflare link or your own domain: pick one way to open the app on your phone and other computers.",
+        "Tailscale, a Cloudflare link or your own domain, with its address, QR code and the password for a public link.",
       ),
     ],
   },
@@ -235,7 +280,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "computer",
     group: "access",
     label: "Computer",
-    subtitle: "The computer your bots share, the tools they use and the desktop they can drive.",
+    subtitle: "A remote desktop bots can see and control, for apps that have no API.",
     rows: [
       row(
         "computer.info",
@@ -252,7 +297,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "How Bots drive it",
         "A note for every Bot's instructions, such as Chrome over CDP at a local address, or xdotool with a display.",
       ),
-      row("computer.mcp", "MCP servers", "Tools your Bots use, and their sign-ins. On every Bot, or only some."),
+      row(
+        "computer.connectors",
+        "MCP servers moved to Connectors",
+        "The tools your Bots use, and their sign-ins, are in Settings › Connectors now, with your connected apps.",
+      ),
       row("computer.connect-apps", "Connect apps", "Search plugins and connect the apps your Bots can use."),
     ],
   },
@@ -260,26 +309,25 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "updates",
     group: "system",
     label: "Updates",
-    subtitle: "Checks for new versions every day. Installing restarts the service.",
+    subtitle:
+      "Kinbot checks for new versions every day. Installing restarts the service and rolls back if it doesn't start.",
     rows: [
+      row("updates.version", "Version", "The version you run, what a newer one adds, and Install and restart."),
       row(
-        "updates.version",
-        "Version",
-        "The version you run, what a newer one adds, and Update. Also the T3 Code server this app talks to.",
+        "updates.auto",
+        "Install automatically",
+        "Installs new releases when no Bot is working or waiting on you, and restarts Kinbot.",
       ),
+      row("updates.t3", "T3 Code", "The T3 Code server this app talks to."),
     ],
   },
   {
     id: "usage-stats",
     group: "system",
     label: "Usage stats",
-    subtitle: "Anonymous stats help the project. Off unless you turn them on.",
+    subtitle: "Anonymous stats help the Kinbot project. Off unless you turn them on.",
     rows: [
-      row(
-        "usage-stats.share",
-        "Share anonymous usage stats",
-        "Once a day. No messages, names, files or logins, ever. See what would be sent.",
-      ),
+      row("usage-stats.share", "Share anonymous usage stats", "Once a day. No messages, names, files or logins, ever."),
     ],
   },
   {
@@ -325,7 +373,7 @@ const LEGACY_PANES: Record<string, SectionId | null> = {
   appearance: "appearance",
   computer: "computer",
   machines: "machines",
-  mcp: "computer",
+  mcp: "connectors",
   permissions: "permissions",
   notifications: "notifications",
   vault: "vault",
@@ -396,13 +444,13 @@ export function firstMatch(result: SearchResult, section: SectionId, env: Env): 
   return found?.id ?? null;
 }
 
-/** The right-hand value a section shows in the phone's list, from facts the app already holds. */
+/** The right-hand value a section shows in the phone's list (board "07 · Settings · Mobile list"), from facts the app already holds. */
 export function sectionValue(
   id: SectionId,
-  facts: { theme: string; palette: string; fullAccessBots: number },
+  facts: { fullAccessBots: number; remoteWay?: string | null },
 ): { text: string; tone?: "warn" } | null {
-  if (id === "appearance") return { text: `${facts.theme} · ${facts.palette}` };
   if (id === "permissions" && facts.fullAccessBots > 0)
     return { text: `${facts.fullAccessBots} full access`, tone: "warn" };
+  if (id === "remote-access" && facts.remoteWay) return { text: facts.remoteWay };
   return null;
 }

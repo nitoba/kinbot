@@ -2,11 +2,12 @@
 // (ChatSwitcher): the same data, the same order, the same archived handling and the same way to start a chat.
 import { useEffect, useMemo, useState } from "react";
 import { loadArchivedThreads, toast, useApp } from "../../store";
-import type { Bot } from "../types";
+import type { Bot, ThreadShell } from "../types";
 import { createChat } from "./chatActions";
 import { fold } from "./chatSearch";
 import { botChats, groupChats, type ChatRow } from "./chats";
 import { chatLive, type ChatLive } from "./chatStatus";
+import { useQuietPass } from "./useQuietPass";
 
 /**
  * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
@@ -32,12 +33,15 @@ export function useBotChats(bot: Bot, query = "") {
   }, [everything, needle]);
   const groups = useMemo(() => groupChats(main, open), [main, open]);
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
+  const quiet = useQuietPass();
   const lives = useMemo(() => {
     const result: Record<string, ChatLive> = {};
-    for (const chat of [...(main ? [main] : []), ...open, ...archived])
-      result[chat.threadId] = chatLive(all[chat.threadId]);
+    for (const chat of [...(main ? [main] : []), ...open, ...archived]) {
+      const shell = all[chat.threadId];
+      result[chat.threadId] = chatLive(shell, undefined, !!shell && quiet(shell as ThreadShell)); // a quiet pass is no news
+    }
     return result;
-  }, [all, main, open, archived]);
+  }, [all, main, open, archived, quiet]);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   // Archived chats live outside the live shell: read them for the count when the list mounts (the page remounts it per

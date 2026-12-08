@@ -47,16 +47,8 @@
 }
 
 /* ---- Room: the discussion card's chevron and hand, the new-messages divider, the discussion panel's slide. ---- */
-/* In a room You sits on the left like the bots (RoomUserMessage), so its bubble is theirs: the same raised card, and the
- * tail mirrored to the left, toward the avatar, instead of Threebot's right-side one. */
-.chat-view [data-room-author="you"] [data-message-body="plain"].bubble {
-  background: var(--bg-elevated);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 0 0 1px var(--border);
-  border-bottom-right-radius: 22px;
-  border-bottom-left-radius: 8px;
-}
+/* In a room You sits on the left like the bots (RoomUserMessage) and writes plain text under its line, as they do
+ * (fork-conversation.css, `.kin-room-msg`). */
 @keyframes kin-hand-wave {
   0%,
   100% {
@@ -259,5 +251,278 @@
 @keyframes kin-update-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* ---- Import Bot from ZIP: a drop zone, and the chosen file as a chip (components/fork/ZipDrop.tsx). ----
+ * Idle: a dashed zone that darkens on hover. Drag-over: the border turns solid blue, the zone tints and the icon
+ * lifts. A file chosen: the zone gives way to a chip (name, size, remove) that lands with a small rise and a ring
+ * that fades; a file that isn't a ZIP shakes its message. Only transform and opacity move; reduced motion drops it. */
+.kin-zip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kin-zip-zone {
+  display: flex;
+  width: 100%;
+  min-height: 132px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--fill-1);
+  color: var(--fg);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-kin),
+    background-color var(--motion-fast) var(--ease-kin),
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-zip-zone:hover:enabled {
+  border-color: var(--text-subtle);
+  background: var(--fill-2);
+}
+.kin-zip-zone:active:enabled {
+  transform: scale(0.99);
+}
+.kin-zip-zone:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-zip-zone:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.kin-zip-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-subtle);
+  transition:
+    transform var(--motion-in) var(--ease-kin),
+    color var(--motion-fast) var(--ease-kin);
+}
+.kin-zip-zone:hover:enabled .kin-zip-icon {
+  color: var(--fg);
+}
+.kin-zip-prompt {
+  font-size: 14px;
+  font-weight: 500;
+}
+.kin-zip-hint {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-zip[data-over] .kin-zip-zone {
+  border-style: solid;
+  border-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 8%, var(--bg-chat));
+}
+.kin-zip[data-over] .kin-zip-icon {
+  color: var(--focus);
+  transform: translateY(-4px) scale(1.08);
+}
+/* With a file chosen the zone shrinks to a quiet "choose a different one" under the chip; a drop still lands on it. */
+.kin-zip[data-has-file] .kin-zip-zone {
+  min-height: 0;
+  width: auto;
+  align-self: flex-start;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+.kin-zip[data-has-file] .kin-zip-zone:hover:enabled {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.kin-zip[data-has-file][data-over] .kin-zip-zone {
+  color: var(--focus);
+}
+.kin-zip-chip {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.kin-zip-chip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--focus);
+  opacity: 0;
+  pointer-events: none;
+}
+.kin-zip-file {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+}
+.kin-zip-meta {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+.kin-zip-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-zip-size {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-zip-remove {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-subtle);
+  transition:
+    background-color var(--motion-fast) var(--ease-kin),
+    color var(--motion-fast) var(--ease-kin),
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-zip-remove:hover:enabled {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-zip-remove:active:enabled {
+  transform: scale(0.92);
+}
+.kin-zip-remove:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.kin-zip-remove:disabled {
+  opacity: 0.45;
+}
+.kin-zip-reject {
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-zip-zone {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-zip-chip {
+    animation: kin-zip-land var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-zip-chip::after {
+    animation: kin-zip-ring 520ms var(--ease-kin);
+  }
+  .kin-zip-reject {
+    animation: kin-zip-shake 280ms var(--ease-kin);
+  }
+}
+@keyframes kin-zip-land {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+@keyframes kin-zip-ring {
+  from {
+    opacity: 0.55;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+@keyframes kin-zip-shake {
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+/* ---- Settings › Connectors (issue #82): a row arrives with the page's usual rise, a pressed row dims, the faces of the bots
+ * lift a little when the row is hovered. Only transform and opacity; reduced motion draws the end state. ---- */
+.kin-conn-row {
+  transition: background-color var(--motion-fast) ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-conn-row {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+  }
+  .kin-conn-row:nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .kin-conn-row:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .kin-conn-row:nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .kin-conn-row:nth-child(n + 5) {
+    animation-delay: 120ms;
+  }
+  .kin-bot-face {
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  .kin-conn-row:hover .kin-bot-face {
+    transform: translateY(-2px);
+  }
+  .kin-conn-row:hover .kin-bot-face:nth-child(2) {
+    transition-delay: 25ms;
+  }
+  .kin-conn-row:hover .kin-bot-face:nth-child(3) {
+    transition-delay: 50ms;
+  }
+}
+
+/* ---- The Health page (components/fork/HealthPage, HealthRows): a row is the Settings card's row with a state mark; a size is a meter. ---- */
+.kin-health-row {
+  transition: background-color var(--motion-fast, 140ms) ease-out;
+}
+.kin-health-row:hover {
+  background: var(--color-hover);
+}
+.kin-health-chevron {
+  transition: transform var(--motion-fast, 140ms) var(--ease-kin, ease-out);
+}
+.kin-health-fill {
+  transition:
+    width var(--motion-in, 200ms) var(--ease-kin, ease-out),
+    background-color var(--motion-fast, 140ms) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-health-row,
+  .kin-health-chevron,
+  .kin-health-fill {
+    transition: none;
   }
 }

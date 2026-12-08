@@ -24,18 +24,18 @@ const EVERYTHING: Env = {
   "cloud-model": true,
 };
 
-test("thirteen sections in the design's four groups, in its order", () => {
+test("fourteen sections in the design's four groups, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
       ["You", ["General", "Appearance", "Notifications"]],
       ["Bots", ["Bots", "Permissions", "Models"]],
-      ["Access", ["Vault", "Machines", "Remote access", "Computer"]],
+      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
   );
-  assert.equal(SECTION_IDS.length, 13);
-  assert.equal(new Set(SECTION_IDS).size, 13);
+  assert.equal(SECTION_IDS.length, 14);
+  assert.equal(new Set(SECTION_IDS).size, 14);
 });
 
 test("every section says what it is, and every row has a label and a helper and an id of its own", () => {
@@ -66,7 +66,7 @@ test("every pane of the modal has a section, and the old call sites' pane ids le
     appearance: "appearance",
     computer: "computer",
     machines: "machines",
-    mcp: "computer",
+    mcp: "connectors",
     permissions: "permissions",
     notifications: "notifications",
     vault: "vault",
@@ -99,7 +99,7 @@ test("rows that need something are there only when the device or server has it",
 
 test("search keeps the sections with a matching row or name, and says which rows match", () => {
   const none = searchSettings("", EVERYTHING);
-  assert.equal(none.sections.length, 13);
+  assert.equal(none.sections.length, 14);
   assert.equal(none.rows.size, 0);
 
   const theme = searchSettings("theme", EVERYTHING);
@@ -155,15 +155,12 @@ test("the first match is what the page scrolls to", () => {
 });
 
 test("the phone's list shows a value where the app has one", () => {
-  assert.deepEqual(sectionValue("appearance", { theme: "Dark", palette: "AMOLED", fullAccessBots: 0 }), {
-    text: "Dark · AMOLED",
-  });
-  assert.deepEqual(sectionValue("permissions", { theme: "Dark", palette: "AMOLED", fullAccessBots: 1 }), {
-    text: "1 full access",
-    tone: "warn",
-  });
-  assert.equal(sectionValue("permissions", { theme: "Dark", palette: "AMOLED", fullAccessBots: 0 }), null);
-  assert.equal(sectionValue("vault", { theme: "Dark", palette: "AMOLED", fullAccessBots: 3 }), null);
+  assert.deepEqual(sectionValue("permissions", { fullAccessBots: 1 }), { text: "1 full access", tone: "warn" });
+  assert.equal(sectionValue("permissions", { fullAccessBots: 0 }), null);
+  assert.deepEqual(sectionValue("remote-access", { fullAccessBots: 0, remoteWay: "Tailscale" }), { text: "Tailscale" });
+  assert.equal(sectionValue("remote-access", { fullAccessBots: 0, remoteWay: null }), null);
+  assert.equal(sectionValue("appearance", { fullAccessBots: 0 }), null, "the board shows no value on Appearance");
+  assert.equal(sectionValue("vault", { fullAccessBots: 3 }), null);
 });
 
 // ---------- what a field shows while it saves ----------
@@ -244,4 +241,26 @@ test("Try again repeats the newest write, not an older one", async () => {
   await saver.retry();
   assert.deepEqual(values, ["one", "two", "two"]);
   saver.dispose();
+});
+
+test("Connectors has the apps and the MCP servers, and Computer keeps a link to where the servers went", () => {
+  assert.deepEqual(
+    sectionOf("connectors")!.rows.map((entry) => entry.id),
+    ["connectors.apps", "connectors.mcp"],
+  );
+  const computer = sectionOf("computer")!.rows.map((entry) => entry.id);
+  assert.ok(computer.includes("computer.connectors"), "the link stays");
+  assert.ok(!computer.includes("computer.mcp"), "the list itself moved");
+  assert.equal(
+    sectionOf("computer")!.rows.find((entry) => entry.id === "computer.connectors")!.label,
+    "MCP servers moved to Connectors",
+  );
+  // Searching for the servers finds them where they are now, and the link where they were.
+  const found = searchSettings("mcp servers", EVERYTHING);
+  assert.deepEqual(
+    found.sections.map((section) => section.id),
+    ["connectors", "computer"],
+  );
+  assert.deepEqual([...found.rows.get("connectors")!], ["connectors.mcp"]);
+  assert.deepEqual([...found.rows.get("computer")!], ["computer.connectors"]);
 });

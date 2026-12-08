@@ -148,9 +148,20 @@ export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
         </button>
       </p>
     ) : (
-      <div className="shimmer-container flex flex-col gap-3 px-4 py-4" aria-busy="true" aria-label="Loading providers">
-        <Skeleton width="45%" height={12} />
-        <Skeleton width="30%" height={10} />
+      <div className="shimmer-container" role="status" aria-busy="true" aria-label="Loading providers">
+        {[0, 1, 2].map((row) => (
+          <div
+            key={row}
+            className="flex min-h-[66px] items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0"
+          >
+            <Skeleton width={32} height={32} radius={9} />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton width={row === 1 ? 110 : 160} height={11} radius={5} />
+              <Skeleton width={row === 1 ? 90 : 70} height={9} radius={4} />
+            </div>
+            <Skeleton width={64} height={24} radius={7} />
+          </div>
+        ))}
       </div>
     );
   }

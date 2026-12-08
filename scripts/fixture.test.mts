@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, realpathSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, FIXTURE_ISOLATION_NOTE /* fork */, gatewayInvocation, smokeFixture } from './fixture.mts';
+import { ADOPT_REPO, createFixture, FIXTURE_ISOLATION /* fork */, FIXTURE_ISOLATION_NOTE /* fork */, gatewayInvocation, macSandboxProfile /* fork */, smokeFixture } from './fixture.mts';
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from './fixture-t3.mts';
 import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { APPROVAL_OPTIONS, DUMMY_SECRET, INITIAL_ANSWER, INTERACTION_IDS, MCP_DUMMY_SECRET, MCP_SIGN_IN_URL, SECRET_FIELDS, fixtureReleases } from './fixture-scenarios.mts';
@@ -37,6 +37,18 @@ test('real built frontend and gateway persist selection/settings, proxy fixture 
   } finally { await fixture.close(); }
   await assert.rejects(access(fixture.root), { code: 'ENOENT' });
   await assert.rejects(fetch(fixture.url, { signal: AbortSignal.timeout(1000) }));
+});
+
+test('dev server discovery endpoint reports availability without caching', { timeout: 15000 }, async () => {
+  const fixture = await createFixture();
+  try {
+    const response = await fetch(fixture.url + '/api/dev-servers');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    const body: Json = await response.json();
+    assert.ok(['available', 'unavailable'].includes(body.status));
+    assert.ok(Array.isArray(body.servers));
+  } finally { await fixture.close(); }
 });
 
 test('the landing page is served by itself and shares nothing with the app', { timeout: 15000 }, async () => {
@@ -437,7 +449,11 @@ test('interactions use exact paired messages and runtime cards through the real 
     const bots = (await fixture.request('/api/bots')).body.bots;
     const ctx = { bot: bots.find((bot: Json) => bot.slug === 'alpha'), botsByThread: new Map(bots.map((bot: Json) => [bot.mainThreadId, bot])), tasks: [], requests: Object.fromEntries(alpha.runtimeRequests.map((request: Json) => [request.id, request])) };
     const entries = buildEntries(alpha.turnItems, ctx);
-    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'bot-event').map((entry: Json) => [entry.direction, entry.bots.map((bot: Json) => bot.name)]), [['sent', ['Beta', 'Gamma']], ['received', ['Beta']]]);
+    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'bot-event').map((entry: Json) => [entry.direction, entry.bots.map((bot: Json) => bot.name)]), [['sent', ['Beta']], ['sent', ['Gamma']], ['received', ['Beta']]]);
+    assert.deepEqual(entries.filter((entry: Json) => entry.kind === 'thread-report').map(({ title, summary, sender }: Json) => ({ title, summary, sender })), [
+      { title: 'Sample feature', summary: 'MERGED', sender: { threadId: 'mcp:launch:fixture-report', environmentId: null } },
+      { title: 'Sample review', summary: 'Review done. Two generic findings, both fixed.', sender: { threadId: 'mcp:launch:fixture-remote', environmentId: 'fixture-laptop' } },
+    ]);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'question').length, 3);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'approval').length, 5);
     assert.equal(entries.filter((entry: Json) => entry.kind === 'secret').length, 3);
@@ -1034,6 +1050,8 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.equal(JSON.parse(await read('.bot/bot.json')).name, 'App Keeper');
     assert.match(await read('.bot/memory/MEMORY.md'), /App Keeper memory/);
     assert.ok(JSON.parse(await read('.mcp.json')).mcpServers.bot.url.endsWith('/mcp/bot'));
+    const bridgeConfig = JSON.parse(await read('.bot/mcp.json'));
+    assert.equal(bridgeConfig.mcpServers.bot.headers.Authorization, JSON.parse(await read('.mcp.json')).mcpServers.bot.headers.Authorization, "the Antigravity bridge's copy has the Bot's own servers");
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).enableAllProjectMcpServers, true);
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).sandbox, undefined); // fork: isolation is off, so no sandbox settings
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
@@ -1092,6 +1110,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.ok(archive.startsWith(path.join(fixture.root, 'bots', '.botapp', 'adopted-archive', 'app-keeper-')));
     assert.match(await readFile(path.join(archive, 'memory', 'MEMORY.md'), 'utf8'), /ships on Fridays/);
     assert.ok(existsSync(path.join(archive, 'library')));
+    assert.equal(existsSync(path.join(archive, 'mcp.json')), false, "the archive keeps no bearer");
     assert.deepEqual(JSON.parse(await readFile(path.join(fixture.root, 'bots', '.botapp', 'adopted.json'), 'utf8')).bots, []);
     const projectsAfter = (await fixture.request('/t3/api/projects')).body.projects;
     assert.equal(projectsAfter.find((p: Json) => p.id === 'project-app').title, 'Sample App', 'the T3 project stays');
@@ -1194,6 +1213,30 @@ test('release-notes scenario: the real gateway passes on the offered and the run
     assert.deepEqual([body.notice.kind, body.notice.version], ['updated', body.version]);
     assert.equal(body.runtime, process.versions.bun ? 'bun' : 'node');
     assert.equal(body.runtimeNote, null);
+  } finally { await fixture.close(); }
+});
+
+// fork: the guarded update's two faces on the real gateway: what it keeps saying about the last update, and the deep health check it answers.
+test('update-undone scenario: the real gateway says why the last update was undone, and answers /api/health/ready on this device only', { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'update-undone' });
+  try {
+    const { status, body } = await fixture.request('/api/system');
+    assert.equal(status, 200);
+    assert.deepEqual([body.lastUpdate.phase, body.lastUpdate.from, body.lastUpdate.restored], ['rolledBack', body.version, true]);
+    assert.match(body.lastUpdate.reason, /^v\d+\.\d+\.\d+ started, but it can't reach T3 Code/);
+    assert.deepEqual([body.notice.kind, body.notice.from, body.notice.reason], ['rolledBack', body.version, body.lastUpdate.reason]);
+
+    const ready = await fetch(`${fixture.url}/api/health/ready`);
+    assert.equal(ready.status, 200);
+    const check = await ready.json();
+    assert.equal(check.ok, true, JSON.stringify(check));
+    assert.equal(check.version, body.version);
+    assert.equal(check.t3.connected, true);
+    assert.ok(check.bots.total >= 1 && check.bots.checked, 'a Bot listed its threads');
+    assert.deepEqual(check.problems, []);
+    // Through a proxy (a tunnel, Tailscale Serve) it is refused: the answer names T3's version and the Bots.
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'x-forwarded-for': '203.0.113.7' } })).status, 403);
+    assert.equal((await fetch(`${fixture.url}/api/health/ready`, { headers: { 'cf-ray': 'abc' } })).status, 403);
   } finally { await fixture.close(); }
 });
 
@@ -1559,6 +1602,25 @@ test('needs-you scenario: a message to the failed chat is the retry, so the all-
     assert.equal(await gamma(), 'failed');
     await bounded(rpc.call('orchestration.dispatchCommand', { commandId: crypto.randomUUID(), type: 'message.dispatch', threadId: 'thread-gamma', messageId: crypto.randomUUID(), text: 'try again please', createdBy: 'user', creationSource: 'web', attachments: [] }));
     assert.notEqual(await gamma(), 'failed', 'the person asked it to try again: it is no longer a failure waiting on them');
+  } finally { rpc.close(); await fake.close(); }
+});
+
+test('needs-you scenario: a failed routine run is there to try again, and running the routine again finishes it', { timeout: 20000 }, async () => {
+  const fake = await startFakeT3('/unused', 0, { scenario: 'needs-you' });
+  const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: 'fixture-only' });
+  const status = async () => {
+    let snapshot: Json;
+    const stream = rpc.stream('orchestration.subscribeShell', {}, (event: Json) => { if (event.kind === 'snapshot') snapshot = event.snapshot; });
+    for (let i = 0; i < 40 && !snapshot; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.cancel();
+    return (snapshot.threads as Json[]).find((t) => t.id === 'thread-needs-routine').status;
+  };
+  try {
+    await bounded(rpc.connect());
+    assert.equal(await status(), 'failed');
+    await assert.rejects(rpc.call('scheduledTasks.runNow', { id: 'nope' }), /Unknown fixture routine/);
+    await bounded(rpc.call('scheduledTasks.runNow', { id: 'needs-brief' }));
+    assert.notEqual(await status(), 'failed', 'Try again ran the routine: its run is no longer a failure');
   } finally { rpc.close(); await fake.close(); }
 });
 
@@ -2000,6 +2062,38 @@ test('a T3 project whose folder is a link is never offered or adopted', { timeou
     assert.match(adopted.body.error, /link/);
     assert.equal(existsSync(path.join(fixture.root, 'projects', 'plain', '.bot')), false, 'a refused adoption leaves nothing behind');
   } finally { await fixture.close(); }
+});
+
+// fork: the macOS sandbox's process-exec rule, read as text (the profile is only applied on a Mac): git and the helpers in
+// its git-core, never the whole folder above git, which for /usr/bin/git is all of /usr.
+test('the macOS sandbox lets the adopt gateway run git and its git-core helpers, not everything beside git', { skip: process.platform === 'win32' }, () => {
+  const git = realpathSync(execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim());
+  const core = realpathSync(execFileSync(git, ['--exec-path'], { encoding: 'utf8' }).trim());
+  const exec = macSandboxProfile('/tmp/kb-fixture-root', git).split('\n').find((line) => line.startsWith('(allow process-exec'));
+  assert.ok(exec, 'a process-exec rule');
+  assert.ok(exec.includes(`(literal ${JSON.stringify(git)})`), exec);
+  assert.ok(exec.includes(`(subpath ${JSON.stringify(core)})`), exec);
+  assert.ok(!exec.includes(`(subpath ${JSON.stringify(path.resolve(path.dirname(git), '..'))})`), exec);
+  assert.ok(!macSandboxProfile('/tmp/kb-fixture-root').includes(git), 'no git in a scenario that runs none');
+});
+
+// fork: a project whose folder can't be read (macOS answers EPERM for Documents and the like without Full Disk Access;
+// here a folder with no permissions) is refused on its own: the list and the other projects keep working.
+test('a T3 project whose folder can\'t be read is refused alone, and the others are still offered', { timeout: 30000, skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const fixture = await createFixture({ scenario: 'adopt' });
+  const locked = path.join(fixture.root, 'links');
+  try {
+    chmodSync(locked, 0);
+    const listed = await fixture.request('/api/adoptable-projects');
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id), ['project-app']);
+    const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Locked Keeper' });
+    assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /can't read this project's folder \(E(ACCES|PERM)\)/);
+  } finally {
+    chmodSync(locked, 0o755);
+    await fixture.close();
+  }
 });
 
 // fork: the adoption guard compares real paths, so a link above a project's folder can't hide that the folder

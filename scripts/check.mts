@@ -15,6 +15,13 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // No single test takes more than a few seconds, so one that runs for 2 minutes is hung: fail it.
 const TEST_TIMEOUT_MS = 120000; // fork
 const TEST_TIMEOUT = `--test-timeout=${TEST_TIMEOUT_MS}`;
+// A test whose code loops while allocating (say, a render loop under a test DOM) grows until the host
+// runs out of memory, long before the timeout above. Cap each Node heap so it fails fast instead
+// (2026-12-07: one such run took a NAS to a 17 GB OOM). Keeps any NODE_OPTIONS already set.
+const HEAP_CAP = '--max-old-space-size=4096';
+if (!(process.env.NODE_OPTIONS ?? '').includes('--max-old-space-size')) {
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${HEAP_CAP}`.trim();
+}
 const run = (command: string, args: string[], cwd = root) => {
   // fork: Bun runs the package scripts; it ships a real executable on every platform, so no shim.
   const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -42,7 +49,7 @@ if (runs('rest')) {
   run('bun', ['run', 'typecheck'], path.join(root, 'server'));
   run('node', ['--test', TEST_TIMEOUT, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts'))], path.join(root, 'server'));
 }
-if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts']); // fork: and the sandbox's own
+if (runs('fixture')) run('node', ['--test', TEST_TIMEOUT, 'scripts/fixture.test.mts', 'scripts/fork-sandbox.test.mts', 'scripts/fork-fixture-spend.test.mts', 'scripts/fork-fixture-named.test.mts', 'scripts/fork-fixture-connectors.test.mts', 'scripts/fork-fixture-health.test.mts']); // fork: and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
 if (runs('rest')) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
   run('bun', ['check', '--no-script', '-p', 'telemetry/tsconfig.json', '--no-pretty']);
@@ -55,7 +62,7 @@ if (runs('rest')) {
 if (runs('bun')) {
   const bunTest = ['test', `--timeout=${TEST_TIMEOUT_MS}`];
   run('bun', [...bunTest, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts')).map((name) => `./${name}`)], path.join(root, 'server'));
-  run('bun', [...bunTest, './scripts/fixture.test.mts', './scripts/fork-sandbox.test.mts']);
+  run('bun', [...bunTest, './scripts/fixture.test.mts', './scripts/fork-sandbox.test.mts', './scripts/fork-fixture-spend.test.mts', './scripts/fork-fixture-named.test.mts', './scripts/fork-fixture-connectors.test.mts', './scripts/fork-fixture-health.test.mts']); // fork: and the named run's the connectors' and the Health page's
 }
 // fork: Kinbot's own code is linted and formatted; Threebot's files keep their style.
 if (runs('rest')) {

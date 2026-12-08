@@ -2,14 +2,17 @@
 // bot's face and "Atlas wants to run a command", the command in a mono band, then the decisions. This file only draws;
 // Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
 import { clsx } from "clsx";
-import { ShieldAlert } from "lucide-react";
+import { Check, ShieldAlert } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
-import { approvalTitle, optionLabel, optionRole } from "../../lib/fork/approvalCard";
+import { createPortal } from "react-dom";
+import { approvalTitle, expiresLabel, optionLabel, optionRole } from "../../lib/fork/approvalCard";
+import { useEnterApproves } from "../../lib/fork/useEnterApproves";
 import { botOfProject } from "../../lib/fork/access";
 import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
 import { useApp } from "../../store";
-import { ApprovalKeys } from "./approvalKeys";
+import { ApprovalKeys, ApprovalSlot, EnterApproves } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
+import { useNow } from "./WorkLog";
 
 export function ApprovalFrame({
   threadId,
@@ -22,9 +25,11 @@ export function ApprovalFrame({
   statusLabel,
   options,
   disabled,
+  offline,
   onAct,
   always,
   feedback,
+  expiresAt,
 }: {
   threadId: string;
   requestKind: string | undefined;
@@ -38,14 +43,19 @@ export function ApprovalFrame({
   statusLabel: string;
   options: ApprovalOption[];
   disabled: boolean;
+  /** T3 can't be reached. Answers are never queued (DESIGN.md, 2026-12-04), so `disabled` is already true: this says why. */
+  offline?: boolean;
   onAct: (decision: ApprovalDecision) => Promise<boolean>;
   /** The "Always for <bot>" control. */
   always: ReactNode;
   feedback: ReactNode;
+  /** When the request stops waiting, if T3 says: "expires in 28 min" at the row's end. */
+  expiresAt?: string | null;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const headline = approvalTitle(bot?.name, requestKind);
   const keys = useContext(ApprovalKeys);
+  const slot = useContext(ApprovalSlot);
   const latest = useRef({ onAct, disabled });
   useEffect(() => {
     latest.current = { onAct, disabled };
@@ -68,6 +78,13 @@ export function ApprovalFrame({
     });
     return () => keys(null);
   }, [keys, pending, yesDecision, noDecision, noLabel]);
+  // The conversation has no page to own the keys: ↵ approves here while this is the only card waiting.
+  const inConversation = useContext(EnterApproves);
+  const enterHint = useEnterApproves(inConversation && !keys && pending && !!yesDecision && !!noDecision, () => {
+    if (!latest.current.disabled && yesDecision) void latest.current.onAct(yesDecision);
+  });
+  const now = useNow(pending && !!expiresAt, 30_000);
+  const expires = pending ? expiresLabel(expiresAt, now) : null;
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
@@ -80,13 +97,15 @@ export function ApprovalFrame({
           onClick={() => void onAct(option.decision)}
           className={clsx(
             "kin-approval-btn inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50",
+            slot && "h-12 w-full gap-2 text-[15px]",
             role === "yes" && "bg-warn text-on-warn max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
             role === "no" && "border border-line-strong bg-fill-1 text-fg max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
             role === "other" && "bg-fill-1 font-medium text-muted hover:text-fg",
           )}
         >
+          {slot && role === "yes" && <Check size={17} aria-hidden="true" />}
           {optionLabel(option, options.indexOf(option), requestKind)}
-          {keys && pending && noDecision && role === "yes" && (
+          {((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
             <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
               ↵
             </kbd>
@@ -96,12 +115,27 @@ export function ApprovalFrame({
       </div>
     );
   };
+  // On the Needs you page on a phone the decisions sit in the page's bottom bar, not in the card.
+  const bar =
+    slot &&
+    pending &&
+    createPortal(
+      <div className="flex flex-col gap-2.5">
+        {yes.map(button)}
+        <div className="grid grid-cols-2 gap-2.5 [&>div>button]:w-full [&>div>button]:justify-center [&>div>button]:min-h-12">
+          {no.map(button)}
+          <div>{always}</div>
+        </div>
+        {other.map(button)}
+      </div>,
+      slot,
+    );
   return (
     <section
       aria-label={headline}
       data-state={pending ? "pending" : "resolved"}
       className={clsx(
-        "kin-approval fade-up my-2 w-full max-w-[560px] overflow-hidden rounded-[14px] border",
+        "kin-approval fade-up my-2 w-full max-w-[674px] overflow-hidden rounded-[14px] border",
         pending ? "border-warn bg-card" : "border-line bg-card",
       )}
     >
@@ -126,7 +160,13 @@ export function ApprovalFrame({
           {command}
         </pre>
       )}
-      {pending && (
+      {pending && offline && (
+        <p role="status" className="kin-approval-offline px-3.5 pt-2.5 text-[12.5px] text-warn-text">
+          Can't reach T3 Code. Approve when it's back: answers aren't queued.
+        </p>
+      )}
+      {bar}
+      {pending && !slot && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-3 max-sm:gap-2.5">
           <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:w-full max-sm:flex-nowrap">
             {yes.map(button)}
@@ -136,6 +176,7 @@ export function ApprovalFrame({
             {other.map(button)}
             {always}
           </div>
+          {expires && <span className="tabular ml-auto shrink-0 text-[12px] text-muted">{expires}</span>}
         </div>
       )}
       {feedback}

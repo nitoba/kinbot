@@ -1,9 +1,12 @@
 // fork: the editor's History tab: what the gateway has seen of the routine's runs (`GET /api/routine-history`), newest
 // first, each one a way into the conversation it ran in.
+import { BellOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { pastText } from "../../lib/fork/routines";
 import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
+import { spendLine } from "../../lib/fork/spend";
+import { useSpend, useWatchSpend } from "../../lib/fork/spendStore";
 
 const TRIGGER: Record<RoutineHistoryRow["trigger"], string> = {
   scheduled: "On schedule",
@@ -26,6 +29,9 @@ export function RoutineRuns({
   onOpen: (threadId: string) => void;
 }) {
   const [revision, refresh] = useState(0);
+  useWatchSpend();
+  const runSpend = useSpend((s) => s.view?.runs[task.id]);
+  const spendLoaded = useSpend((s) => s.view !== null);
   // What was read, and for which version of the routine: anything older is still loading.
   const key = [task.id, task.lastRunAt, task.lastRunStatus, task.runCount, revision].join("|");
   const [read, setRead] = useState<{ key: string; result?: Loaded; error?: string }>({ key: "" });
@@ -79,11 +85,25 @@ export function RoutineRuns({
                 className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] capitalize">{row.status.replaceAll("_", " ")}</span>
+                  {row.status === "passed" ? (
+                    // A run that ended with "(pass)": nothing to report, so no notice and no unread dot.
+                    <span className="kin-quiet-run flex items-center gap-1.5 text-[13px]">
+                      <BellOff size={13} aria-hidden="true" className="shrink-0 text-muted" />
+                      Quiet · nothing to report
+                    </span>
+                  ) : (
+                    <span className="block text-[13px] capitalize">{row.status.replaceAll("_", " ")}</span>
+                  )}
                   <span className="block text-[12px] text-muted">
                     {pastText(row.at, now, zone)}
                     {TRIGGER[row.trigger] ? ` · ${TRIGGER[row.trigger]}` : ""}
                   </span>
+                  {/* Tokens and estimated cost of this run; a run T3 has not reported usage for yet says so. */}
+                  {row.source === "execution" && spendLoaded && (
+                    <span data-run-cost={row.runId ?? undefined} className="tabular block text-[12px] text-muted">
+                      {row.runId && runSpend?.[row.runId] ? spendLine(runSpend[row.runId]!) : "No usage reported yet"}
+                    </span>
+                  )}
                 </span>
                 {row.threadId && row.runId && (
                   <button

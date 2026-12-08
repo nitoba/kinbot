@@ -19,7 +19,7 @@ export function ChatList({ bot }: { bot: Bot }) {
   return (
     <aside
       aria-label={`${bot.name}'s chats`}
-      className="kin-chat-list flex h-full w-[264px] shrink-0 flex-col border-r border-line bg-sidebar"
+      className="kin-chat-list flex h-full w-[288px] shrink-0 flex-col border-r border-line bg-chat"
       style={botTokens(bot.color)}
     >
       <ChatListHeader bot={bot} chats={chats} />

@@ -93,9 +93,62 @@ for (const [label, pane] of [["General", "general"], ["Computer", "computer"], [
 
 test("Connect apps is nested and Back preserves the Settings overview", async () => {
   await render(); await click(button("Connect appsSearch plugins"));
-  assert.equal(document.querySelectorAll('[role="dialog"]').length, 2); assert.match(document.body.textContent, /Apps aren't set up yet/);
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 2); assert.match(document.body.textContent, /Set up Executor in Settings › Connectors/);
   await click(labeled("Back", [...document.querySelectorAll('[role="dialog"]')].at(-1)));
   assert.equal(document.querySelectorAll('[role="dialog"]').length, 1); assert.equal(useApp.getState().settingsPane, "overview");
+});
+
+test("Settings → Bots imports a ZIP through the shared dialog and returns focus to the row", async () => {
+  handleRequest = async (url) => {
+    if (String(url).includes("/api/bots/import/preview")) return Response.json({ name: "Imported Bot", label: "", shape: "sphere", color: "teal", instructions: "Be kind", memory: "Tea", skills: [], report: { included: ["AGENTS.md"], excluded: [".env"], redacted: [], warnings: ["Review before using"] } });
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  useApp.setState({ settingsPane: "bots" }); await render();
+  const trigger = labeled<HTMLButtonElement>("Import Bot from ZIP file");
+  assert.ok(trigger, "Settings → Bots offers Import Bot…");
+  assert.equal(trigger.getAttribute("type"), "button", "the row is a real button, not a label");
+  assert.ok(trigger.className.includes("min-h-11"), "Import Bot… keeps a 44px touch target");
+  assert.ok(trigger.querySelector("svg"), "the row shows an icon tile");
+  assert.match(trigger.textContent ?? "", /Import Bot…/);
+  assert.match(trigger.textContent ?? "", /review its instructions, memory and skills before anything is written/);
+  const describedBy = trigger.getAttribute("aria-describedby");
+  assert.ok(describedBy, "the row points at its description");
+  assert.match(document.getElementById(describedBy)?.textContent ?? "", /review its instructions, memory and skills before anything is written/);
+  assert.equal(trigger.previousElementSibling?.classList.contains("settings-adopt"), true, "it sits right below the project row");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+
+  await act(async () => trigger.focus());
+  await click(trigger);
+  const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
+  assert.equal(dialogs.length, 2, "the ZIP import dialog opens over Settings, without a New Bot step");
+  const importDialog = dialogs.at(-1)!;
+  assert.equal(importDialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
+  // fork: the file is asked for with a drop zone (components/fork/ZipDrop.tsx): one button, tall enough to be a target
+  const chooser = [...importDialog.querySelectorAll<HTMLButtonElement>("button")].find((entry) => /Drop a \.zip here, or choose one/.test(entry.textContent ?? "")); assert.ok(chooser);
+  assert.equal(chooser.getAttribute("type"), "button");
+  assert.ok(chooser.classList.contains("kin-zip-zone"), "the drop zone is the file chooser");
+  assert.equal(importDialog.contains(document.activeElement), true, "focus moves into the ZIP dialog");
+  const file = importDialog.querySelector<HTMLInputElement>('input[type="file"]'); assert.ok(file);
+  assert.equal(file.getAttribute("accept"), ".zip");
+  assert.ok(!file.closest("label"), "a button triggers the input; no label wraps it");
+
+  Object.defineProperty(file, "files", { configurable: true, value: [new window.File(["zip"], "alpha.zip", { type: "application/zip" })] });
+  await act(async () => file.dispatchEvent(new window.Event("change", { bubbles: true })));
+  assert.match(importDialog.textContent ?? "", /Be kind/);
+  assert.match(importDialog.textContent ?? "", /\.env/);
+  assert.ok(button("Import Bot", importDialog));
+
+  await click(button("Cancel", importDialog));
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, "cancelling the ZIP dialog leaves Settings open");
+  assert.equal(useApp.getState().settingsPane, "bots");
+  assert.equal(document.activeElement === trigger, true, "focus returns to Import Bot… on cancel");
+
+  await click(trigger);
+  const reopened = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+  await key(reopened, "Escape");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, "Escape closes only the ZIP dialog");
+  assert.equal(document.activeElement === trigger, true, "focus returns to Import Bot… on close");
+  assert.equal(requests.filter((request) => String(request.url).includes("/api/bots/import/preview")).length, 1);
 });
 
 test("Remote access shows scannable links for the active routes only", async () => {
@@ -699,9 +752,9 @@ test("Connect apps distinguishes request failure from unconfigured state", async
   handleRequest = async () => Response.json({ error: "Service unavailable" }, { status: 503 });
   await render(); await click(button("Connect appsSearch plugins"));
   assert.match(document.body.textContent, /Couldn't load apps/);
-  assert.doesNotMatch(document.body.textContent, /Apps aren't set up yet/);
+  assert.doesNotMatch(document.body.textContent, /Set up Executor in Settings › Connectors/);
   handleRequest = async () => Response.json({ configured: false });
-  await click(button("Retry")); assert.match(document.body.textContent, /Apps aren't set up yet/);
+  await click(button("Retry")); assert.match(document.body.textContent, /Set up Executor in Settings › Connectors/);
 });
 
 test("app search keeps the current filter when the complete catalog arrives", async () => {
@@ -778,7 +831,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   const toggle = () => document.querySelector<HTMLButtonElement>(".new-bot-more-toggle");
   // Collapsed by default: only the avatar, the name, "What is it for?" and Create.
   assert.equal(toggle().getAttribute("aria-expanded"), "false");
-  for (const hidden of ["Section", "Import a Bot file"]) assert.equal(labeled(hidden), null, `${hidden} is behind More options`);
+  for (const hidden of ["Section", "Import a JSON template"]) assert.equal(labeled(hidden), null, `${hidden} is behind More options`);
   assert.equal(button("Code Reviewer"), undefined);
   assert.equal(document.querySelector(".new-bot-sheet .avatar-shapes"), null);
   assert.equal(document.querySelectorAll(".new-bot-sheet textarea").length, 0);
@@ -791,7 +844,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   assert.equal(toggle().getAttribute("aria-expanded"), "true");
   // Import fills every field from a bundle.
   const file = new window.File([JSON.stringify({ format: "threebot-bot-v1", name: "Imported", label: "From a file", shape: "gem", color: "blue", does: "Imported does", doesNot: "Imported doesNot", style: "Imported style" })], "bot.threebot.json", { type: "application/json" });
-  const picker = labeled<HTMLInputElement>("Import a Bot file");
+  const picker = labeled<HTMLInputElement>("Import a JSON template");
   await act(async () => { Object.defineProperty(picker, "files", { value: [file], configurable: true }); picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   assert.equal(labeled<HTMLInputElement>("Name your Bot").value, "Imported");
@@ -818,6 +871,33 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   assert.equal(posted[0].instructions, "## What this Bot does\nReview diffs\n\n## What this Bot doesn't do\nNever merge\n\n## How this Bot talks\nShort\n");
   assert.equal(posted[0].shape, "star");
   assert.equal(posted[0].color, "blue", "the imported color is kept");
+});
+
+test("New Bot offers a host machine only with another online direct machine, and sends its environmentId", async (t) => {
+  const machine = (environmentId, over = {}) => ({ environmentId, label: environmentId, local: false, status: "online", lastSeenAt: null, t3Version: null, threebotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...over });
+  useApp.setState({ bots: { existing: { slug: "existing", name: "Existing", shape: "sphere", color: "teal", createdAt: "2026-01-01", mainThreadId: null } }, machines: [machine("env-local", { local: true, route: "local" }), machine("env-linked", { route: "linked" }), machine("env-asleep", { status: "asleep" })] });
+  t.mock.method(t3, "dispatch", async () => ({}));
+  const posted = [];
+  const handleSettings = handleRequest;
+  handleRequest = async (url, init) => {
+    if (url === "/api/bots" && init.method === "POST") { const body = JSON.parse(init.body); posted.push(body); return Response.json({ slug: "made", createdAt: "2026-01-02", mainThreadId: "thread-made", ...body }); }
+    if (url === "/api/bots") return Response.json({ bots: [] });
+    return handleSettings(url, init);
+  };
+  await render(h(NewBotDialog));
+  await click(document.querySelector(".new-bot-more-toggle"));
+  assert.equal(labeled("Host machine"), null, "no other machine can host a Bot");
+  await act(async () => { useApp.setState({ machines: [...useApp.getState().machines, machine("env-nas", { label: "NAS" })] }); });
+  // fork: the host list is the app's Select, not a <select>: its options are in the open list.
+  await click(labeled("Host machine"));
+  assert.deepEqual([...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute("data-value")), ["", "env-nas"]);
+  assert.match(labeled("Host machine").textContent ?? "", /This machine/, "defaults to this machine");
+  await click(document.querySelector('[role="option"][data-value="env-nas"]'));
+  await input(labeled("Name your Bot"), "Remote Bot");
+  await click(button("Create"));
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].environmentId, "env-nas");
+  useApp.setState({ machines: null });
 });
 
 test("Payments reports its unsupported boundary and never offers card entry", async () => {

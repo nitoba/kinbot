@@ -9,6 +9,8 @@ export type UpdaterCommandOptions = {
   /** The CLI to run: the one of the version that is running. */
   cli: string;
   preview?: boolean;
+  /** Finish an update whose updater died (`kinbot update --resume`) instead of starting one: no version, the run file says which. */
+  resume?: boolean;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   /** The running binary. Default: process.execPath. */
@@ -50,12 +52,15 @@ export function updaterCommand(
   {
     cli,
     preview = false,
+    resume = false,
     env = process.env,
     platform = process.platform,
     execPath = process.execPath,
     runtime = currentRuntime(),
   }: UpdaterCommandOptions,
 ): string[] {
-  const args = [execPath, ...runtimeArgs(runtime), cli, "update", "--yes", ...(preview ? ["--preview"] : []), version];
+  const args = resume
+    ? [execPath, ...runtimeArgs(runtime), cli, "update", "--yes", "--resume"]
+    : [execPath, ...runtimeArgs(runtime), cli, "update", "--yes", ...(preview ? ["--preview"] : []), version];
   return detachedCommand(args, { env, platform });
 }

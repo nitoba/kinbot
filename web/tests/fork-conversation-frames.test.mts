@@ -24,6 +24,8 @@ type Mod = {
   BotTurn: unknown;
   LiveWork: unknown;
   ChildApprovals: unknown;
+  APPROVAL_ARM_MS: number;
+  approvalCard: typeof import("../src/lib/fork/approvalCard.ts");
   t3: { call: unknown; dispatch: unknown; stream: unknown; checkAlive: unknown };
 };
 const env = await forkEnv<Mod>(
@@ -39,6 +41,8 @@ const env = await forkEnv<Mod>(
              export * as workLog from ${path("lib/fork/workLog.ts")};
              export { WorkLogProvider, BotTurn, LiveWork } from ${path("components/fork/WorkLog.tsx")};
              export { ChildApprovals } from ${path("components/RunControls.tsx")};
+             export { APPROVAL_ARM_MS } from ${path("lib/fork/needsYou.ts")};
+             export * as approvalCard from ${path("lib/fork/approvalCard.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
 const { h, mod } = env;
@@ -480,7 +484,7 @@ test("an approval waits in amber, names the bot and the command, and its buttons
   assert.ok(approve, "the main button reads Approve and run");
   assert.ok(approve.className.includes("bg-warn"), "amber");
   assert.ok(approve.className.includes("max-sm:h-12"), "48 px on a phone");
-  assert.ok(env.buttonNamed("Deny", card)!.className.includes("max-sm:h-12"), "so is the other");
+  assert.ok(env.buttonNamed("Decline", card)!.className.includes("max-sm:h-12"), "so is the other");
   await env.click(approve);
   assert.deepEqual(
     dispatched.map((command) => [command.type, command.decision, command.threadId]),
@@ -493,7 +497,7 @@ test("declining sends the decline decision", async () => {
   seed({ main: thread("main", "Atlas", { tags: [] }), a: approvalThread("a") });
   mod.useApp.setState({ threadData: { a: approvalData("a") } });
   await env.mount(h(mod.ChildApprovals, { bot, threadId: "main" }));
-  await env.click(env.buttonNamed("Deny"));
+  await env.click(env.buttonNamed("Decline"));
   assert.deepEqual(
     dispatched.map((command) => command.decision),
     ["decline"],
@@ -599,6 +603,13 @@ test("the bot's message wears its name, the time and how long it worked, then th
   assert.equal(list[0]!.querySelector(".kin-step-chip")?.textContent, "git log -3");
   assert.ok(list[0]!.textContent!.includes("4 s"));
   assert.equal(list[3]!.getAttribute("data-state"), "failed");
+  // A step shows what it did (the boards' neutral icon per kind); only a failure swaps it for the red cross.
+  assert.equal(document.querySelectorAll(".kin-step .lucide-check").length, 0, "no green check on a finished step");
+  assert.ok(list[0]!.querySelector(".kin-step-node svg"), "a finished step still has its icon");
+  assert.ok(list[3]!.querySelector(".lucide-x"), "a failed one is crossed");
+  const face = top.querySelector<HTMLElement>(".kin-face")!;
+  assert.equal(face.style.width, "32px", "the head's face is 32 px");
+  assert.ok(top.querySelector(".font-display")!.className.includes("text-[13px]"), "the name is 13 px");
   // Each step carries its place in the sequence, so they arrive one after the other.
   assert.deepEqual(
     list.map((li) => (li as HTMLElement).style.getPropertyValue("--kin-step-i")),
@@ -619,7 +630,15 @@ test("a run in progress counts live, with the face working and the running step 
   const top = document.querySelector(".kin-msg-head")!;
   assert.ok(/working for 3[89] s/.test(top.textContent!), top.textContent!);
   assert.ok(top.querySelector(".shimmer"), "the count is live text");
-  assert.ok(top.querySelector(".kin-face"), "the face is there to act it out");
+  assert.equal(
+    top.querySelector<HTMLElement>(".kin-face")!.style.width,
+    "32px",
+    "the face is there to act it out, at 32 px",
+  );
+  assert.ok(
+    !/\b(searching|orbit)\b/.test(top.querySelector(".kin-face")!.getAttribute("data-avatar-pose") ?? ""),
+    "its working pose is a face, not a folded effect",
+  );
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 1150));
   });
@@ -1050,7 +1069,7 @@ test("on a phone the composer stays one row, without the @ and / buttons", async
 // ---- the second pass: what the browser and the review found ----
 
 /** T3 as Chat meets it: the conversation's stream stays open (or fails), the runtime work stream sends `work`. */
-function stubWork(work: Record<string, object>, failing?: string) {
+function stubWork(work: Record<string, object>, failing?: string, failure = "orchestration.getThread timeout") {
   stubChat();
   mod.t3.stream = (
     tag: string,
@@ -1059,10 +1078,7 @@ function stubWork(work: Record<string, object>, failing?: string) {
   ) => {
     streams.push(tag);
     const conversation = payload.acceptCompactTurnItems === true;
-    const done =
-      payload.threadId === failing
-        ? Promise.reject(new Error("orchestration.getThread timeout"))
-        : new Promise(() => {});
+    const done = payload.threadId === failing ? Promise.reject(new Error(failure)) : new Promise(() => {});
     if (!conversation && work[payload.threadId])
       queueMicrotask(() => onValue({ kind: "snapshot", projection: work[payload.threadId] }));
     return { cancel() {}, done, live: () => true };
@@ -1393,6 +1409,17 @@ test("a chat that loaded its messages but then failed keeps the Reply hint; Coul
   assert.ok(!document.querySelector(".chat-messages")!.textContent!.includes("Task details unavailable"));
 });
 
+test("a stream that fails with no message is still a failed load, said with the fallback words", async () => {
+  stubWork({}, "broken", "");
+  seed({ ...base(), broken: thread("broken", "Broken chat") }, "broken");
+  await env.mount(chat("broken"));
+  await settle();
+  const data = (mod.useApp.getState() as unknown as { threadData: { broken?: { loadError?: unknown } } }).threadData
+    .broken;
+  assert.equal(data?.loadError, "Couldn't read this conversation", "not an empty string, which would read as no error");
+  assert.ok(document.querySelector('[role="alert"]')!.textContent!.includes("Couldn't load this chat"));
+});
+
 test("while the bot works, ↑ stays in place but disabled with nothing to send, and Stop is only in the line", async () => {
   stubChat();
   // A chat no earlier test typed a draft into.
@@ -1405,4 +1432,136 @@ test("while the bot works, ↑ stays in place but disabled with nothing to send,
   assert.equal(document.querySelectorAll('[title="Stop"]').length, 1, "one Stop");
   assert.ok(document.querySelector('.kin-composer-status [title="Stop"]'), "in the composer's line");
   assert.ok(!document.querySelector('.composer-controls [title="Stop"]'), "not in the controls");
+});
+
+// ---- the approval's ↵ and its words (board 01 · Conversation · Default) ----
+
+const waitArm = () =>
+  env.mod.act(async () => void (await new Promise((resolve) => setTimeout(resolve, mod.APPROVAL_ARM_MS + 60))));
+const keydown = (key: string, target: EventTarget = document.body) =>
+  env.mod.act(async () => {
+    target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await env.flush();
+  });
+const mountInTranscript = async (...ids: string[]) => {
+  stubT3();
+  seed({
+    main: thread("main", "Atlas", { tags: [] }),
+    ...Object.fromEntries(ids.map((id) => [id, approvalThread(id)])),
+  });
+  mod.useApp.setState({ threadData: Object.fromEntries(ids.map((id) => [id, approvalData(id)])) });
+  await env.mount(h(mod.WorkLogProvider, { items: [], runs: [] }, h(mod.ChildApprovals, { bot, threadId: "main" })));
+};
+
+test("the approval says Decline, and ↵ approves it once it has been on screen a moment", async () => {
+  await mountInTranscript("a");
+  const card = document.querySelector(".kin-approval")!;
+  assert.ok(env.buttonNamed("Decline", card), "the no is Decline, not T3's Deny");
+  assert.equal(card.querySelector("kbd")?.textContent, "↵", "the main button wears the ↵ hint");
+  await keydown("Enter");
+  assert.equal(dispatched.length, 0, "a ↵ right after the card appeared is not an answer");
+  await waitArm();
+  await keydown("Enter");
+  assert.deepEqual(
+    dispatched.map((command) => [command.decision, command.threadId]),
+    [["accept", "a"]],
+    "↵ sends the approval",
+  );
+});
+
+test("offline, ↵ answers nothing and the card wears no hint", async () => {
+  await mountInTranscript("a");
+  mod.useApp.setState({ offline: true });
+  await waitArm();
+  await keydown("Enter");
+  assert.equal(dispatched.length, 0, "answers are never queued, so ↵ doesn't send one");
+  assert.equal(document.querySelectorAll(".kin-approval kbd").length, 0, "and it doesn't promise to");
+  mod.useApp.setState({ offline: false });
+});
+
+test("↵ in a field, a button or a dialog is not an approval", async () => {
+  await mountInTranscript("a");
+  await waitArm();
+  const field = document.createElement("textarea");
+  document.body.append(field);
+  await keydown("Enter", field);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+  await keydown("Enter");
+  dialog.remove();
+  field.remove();
+  assert.equal(dispatched.length, 0, "typing, pressing a button and answering a dialog keep their ↵");
+});
+
+test("with two approvals waiting, ↵ answers neither and no card wears the hint", async () => {
+  await mountInTranscript("a", "b");
+  await waitArm();
+  assert.equal(document.querySelectorAll(".kin-approval kbd").length, 0, "each runs something else");
+  await keydown("Enter");
+  assert.equal(dispatched.length, 0);
+});
+
+test("an approval that has no time says nothing about expiring; one that has says it in minutes", () => {
+  const { expiresLabel } = mod.approvalCard;
+  const t = Date.parse("2026-12-07T12:00:00Z");
+  assert.equal(expiresLabel(undefined, t), null);
+  assert.equal(expiresLabel("not a time", t), null);
+  assert.equal(expiresLabel("2026-12-07T11:59:00Z", t), null, "already past");
+  assert.equal(expiresLabel("2026-12-07T12:28:00Z", t), "expires in 28 min");
+  assert.equal(expiresLabel("2026-12-07T12:00:10Z", t), "expires in 1 min");
+  assert.equal(expiresLabel("2026-12-07T14:10:00Z", t), "expires in 2 h");
+  assert.equal(expiresLabel("2026-12-09T12:00:00Z", t), "expires in 2 d");
+});
+
+// ---- the column, the chat list, the header and the bot's reply, in the CSS and classes the boards ask for ----
+
+const css = await readFile(new URL("../src/fork-conversation.css", import.meta.url), "utf8");
+const block = (selector: string) => {
+  const start = css.indexOf(selector);
+  assert.ok(start >= 0, `${selector} is styled`);
+  return css.slice(start, css.indexOf("}", start));
+};
+
+test("the conversation is one 720 px column, and a bot's reply is plain 14 px text under its head", () => {
+  assert.match(block(".chat-view .chat-messages"), /max-width: 752px/, "720 px of messages and the 16 px gutters");
+  assert.match(block(".chat-view .composer-content"), /max-width: 720px/);
+  const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
+  for (const rule of [
+    /box-shadow: none/,
+    /max-width: none/,
+    /font-size: 14px/,
+    /line-height: 22px/,
+    /background: transparent/,
+  ])
+    assert.match(reply, rule, `the reply clears ${rule}`);
+  assert.match(
+    block('.kin-conv .bubble[data-message-body="plain"] {'),
+    /max-width: 460px/,
+    "the person's bubble is the boards' 460 px",
+  );
+});
+
+test("the chat list is 288 px on the conversation's own surface, and the header is 54 px with the model in the body font", async () => {
+  seed(
+    {
+      main: thread("main", "Atlas", { tags: [] }),
+      prod: thread("prod", "Production server", { modelSelection: undefined }),
+    },
+    "prod",
+  );
+  await env.mount(h(mod.ChatList, { bot }));
+  const list = document.querySelector(".kin-chat-list")!;
+  assert.ok(
+    list.className.includes("w-[288px]") &&
+      list.className.includes("bg-chat") &&
+      !list.className.includes("bg-sidebar"),
+  );
+  await env.unmount();
+  seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") }, "prod");
+  await env.mount(h(mod.ConversationHeader, { bot, threadId: "prod", working: false, statusText: "" }));
+  const header = document.querySelector(".kin-conv-head")!;
+  assert.ok(header.className.includes("h-[54px]"), "54 px tall");
+  const chip = header.querySelector(".kin-chip")!;
+  assert.ok(chip && !chip.className.includes("font-mono"), "the model chip is not mono");
 });

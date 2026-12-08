@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadArchivedThreads, useApp } from "../../store";
 import { allChatRows } from "./allChats";
+import { useQuietPass } from "./useQuietPass";
 
 export type Sweep = "loading" | "ready" | "error";
 
@@ -25,14 +26,15 @@ export function useAllChats() {
   const threads = useApp((state) => state.threads);
   const archivedThreads = useApp((state) => state.archivedThreads);
   const previews = useApp((state) => state.previews);
+  const quiet = useQuietPass();
   const offline = useApp((state) => state.offline);
   const offlineSince = useOfflineSince(offline);
   const [sweep, setSweep] = useState<Sweep>("loading");
   // The bots with a T3 project; a hidden bot's chats are put away with it.
   const visible = useMemo(() => Object.values(bots).filter((bot) => !bot.hidden && bot.projectId), [bots]);
   const rows = useMemo(
-    () => allChatRows(visible, { ...archivedThreads, ...threads }, previews),
-    [visible, threads, archivedThreads, previews],
+    () => allChatRows(visible, { ...archivedThreads, ...threads }, previews, quiet),
+    [visible, threads, archivedThreads, previews, quiet],
   );
 
   // Archived chats live outside the live shell: one sweep reads them all, for every bot.

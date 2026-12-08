@@ -2,9 +2,9 @@
 // every bot, newest first. A list on the left; the selected item on the right, where an approval or a question is
 // answered in place. J and K move, R replies; ↵ approves and Esc declines the approval on screen (else ↵ opens the
 // thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { CircleAlert } from "lucide-react";
+import { ArrowUpRight, CircleAlert } from "lucide-react";
 import { selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
@@ -29,10 +29,34 @@ import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
 import { lastBotMessage } from "../../lib/fork/needsDetail";
 import { durationText, factsOf } from "../../lib/fork/workBoard";
+import {
+  noteResolved,
+  type Resolved,
+  resolvedOutcome,
+  resolvedSnapshot,
+  resolvedToday,
+  subscribeResolved,
+} from "../../lib/fork/resolvedToday";
 import { roomThreadsOf } from "../../lib/fork/chatSearch";
-import { ApprovalKeys, type ApprovalHandle } from "./approvalKeys";
-import { ContextBar, DetailBar, domId, KeyHints, LastMessage, NeedsRow, PageHeader, ReplyBox } from "./NeedsParts";
+import { ApprovalKeys, ApprovalSlot, type ApprovalHandle } from "./approvalKeys";
+import {
+  ContextBar,
+  DEFAULT_TITLE,
+  DetailBar,
+  domId,
+  KeyHints,
+  LastMessage,
+  NeedsRow,
+  PageHeader,
+  ReplyBox,
+} from "./NeedsParts";
+import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { Segmented } from "./Segmented";
+import { StuckChip } from "./StuckNotice";
+import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
+import { HealthNeeds } from "./HealthNeeds"; // fork: what the Health page found past a limit (issue #70)
+import { useHealthNeeds } from "../../lib/fork/health";
+import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useNeedsItems, useNow } from "./useNeedsYou";
 
 function threadLink(id: string, handoff = false) {
@@ -48,6 +72,7 @@ function openThread(item: NeedsItem) {
 
 export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const items = useNeedsItems();
+  const budget = useBudgetNeeds().length + useHealthNeeds().length; // fork: paused bots and routines, and a size past its limit, count here too
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,6 +100,28 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     if (!narrow || !showItem) list.current?.focus({ preventScroll: true });
   }, [narrow, showItem]);
 
+  // What leaves the list while the page is open is remembered, so "Resolved today" can say how it ended.
+  const seen = useRef(new Map<string, NeedsItem>());
+  useEffect(() => {
+    const at = new Date().getTime();
+    const left = [...seen.current.values()].filter(
+      (item) => item.requestId && !items.some((entry) => entry.id === item.id),
+    );
+    for (const item of left) {
+      const thread = useApp.getState().threadData[item.id];
+      const outcome = resolvedOutcome(thread, item.requestId!);
+      if (!outcome) continue;
+      noteResolved({
+        id: item.id,
+        botSlug: item.bot.slug,
+        title: requestInfo(thread?.items, item.requestId)?.title ?? DEFAULT_TITLE[item.kind],
+        at,
+        ...outcome,
+      });
+    }
+    seen.current = new Map(items.map((item) => [item.id, item]));
+  }, [items]);
+  const resolved = resolvedToday(useSyncExternalStore(subscribeResolved, resolvedSnapshot), now);
   const counts = useMemo(() => needsCounts(items), [items]);
   const groups = useMemo(() => groupNeeds(filterNeeds(items, filter), now), [items, filter, now]);
   const order = useMemo(() => needsOrder(groups), [groups]);
@@ -145,17 +192,28 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         narrow ? "min-w-0 flex-1" : "w-[340px] shrink-0 border-r border-line",
       )}
     >
-      <PageHeader narrow={narrow} onBack={onBack} total={counts.all} />
+      <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
       <div className="shrink-0 px-3 pb-2">
         <Segmented
           label="Filter"
           value={filter}
           onChange={setFilter}
-          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] }))}
+          items={NEEDS_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] + (id === "all" ? budget : 0) }))}
         />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {!order.length && <FilterEmpty filter={filter} counts={counts} onShowAll={() => setFilter("all")} />}
+        {filter === "all" && <BudgetNeeds />}
+        {filter === "all" && <HealthNeeds />}
+        {!order.length && !(budget && filter === "all") && (
+          <FilterEmpty
+            filter={filter}
+            counts={counts}
+            onShowAll={() => setFilter("all")}
+            // The board's all-clear list says what was resolved instead of "Nothing needs you".
+            quiet={resolved.length > 0}
+          />
+        )}
+        {!order.length && !budget && filter === "all" && <ResolvedToday list={resolved} />}
         <div
           ref={list}
           role="listbox"
@@ -183,7 +241,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           ))}
         </div>
       </div>
-      {!narrow && <KeyHints decline={decline?.label ?? null} />}
+      {!narrow && order.length > 0 && <KeyHints decline={decline?.label ?? null} />}
     </section>
   );
 
@@ -203,7 +261,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
           />
         </ApprovalKeys.Provider>
-      ) : counts.all === 0 ? (
+      ) : counts.all + budget === 0 ? (
         <AllClear />
       ) : (
         <div className="grid flex-1 place-items-center p-6 text-[13.5px] text-muted">Pick something from the list.</div>
@@ -216,7 +274,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="flex min-w-0 flex-1 flex-col">
         {showItem && selected ? (
           detailPane
-        ) : counts.all === 0 ? (
+        ) : counts.all + budget === 0 ? (
           <>
             <PageHeader narrow onBack={onBack} total={0} />
             <AllClear />
@@ -239,12 +297,14 @@ function FilterEmpty({
   filter,
   counts,
   onShowAll,
+  quiet,
 }: {
   filter: NeedsFilter;
   counts: ReturnType<typeof needsCounts>;
   onShowAll: () => void;
+  quiet: boolean;
 }) {
-  if (filter === "all") return <p className="px-3 pt-6 text-[13px] text-muted">Nothing needs you.</p>;
+  if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">Nothing needs you.</p>;
   const label = NEEDS_FILTERS.find((candidate) => candidate.id === filter)?.label.toLowerCase();
   return (
     <div className="px-3 pt-6 text-[13px]">
@@ -288,6 +348,8 @@ function ItemDetail({
   const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
   // A question is answered in its card; a thread on another machine can't take a message from here.
   const replyable = item.inApp && item.kind !== "question";
+  // On a phone an approval's decisions sit in a bar at the bottom (frame PVCls), under the thumb.
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={botTokens(item.bot.color)}>
       <DetailBar
@@ -299,17 +361,25 @@ function ItemDetail({
         onOpen={() => openThread(item)}
       />
       <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div className="mx-auto flex max-w-[640px] flex-col gap-4">
+        <div className="mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
           <ContextBar
             item={item}
             now={now}
             earlierHidden={!!message?.earlierHidden}
             onOpen={narrow ? () => openThread(item) : undefined}
           />
-          {message && <LastMessage item={item} text={message.text} />}
-          <ItemBody item={item} />
+          {message && <LastMessage item={item} text={message.text} narrow={narrow} />}
+          <ApprovalSlot.Provider value={narrow ? bar : null}>
+            <ItemBody item={item} />
+          </ApprovalSlot.Provider>
         </div>
       </div>
+      {narrow && (
+        <div
+          ref={setBar}
+          className="shrink-0 border-t border-line px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] empty:hidden"
+        />
+      )}
       {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} decline={decline} />}
     </div>
   );
@@ -318,11 +388,31 @@ function ItemDetail({
 function ItemBody({ item }: { item: NeedsItem }) {
   if (item.kind === "failed") {
     return (
-      <div className="flex items-start gap-3 rounded-2xl bg-danger-bg px-4 py-3.5">
-        <CircleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
-        <div className="min-w-0 text-[13.5px] leading-5">
-          <p className="font-medium">{item.bot.name}'s run failed</p>
-          <p className="text-muted">Open the thread to see what happened, then ask {item.bot.name} to try again.</p>
+      <div className="rounded-2xl border border-danger bg-danger-bg px-4 py-3.5">
+        <div className="flex items-start gap-3">
+          <CircleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
+          <div className="min-w-0 text-[13.5px] leading-5">
+            <p className="font-medium">{item.bot.name}'s run failed</p>
+            <p className="text-muted">
+              {item.taskId
+                ? "Run it again, or open the thread to see what happened."
+                : `Open the thread to see what happened, then ask ${item.bot.name} to try again.`}
+            </p>
+          </div>
+        </div>
+        {/* A failure waits until the person has seen it: Dismiss is how the list empties (it stays in the chat). */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
+          {item.taskId && (
+            <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="h-8 px-3 text-[13px]" />
+          )}
+          <button
+            type="button"
+            onClick={() => openThread(item)}
+            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
+          >
+            Open <ArrowUpRight size={13} aria-hidden="true" />
+          </button>
+          <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
       </div>
     );
@@ -340,6 +430,41 @@ function ItemBody({ item }: { item: NeedsItem }) {
   );
 }
 
+/** The list's side of "all clear": what left the list today and how it ended (frame Mb3DK). */
+function ResolvedToday({ list }: { list: readonly Resolved[] }) {
+  const bots = useApp((state) => state.bots);
+  if (!list.length) return null;
+  return (
+    <section aria-label="Resolved today">
+      <h2 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">Resolved today</h2>
+      <ul className="flex flex-col gap-0.5">
+        {list.map((entry) => {
+          const bot = bots[entry.botSlug];
+          return (
+            <li
+              key={`${entry.id}:${entry.at}`}
+              className="kin-swap flex min-h-14 items-center gap-2.5 rounded-xl px-2.5 py-2"
+            >
+              {bot && <StatusFace bot={bot} status="idle" size={32} badge={false} />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] leading-5">{entry.title}</span>
+                <span
+                  className={clsx(
+                    "block truncate text-[12.5px] leading-[18px]",
+                    entry.good ? "text-success-text" : "text-muted",
+                  )}
+                >
+                  {entry.outcome}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** Nothing waiting: say so, and show what the bots are doing meanwhile. */
 function AllClear() {
   const rows = useWorkRows();
@@ -352,18 +477,21 @@ function AllClear() {
   return (
     <div className="grid flex-1 place-items-center overflow-y-auto p-6">
       <div className="flex w-full max-w-[420px] flex-col items-center text-center">
-        <div className="mb-4 flex -space-x-3" aria-hidden="true">
-          {faces.map((bot) => (
-            <Avatar
-              key={bot.slug}
-              shape={bot.shape}
-              color={bot.color}
-              material={bot.material}
-              picture={bot.avatarImage}
-              size={56}
-              state="happy"
-            />
-          ))}
+        {/* The first bot large in the middle, the others smaller on either side. */}
+        <div className="mb-4 flex items-end justify-center -space-x-2" aria-hidden="true">
+          {[faces[1], faces[0], faces[2]].map((bot, index) =>
+            bot ? (
+              <Avatar
+                key={bot.slug}
+                shape={bot.shape}
+                color={bot.color}
+                material={bot.material}
+                picture={bot.avatarImage}
+                size={faces.length > 1 && index === 1 ? 72 : 44}
+                state="happy"
+              />
+            ) : null,
+          )}
         </div>
         <h2 className="font-display text-[20px] font-semibold">Nothing needs you</h2>
         <p className="mt-1 text-[13.5px] leading-5 text-muted">
@@ -386,6 +514,7 @@ function AllClear() {
                   <StatusFace bot={row.bot} status="working" size={24} />
                   <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
                       {durationText(now - Date.parse(factsOf(row).startedAt!))}

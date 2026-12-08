@@ -1,6 +1,6 @@
 # Bot Isolation & Sandboxing Guide
 
-By default, Threebot runs `t3 serve` and Bot workspaces under the same OS user as the gateway. A Bot with `full-access` permissions can therefore read files owned by that user (including `~/.threebot/.vault-key` and `~/.threebot/vault.enc`).
+By default, Kinbot runs `t3 serve` and Bot workspaces under the same OS user as the gateway. A Bot with `full-access` permissions can therefore read files owned by that user (including `~/.threebot/.vault-key` and `~/.threebot/vault.enc`).
 
 ## 1. In-Process Credential Brokering (Enabled by Default)
 
@@ -14,9 +14,9 @@ To isolate `full-access` Bots from `~/.threebot/.vault-key`, `vault.enc`, and yo
 
 ### Option A: Dedicated Unprivileged OS User (Linux / macOS)
 
-1. Create a dedicated user (e.g. `threebot-agent`) that owns only the Bot workspaces directory.
+1. Create a dedicated user (e.g. `kinbot-agent`) that owns only the Bot workspaces directory.
 2. Keep `~/.threebot/.vault-key`, `~/.threebot/vault.enc`, and `~/.threebot/bots/.botapp/threebot.db` readable **only** by the gateway user (`chmod 0600`).
-3. Run `t3 serve` as `threebot-agent` (or configure `THREEBOT_SANDBOX_MODE=user` and `THREEBOT_SANDBOX_USER=threebot-agent`).
+3. Run `t3 serve` as `kinbot-agent` (or configure `THREEBOT_SANDBOX_MODE=user` and `THREEBOT_SANDBOX_USER=kinbot-agent`). The settings keep Threebot's `THREEBOT_` prefix: Kinbot keeps Threebot's names so it can keep taking in Threebot's updates.
 
 ### Option B: Docker Container Runner
 

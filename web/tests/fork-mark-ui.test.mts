@@ -111,7 +111,7 @@ test("the brand row wears the mark in the sidebar's state, with the status said 
   await seed({ connection: "open", offline: false });
   await env.mount(h(mod.SidebarBrand, null, h("button", { "aria-label": "Collapse sidebar" })));
   assert.ok(mark(), "the mark is in the brand row");
-  assert.ok(mark()!.getAttribute("width") === "28");
+  assert.ok(mark()!.getAttribute("width") === "40", "the mark is 40 px, as on the design board");
   assert.ok(!document.querySelector(".kin-logo-ball, .kin-brand-ball"), "the old ball is gone");
   assert.ok(mark()!.getAttribute("data-state") === "ok");
   assert.ok(!document.querySelector(".kin-brand .sr-only"), "connected and idle: nothing extra to hear");

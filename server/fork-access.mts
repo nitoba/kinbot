@@ -247,6 +247,7 @@ export function createAccessReconciler({
   pending = new Set<string>(),
   onPendingChange = () => {},
   log = () => {},
+  isRemote,
 }: {
   store: AccessLevelStore;
   bots: () => Promise<BotRef[]>;
@@ -271,6 +272,11 @@ export function createAccessReconciler({
   pending?: Set<string>;
   onPendingChange?: (slug: string, pending: boolean) => void;
   log?: (line: string) => void;
+  /**
+   * The bot's threads live on another machine's T3, which this reconciler can't reach: a send to it goes out at the
+   * bot's mode without a write here (that thread isn't in this T3, so the write would fail and mark the bot pending).
+   */
+  isRemote?: (slug: string) => Promise<boolean>;
 }) {
   const queues = new Map<string, Promise<unknown>>();
   /**
@@ -457,7 +463,8 @@ export function createAccessReconciler({
   ) => {
     let sending!: Promise<T>;
     return serial(slug, async () => {
-      sending = work(await applyMode(slug, threadId));
+      const remote = await isRemote?.(slug).catch(() => false); // fork
+      sending = work(remote ? await modeFor(slug) : await applyMode(slug, threadId));
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         sending.catch(() => {}),
@@ -550,6 +557,13 @@ export function createAccessReconciler({
         if (!(await exists(slug))) throw httpError("Bot not found", 404);
         const globalMode = globalRuntimeMode(await settings());
         const next = effectiveRuntimeMode(level, globalMode);
+        // fork: nothing here reaches another machine's T3, so a level of its own would be saved and never applied
+        if (level && next !== globalMode && (await isRemote?.(slug)))
+          throw httpError(
+            "This Bot runs on another machine, and an access level only reaches this machine's T3 for now. Keep it at the default, or bring it back here first.",
+            409,
+            "remote-access-level",
+          );
         if (
           next === "full-access" &&
           effectiveRuntimeMode(await store.get(slug), globalMode) !== "full-access" &&

@@ -13,6 +13,7 @@ import {
   Monitor,
   Network,
   Palette,
+  Plug,
   Search,
   Settings as Gear,
   Shield,
@@ -32,6 +33,7 @@ export const SECTION_ICON: Record<SectionId, LucideIcon> = {
   bots: BotIcon,
   permissions: Shield,
   models: Cpu,
+  connectors: Plug,
   vault: Vault,
   machines: Network,
   "remote-access": Globe,
@@ -78,7 +80,7 @@ export function SearchBox({
     <div
       className={clsx(
         "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5",
-        wide ? "h-[34px]" : "h-[42px] rounded-xl px-3",
+        wide ? "h-[34px]" : "h-[42px] rounded-xl border-transparent px-3",
       )}
     >
       <Search size={wide ? 14 : 16} aria-hidden="true" className="shrink-0 text-text-placeholder" />

@@ -70,7 +70,9 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const { bots, rows, sweep, retry, offline, offlineSince } = useAllChats();
   const botBySlug = useMemo(() => new Map(bots.map((bot) => [bot.slug, bot])), [bots]);
   const starter = bots.find((candidate) => candidate.primary) ?? bots[0];
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [stored, setStored] = useState<Filters>(DEFAULT_FILTERS);
+  // A search looks in archived chats too (frame Y9OQvT: State switches to All), unless the person picked Open meanwhile.
+  const [openPinned, setOpenPinned] = useState(false);
   const [text, setText] = useState("");
   const [cursorId, setCursorId] = useState<string | null>(null);
   const [previewOff, setPreviewOff] = useState(false);
@@ -92,11 +94,26 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const workspaces = useMemo(
     () =>
       bots
-        .filter((bot) => filters.bots.length === 0 || filters.bots.includes(bot.slug))
+        .filter((bot) => stored.bots.length === 0 || stored.bots.includes(bot.slug))
         .map((bot) => ({ slug: bot.slug, name: bot.name, workspaceRoot: bot.workspaceRoot })),
-    [bots, filters.bots],
+    [bots, stored.bots],
   );
   const search = useChatSearch(text, workspaces);
+  const searchActive = !!search.query;
+  const filters = useMemo<Filters>(
+    () => (searchActive && !openPinned && stored.state === "open" ? { ...stored, state: "all" } : stored),
+    [searchActive, openPinned, stored],
+  );
+  const setFilters = (next: Filters) => {
+    if (searchActive && next.state === "open" && filters.state !== "open") setOpenPinned(true);
+    // The State the bar shows while searching is not the one kept: only a different pick changes it.
+    setStored(next.state === filters.state ? { ...next, state: stored.state } : next);
+  };
+  // Emptying the search forgets the pick: the next search looks in archived chats again.
+  const changeText = (value: string) => {
+    if (!value.trim()) setOpenPinned(false);
+    setText(value);
+  };
   const filtered = useMemo(() => applyFilters(rows, filters, now), [rows, filters, now]);
   const found = useMemo(
     () => (search.query ? searchRows(filtered, search.query, search.hits) : null),
@@ -346,11 +363,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             {sweep === "loading" && rows.length === 0 ? "Loading chats…" : subline}
           </p>
         </div>
-        {!narrow && <SearchBox text={text} onChange={setText} ref={searchBox} narrow={false} />}
+        {!narrow && <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={false} />}
       </div>
       {narrow && (
         <div className="px-4 pb-1">
-          <SearchBox text={text} onChange={setText} ref={searchBox} narrow />
+          <SearchBox text={text} onChange={changeText} ref={searchBox} narrow />
         </div>
       )}
     </header>
@@ -410,7 +427,8 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         if (event.pointerType === "mouse") setFrozen(groups);
       }}
       onPointerLeave={() => setFrozen(null)}
-      className="px-2 pb-24 md:px-3"
+      // The bar of selected chats floats over the last rows; a search's files follow its chats closely.
+      className={clsx("px-2 md:px-3", searching && !selecting ? "pb-3" : "pb-24")}
     >
       {found
         ? found.length > 0 && (
@@ -504,10 +522,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const previewBot = cursor ? botBySlug.get(cursor.slug) : undefined;
   const preview =
-    !narrow && cursor && previewBot && !previewOff ? (
+    !narrow && !selecting && cursor && previewBot && !previewOff ? ( // fork: frame MmbSe has no preview while chats are selected
       <ChatPreview
         row={cursor}
         bot={previewBot}
+        query={search.query}
         offline={offline}
         onClose={() => setPreviewOff(true)}
         onOpen={() => openRow(cursor, found?.find((item) => item.row === cursor)?.messageId)}

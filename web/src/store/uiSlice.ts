@@ -1,6 +1,7 @@
-import { columnWidth, type Column } from "../lib/layout";
+import { columnWidth, MOBILE_LAYOUT_QUERY, type Column } from "../lib/layout";
 import { sectionForPane } from "../lib/fork/settingsModel"; // fork
-import { t3 } from "../lib/t3";
+import { chatOnScreen } from "../lib/notificationDots";
+import { threadClient, threadKey, threadTarget } from "../lib/t3";
 import { get, set, useApp, type Dialog, type ToastLink } from "./context";
 import { stopRoomPoll } from "./roomsSlice";
 
@@ -8,8 +9,18 @@ export function select(slug: string | null) {
   stopRoomPoll();
   set({ selected: slug, selectedThreadId: null, exchangeBotSlug: null, page: null, projectItemId: null, selectedRoom: null, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null });
   if (slug) localStorage.setItem("bot.selected", slug);
-  const bot = slug ? get().bots[slug] : null;
-  if (bot?.mainThreadId) t3.dispatch({ type: "thread.visit", threadId: bot.mainThreadId, visitedAt: new Date().toISOString() }).catch(() => {});
+  const state = get();
+  const bot = slug ? state.bots[slug] : null;
+  if (bot?.mainThreadId) {
+    const env = bot.activeEnvironmentId ?? bot.environmentId;
+    const key = env && env !== "local" ? threadKey({ environmentId: env, threadId: bot.mainThreadId }) : bot.mainThreadId;
+    // Selecting a Bot in a hidden tab or behind a modal is not reading its chat.
+    const onScreen = chatOnScreen(state, bot, key, {
+      visible: typeof document === "undefined" || document.visibilityState === "visible",
+      narrow: typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches,
+    });
+    if (onScreen) threadClient(key).dispatch({ type: "thread.visit", threadId: threadTarget(key).threadId, visitedAt: new Date().toISOString() }).catch(() => {});
+  }
 }
 
 export function openExchange(otherSlug: string | null) {
@@ -52,6 +63,11 @@ export function openWork() {
 // fork: the Needs you page (delivery 4).
 export function openNeeds() {
   set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
+// fork: the Health page (issues #69 and #70).
+export function openHealth() {
+  set({ page: "health", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
 // fork: the All chats page (delivery 5).

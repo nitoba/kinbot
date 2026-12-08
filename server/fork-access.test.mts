@@ -230,6 +230,8 @@ async function world(
   const sent: Array<{ threadId: string; text: string; mode: string }> = [];
   const pendingChanges: string[] = [];
   const pendingSlugs = new Set<string>();
+  /** The bots whose threads live on another machine's T3 (fork: nothing here reaches it). */
+  const remoteSlugs = new Set<string>();
   const t3 = async (command: object) => {
     const set = command as Record<string, any>;
     commands.push(set);
@@ -281,9 +283,11 @@ async function world(
     ...(maxRetryMs ? { maxRetryMs } : {}),
     pending: pendingSlugs,
     onPendingChange: (slug, pending) => void pendingChanges.push(`${slug}:${pending}`),
+    isRemote: async (slug) => remoteSlugs.has(slug),
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
   return {
+    remoteSlugs,
     store,
     rooms,
     room,
@@ -1901,4 +1905,51 @@ test("a Kinbot thread whose mode is changed in T3 Code is put back from the shel
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(writes(), repaired, "no loop");
   assert.equal(w.pendingSlugs.has("alpha"), false);
+});
+
+test("a send to a bot on another machine goes out at its mode with no write to this T3, and the bot is not left pending", async (t) => {
+  const w = await world(t, { retryMs: 5, maxRetryMs: 20 });
+  w.remoteSlugs.add("alpha");
+  // This T3 doesn't have that thread: a mode write would be refused, which is what marked the bot pending forever.
+  w.failOn((command) => command.type === "thread.runtime-mode.set");
+  let seen = "";
+  const answer = await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
+    seen = mode;
+    return "sent";
+  });
+  assert.equal(answer, "sent");
+  assert.equal(seen, "auto", "the mode the bot's level (here: the default) stands for");
+  assert.deepEqual(
+    w.commands.filter((command) => command.type === "thread.runtime-mode.set"),
+    [],
+    "nothing was written to this machine's T3",
+  );
+  assert.deepEqual([...w.reconciler.pending()], []);
+  // A bot here is untouched by that: its write still goes through the queue and still marks it pending when T3 refuses.
+  await assert.rejects(
+    w.reconciler.withThreadAccess("beta", "main-beta", async () => assert.fail("not sent")),
+    /T3 refused/,
+  );
+  assert.deepEqual([...w.reconciler.pending()], ["beta"]);
+  w.failOn(never);
+});
+
+test("a level of its own can't be saved for a bot on another machine, because nothing could apply it", async (t) => {
+  const w = await world(t);
+  w.remoteSlugs.add("alpha");
+  await assert.rejects(
+    w.reconciler.setLevel("alpha", "ask-first"),
+    (error: Error & { status?: number; code?: string }) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "remote-access-level");
+      return /another machine/.test(error.message);
+    },
+  );
+  assert.equal(await w.store.get("alpha"), undefined, "nothing was saved");
+  // What the default gives is fine, and so is following the default.
+  await w.reconciler.setLevel("alpha", "auto-review");
+  await w.reconciler.setLevel("alpha", null);
+  // The same level on a bot here is applied as ever.
+  await w.reconciler.setLevel("beta", "ask-first");
+  assert.equal(await w.store.get("beta"), "ask-first");
 });

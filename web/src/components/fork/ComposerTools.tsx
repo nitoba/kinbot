@@ -11,6 +11,7 @@ export function ComposerTools({
   sideChat,
   onFresh,
   onPrefix,
+  commands,
 }: {
   onAt: () => void;
   /** Side chats are on for this conversation. */
@@ -19,10 +20,12 @@ export function ComposerTools({
   onFresh: (() => void) | null;
   /** Put a command at the start of the draft. */
   onPrefix: (prefix: string) => void;
+  /** What the "/" lists, in place of the chat's commands (a room has its own). */
+  commands?: MenuItem[];
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const items: MenuItem[] = [
+  const items: MenuItem[] = commands ?? [
     ...(sideChat ? [{ label: "Side chat", detail: "/side", onSelect: () => onPrefix("/side ") }] : []),
     ...(onFresh ? [{ label: "Start fresh", detail: "/clear", onSelect: onFresh }] : []),
     { label: "Set a goal", detail: "/goal", onSelect: () => onPrefix("/goal ") },

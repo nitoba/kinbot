@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import type { Readable } from 'node:stream';
@@ -71,8 +71,9 @@ async function gateway(root: string, t3Url = 'http://127.0.0.1:1', allowGlobalCo
       child.kill();
       await exited;
     },
+    // fork: a browser sends Origin on every POST, PUT and DELETE; the push heartbeat refuses a call without one (#61).
     async request(route: string, method = 'GET', body?: unknown) {
-      const response = await fetch(url + route, { method, signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const response = await fetch(url + route, { method, signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json', ...(method === 'GET' ? {} : { origin: url }) }, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: response.status, body: await response.json() };
     },
   };
@@ -170,6 +171,13 @@ test('gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     assert.equal(memoryFiles.body.bot.text, '# Alpha memory\n\n- [preference] Prefers short answers.\n');
     assert.equal(memoryFiles.body.bot.path, 'memory/MEMORY.md');
     assert.match(memoryFiles.body.tidyPrompt, /snapshot budget/u);
+    const notesDir = path.join(botsRoot, 'alpha/memory/notes');
+    await mkdir(notesDir, { recursive: true });
+    await writeFile(path.join(notesDir, 'work.md'), '# Work\n');
+    assert.deepEqual((await request('/api/bots/alpha/memory/notes')).body.notes, ['work.md']);
+    assert.equal((await request('/api/bots/alpha/memory/notes/work.md')).body.text, '# Work\n');
+    assert.equal((await request('/api/bots/alpha/memory/notes/%2e%2e%2fMEMORY.md')).status, 404);
+    assert.equal((await request('/api/bots/missing/memory/notes')).status, 404);
     const saved = await request('/api/memory', 'PUT', { slug: 'alpha', scope: 'bot', text: '# Alpha memory\n\n- Prefers long answers.\n', expectedRevision: memoryFiles.body.bot.revision });
     assert.deepEqual([saved.status, saved.body.ok], [200, true]);
     assert.equal(await readFile(path.join(botsRoot, 'alpha/memory/MEMORY.md'), 'utf8'), '# Alpha memory\n\n- Prefers long answers.\n');
@@ -426,4 +434,86 @@ test('Bot Map endpoint rebuilds counts from a bad state file', async (t) => {
     assert.equal((app.logs().match(/Bot Map could not load its saved state/g) ?? []).length, 1);
     await app.stop();
   }
+});
+
+test('Bot ZIP export, preview and import preserve portable files without overwriting a collision', { timeout: 60000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'bot-archive-api-'));
+  let app: Awaited<ReturnType<typeof gateway>> | undefined;
+  let t3: Awaited<ReturnType<typeof startFakeT3>> | undefined;
+  t.after(async () => {
+    try { await app?.stop(); } finally {
+      try { await t3?.close(); } finally {
+        await rm(root, { recursive: true, force: true, maxRetries: 5 });
+      }
+    }
+  });
+  const bots = await seedBots(root);
+  const source = path.join(bots, 'alpha');
+  await mkdir(path.join(source, 'memory'), { recursive: true });
+  await mkdir(path.join(source, '.agents', 'skills', 'demo'), { recursive: true });
+  await writeFile(path.join(source, 'memory', 'MEMORY.md'), 'remember tea\n');
+  await writeFile(path.join(source, '.agents', 'skills', 'demo', 'SKILL.md'), `use ghp_${'a'.repeat(36)}\n`);
+  await writeFile(path.join(source, '.agents', 'skills', 'demo', '.env'), 'secret');
+  if (process.platform !== 'win32') {
+    const outside = path.join(root, 'outside-secret'); await writeFile(outside, 'secret outside');
+    await symlink(outside, path.join(source, '.agents', 'skills', 'demo', 'linked.md'));
+  }
+  t3 = await startFakeT3(root, 0, { scenario: 'interactions' });
+  app = await gateway(root, `http://127.0.0.1:${t3.port}`);
+  await app.start();
+  const sharp = (await import('sharp')).default;
+  const picture = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#ee8844' } }).png().toBuffer();
+  assert.equal((await app.request('/api/bots/alpha', 'PUT', { avatarImage: `data:image/png;base64,${picture.toString('base64')}` })).status, 200);
+  const original = await app.request('/api/instructions?slug=alpha');
+  assert.equal((await app.request('/api/instructions', 'PUT', { slug: 'alpha', text: 'Be helpful', expectedRevision: original.body.revision })).status, 200);
+  const agents = path.join(source, 'AGENTS.md');
+  await writeFile(agents, `Personal prefix\n${await readFile(agents, 'utf8')}`);
+  const downloaded = await fetch(`${app.url}/api/bots/alpha/export`);
+  assert.equal(downloaded.status, 200);
+  const bytes = Buffer.from(await downloaded.arrayBuffer());
+  const { readBotArchive } = await import('./bot-archive.mts');
+  const archive = await readBotArchive(bytes);
+  const bot = JSON.parse(archive.get('.bot/bot.json')!.toString());
+  assert.equal(bot.mainThreadId, undefined);
+  assert.equal(bot.projectId, undefined);
+  assert.ok(archive.has('avatar.png'));
+  assert.equal(archive.has('.agents/skills/demo/.env'), false);
+  assert.equal(archive.has('.agents/skills/demo/linked.md'), false);
+  assert.equal(archive.get('.agents/skills/demo/SKILL.md')!.toString(), 'use [REDACTED]\n');
+  const post = (route: string, body: Buffer) => fetch(`${app.url}${route}`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body: new Uint8Array(body) });
+  const invalid = await post('/api/bots/import/preview', Buffer.from('not zip'));
+  assert.equal(invalid.status, 400);
+  const before = (await app.request('/api/bots')).body.bots.length;
+  const response = await post('/api/bots/import/preview', bytes);
+  assert.equal(response.status, 200);
+  const preview = await response.json() as any;
+  assert.equal(preview.name, 'alpha 2');
+  assert.match(preview.avatarImage, /^data:image\/png;base64,/);
+  assert.equal(preview.instructions, 'Personal prefix\n\n\nBe helpful\n');
+  assert.deepEqual(preview.skills, ['.agents/skills/demo']);
+  assert.equal((await app.request('/api/bots')).body.bots.length, before);
+  const result = await post('/api/bots/import?name=alpha', bytes);
+  assert.equal(result.status, 200, await result.clone().text());
+  const created = await result.json() as any;
+  assert.equal(created.bot.name, 'alpha 2');
+  assert.notEqual(created.bot.slug, 'alpha');
+  assert.equal((await fetch(`${app.url}${created.bot.avatarImage}`)).status, 200);
+  assert.equal(await readFile(path.join(bots, created.bot.slug, 'memory', 'MEMORY.md'), 'utf8'), 'remember tea\n');
+  assert.equal(await readFile(path.join(bots, created.bot.slug, '.agents', 'skills', 'demo', 'SKILL.md'), 'utf8'), 'use [REDACTED]\n');
+  assert.equal(await readFile(path.join(source, 'memory', 'MEMORY.md'), 'utf8'), 'remember tea\n');
+  const pair = await Promise.all([post('/api/bots/import?name=Copy', bytes), post('/api/bots/import?name=Copy', bytes)]);
+  assert.deepEqual(pair.map(item => item.status), [200, 200]);
+  const names = await Promise.all(pair.map(async item => (await item.json() as any).bot.name));
+  assert.deepEqual(names.sort(), ['Copy', 'Copy 2']);
+  const { writeBotArchive } = await import('./bot-archive.mts');
+  const invalidFiles = new Map(archive);
+  invalidFiles.set('.agents/skills/conflict', Buffer.from('file'));
+  invalidFiles.set('.agents/skills/conflict/SKILL.md', Buffer.from('child'));
+  const count = (await app.request('/api/bots')).body.bots.length;
+  const brokenArchive = await writeBotArchive(invalidFiles);
+  assert.equal((await post('/api/bots/import/preview', brokenArchive)).status, 400);
+  const failure = await post('/api/bots/import?name=Broken', brokenArchive);
+  assert.equal(failure.status, 400);
+  assert.equal((await app.request('/api/bots')).body.bots.length, count);
+  assert.equal(existsSync(path.join(bots, 'broken')), false);
 });

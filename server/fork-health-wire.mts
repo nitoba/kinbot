@@ -1,0 +1,222 @@
+// fork: the gateway's Health page, wired from what the gateway already has (issues #69 and #70). gateway.mts only calls
+// this and mounts the routes it returns; every check and action lives in the fork-health*.mts and fork-data-watch.mts files.
+import { homedir } from "node:os";
+import path from "node:path";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
+import { binary } from "./fork-binaries.mts";
+import { createDataWatch } from "./fork-data-watch.mts";
+import {
+  createHealth,
+  providerChecks,
+  pushChecks,
+  remoteChecks,
+  serviceChecks,
+  t3Checks,
+  unanswered,
+  type AccessReport,
+  type ServiceReport,
+  type Source,
+  type SourceDeps,
+} from "./fork-health.mts";
+import { createHealthRoutes } from "./fork-health-routes.mts";
+import { guiDomain } from "./fork-launchd.mts";
+import { scheduleRestart, systemdEnvironment, type SpawnDetached } from "./fork-health-service.mts";
+import { LAUNCHD_LABEL, serviceFile, serviceInstalled, serviceSpec } from "./service.mts";
+import { describeLaunchd, launchdIfMac } from "./fork-service-status.mts";
+import { readT3Range } from "./fork-t3-compat.mts";
+import { run } from "./release.mts";
+import type { Provider } from "./fork-providers.mts";
+
+const fixed = (id: string, group: HealthCheck["group"], title: string, make: () => Promise<HealthCheck[]>): Source => ({
+  owns: (candidate) => candidate === id,
+  title,
+  run: make,
+  fallback: (error) => [unanswered({ id, group, title }, error)],
+});
+
+/**
+ * Where T3's data is, for measuring it: `T3_STATE_DIR` when it is set, else T3's usual folder but only while T3 is on this
+ * computer. With T3 on another machine an old local `~/.t3/userdata` (from an earlier install) isn't T3's data, so null.
+ */
+export function t3DirFor({
+  stateDir,
+  t3Url,
+  userHome,
+}: {
+  stateDir?: string;
+  t3Url: string;
+  userHome: string;
+}): string | null {
+  if (stateDir) return stateDir;
+  let host = "";
+  try {
+    host = new URL(t3Url).hostname;
+  } catch {
+    return null;
+  }
+  return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(host) ? path.join(userHome, ".t3", "userdata") : null;
+}
+
+const DATA_IDS = new Set(["data-t3", "data-kinbot", "data-wal", "memory", "disk"]);
+
+export function createGatewayHealth({
+  dataRoot,
+  appDir,
+  releaseDir,
+  version,
+  userHome = homedir(),
+  t3Dir,
+  t3Config,
+  providers,
+  push,
+  access,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin,
+  isRemote,
+  env = process.env,
+  platform = process.platform,
+  exec = run,
+  spawn,
+  unitFile,
+  installed: installedOverride,
+}: {
+  dataRoot: string;
+  appDir: string;
+  releaseDir: string;
+  version: string;
+  /** The person's own home (`homedir()`), where their tools are: not `dataRoot`, the gateway's `THREEBOT_HOME`. */
+  userHome?: string;
+  /** T3's `userdata` folder, or null when T3 runs on another computer: nothing of it is measured then. */
+  t3Dir: string | null;
+  t3Config: SourceDeps["t3Config"];
+  providers: () => Promise<Provider[]>;
+  push: SourceDeps["push"];
+  access: () => Promise<AccessReport>;
+  send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
+  readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
+  requireJson: (req: IncomingMessage) => void;
+  checkOrigin: (req: IncomingMessage) => boolean;
+  isRemote: (req: IncomingMessage) => boolean;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** Seams for a test: how commands run, how a detached shell starts, which service file and whether it is installed. */
+  exec?: typeof run;
+  spawn?: SpawnDetached;
+  unitFile?: string | null;
+  installed?: () => boolean;
+}) {
+  // Only its label, unit and home are read: the file's place and the service manager's name for it.
+  const spec = serviceSpec({ cli: "", home: dataRoot, bin: process.execPath, platform });
+  const managed = () => env.THREEBOT_SERVICE === "1";
+  const installed = installedOverride ?? (() => serviceInstalled(spec, platform));
+  const fileOfService = () => (unitFile === undefined ? serviceFile(spec, platform) : unitFile);
+  const canRestart = () => managed() && installed() && platform !== "win32";
+
+  const data = createDataWatch({
+    t3Dir,
+    kinbotDb: path.join(appDir, "threebot.db"),
+    home: dataRoot,
+    logFile: path.join(appDir, "health-log.json"),
+    limits: limitsFrom(env.KINBOT_HEALTH_LIMITS),
+    canRestart,
+  });
+
+  const service = async (): Promise<ServiceReport> => {
+    const isInstalled = installed();
+    let linger: boolean | null = null;
+    if (platform === "linux" && managed()) {
+      try {
+        const answer = await exec(binary("loginctl"), ["show-user", env.USER ?? "", "-p", "Linger", "--value"], {
+          timeout: 2000,
+        });
+        linger = answer.trim() === "yes" ? true : answer.trim() === "no" ? false : null;
+      } catch {
+        linger = null;
+      }
+    }
+    const launchd = await launchdIfMac({ platform, installed: isInstalled, label: LAUNCHD_LABEL, exec });
+    return {
+      managed: managed(),
+      installed: isInstalled,
+      linger,
+      detail: launchd ? `launchd: ${describeLaunchd(launchd)}` : "",
+    };
+  };
+
+  const deps: SourceDeps = {
+    home: userHome,
+    platform,
+    servicePath: () => env.PATH ?? "",
+    env,
+    service,
+    t3Config,
+    t3Range: readT3Range(releaseDir),
+    version,
+    providers,
+    push,
+    access,
+  };
+
+  const sources: Source[] = [
+    fixed("service", "kinbot", "The background service", () => serviceChecks(deps)),
+    fixed("t3", "kinbot", "T3 Code", () => t3Checks(deps)),
+    {
+      owns: (id) => id === "providers" || id.startsWith("provider:"),
+      title: "AI providers",
+      run: () => providerChecks(deps),
+      fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
+    },
+    fixed("push", "reach", "Notifications", () => pushChecks(deps)),
+    fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
+    {
+      owns: (id) => DATA_IDS.has(id),
+      title: "Space and memory",
+      run: () => data.checks(),
+      fallback: (error) => [unanswered({ id: "data-t3", group: "data", title: "Space and memory" }, error)],
+    },
+  ];
+
+  const health = createHealth({ sources, checkpoints: () => data.checkpoints() });
+  const routes = createHealthRoutes({
+    health,
+    data,
+    service: {
+      home: dataRoot,
+      userHome,
+      platform,
+      env,
+      file: fileOfService,
+      installed,
+      reload: async () => {
+        if (platform === "linux") await exec(binary("systemctl"), ["--user", "daemon-reload"]);
+        // A Mac has no reload: the plist is read again at the restart (bootout, bootstrap). Here it is only checked to be a plist.
+        if (platform === "darwin") await exec("plutil", ["-lint", fileOfService() ?? ""]);
+      },
+      verify: async (dir) => {
+        if (platform !== "linux") return;
+        const seen = await systemdEnvironment(spec.unit, exec);
+        if (!seen.includes(dir)) throw new Error("the service manager didn't take the new PATH");
+      },
+      restart: () =>
+        scheduleRestart({
+          platform,
+          unit: spec.unit,
+          label: spec.label,
+          file: fileOfService(),
+          domain: guiDomain(),
+          exec,
+          spawn,
+        }),
+      managed: canRestart,
+    },
+    send,
+    readBody,
+    requireJson,
+    checkOrigin,
+    isRemote,
+  });
+  return { health, data, routes };
+}

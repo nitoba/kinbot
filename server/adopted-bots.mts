@@ -208,6 +208,11 @@ export const CLAUDE_FILE = "CLAUDE.local.md";
 export const CODEX_FILE = "AGENTS.override.md";
 /** The provider config files the gateway writes for every Bot (its tool server), with the adopted names. */
 export const CONFIG_FILES = { mcp: ".mcp.json", claude: ".claude/settings.local.json", codex: ".codex/config.toml", pi: ".pi/mcp.json" } as const;
+/**
+ * The Bot's own tool servers, for the stdio bridge (Antigravity). Always written, because `.bot/` is never
+ * tracked, so the bridge finds them even when the repo tracks `.mcp.json` and adoption skipped it.
+ */
+export const BRIDGE_CONFIG = `${ADOPTED_DATA}/mcp.json`;
 
 /**
  * Decides, before anything is written, what adoption may do to each file. Instruction files the
@@ -287,6 +292,12 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
     const [top, sub] = key.split(".");
     const holder = sub ? (current[top] && typeof current[top] === "object" ? current[top] : (current[top] = {})) : current;
     const name = sub ?? top;
+    // fork: `undefined` takes the key out: the user's own value comes back if the key was theirs, else it is deleted.
+    if (value === undefined) {
+      if (entry.mode !== "merged" || keys.has(key)) { delete holder[name]; keys.delete(key); }
+      else if (key in originals) { holder[name] = originals[key]; delete originals[key]; }
+      continue;
+    }
     // The first time adoption writes a key, remember whether it was the user's, and what it held.
     if (entry.mode === "merged" && !keys.has(key) && !(key in originals)) {
       if (name in holder) originals[key] = holder[name]; else keys.add(key);
@@ -295,7 +306,7 @@ export async function mergeJsonFile(file: string, set: Record<string, unknown>, 
   }
   if (entry.mode === "merged") {
     entry.keys = [...keys];
-    if (Object.keys(originals).length) entry.originals = originals;
+    entry.originals = Object.keys(originals).length ? originals : undefined; // fork: a restored original is no longer one
   }
   await writeInside(root, file, JSON.stringify(current, null, 2) + "\n", 0o600); // fork: the project is the Bot's folder
 }
@@ -339,6 +350,8 @@ export async function undoAdoptionFiles(entry: AdoptedBot) {
       } else if (file.keys?.length || file.originals) await unmergeJsonFile(entry.path, full, file.keys ?? [], file.originals);
     }
   }
+  // It holds the Bot's bearer, which must not end up in the archive.
+  for (const file of [BRIDGE_CONFIG, `${BRIDGE_CONFIG}.tmp`]) await removeInside(entry.path, path.join(entry.path, file)); // fork: never through a link
   for (const folder of entry.createdDirs) await removeInside(entry.path, path.join(entry.path, folder), "empty folder"); // fork
   if (entry.git) await removeExcludeBlock(entry.path, entry.slug, entry.git.exclude); // fork
 }

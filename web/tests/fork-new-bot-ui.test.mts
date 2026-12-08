@@ -149,6 +149,24 @@ const answer = async (path: string, init: RequestInit = {}) => {
     if (gateway.loseAnswer) throw new TypeError("Failed to fetch");
     return json(gateway.bots[slug]);
   }
+  if (path === "/api/bots/import/preview" && method === "POST")
+    return json({
+      name: "Imported Atlas",
+      label: "Helper",
+      shape: "sphere",
+      color: "teal",
+      instructions: "Be kind.",
+      memory: "- likes tea",
+      skills: [],
+      routines: [
+        {
+          title: "Morning brief",
+          prompt: "Read my calendar and tell me the day.",
+          schedule: { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
+        },
+      ],
+      report: { included: ["routines.json"], excluded: [], redacted: [], warnings: [] },
+    });
   if (path === "/api/bots") return json({ bots: Object.values(gateway.bots) });
   if (path === "/api/bot-identities") return json({ bots: [] });
   const access = /^\/api\/bots\/([^/]+)\/access$/.exec(path);
@@ -285,6 +303,14 @@ test("step 1 is the face and the name, and the name field has the focus", async 
   const moods = [...sheet().querySelectorAll("[data-mood]")].map((el) => el.getAttribute("data-mood"));
   assert.deepEqual(moods, ["work", "asks", "rests"]);
   assert.match(text(), /Your bot/, "the preview waits for a name");
+});
+
+test("the dialog has one head: one title and one Close, not the sheet's own on top of the step's (phone)", async () => {
+  await render();
+  const closes = sheet().querySelectorAll('button[aria-label="Close"]');
+  assert.equal(closes.length, 1, "one ×");
+  assert.equal(sheet().querySelectorAll(".bot-modal-title, .bot-mobile-only-header").length, 0, "no second title");
+  assert.equal(sheet().querySelectorAll("h2.kin-modal-title").length, 1, "one title, in the display face");
 });
 
 test("the preview follows the name, the shape and the colour as they are picked", async () => {
@@ -759,6 +785,30 @@ test("a Bot file fills the form", async () => {
   assert.ok(pressed(role("custom")));
   assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Its job"]')!.value, "Reviews diffs");
   assert.equal(instructions()!.value, "Block risky merges.");
+});
+
+test("a ZIP from another Kinbot opens the review dialog, routines included, and leaves the form alone", async () => {
+  await render();
+  const zip = new window.File(["zip"], "atlas.zip", { type: "application/zip" });
+  const input = sheet().querySelector<HTMLInputElement>('input[type="file"]')!;
+  assert.match(input.getAttribute("accept")!, /\.zip/, "the one import button takes a ZIP as well as a template");
+  Object.defineProperty(input, "files", { configurable: true, value: [zip] });
+  await act(async () => {
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush();
+    await flush();
+  });
+  const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+  assert.equal(dialog.querySelector(".bot-modal-title")?.textContent, "Import Bot from ZIP");
+  assert.equal(dialog.querySelector<HTMLInputElement>('input[maxlength="100"]')!.value, "Imported Atlas");
+  const routines =
+    dialog.querySelector("details.kin-disclosure:last-of-type") ??
+    [...dialog.querySelectorAll("details")].find((d) => /Routines/.test(d.textContent!))!;
+  assert.match(routines.textContent!, /Routines \(1\) · come in paused/);
+  assert.match(routines.textContent!, /Morning brief/);
+  assert.match(routines.textContent!, /Read my calendar and tell me the day\./);
+  assert.equal(nameField()!.value, "", "the New bot form was not filled by a ZIP");
+  assert.ok(gateway.calls.some((call) => call.path === "/api/bots/import/preview"));
 });
 
 test("instructions past the limit stop the Create button and say so", async () => {

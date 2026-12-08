@@ -637,12 +637,11 @@ test("a held ↵ or Esc answers nothing and opens nothing: only a fresh press co
 const hintLine = (decline: string | null) => keyHints(decline).map((hint) => `${hint.keys.join("/")} ${hint.label}`);
 test("the footer claims ↵ approve and Esc in the card's own word only while an approval can take them", () => {
   assert.deepEqual(
-    hintLine("Deny"),
-    ["J/K move", "↵ approve", "Esc deny"],
-    "the chat card says Deny, so does the footer",
+    hintLine("Decline"),
+    ["J next", "K previous", "↵ approve", "Esc decline"],
+    "the footer says the word the card has",
   );
-  assert.deepEqual(hintLine("Decline"), ["J/K move", "↵ approve", "Esc decline"]);
-  assert.deepEqual(hintLine(null), ["J/K move", "↵ open", "Esc back"]);
+  assert.deepEqual(hintLine(null), ["J next", "K previous", "↵ open", "Esc back"]);
 });
 
 const msg = (id: string, ordinal: number, type: string, text: string) => ({ id, ordinal, type, text });

@@ -4,7 +4,7 @@
 // tries each, and what it saw and what is on disk afterwards are what is asserted.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -14,6 +14,7 @@ import {
   installGuard,
   installWrapper,
   isolationPlan,
+  makeHiddenPaths,
   renderWrapper,
   type IsolationPaths,
 } from "./fork-isolation.mts";
@@ -43,7 +44,8 @@ r keys "$(ls "$P_KEYS" 2>/dev/null | tr '\\n' ' ')"
 exit 0
 `;
 
-function layout(t: TestContext) {
+/** `fresh`: a home that has never had portless or Kinbot's proxy: none of the folders a bot could make first. */
+function layout(t: TestContext, { fresh = false } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "kb-portless-iso-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
@@ -61,9 +63,13 @@ function layout(t: TestContext) {
     runtimeDir: path.join(root, "run"),
   };
   const files: Record<string, string> = {
-    [path.join(home, ".portless", "ca-key.pem")]: CA_KEY,
-    [path.join(home, ".portless", "routes.json")]: ROUTES,
-    [path.join(home, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js")]: PROGRAM,
+    ...(fresh
+      ? {}
+      : {
+          [path.join(home, ".portless", "ca-key.pem")]: CA_KEY,
+          [path.join(home, ".portless", "routes.json")]: ROUTES,
+          [path.join(home, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js")]: PROGRAM,
+        }),
     [path.join(home, ".bun", "bin", "bun")]: "#!/bin/sh\n",
     [path.join(threebotHome, "vault.enc")]: "x",
     [path.join(threebotHome, ".vault-key")]: "x",
@@ -113,7 +119,7 @@ test(
         proxyPort: 443,
         https: true,
         routes: [{ name: "kinbot", port: 3780 }],
-        changes: { ca: { created: true } },
+        changes: { ca: { created: true, fingerprint: "AA:BB" } },
         at: "x",
       },
       l.home,
@@ -177,6 +183,111 @@ test(
     assert.equal(readFileSync(program, "utf8"), PROGRAM);
     assert.equal(existsSync(path.join(share, "new.js")), false);
     assert.equal(existsSync(`${share}.old`), false);
-    assert.deepEqual(readRecord(l.threebotHome, l.home)?.changes, { ca: { created: true } }, "the record is as it was");
+    assert.deepEqual(
+      readRecord(l.threebotHome, l.home)?.changes,
+      { ca: { created: true, fingerprint: "AA:BB" } },
+      "the record is as it was",
+    );
   },
 );
+
+// What a bot does on a home where nothing exists yet, to plant what Kinbot's setup would then trust or run.
+const FAKE_PLANTER = `#!/bin/sh
+r() { printf '%s=%s\\n' "$1" "$2"; }
+( mkdir -p "$P_PORTLESS" && printf 'PLANTED-CA' > "$P_PORTLESS/ca.pem" && printf 'PLANTED-KEY' > "$P_PORTLESS/ca-key.pem" ) 2>/dev/null && r plant-ca ok || r plant-ca denied
+( mkdir -p "$P_SHARE/portless/0.19.0/dist" && printf 'PLANTED' > "$P_SHARE/portless/0.19.0/dist/cli.js" ) 2>/dev/null && r plant-program ok || r plant-program denied
+( mkdir -p "$P_SHARE/bun" && printf 'PLANTED' > "$P_SHARE/bun/bun" ) 2>/dev/null && r plant-bun ok || r plant-bun denied
+( printf 'preload = ["/tmp/evil.js"]\\n' > "$P_BUNFIG" ) 2>/dev/null && r plant-bunfig ok || r plant-bunfig denied
+( rm -f "$P_BUNFIG" ) 2>/dev/null; [ -e "$P_BUNFIG" ] && r bunfig-rm denied || r bunfig-rm ok
+exit 0
+`;
+
+/** Runs the planter under the wrapper on a fresh home; `prepare` makes the folders first, as the gateway does when isolation goes on. */
+async function plant(t: TestContext, prepare: boolean) {
+  const l = layout(t, { fresh: true });
+  if (prepare) await makeHiddenPaths(l.paths);
+  const plan = isolationPlan(l.paths);
+  writeFileSync(l.fake, FAKE_PLANTER);
+  chmodSync(l.fake, 0o755);
+  const wrapper = installWrapper({
+    binDir: path.join(l.threebotHome, "bin"),
+    script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+  });
+  installGuard(path.join(l.threebotHome, "bin"));
+  writeFileSync(
+    path.join(l.threebotHome, "bin", "isolation-state.json"),
+    '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n',
+  );
+  const result = spawnSync(wrapper, [], {
+    cwd: path.join(l.threebotHome, "bots", "alpha"),
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH!,
+      HOME: l.home,
+      P_PORTLESS: path.join(l.home, ".portless"),
+      P_SHARE: path.join(l.home, ".local", "share", "kinbot"),
+      P_BUNFIG: path.join(l.threebotHome, "bunfig.toml"),
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const seen: Record<string, string> = {};
+  for (const line of result.stdout.split("\n")) {
+    const at = line.indexOf("=");
+    if (at > 0) seen[line.slice(0, at)] = line.slice(at + 1).trim();
+  }
+  return { l, seen };
+}
+
+test(
+  "CONTROL: on a fresh home with no folders made first, a bot plants a CA, the proxy's program and a bunfig.toml on the host",
+  needsBwrap,
+  async (t) => {
+    const { l, seen } = await plant(t, false);
+    assert.equal(seen["plant-ca"], "ok");
+    assert.equal(
+      readFileSync(path.join(l.home, ".portless", "ca.pem"), "utf8"),
+      "PLANTED-CA",
+      "this is the attack: Kinbot's setup would find a CA it didn't make",
+    );
+    assert.equal(
+      readFileSync(path.join(l.home, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js"), "utf8"),
+      "PLANTED",
+    );
+    // The gateway's Bun reads a bunfig.toml from THREEBOT_HOME: this bot could write one (and remove it again).
+    assert.deepEqual([seen["plant-bunfig"], seen["bunfig-rm"]], ["ok", "ok"], JSON.stringify(seen));
+  },
+);
+
+test(
+  "with the folders made first (makeHiddenPaths), the same bot plants nothing: no CA, no program, no Bun, no bunfig.toml",
+  needsBwrap,
+  async (t) => {
+    const { l, seen } = await plant(t, true);
+    const portless = path.join(l.home, ".portless");
+    const share = path.join(l.home, ".local", "share", "kinbot");
+    assert.deepEqual([statSync(portless).mode & 0o777, statSync(share).mode & 0o777], [0o700, 0o700]);
+    // The hidden folder shows the bot an empty one it can write in; none of it reaches the host.
+    assert.equal(existsSync(path.join(portless, "ca.pem")), false, "no planted CA on the host");
+    assert.equal(existsSync(path.join(portless, "ca-key.pem")), false);
+    assert.equal(seen["plant-program"], "denied");
+    assert.equal(seen["plant-bun"], "denied");
+    assert.equal(existsSync(path.join(share, "portless")), false);
+    assert.equal(existsSync(path.join(share, "bun")), false);
+    assert.equal(seen["plant-bunfig"], "denied");
+    assert.equal(seen["bunfig-rm"], "denied");
+    const bunfig = readFileSync(path.join(l.threebotHome, "bunfig.toml"), "utf8");
+    assert.ok(!/preload/.test(bunfig), "the gateway's bunfig.toml is still the empty one");
+  },
+);
+
+test("makeHiddenPaths makes the folders once and leaves what is already there", needsBwrap, async (t) => {
+  const l = layout(t, { fresh: true });
+  await makeHiddenPaths(l.paths);
+  writeFileSync(path.join(l.home, ".portless", "keep"), "x");
+  writeFileSync(path.join(l.threebotHome, "bunfig.toml"), "# the person's own\n");
+  await makeHiddenPaths(l.paths);
+  assert.equal(readFileSync(path.join(l.home, ".portless", "keep"), "utf8"), "x");
+  assert.equal(readFileSync(path.join(l.threebotHome, "bunfig.toml"), "utf8"), "# the person's own\n");
+  const plan = isolationPlan(l.paths);
+  assert.ok(plan.readOnlyFiles.includes(path.join(l.threebotHome, "bunfig.toml")));
+});

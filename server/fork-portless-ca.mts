@@ -12,7 +12,7 @@
 // copy of its key is useless against any other site. A proxy that already runs keeps the CA it has, as it is.
 import { execFileSync, spawn } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -82,11 +82,110 @@ export function createElevate({ sudo = "/usr/bin/sudo" }: { sudo?: string } = {}
 // ---------- checking the CA ----------
 
 export const CA_COMMON_NAME = "portless Local CA";
-export type CaInfo = { fingerprint: string };
+export type CaInfo = {
+  fingerprint: string;
+  /** The CA may only sign `localhost`, `*.localhost` and loopback addresses, by a critical name constraint (see `nameConstrained`). */
+  constrained: boolean;
+};
+
+// ---------- the name constraint, read from the certificate itself ----------
+
+type Tlv = { tag: number; start: number; end: number };
+/** One DER element at `at`: its tag and where its content starts and ends. Null when the bytes don't hold a whole one. */
+function tlv(buf: Buffer, at: number): Tlv | null {
+  if (at + 2 > buf.length) return null;
+  const tag = buf[at];
+  let len = buf[at + 1];
+  let start = at + 2;
+  if (len & 0x80) {
+    const count = len & 0x7f;
+    if (count < 1 || count > 3 || start + count > buf.length) return null;
+    len = 0;
+    for (let i = 0; i < count; i++) len = (len << 8) | buf[start + i];
+    start += count;
+  }
+  return start + len <= buf.length ? { tag, start, end: start + len } : null;
+}
+const children = (buf: Buffer, parent: Tlv): Tlv[] => {
+  const out: Tlv[] = [];
+  for (let at = parent.start; at < parent.end;) {
+    const item = tlv(buf, at);
+    if (!item) return [];
+    out.push(item);
+    at = item.end;
+  }
+  return out;
+};
+
+/** The DER of the nameConstraints extension's OID (2.5.29.30). */
+const NAME_CONSTRAINTS_OID = Buffer.from([0x06, 0x03, 0x55, 0x1d, 0x1e]);
+
+/**
+ * Whether the certificate carries a CRITICAL name constraint whose permitted names are only `localhost`, names under `.localhost`
+ * and loopback addresses (127.0.0.0/8, ::1), and nothing else: a CA like that can't sign for any other site, so a copy of its key
+ * is no use against one. Read from the DER, not from the text: a constraint that merely mentions `localhost` among wider ones doesn't count.
+ */
+export function nameConstrained(cert: X509Certificate): boolean {
+  const der = cert.raw;
+  for (let from = 0; ;) {
+    const at = der.indexOf(NAME_CONSTRAINTS_OID, from);
+    if (at < 0) return false;
+    from = at + 1;
+    let next = at + NAME_CONSTRAINTS_OID.length;
+    let critical = false;
+    if (der[next] === 0x01 && der[next + 1] === 0x01) {
+      critical = der[next + 2] === 0xff;
+      next += 3;
+    }
+    const wrapper = tlv(der, next);
+    if (!critical || !wrapper || wrapper.tag !== 0x04) continue;
+    const seq = tlv(der, wrapper.start);
+    if (!seq || seq.tag !== 0x30) continue;
+    const parts = children(der, seq);
+    // Only permitted subtrees ([0]); an excluded list ([1]) alone doesn't limit anything.
+    const permitted = parts.find((part) => part.tag === 0xa0);
+    if (!permitted) continue;
+    const subtrees = children(der, permitted);
+    if (!subtrees.length) continue;
+    let ok = true;
+    let dns = 0;
+    let ip = 0;
+    for (const subtree of subtrees) {
+      const name = children(der, subtree)[0];
+      if (!name) {
+        ok = false;
+        break;
+      }
+      const value = der.subarray(name.start, name.end);
+      if (name.tag === 0x82) {
+        dns++;
+        if (!["localhost", ".localhost"].includes(value.toString("latin1"))) ok = false;
+      } else if (name.tag === 0x87) {
+        ip++;
+        if (!loopbackSubtree(value)) ok = false;
+      } else ok = false;
+    }
+    if (ok && dns > 0 && ip > 0) return true;
+  }
+}
+
+/** An iPAddress subtree (address, then mask) that lies inside 127.0.0.0/8 or is exactly ::1. */
+function loopbackSubtree(value: Buffer): boolean {
+  if (value.length === 8) {
+    const [a, mask] = [value.subarray(0, 4), value.subarray(4)];
+    return a[0] === 127 && mask[0] === 0xff;
+  }
+  if (value.length === 32) {
+    const [a, mask] = [value.subarray(0, 16), value.subarray(16)];
+    return a.subarray(0, 15).every((b) => b === 0) && a[15] === 1 && mask.every((b) => b === 0xff);
+  }
+  return false;
+}
 
 /**
  * The CA the proxy made, checked before anything trusts it. Throws a plain sentence when it isn't what portless makes: one
- * certificate, a CA, self-signed, named as portless names it, in date, and the issuer of the proxy's own certificate when given.
+ * certificate, a CA, self-signed, named as portless names its own, in date, and the issuer of the proxy's own certificate when given.
+ * It also says whether the CA carries the name constraint Kinbot's own CA does (`constrained`).
  */
 export function verifyCa(
   pem: string,
@@ -114,7 +213,27 @@ export function verifyCa(
     }
     if (!server.verify(ca.publicKey)) throw new Error("the proxy's certificate wasn't made by this CA");
   }
-  return { fingerprint: ca.fingerprint256 };
+  return { fingerprint: ca.fingerprint256, constrained: nameConstrained(ca) };
+}
+
+/**
+ * Throws when `dir` can't be trusted to hold the proxy's secrets or the program its service runs: a link (a bot could aim it
+ * anywhere), not a folder, owned by someone else, or open to group and others. A folder that isn't there yet is fine.
+ */
+export function assertOwnDir(dir: string, uid: number | undefined = process.getuid?.()): void {
+  let stat;
+  try {
+    stat = lstatSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (stat.isSymbolicLink())
+    throw new Error(`${dir} is a link, so it can't be trusted (a bot could have pointed it anywhere)`);
+  if (!stat.isDirectory()) throw new Error(`${dir} isn't a folder`);
+  if (uid !== undefined && stat.uid !== uid) throw new Error(`${dir} belongs to another user`);
+  if (process.platform !== "win32" && (stat.mode & 0o022) !== 0)
+    throw new Error(`${dir} can be written by other users`);
 }
 
 /** The CA and the proxy's certificate in a portless state folder, checked. Throws when the CA isn't one portless made. */
@@ -133,14 +252,15 @@ export function readVerifiedCa(stateDir: string): { pem: string; info: CaInfo } 
 
 /**
  * Makes the CA for a portless state folder that has none: the same one portless makes (P-256, `portless Local CA`, ten years), plus
- * a name constraint, `localhost` and `*.localhost` only, that clients enforce. Returns false, touching nothing, when a CA is there.
- * portless keeps a CA that is valid and strong, so its own certificates are then signed by this one.
+ * a name constraint, `localhost`, `*.localhost` and loopback addresses only, that clients enforce. Returns what it made (its
+ * fingerprint, taken right after: only a CA with exactly that fingerprint is ever trusted), or null, touching nothing, when a CA is
+ * already there. portless keeps a CA that is valid and strong, so its own certificates are then signed by this one.
  */
 export function createConstrainedCa(
   stateDir: string,
   { openssl = systemTool("openssl") }: { openssl?: string | null } = {},
-): boolean {
-  if (existsSync(path.join(stateDir, "ca.pem")) || existsSync(path.join(stateDir, "ca-key.pem"))) return false;
+): { fingerprint: string } | null {
+  if (existsSync(path.join(stateDir, "ca.pem")) || existsSync(path.join(stateDir, "ca-key.pem"))) return null;
   if (!openssl) throw new Error("openssl isn't installed, and the certificate can't be made without it");
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const key = path.join(stateDir, "ca-key.pem");
@@ -174,7 +294,7 @@ export function createConstrainedCa(
       "-addext",
       "authorityKeyIdentifier=keyid:always",
       "-addext",
-      "nameConstraints=critical,permitted;DNS:localhost,permitted;DNS:.localhost",
+      `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
     ]);
   } catch (error) {
     rmSync(key, { force: true });
@@ -186,8 +306,21 @@ export function createConstrainedCa(
   }
   chmodSync(key, 0o600);
   chmodSync(cert, 0o644);
-  return true;
+  const info = verifyCa(readFileSync(cert, "utf8"));
+  if (!info.constrained) {
+    rmSync(key, { force: true });
+    rmSync(cert, { force: true });
+    throw new Error("the certificate was made without its name constraint");
+  }
+  return { fingerprint: info.fingerprint };
 }
+/** What the CA Kinbot makes may sign: `localhost`, names under it, and the loopback addresses. */
+const NAME_CONSTRAINT_LIST = [
+  "permitted;DNS:localhost",
+  "permitted;DNS:.localhost",
+  "permitted;IP:127.0.0.0/255.0.0.0",
+  "permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+].join(",");
 
 // ---------- the system's trust store ----------
 
@@ -311,12 +444,10 @@ export async function installMacTrust({
 }
 export async function removeMacTrust({
   home,
-  fingerprint,
   pem,
   exec,
 }: {
   home: string;
-  fingerprint?: string;
   pem: string;
   exec: (command: string, args: string[]) => Promise<unknown>;
 }) {
@@ -326,7 +457,6 @@ export async function removeMacTrust({
     writeFileSync(file, pem, { mode: 0o600 });
     await exec("/usr/bin/security", ["remove-trusted-cert", file]).catch(() => {});
     await exec("/usr/bin/security", ["delete-certificate", "-c", CA_COMMON_NAME, loginKeychain(home)]).catch(() => {});
-    void fingerprint;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

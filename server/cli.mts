@@ -35,7 +35,7 @@ import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; 
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
-import { copyState, stableEntry } from "./fork-portless-copy.mts"; // fork
+import { bunCopyState, copyState, stableEntry } from "./fork-portless-copy.mts"; // fork
 import { createElevate } from "./fork-portless-ca.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -593,7 +593,8 @@ async function uninstallCommand(flags: Flags) { // fork
  * so a changed copy is rebuilt and one that can't be (the release's own portless differs) is refused. Null when it can't run.
  */
 function portlessOf(): { portless: Portless; bun: string; entry: string } | null {
-  const bun = findBun()?.path;
+  // The Bun that is running this CLI when it is one (chosen by the launcher, never looked up on PATH); under Node, the usual lookup.
+  const bun = process.versions.bun ? process.execPath : findBun()?.path;
   if (!bun) return null;
   try {
     const entry = stableEntry({ bundled: bundledPortless(here), dataDir: dataDirOf() });
@@ -622,11 +623,11 @@ function gatewayPorts(): number[] {
 }
 
 /** Removes Kinbot's names and, when Kinbot started the proxy and nothing else uses it, what its setup changed (one password, for the root part). */
-async function removeAddressCommand() {
+async function removeAddressCommand({ alsoTrust = false }: { alsoTrust?: boolean } = {}) {
   const tool = portlessOf();
   if (!tool) return { removed: [], kept: [], lines: ["portless can't run here, so nothing was changed."] };
   const result = await removeAddress({
-    kinbotHome: home, portless: tool.portless, ports: gatewayPorts(),
+    kinbotHome: home, portless: tool.portless, ports: gatewayPorts(), alsoTrust,
     undoChanges: { elevate: createElevate(), exec: run, stateDir: stateDirOf(), dataDir: dataDirOf() },
   });
   return result;
@@ -660,7 +661,7 @@ async function addressCommand([action = "status"]: string[], flags: Flags) {
   const tool = portlessOf();
   if (!tool) return stay([`The program that makes the name couldn't run here (or isn't the release Kinbot was made for). ${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}.`]);
   const result = await setupAddress({
-    platform: process.platform, home: homedir(), kinbotHome: home, port: portOf(), portless: tool.portless, bun: tool.bun, entry: tool.entry,
+    platform: process.platform, home: homedir(), kinbotHome: home, port: portOf(), portless: tool.portless, bunSource: tool.bun, dataDir: dataDirOf(), entry: tool.entry,
     cli: serviceCli(), stateDir: stateDirOf(), exec: run, elevate: createElevate(),
   });
   for (const line of result.lines) say(line);
@@ -671,7 +672,7 @@ async function addressCommand([action = "status"]: string[], flags: Flags) {
   const answers = await answersThrough(result.url, restarted);
   if (answers === false) {
     say("The name doesn't answer, so it is taken away again. The password may be asked once more, to put back what was changed.");
-    const undone = await removeAddressCommand();
+    const undone = await removeAddressCommand({ alsoTrust: true }); // also the certificate this run added to a proxy it only reused
     for (const line of undone.lines) say(line);
     await unsetEnvValue("PORTLESS_URL", result.url);
     await restartIfManaged();
@@ -715,16 +716,18 @@ async function doctorCommand(flags: Flags) {
   const managed = serviceSupported() && serviceInstalled(spec());
   const record = readRecord(home);
   const copy = record?.changes.unit ? copyState(dataDirOf()) : null; // the copy of portless the proxy's service runs
+  const bunCopy = record?.changes.unit ? bunCopyState(dataDirOf()) : null; // and the copy of Bun that runs it
   const problems: string[] = [];
   if (!h) problems.push(`${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`);
   if (address.configured && !address.ready) problems.push(`The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`);
+  if (bunCopy === "changed" || bunCopy === "missing") problems.push(`The copy of Bun the proxy runs is ${bunCopy === "changed" ? "not the one Kinbot made" : "missing"}, so the proxy's service refuses to start. Type \`${CLI_NAME} address setup\` after \`${CLI_NAME} address remove\` to make it again.`);
   if (copy === "changed") problems.push(`The program the proxy runs was changed. It is put back from ${PRODUCT_NAME}'s own copy the next time the proxy starts; to do it now: \`${CLI_NAME} address verify-copy\`.`);
-  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, proxyProgram: copy, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
+  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, proxyProgram: copy, proxyBun: bunCopy, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
   say(`${PRODUCT_NAME} ${currentVersion()}`);
   say(`Gateway:   ${h ? `running ${h.version} at ${fallbackUrl(portOf())}` : "not running"}`);
   say(`Service:   ${managed ? "installed" : "not installed"}`);
   sayAddress(address);
-  if (copy) say(`  Proxy program: ${copy === "ok" ? "as released" : copy === "changed" ? "CHANGED" : "missing"}`);
+  if (copy) say(`  Proxy program: ${copy === "ok" ? "as released" : copy === "changed" ? "CHANGED" : "missing"}${bunCopy ? `; its Bun: ${bunCopy === "ok" ? "as copied" : bunCopy === "changed" ? "CHANGED" : "missing"}` : ""}`);
   say(problems.length ? "\nWhat to do:" : "\nEverything looks fine.");
   for (const line of problems) say(`  - ${line}`);
   if (problems.length) process.exitCode = 1;

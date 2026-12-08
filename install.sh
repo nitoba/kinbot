@@ -369,8 +369,14 @@ want_address() {
     off|0|no|false) return 1 ;;
     on|1|yes|true) return 0 ;;
   esac
-  TTY_IN="${KINBOT_TTY:-/dev/tty}"
-  if [ -z "${KINBOT_TTY:-}" ] && [ ! -t 1 ]; then return 1; fi
+  # A person has to be there to answer: the terminal itself (stdin, or /dev/tty when the script comes through a pipe). Not stdout:
+  # `./install.sh | tee log` still asks.
+  TTY_IN="${KINBOT_TTY:-}"
+  if [ -z "$TTY_IN" ]; then
+    if [ -t 0 ]; then TTY_IN=/dev/stdin
+    elif ( : < /dev/tty ) 2>/dev/null; then TTY_IN=/dev/tty # the script came through a pipe: the terminal is still there
+    else return 1; fi
+  fi
   ( : < "$TTY_IN" ) 2>/dev/null || return 1
   printf '\nAbrir o Kinbot em https://kinbot.localhost? Ele vai pedir a senha do seu computador uma vez. [S/n] ' >&2
   ANSWER=""

@@ -7,8 +7,21 @@
 // verify-copy`, the unit's ExecStartPre). One that differs is rebuilt from the package in the Kinbot release, and that package is
 // checked against the same digest first. Nothing that runs as root ever executes a file from here (fork-portless-ca.mts).
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import { assertOwnDir } from "./fork-portless-ca.mts";
 
 /** The portless this Kinbot is made for; `server/package.json` pins the same version (a test compares them). */
 export const PORTLESS_VERSION = "0.19.0";
@@ -69,6 +82,9 @@ export function stableEntry({
 }): string {
   const target = copyDirOf(dataDir);
   const entry = path.join(target, "dist", "cli.js");
+  // A link or a folder of someone else's on the way is not the place Kinbot keeps the program the proxy runs.
+  assertOwnDir(dataDir);
+  assertOwnDir(path.dirname(target));
   if (copyState(dataDir, digest) === "ok") return entry;
   if (treeDigest(bundled) !== digest)
     throw new Error(`the portless in ${bundled} is not the release Kinbot was made for, so it was not used`);
@@ -83,4 +99,66 @@ export function stableEntry({
   rmSync(target, { recursive: true, force: true });
   renameSync(staging, target);
   return entry;
+}
+
+// ---------- the Bun that runs it ----------
+
+/**
+ * The proxy's service must not run a `bun` a bot could have changed (`~/.bun/bin/bun` is on a bot's reach unless isolation locks it,
+ * and isolation can be switched on after the setup). So it runs a COPY of the Bun that ran Kinbot's setup, kept beside the copy of
+ * portless in a folder bots only read, with its SHA-256 in `bun.sha256` in `sha256sum --check` form. The unit's first
+ * `ExecStartPre` is `sha256sum --check` on that file: the system's own program decides whether the copy may run at all, before any
+ * Bun starts (a Bun can't be asked to verify itself). `kinbot doctor` checks the same.
+ */
+export const bunCopyPath = (dataDir: string) => path.join(dataDir, "bun", "bun");
+export const bunManifestPath = (dataDir: string) => path.join(dataDir, "bun.sha256");
+
+const sha256File = (file: string): string | null => {
+  try {
+    return createHash("sha256").update(readFileSync(file)).digest("hex");
+  } catch {
+    return null;
+  }
+};
+
+/** Copies `source` (the Bun running this CLI) into `dataDir` and writes the manifest. The copy is left alone when it already is the same bytes. */
+export function copyBun({ source, dataDir }: { source: string; dataDir: string }): {
+  path: string;
+  manifest: string;
+  sha256: string;
+} {
+  assertOwnDir(dataDir);
+  const target = bunCopyPath(dataDir);
+  const manifest = bunManifestPath(dataDir);
+  const wanted = sha256File(source);
+  if (!wanted) throw new Error(`${source} can't be read`);
+  if (sha256File(target) !== wanted) {
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    assertOwnDir(path.dirname(target));
+    const staging = `${target}.staging-${process.pid}`;
+    rmSync(staging, { force: true });
+    copyFileSync(source, staging);
+    chmodSync(staging, 0o755);
+    if (sha256File(staging) !== wanted) {
+      rmSync(staging, { force: true });
+      throw new Error("the copy of Bun didn't match what was copied");
+    }
+    renameSync(staging, target);
+  }
+  writeFileSync(manifest, `${wanted}  ${target}\n`, { mode: 0o644 });
+  return { path: target, manifest, sha256: wanted };
+}
+
+/** Whether the copy of Bun is still the bytes the manifest names. */
+export function bunCopyState(dataDir: string): CopyState {
+  const target = bunCopyPath(dataDir);
+  if (!existsSync(target) || !existsSync(bunManifestPath(dataDir))) return "missing";
+  let line: string;
+  try {
+    line = readFileSync(bunManifestPath(dataDir), "utf8").trim();
+  } catch {
+    return "missing";
+  }
+  const [sum, ...rest] = line.split(/\s+/);
+  return rest.join(" ") === target && sum === sha256File(target) ? "ok" : "changed";
 }

@@ -288,6 +288,7 @@ function machine({
         THREEBOT_VERSION: VERSION,
         THREEBOT_RELEASE_BASE_URL: "https://releases.invalid/dl",
         KINBOT_ADDRESS: "off", // the name (issue #88) has its own tests below; the older ones are about the rest of the installer
+        KINBOT_TTY: path.join(root, "no-terminal"), // a file that isn't there: this run has no terminal, whatever terminal the tests run in
         KINBOT_BUN_INSTALL_URL: "https://bun.invalid/bun-install",
         KINBOT_T3_INSTALL_URL: "https://t3.invalid/t3-install.sh",
         KINBOT_T3_URL: "http://t3.invalid:3773",

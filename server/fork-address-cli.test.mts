@@ -26,7 +26,6 @@ function kinbot(args: string[], env: Record<string, string> = {}, files: (home: 
       PATH: process.env.PATH ?? "",
       HOME: root,
       THREEBOT_HOME: home,
-      XDG_DATA_HOME: path.join(root, "data"),
       ...env,
     },
     encoding: "utf8",
@@ -64,14 +63,14 @@ test("verify-copy checks the copy of portless against the pinned digest, rebuild
     const home = path.join(root, ".threebot");
     spawnSync("mkdir", ["-p", home]);
     return spawnSync(process.execPath, [cli, "address", "verify-copy"], {
-      env: { PATH: process.env.PATH ?? "", HOME: root, THREEBOT_HOME: home, XDG_DATA_HOME: path.join(root, "data") },
+      env: { PATH: process.env.PATH ?? "", HOME: root, THREEBOT_HOME: home },
       encoding: "utf8",
       timeout: 60_000,
     });
   };
   const first = run();
   assert.equal(first.status, 0, first.stderr);
-  const entry = path.join(root, "data", "kinbot", "portless", "0.19.0", "dist", "cli.js");
+  const entry = path.join(root, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js");
   assert.ok(existsSync(entry), "made the copy");
   const text = readFileSync(entry, "utf8");
   writeFileSync(entry, text + "\n// planted by a bot\n");

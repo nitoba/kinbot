@@ -212,6 +212,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ];
   const readOnlyFiles = [
     path.join(p.threebotHome, "bin", WRAPPER_NAME),
+    // fork (#88): see READ_ONLY_PLACEHOLDERS.
+    path.join(p.threebotHome, "bunfig.toml"),
     path.join(claudeDir, "settings.json"),
     // Every Claude session the user starts reads it.
     path.join(claudeDir, "CLAUDE.md"),
@@ -495,15 +497,36 @@ const HIDDEN_PLACEHOLDERS: Record<string, string> = {
 };
 
 /**
+ * fork (#88): Bun reads `bunfig.toml` from the folder it runs in, and its `preload` runs code before the program does. The gateway's
+ * service runs in THREEBOT_HOME, so a `bunfig.toml` a bot wrote there would run outside the wrapper at the next start. An empty one
+ * is made first and the wrapper makes it read-only: it exists, so a bot has nothing to create, and it can't be written.
+ */
+const READ_ONLY_PLACEHOLDERS: Record<string, string> = {
+  "bunfig.toml":
+    "# Kinbot: Bun reads this file from the folder the gateway runs in. Kept empty and read-only for bots.\n",
+};
+
+/**
  * Makes each hidden file and folder the gateway reads that a bot could otherwise create first: before the switch goes
  * on, and when the gateway starts with it on, so every wrapped session finds them there and hides them. Never replaces
  * what is there, a link included.
  */
 export async function makeHiddenPaths(p: IsolationPaths) {
-  const dirs = [path.join(p.threebotHome, "profiles"), path.join(path.dirname(p.vaultKeyFile), "bot-secrets")];
+  const dirs = [
+    path.join(p.threebotHome, "profiles"),
+    path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
+    // fork (#88): the wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
+    // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
+    // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.
+    path.join(p.home, ".portless"),
+    path.join(p.home, ".local", "share", "kinbot"),
+  ];
   for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
     await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
+  // fork (#88): read-only, not hidden (see READ_ONLY_PLACEHOLDERS).
+  for (const [name, text] of Object.entries(READ_ONLY_PLACEHOLDERS))
+    await createFileOnce(path.join(p.threebotHome, name), text, 0o644);
 }
 
 /**

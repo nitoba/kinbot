@@ -48,6 +48,8 @@ export type RoutineRpcClient = {
   stream(tag: string, payload: Record<string, unknown>, onItem: (event: any) => void): RpcStream;
 };
 
+/** fork: a routine absent from snapshots this long, twice or more in a row, is gone (the rule fork-spend uses for T3's empty list). */
+const FORGET_AFTER_MS = 2 * 60_000;
 const ID = /^[\w:%.-]{1,600}$/;
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back']);
 const stamp = (value: unknown): string | null => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
@@ -84,6 +86,8 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
   onChange?: () => void;
 }) {
   // Every reader goes through serial(), which loads it first.
+  // fork: tasks missing from the latest non-empty snapshots: since when, and from how many in a row (this life only)
+  const absent = new Map<string, { since: number; snapshots: number }>();
   let state!: RoutineHistoryState; let queue: Promise<unknown> = Promise.resolve(); const previous = new Map<string, { lastRunAt: string | null; status: string | null | undefined; count: number | undefined }>();
   const load = async (): Promise<void> => {
     if (state) return;
@@ -165,11 +169,22 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
         const next = nextWatch(task);
         if (JSON.stringify(next) !== JSON.stringify(watch[taskId] ?? {})) { moved = true; if (next.expected || next.marker) watch[taskId] = next; else delete watch[taskId]; }
       }
-      // A routine that was in an earlier snapshot of this connection and is not in this one was deleted: nothing of it stays.
-      for (const taskId of [...previous.keys()]) {
-        if (present.has(taskId)) continue;
-        previous.delete(taskId); delete watch[taskId]; moved = true;
-        state.rows = state.rows.filter((row) => row.taskId !== taskId);
+      // fork: a routine is forgotten only when T3 really dropped it. A snapshot that leaves one out is no proof (T3 sends [] or a
+      // partial list while it restarts or loads, as fork-spend knows): it must be absent from two snapshots in a row that
+      // each list other routines, over at least two minutes (`FORGET_AFTER_MS`). An empty list proves nothing and breaks the
+      // run of snapshots; a snapshot that has the routine again starts over. An explicit delete is `remove()`.
+      const listed = present.size > 0;
+      for (const taskId of [...absent.keys()]) if (!listed || present.has(taskId)) absent.delete(taskId);
+      if (listed) {
+        for (const taskId of [...previous.keys(), ...Object.keys(watch), ...state.rows.map((row) => row.taskId)]) {
+          if (present.has(taskId)) continue;
+          const seen = absent.get(taskId);
+          if (!seen) { absent.set(taskId, { since: clock, snapshots: 1 }); continue; }
+          seen.snapshots += 1;
+          if (seen.snapshots < 2 || clock - seen.since < FORGET_AFTER_MS) continue;
+          absent.delete(taskId); previous.delete(taskId); delete watch[taskId]; moved = true;
+          state.rows = state.rows.filter((row) => row.taskId !== taskId);
+        }
       }
       if (taken.size) state.rows = state.rows.filter((row) => !taken.has(row.id));
       merge(rows); await persist();

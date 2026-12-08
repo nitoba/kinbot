@@ -321,17 +321,81 @@ test("several days passed while T3 was off are one miss with the number of slots
   assert.equal(health.missedCount, 3);
 });
 
-test("a routine deleted while the gateway watches loses its rows and what it expected", async (t) => {
+/** A history whose clock the test moves, with a missed row of `task-1` already in it. */
+async function watched(t: TestContext) {
   const file = join(await root(t), "history.json");
-  const watching = life(file, 120);
-  await watching.history.consumeTasks([task(), task({ id: "task-2" })]);
-  await watching.history.consumeTasks([t3Missed(), task({ id: "task-2", lastRunStatus: "running" })]);
-  assert.deepEqual(await statuses(watching.history), ["missed"]);
-  await watching.history.consumeTasks([task({ id: "task-2" })]); // task-1 is gone from T3's list
-  assert.deepEqual(await statuses(watching.history), []);
+  let minutes = 120;
+  const missed: RoutineHistoryRow[] = [];
+  const history = createRoutineHistory({ file, now: () => at(minutes), onMissed: (row) => missed.push(row) });
+  const list = (...tasks: RoutineTask[]) => history.consumeTasks(tasks);
+  await list(task(), task({ id: "task-2" }));
+  await list(t3Missed(), task({ id: "task-2" }));
+  assert.deepEqual(await statuses(history), ["missed"], "control: the routine has history");
+  return { file, history, list, missed, clock: (to: number) => void (minutes = to) };
+}
+
+test("an empty snapshot keeps the history: T3 sends [] while it starts, and that is not 'all deleted'", async (t) => {
+  const { history, list, clock } = await watched(t);
+  for (const minute of [121, 125, 200, 400]) {
+    clock(minute);
+    await list();
+  }
+  assert.deepEqual(await statuses(history), ["missed"]);
+  // And it is not a run of snapshots that counts: an empty one between breaks it.
+  clock(500);
+  await list(task({ id: "task-2" }));
+  clock(501);
+  await list();
+  clock(640);
+  await list(task({ id: "task-2" }));
+  assert.deepEqual(
+    await statuses(history),
+    ["missed"],
+    "one absence before and one after an empty list is not two in a row",
+  );
+});
+
+test("one partial snapshot keeps the history, and so do many inside two minutes; the routine coming back starts over", async (t) => {
+  const { history, list, clock } = await watched(t);
+  clock(121);
+  await list(task({ id: "task-2" })); // task-1 is left out once
+  assert.deepEqual(await statuses(history), ["missed"]);
+  clock(121.5);
+  await list(task({ id: "task-2" }));
+  clock(122.5);
+  await list(task({ id: "task-2" })); // three in a row, but not two minutes
+  assert.deepEqual(await statuses(history), ["missed"]);
+  clock(300);
+  await list(t3Missed(), task({ id: "task-2" })); // it is back: whatever happened before is forgotten
+  clock(301);
+  await list(task({ id: "task-2" }));
+  clock(302.5);
+  await list(task({ id: "task-2" }));
+  assert.deepEqual(
+    await statuses(history),
+    ["missed"],
+    "the absence began again at 301: two snapshots, but only a minute and a half",
+  );
+});
+
+test("a real deletion, absent from two snapshots over two minutes, clears the rows and what was remembered", async (t) => {
+  const { file, history, list, clock } = await watched(t);
+  clock(121);
+  await list(task({ id: "task-2" }));
+  assert.deepEqual(await statuses(history), ["missed"]);
+  clock(123.5); // two minutes and a half after the first sight of its absence
+  await list(task({ id: "task-2" }));
+  assert.deepEqual(await statuses(history), [], "gone");
   const next = life(file, 130);
   await next.history.consumeTasks([task({ id: "task-1", nextRunAt: at(60 + 1440) }), task({ id: "task-2" })]);
   assert.deepEqual(next.missed, [], "nothing is remembered of the deleted routine");
+  assert.deepEqual(await statuses(next.history), [], "and nothing was kept on disk");
+});
+
+test("an explicit delete (remove) clears a routine at once, whatever the snapshots say", async (t) => {
+  const { history } = await watched(t);
+  await history.remove("task-1");
+  assert.deepEqual(await statuses(history), []);
 });
 
 test("without the fields T3 sends a task is never judged (older T3 versions, the old counter test)", async (t) => {

@@ -10,16 +10,19 @@ import { needsCounts, needsItems } from "../src/lib/fork/needsYou.ts";
 import type { ChatLive } from "../src/lib/fork/chatStatus.ts";
 import {
   lastPersonMessage,
-  lastPersonMessageOfProjection,
+  planTryAgain,
+  readProjection,
   retryMessageId,
   silentTurn,
 } from "../src/lib/fork/silentTurn.ts";
+import { liveStuck, parseStuck } from "../src/lib/fork/watchdog.ts";
 import type { Run, TurnItem } from "../src/lib/types.ts";
 import type { WorkRow } from "../src/lib/workOverview.ts";
 
 type Mod = {
   NeedsYouPage: unknown;
   EmptyReplyNotice: unknown;
+  StuckNotice: unknown;
   StatusFace: unknown;
   RosterFace: unknown;
   sidebar: typeof import("../src/lib/fork/sidebar.ts");
@@ -30,25 +33,30 @@ type Mod = {
     getState: () => { threadData: Record<string, { items: Record<string, unknown> }> };
   };
   useDismissed: { setState: (patch: object) => void };
-  retryTurn: (
-    bot: { slug: string },
+  tryAgain: (
+    bot: { slug: string; name: string },
     threadId: string,
-    message: { id: string; text: string; attachments: unknown[] },
+    options?: { stop?: boolean; runId?: string },
   ) => Promise<string>;
-  tryAgain: (bot: { slug: string; name: string }, threadId: string, options?: { stop?: boolean }) => Promise<string>;
+  stopRun: (threadId: string, runId: string | undefined) => Promise<string>;
+  STOP_WAIT: { timeoutMs: number; pollMs: number };
+  markStuckHandled: (threadId: string, runId: string | undefined) => void;
+  forgetHandledStuck: () => void;
   t3: { call: unknown; dispatch: unknown; stream: unknown };
 };
 const env = await forkEnv<Mod>(
   "never-silent",
   (path) => `export { NeedsYouPage } from ${path("components/fork/NeedsYou.tsx")};
              export { EmptyReplyNotice } from ${path("components/fork/SilentTurn.tsx")};
+             export { StuckNotice } from ${path("components/fork/StuckNotice.tsx")};
              export { StatusFace } from ${path("components/fork/StatusFace.tsx")};
              export { RosterFace } from ${path("components/fork/RosterFace.tsx")};
              export * as sidebar from ${path("lib/fork/sidebar.ts")};
              export * as chatStatus from ${path("lib/fork/chatStatus.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { useDismissed } from ${path("lib/fork/needsDismissed.ts")};
-             export { retryTurn, tryAgain } from ${path("lib/fork/retryTurn.ts")};
+             export { tryAgain, stopRun, STOP_WAIT } from ${path("lib/fork/retryTurn.ts")};
+             export { markStuckHandled, forgetHandledStuck } from ${path("lib/fork/watchdog.ts")};
              export { useApp } from ${path("store.ts")};
              export { t3 } from ${path("lib/t3.ts")};`,
 );
@@ -168,7 +176,8 @@ test("a thread created after the page's first read is read from its own turns, w
     runs: [{ id: "r1", ordinal: 1, status: "completed", userMessageId: "pm1" }],
     messages: [{ id: "pm1", role: "user", text: "First message", attachments: [], createdBy: "user", runId: "r1" }],
   };
-  assert.equal(lastPersonMessageOfProjection(projection)?.id, "pm1");
+  const read = readProjection(projection);
+  assert.equal(lastPersonMessage(read.runs, read.items)?.message.id, "pm1");
 });
 
 test("what Try again repeats is the latest turn's own message, never an older one", () => {
@@ -197,29 +206,96 @@ type Sent = {
   messageId?: string;
   commandId?: string;
   threadId?: string;
+  runId?: string;
   text?: string;
   attachments?: unknown[];
 };
+/** T3 as the tests need it: a thread's runs and turn items, commands kept by their id, a stop that takes a few reads to show. */
+type World = {
+  runs: Run[];
+  items: TurnItem[];
+  receipts: Set<string>;
+  /** Reads of the projection after a stop before the run shows as stopped. */
+  stopAfterReads: number;
+  stopping: { runId: string; reads: number } | null;
+  /** A message that reaches a run that is still stopping is attached to it, and lost with it (T3's steering). */
+  atDispatch: { messageId: string; runStatus: string }[];
+  /** The stop is refused because the run already ended by itself. */
+  interruptRefused: boolean;
+};
+let world: World;
 let sent: Sent[] = [];
 let failNext = false;
+const sentMessages = () => sent.filter((command) => command.type === "message.dispatch");
+const sentTypes = () => sent.map((command) => command.type);
+
+function resetWorld(runs: Run[] = [], items: TurnItem[] = []) {
+  world = {
+    runs,
+    items,
+    receipts: new Set(),
+    stopAfterReads: 0,
+    stopping: null,
+    atDispatch: [],
+    interruptRefused: false,
+  };
+}
 function stubT3() {
   sent = [];
   failNext = false;
+  resetWorld();
+  mod.STOP_WAIT.pollMs = 5;
+  mod.STOP_WAIT.timeoutMs = 400;
   const t3 = mod.t3;
-  t3.call = async () => ({ sequence: 1 });
+  t3.call = async (tag: string) => {
+    if (tag !== "orchestration.getThreadProjection") return { sequence: 1 };
+    if (world.stopping && (world.stopping.reads += 1) > world.stopAfterReads) {
+      const dying = world.runs.find((entry) => entry.id === world.stopping!.runId);
+      if (dying?.status === "running") Object.assign(dying, { status: "interrupted", completedAt: ago(0) });
+    }
+    return JSON.parse(
+      JSON.stringify({ thread: { id: "chat" }, runs: world.runs, turnItems: world.items, messages: [] }),
+    );
+  };
   t3.dispatch = async (command: Sent) => {
     // T3 answers after a beat, so two clicks can overlap.
     await new Promise((resolve) => setTimeout(resolve, 15));
+    if (command.type === "run.interrupt") {
+      sent.push(command);
+      const stopped = world.runs.find((entry) => entry.id === command.runId);
+      if (world.interruptRefused && stopped) {
+        Object.assign(stopped, { status: "completed", completedAt: ago(0) });
+        throw new Error("There is no active run to interrupt");
+      }
+      world.stopping = { runId: command.runId!, reads: 0 };
+      return { sequence: 1 };
+    }
     if (failNext && command.type === "message.dispatch") {
       failNext = false;
       throw new Error("T3 timed out");
+    }
+    if (command.type === "message.dispatch") {
+      if (world.receipts.has(command.commandId!)) return { sequence: 1 }; // T3 keeps a command's id
+      world.receipts.add(command.commandId!);
+      const dying = world.runs.find((entry) => entry.status === "running");
+      world.atDispatch.push({ messageId: command.messageId!, runStatus: dying?.status ?? "none" });
+      // Steering: a message sent while a run is going joins that run, which a stop is about to end. Otherwise a new run starts.
+      const into =
+        dying ??
+        run(`r${world.runs.length + 1}`, world.runs.length + 1, "running", { userMessageId: command.messageId });
+      if (!dying) world.runs.push(into);
+      world.items.push(
+        ask(into.id, world.items.length + 1, command.text, {
+          messageId: command.messageId,
+          attachments: command.attachments,
+        }),
+      );
     }
     sent.push(command);
     return { sequence: 1 };
   };
   t3.stream = () => ({ cancel() {}, done: new Promise(() => {}), live: () => true });
 }
-const sentMessages = () => sent.filter((command) => command.type === "message.dispatch");
 
 const shellOf = (id: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -237,21 +313,30 @@ const shellOf = (id: string, over: Record<string, unknown> = {}) => ({
   tags: ["kinbot:chat"],
   ...over,
 });
-const dataOf = (runs: Run[], items: TurnItem[]) => ({
-  loaded: true,
-  runs: Object.fromEntries(runs.map((entry) => [entry.id, entry])),
-  items: Object.fromEntries(items.map((entry) => [entry.id, entry])),
-  requests: {},
-  subagents: {},
-});
 
 const realFetch = globalThis.fetch;
 let watchdog: Record<string, unknown> = {};
+let dismissals: Record<string, string> = {};
+let dismissPosts: { id: string; at: string }[] = [];
 beforeEach(() => {
   stubT3();
+  mod.forgetHandledStuck();
   watchdog = {};
-  globalThis.fetch = (async (input: RequestInfo | URL) =>
-    Response.json(String(input) === "/api/watchdog" ? watchdog : [])) as typeof fetch;
+  dismissals = {};
+  dismissPosts = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/api/watchdog") return Response.json(watchdog);
+    if (url.startsWith("/api/needs/dismissed")) {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        dismissPosts.push(body);
+        dismissals[body.id] = body.at;
+      }
+      return Response.json({ dismissed: dismissals });
+    }
+    return Response.json([]);
+  }) as typeof fetch;
   mod.useApp.setState({
     bots: { atlas },
     threads: { chat: shellOf("chat") },
@@ -261,7 +346,7 @@ beforeEach(() => {
     toast: null,
     offline: false,
   });
-  mod.useDismissed.setState({ dismissed: {}, loaded: true });
+  mod.useDismissed.setState({ dismissed: {}, loaded: false });
 });
 afterEach(async () => {
   globalThis.fetch = realFetch;
@@ -271,51 +356,100 @@ afterEach(async () => {
 // What this page asked for is kept for the life of the page, so every test repeats a message of its own.
 let counter = 0;
 const fresh = () => `msg${(counter += 1)}`;
-const messageOf = (id: string) => ({ id, text: "Why is the app slow?", attachments: [] });
+/** A chat whose turn r1 ended with nothing, answering message `id`. */
+const silentWorld = (id: string, extra: TurnItem[] = []) =>
+  resetWorld(
+    [run("r1", 1, "completed", { userMessageId: id })],
+    [ask("r1", 1, "Why is the app slow?", { messageId: id }), ...extra],
+  );
+/** A chat whose turn r1 is still going (stuck), answering message `id`. */
+const stuckWorld = (id: string) => {
+  resetWorld(
+    [run("r1", 1, "running", { userMessageId: id })],
+    [ask("r1", 1, "Why is the app slow?", { messageId: id })],
+  );
+  mod.useApp.setState({
+    threads: { chat: shellOf("chat", { status: "running", activityRunStatus: "running", activeRunId: "r1" }) },
+  });
+};
 
 test("a double click sends the message again once, with the retry's own id as its command id", async () => {
   const id = fresh();
-  const message = messageOf(id);
-  const both = await Promise.all([mod.retryTurn(atlas, "chat", message), mod.retryTurn(atlas, "chat", message)]);
+  silentWorld(id);
+  const both = await Promise.all([
+    mod.tryAgain(atlas, "chat", { runId: "r1" }),
+    mod.tryAgain(atlas, "chat", { runId: "r1" }),
+  ]);
   assert.equal(sentMessages().length, 1, "one message reached T3");
-  assert.deepEqual(both.toSorted(), ["already", "sent"]);
+  assert.deepEqual(both, ["sent", "sent"], "the second press joined the first");
   const [command] = sentMessages();
   assert.equal(command?.messageId, `${id}-retry1`);
   assert.equal(command?.commandId, `${id}-retry1`, "T3 keeps a command's id: a repeat of it is the same command");
   assert.equal(command?.text, "Why is the app slow?");
 });
 
-test("asking again after it went, or after the page reconnected, is already done", async () => {
-  const message = messageOf(fresh());
-  assert.equal(await mod.retryTurn(atlas, "chat", message), "sent");
-  assert.equal(await mod.retryTurn(atlas, "chat", message), "already", "the next click");
-  // The page reloads and reads the conversation again: the retry is in it, so it is not sent a second time.
-  const reloaded = messageOf(fresh());
-  mod.useApp.setState({
-    threadData: {
-      other: dataOf(
-        [run("r1", 1, "completed")],
-        [ask("r1", 1, "Why is the app slow?", { messageId: `${reloaded.id}-retry1` })],
-      ),
-    },
-  });
-  assert.equal(await mod.retryTurn(atlas, "other", reloaded), "already");
+test("asking again after it went, from here or from another device, is already done", async () => {
+  const id = fresh();
+  silentWorld(id);
+  assert.equal(await mod.tryAgain(atlas, "chat", { runId: "r1" }), "sent");
+  // The next click: this page remembers what it asked, whatever T3 has shown so far.
+  assert.equal(await mod.tryAgain(atlas, "chat", { runId: "r1" }), "moved", "the chat is on the retry's run now");
   assert.equal(sentMessages().length, 1);
 });
 
 test("a send that failed can be asked for again, and goes once", async () => {
-  const message = messageOf(fresh());
+  const id = fresh();
+  silentWorld(id);
   failNext = true;
-  await assert.rejects(() => mod.retryTurn(atlas, "chat", message), /timed out/);
+  await assert.rejects(() => mod.tryAgain(atlas, "chat", { runId: "r1" }), /timed out/);
   assert.equal(sentMessages().length, 0);
-  assert.equal(await mod.retryTurn(atlas, "chat", message), "sent");
+  assert.equal(await mod.tryAgain(atlas, "chat", { runId: "r1" }), "sent");
   assert.equal(sentMessages().length, 1);
 });
 
 test("a retry carries the original message's attachments by their ids", async () => {
+  const id = fresh();
   const file = { type: "file" as const, id: "att-1", name: "report.pdf", mimeType: "application/pdf", sizeBytes: 9 };
-  await mod.retryTurn(atlas, "chat", { id: fresh(), text: "Look at this", attachments: [file] });
+  resetWorld(
+    [run("r1", 1, "completed", { userMessageId: id })],
+    [ask("r1", 1, "Look at this", { messageId: id, attachments: [file] })],
+  );
+  await mod.tryAgain(atlas, "chat", { runId: "r1" });
   assert.deepEqual(sentMessages()[0]?.attachments, [file]);
+});
+
+test("a second Try again works when the first retry landed in a run that died", async () => {
+  // m1 ended empty, Try again sent m1-retry1, and that run died with nothing too: the next press sends m1-retry2.
+  const id = fresh();
+  resetWorld(
+    [run("r1", 1, "completed", { userMessageId: id }), run("r2", 2, "completed", { userMessageId: `${id}-retry1` })],
+    [
+      ask("r1", 1, "Why is the app slow?", { messageId: id }),
+      ask("r2", 2, "Why is the app slow?", { messageId: `${id}-retry1` }),
+    ],
+  );
+  assert.equal(await mod.tryAgain(atlas, "chat", { runId: "r2" }), "sent");
+  assert.equal(sentMessages()[0]?.messageId, `${id}-retry2`);
+});
+
+test("once the retry is going, answered or has worked, asking about the old run moves nothing", () => {
+  const id = fresh();
+  const items = [ask("r1", 1, "Q", { messageId: id }), ask("r2", 2, "Q", { messageId: `${id}-retry1` })];
+  const first = run("r1", 1, "completed", { userMessageId: id });
+  for (const [runs, more] of [
+    [[first, run("r2", 2, "running")], []],
+    [[first, run("r2", 2, "completed")], [said("r2", 3, "Here you go.")]],
+    [[first, run("r2", 2, "completed")], [item("tool", "r2", 3, "command_execution", { title: "Ran a command" })]],
+  ] as const)
+    assert.equal(planTryAgain({ runs: [...runs], items: [...items, ...more], runId: "r1", stop: false }).kind, "moved");
+});
+
+test("a retry swallowed by the run it joined can be tried again, as the next retry", () => {
+  // m1-retry1 was sent while r1 was dying: T3 attached it to r1, which ended without answering anything.
+  const items = [ask("r1", 1, "Q", { messageId: "m1" }), ask("r1", 2, "Q", { messageId: "m1-retry1" })];
+  const plan = planTryAgain({ runs: [run("r1", 1, "interrupted")], items, runId: "r1", stop: false });
+  assert.equal(plan.kind, "send");
+  if (plan.kind === "send") assert.equal(plan.id, "m1-retry2");
 });
 
 // ---- The conversation says it ----
@@ -356,6 +490,7 @@ test("a turn that did reply shows no such message", async () => {
 
 test("Try again in the chat sends the message once, however often it is pressed, and says it was sent", async () => {
   const id = fresh();
+  silentWorld(id);
   await env.mount(silentChat(id));
   const button = env.buttonNamed("Try again")!;
   await env.mod.act(async () => {
@@ -382,7 +517,8 @@ const working = (id: string, title: string) => ({
   at: ago(95),
 });
 const stuckRow = working("chat", "Production server") as unknown as WorkRow;
-const stuckSignal = { chat: { signal: "quiet", detail: "No progress for over an hour" } };
+const SINCE = ago(180);
+const stuckSignal = { chat: { signal: "quiet", detail: "No progress for over an hour", runId: "r1", since: SINCE } };
 
 test("the watchdog's stuck run becomes a Needs you item with the detail, and a card waiting for you does not", () => {
   const stuck = { chat: { signal: "quiet" as const, detail: "No progress for over an hour" } };
@@ -414,6 +550,7 @@ async function mountNeeds(list: unknown[] = [stuckRow]) {
 const pane = () => document.querySelector('section[aria-label="Selected request"]')!;
 
 test("a stuck run shows in Needs you in amber with the bot's stuck face, Try again, Stop and Open", async () => {
+  stuckWorld(fresh());
   await mountNeeds();
   const option = document.getElementById("needs-chat");
   assert.ok(option, "the item is in the list");
@@ -430,7 +567,7 @@ test("a stuck run shows in Needs you in amber with the bot's stuck face, Try aga
   assert.ok(env.buttonNamed("Try again", pane()), "Try again");
   assert.ok(env.buttonNamed("Stop", pane()), "Stop");
   assert.ok(env.buttonNamed(/^Open/, pane()), "Open");
-  assert.ok(!env.buttonNamed(/^Dismiss/, pane()), "it leaves when the run does, not by being dismissed");
+  assert.ok(env.buttonNamed(/^Dismiss/, pane()), "and Dismiss, like a failure");
   assert.deepEqual(
     [...document.querySelectorAll('[role="tablist"] [role="tab"]')].map((tab) => tab.textContent),
     ["All1", "Approvals0", "Questions0", "Failed0", "Stuck1"],
@@ -442,42 +579,223 @@ test("the Stuck filter only appears while something is stuck", async () => {
   assert.ok(![...document.querySelectorAll('[role="tab"]')].some((tab) => /Stuck/.test(tab.textContent!)));
 });
 
-test("Stop interrupts the stuck run", async () => {
-  mod.useApp.setState({ threads: { chat: shellOf("chat", { status: "running", activeRunId: "r1" }) } });
+test("Stop interrupts the stuck run, and that run only", async () => {
+  stuckWorld(fresh());
   await mountNeeds();
   await env.mod.act(async () => {
     env.buttonNamed("Stop", pane())!.click();
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await new Promise((resolve) => setTimeout(resolve, 80));
   });
   assert.deepEqual(
-    sent.map((command) => command.type),
-    ["run.interrupt"],
+    sent.map((command) => [command.type, command.runId]),
+    [["run.interrupt", "r1"]],
   );
+  assert.equal(document.getElementById("needs-chat"), null, "and the item leaves the list at once");
 });
 
-test("Try again on a stuck run stops it, then sends the person's message once, even on a double click", async () => {
+test("Try again on a stuck run stops it, waits for it to end, then sends the person's message once, even on a double click", async () => {
   const stuckId = fresh();
-  mod.useApp.setState({
-    threads: { chat: shellOf("chat", { status: "running", activeRunId: "r1" }) },
-    threadData: {
-      chat: dataOf([run("r1", 1, "running")], [ask("r1", 1, "Why is the app slow?", { messageId: stuckId })]),
-    },
-  });
+  stuckWorld(stuckId);
+  world.stopAfterReads = 3; // the run takes a few looks to show as stopped
   await mountNeeds();
   const button = env.buttonNamed("Try again", pane())!;
   await env.mod.act(async () => {
     button.click();
     button.click();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.deepEqual(
-    sent.map((command) => command.type),
-    ["run.interrupt", "message.dispatch"],
-    "stopped first, then sent",
-  );
+  assert.deepEqual(sentTypes(), ["run.interrupt", "message.dispatch"], "stopped first, then sent");
   assert.equal(sentMessages().length, 1);
   assert.equal(sentMessages()[0]?.messageId, `${stuckId}-retry1`);
   assert.equal(sentMessages()[0]?.text, "Why is the app slow?");
+  assert.deepEqual(
+    world.atDispatch,
+    [{ messageId: `${stuckId}-retry1`, runStatus: "none" }],
+    "no run was going when it was sent",
+  );
+  assert.equal(world.runs.length, 2, "it started a run of its own instead of joining the dying one");
+  assert.equal(world.runs[0]?.status, "interrupted");
+});
+
+test("a retry is never sent into a run that is still stopping: a stop that does not show in time sends nothing", async () => {
+  stuckWorld(fresh());
+  world.stopAfterReads = 10_000; // it never shows as stopped
+  mod.STOP_WAIT.timeoutMs = 60;
+  await assert.rejects(() => mod.tryAgain(atlas, "chat", { stop: true, runId: "r1" }), /didn't stop/);
+  assert.deepEqual(sentTypes(), ["run.interrupt"], "the message was not sent to be swallowed by the dying run");
+});
+
+test("a stale Stuck item clicked after a retry started changes nothing: the retry's run is not killed", async () => {
+  // Device A pressed Try again: r1 was stopped and the retry runs as r2. The gateway's scan is up to 80 s behind, so device B
+  // still shows "may be stuck" for r1. Pressing Try again or Stop there must not touch r2, and must not send a second message.
+  const id = fresh();
+  stuckWorld(id);
+  assert.equal(await mod.tryAgain(atlas, "chat", { stop: true, runId: "r1" }), "sent");
+  assert.equal(world.runs[1]?.id, "r2");
+  mod.useApp.setState({
+    threads: {
+      chat: shellOf("chat", { status: "running", activityRunStatus: "running", activeRunId: "r2", latestRunId: "r2" }),
+    },
+  });
+  sent.length = 0;
+  // Another device: nothing remembers what device A asked.
+  assert.equal(await mod.tryAgain(atlas, "chat", { stop: true, runId: "r1" }), "moved");
+  assert.equal(await mod.stopRun("chat", "r1"), "moved");
+  assert.deepEqual(sent, [], "no interrupt and no message");
+  assert.equal(world.runs[1]?.status, "running", "the retry's run is alive");
+  assert.equal(
+    world.items.filter((entry) => entry.type === "user_message").length,
+    2,
+    "one retry in the chat, not two",
+  );
+});
+
+test("a notice about a run that is already over is not shown at all", async () => {
+  watchdog = stuckSignal; // device B still believes r1 is stuck
+  resetWorld(
+    [run("r1", 1, "interrupted"), run("r2", 2, "running")],
+    [ask("r1", 1, "Why?", { messageId: "a" }), ask("r2", 2, "Why?", { messageId: "a-retry1" })],
+  );
+  mod.useApp.setState({
+    threads: { chat: shellOf("chat", { status: "running", activityRunStatus: "running", activeRunId: "r2" }) },
+  });
+  await mountNeeds();
+  // The page already knows r2 is going, so the old notice is not even shown.
+  assert.equal(document.getElementById("needs-chat"), null, "a notice about a run that is over is history");
+});
+
+test("a run that finished between the click and the stop is not an error, and nothing is sent twice", async () => {
+  const id = fresh();
+  stuckWorld(id);
+  world.interruptRefused = true; // by the time the stop arrives, the run has completed (with its answer)
+  world.items.push(said("r1", 5, "Found it."));
+  assert.equal(await mod.tryAgain(atlas, "chat", { stop: true, runId: "r1" }), "finished");
+  assert.deepEqual(sentTypes(), ["run.interrupt"], "no message");
+  stuckWorld(fresh());
+  world.interruptRefused = true;
+  assert.equal(await mod.stopRun("chat", "r1"), "finished");
+});
+
+test("the stuck item leaves the list as soon as a retry went through, not a scan later", async () => {
+  const id = fresh();
+  stuckWorld(id);
+  await mountNeeds();
+  assert.ok(document.getElementById("needs-chat"), "it is there");
+  await env.mod.act(async () => {
+    env.buttonNamed("Try again", pane())!.click();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+  assert.equal(document.getElementById("needs-chat"), null, "gone at once");
+  // The gateway still reports the old run for a while: the next poll does not bring it back.
+  await env.mod.act(async () => {
+    document.dispatchEvent(new env.window.Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+  assert.equal(document.getElementById("needs-chat"), null, "still gone");
+});
+
+test("Dismiss on a stuck item goes to the gateway for that run, and a new stuck run of the chat comes back", async () => {
+  stuckWorld(fresh());
+  await mountNeeds();
+  assert.ok(env.buttonNamed("Dismiss", pane()), "a stuck item can be dismissed");
+  await env.click(env.buttonNamed("Dismiss", pane()));
+  await settle(60);
+  assert.deepEqual(
+    dismissPosts,
+    [{ id: "stuck:chat", at: SINCE }],
+    "filed under the thread's stuck key, for that run's start",
+  );
+  assert.equal(document.getElementById("needs-chat"), null, "it left the list");
+  // The same stuck run is dismissed, a later stuck run of the same chat is not.
+  const stuck = { chat: { signal: "quiet" as const, detail: "x", runId: "r9", since: SINCE } };
+  assert.equal(needsItems([stuckRow], NOW, dismissals, stuck).length, 0);
+  assert.equal(
+    needsItems([stuckRow], NOW, dismissals, { chat: { ...stuck.chat, runId: "r10", since: ago(5) } }).length,
+    1,
+  );
+});
+
+test("the in-chat stuck card has Try again and Stop, and its Dismiss is the same dismissal Needs you reads", async () => {
+  stuckWorld(fresh());
+  watchdog = stuckSignal;
+  await env.mount(h(mod.StuckNotice, { bot: atlas, threadId: "chat", active: true, currentThreadId: "chat" }));
+  await settle(60);
+  const card = document.querySelector('section[aria-label="Atlas may be stuck"]')!;
+  assert.ok(card, "the card");
+  for (const label of ["Try again", "Stop", "Dismiss"]) assert.ok(env.buttonNamed(label, card), label);
+  await env.click(env.buttonNamed("Dismiss", card));
+  await settle(60);
+  assert.deepEqual(dismissPosts, [{ id: "stuck:chat", at: SINCE }]);
+  assert.equal(
+    document.querySelector('section[aria-label="Atlas may be stuck"]'),
+    null,
+    "dismissed on the gateway's list",
+  );
+  assert.equal(needsItems([stuckRow], NOW, dismissals, parseStuck(stuckSignal)).length, 0, "Needs you agrees");
+});
+
+test("a notice about a run that is over is dropped from what the screens read, once the thread is on another run", () => {
+  const map = parseStuck({
+    a: { signal: "quiet", detail: "x", runId: "r1" },
+    b: { signal: "quiet", detail: "x", runId: "r1" },
+    c: { signal: "quiet", detail: "x" },
+  });
+  const live = liveStuck(map, { a: { activeRunId: "r2" }, b: { activeRunId: "r1" }, c: { activeRunId: null } });
+  assert.deepEqual(Object.keys(live), ["b"], "a: another run now; c: not going at all");
+  assert.deepEqual(
+    Object.keys(liveStuck(map, {})).toSorted(),
+    ["a", "b", "c"],
+    "threads this page does not know are left alone",
+  );
+});
+
+test("a turn that worked but wrote nothing is not 'finished without replying', and is not offered again", async () => {
+  const runs = [run("r1", 1, "completed")];
+  for (const type of ["command_execution", "file_change", "dynamic_tool", "web_search", "subagent"])
+    assert.equal(silentTurn(runs, [ask("r1", 1), item("t", "r1", 2, type)]), null, type);
+  await env.mount(
+    h(mod.EmptyReplyNotice, {
+      bot: atlas,
+      threadId: "chat",
+      runs,
+      items: [ask("r1", 1), item("t", "r1", 2, "file_change", { title: "Edited report.md" })],
+    }),
+  );
+  assert.equal(document.querySelectorAll("section").length, 0, "no notice, no Try again");
+});
+
+test("what Try again repeats after the person steered a run is the latest message they sent in it", () => {
+  const runs = [run("r1", 1, "running")];
+  const items = [
+    ask("r1", 1, "First", { messageId: "m1" }),
+    ask("r1", 3, "Actually, the second thing", { messageId: "m3" }),
+  ];
+  const plan = planTryAgain({ runs, items, runId: "r1", stop: true });
+  assert.equal(plan.kind, "send");
+  if (plan.kind === "send")
+    assert.deepEqual([plan.message.text, plan.id, plan.stopRunId], ["Actually, the second thing", "m3-retry1", "r1"]);
+});
+
+test("a press is planned from the thread as it is: moved on, finished, nothing to repeat", () => {
+  const items = [ask("r1", 1, "Q", { messageId: "q" })];
+  assert.equal(
+    planTryAgain({ runs: [run("r1", 1, "completed"), run("r2", 2, "running")], items, runId: "r1", stop: true }).kind,
+    "moved",
+  );
+  assert.equal(planTryAgain({ runs: [run("r1", 1, "completed")], items, runId: "r1", stop: true }).kind, "finished");
+  assert.equal(
+    planTryAgain({
+      runs: [run("r1", 1, "running")],
+      items: [ask("r1", 1, "From a routine", { scheduledTaskId: "t" })],
+      runId: "r1",
+      stop: true,
+    }).kind,
+    "nothing",
+  );
+  assert.equal(
+    planTryAgain({ runs: [run("r1", 1, "running")], items, runId: "r1", stop: true, resend: false }).kind,
+    "stop",
+  );
 });
 
 // ---- The bot's face is puzzled while its run may be stuck ----
@@ -491,6 +809,7 @@ const settle = (ms = 60) =>
 
 test("a working face whose thread the watchdog flagged is puzzled and wears the stuck chip; a calm one does not", async () => {
   watchdog = stuckSignal;
+  stuckWorld(fresh());
   await env.mount(h(mod.StatusFace, { bot: atlas, status: "working", threadId: "chat", size: 40 }));
   await settle();
   assert.equal(faceState(), "confused");

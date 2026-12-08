@@ -8,7 +8,8 @@ import { fold } from "./chatSearch";
 import { botChats, groupChats, type ChatRow } from "./chats";
 import { chatLive, type ChatLive } from "./chatStatus";
 import { useQuietPass } from "./useQuietPass";
-import { isStuckSignal, useStuckThreads } from "./watchdog";
+import { useLiveStuck } from "./useStuck";
+import { isStuckSignal } from "./watchdog";
 
 /**
  * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
@@ -35,7 +36,7 @@ export function useBotChats(bot: Bot, query = "") {
   const groups = useMemo(() => groupChats(main, open), [main, open]);
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
   const quiet = useQuietPass();
-  const stuck = useStuckThreads(); // fork: a working chat the watchdog flagged (#57)
+  const stuck = useLiveStuck(); // fork: a working chat the watchdog flagged (#57)
   const lives = useMemo(() => {
     const result: Record<string, ChatLive> = {};
     for (const chat of [...(main ? [main] : []), ...open, ...archived]) {

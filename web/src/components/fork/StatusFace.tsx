@@ -7,7 +7,7 @@ import { type FaceStatus, PAUSED_STATE, STUCK_STATE, badgeForState, stateOfStatu
 import { usePausedFace } from "../../lib/fork/spendHooks";
 import { CHEER_MS } from "../../lib/avatarActivity";
 import { useFinishCheer } from "../../lib/fork/faceMotion";
-import { useStuckFace } from "../../lib/fork/watchdog";
+import { useStuckFace } from "../../lib/fork/useStuck";
 import { Avatar } from "../Avatar";
 
 type FaceLook = {

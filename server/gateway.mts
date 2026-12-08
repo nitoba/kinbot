@@ -640,7 +640,7 @@ const watchdogNotices = new Map<string, WatchdogSignal>();
 const stuckAfterMs = stuckQuietMs(process.env.KINBOT_STUCK_MINUTES, QUIET_MS); // fork: how long a run may be silent (#57)
 let watchdogScanning = false;
 // fork: what the scan found is also said to the person, once, off-screen (a push), and closed when it clears (#57).
-const stuckReporter = createStuckReporter<PushThread>({ stuck: (thread, signal) => pushNotifier.stuck(thread, signal) }, (line) => console.error(line));
+const stuckReporter = createStuckReporter<PushThread>({ stuck: (thread, signal) => pushNotifier.stuck(thread, signal) }, { file: path.join(appDir, "stuck-notified.json"), log: (line) => console.error(line) }); // fork: a restart does not tell again about what is still stuck
 async function scanWatchdog() {
   if (watchdogScanning || remoteOnly) return;
   watchdogScanning = true;

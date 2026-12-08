@@ -38,7 +38,12 @@ export type NeedsItem = {
   taskId: string | null;
   /** What the watchdog saw ("No progress for over an hour"), for a stuck item; null for anything else. */
   detail?: string | null;
+  /** The run a stuck item is about: Try again and Stop act on that run and no other (#57). */
+  runId?: string | null;
 };
+
+/** What a dismissal of a stuck item is filed under: its thread, apart from the thread's failures (`at` is when the stuck run started). */
+export const stuckKey = (threadId: string) => `stuck:${threadId}`;
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */
 export function requestKindOf(kind: string | null | undefined): "approval" | "question" {
@@ -78,7 +83,11 @@ export function needsKindOf(
   dismissed: Dismissed = useDismissed.getState().dismissed,
   stuck: StuckMap = NO_STUCK,
 ): NeedsKind | null {
-  if (row.group === "working" && row.inApp && isStuckSignal(stuck[row.id])) return "stuck";
+  const flagged = stuck[row.id];
+  if (row.group === "working" && row.inApp && isStuckSignal(flagged)) {
+    // Dismissed on the gateway, like a failure: for that stuck run only. A new stuck run of the thread comes back.
+    return isDismissed(dismissed, stuckKey(row.id), flagged.since ?? row.at ?? "") ? null : "stuck";
+  }
   // A linked request (another machine) keeps the kind its own projection gave, like an inline one.
   if (row.group === "needs") return row.requestKind ?? "question";
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
@@ -109,9 +118,12 @@ export function needsItems(
     const requestId = row.group === "needs" && row.request.kind === "inline" ? row.request.id : null;
     const taskId = kind === "failed" && row.facts?.kind === "routine" ? (row.facts.taskId ?? null) : null;
     const detail = kind === "stuck" ? (stuck[row.id]?.detail ?? null) : null;
+    const runId = kind === "stuck" ? (stuck[row.id]?.runId ?? null) : null;
     // A run that is still going has no end to date it by: the item says since when it ran.
-    const at = row.at ?? new Date(now).toISOString();
-    return [{ id: row.id, bot: row.bot, kind, thread: row.title, at, requestId, inApp: row.inApp, taskId, detail }];
+    const at = (kind === "stuck" ? stuck[row.id]?.since : undefined) ?? row.at ?? new Date(now).toISOString();
+    return [
+      { id: row.id, bot: row.bot, kind, thread: row.title, at, requestId, inApp: row.inApp, taskId, detail, runId },
+    ];
   });
   return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }

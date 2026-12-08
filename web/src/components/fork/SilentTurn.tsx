@@ -4,9 +4,9 @@
 import { clsx } from "clsx";
 import { OctagonX, RotateCw } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { interrupt, toast } from "../../store";
-import { tryAgain } from "../../lib/fork/retryTurn";
-import { silentTurn, type ResendableMessage } from "../../lib/fork/silentTurn";
+import { toast } from "../../store";
+import { stopRun, tryAgain, type TryResult } from "../../lib/fork/retryTurn";
+import { silentTurn } from "../../lib/fork/silentTurn";
 import type { Bot, Run, TurnItem } from "../../lib/types";
 import { ShimmerText } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
@@ -17,27 +17,35 @@ const TONE: Record<Tone, string> = {
   danger: "border-danger/50 bg-danger-bg text-danger-text hover:border-danger",
 };
 
+const AFTER: Record<TryResult, string> = {
+  sent: "Sent again",
+  already: "Already sent",
+  moved: "Already moved on",
+  finished: "Already finished",
+  nothing: "Try again",
+};
+
 /**
- * Sends the person's last message again, once. "Sent again" stays until the page moves on; asking twice is one message
- * (retryTurn), and a failure says so and leaves the button ready. `stop`: the run is still going, so it is stopped first.
+ * Sends the person's last message again, once, for the run `runId` (the one the notice is about). "Sent again" stays until the
+ * page moves on; asking twice is one message (retryTurn), and a failure says so and leaves the button ready. `stop`: the run
+ * is still going, so it is stopped first. If the run is not the latest any more, nothing is touched and the button says so.
  */
 export function TryAgainButton({
   bot,
   threadId,
+  runId,
   stop = false,
-  message,
   tone = "warn",
   className,
 }: {
   bot: Pick<Bot, "slug" | "name">;
   threadId: string;
+  runId?: string;
   stop?: boolean;
-  /** What to send, when the page already holds it; otherwise it is read from the thread. */
-  message?: ResendableMessage | null;
   tone?: Tone;
   className?: string;
 }) {
-  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [state, setState] = useState<"idle" | "sending" | TryResult>("idle");
   // Two presses in one tick both see "idle" in their closure; the ref is what makes the second one nothing.
   const busy = useRef(false);
   const press = async () => {
@@ -45,8 +53,8 @@ export function TryAgainButton({
     busy.current = true;
     setState("sending");
     try {
-      const result = await tryAgain(bot, threadId, { stop, message });
-      setState(result === "nothing" ? "idle" : "sent");
+      const result = await tryAgain(bot, threadId, { stop, runId });
+      setState(result === "nothing" ? "idle" : result);
     } catch {
       setState("idle");
       toast("Couldn't send it again. Try again in a moment.");
@@ -67,22 +75,29 @@ export function TryAgainButton({
       )}
     >
       <RotateCw size={13} aria-hidden="true" />
-      {state === "sending" ? <ShimmerText>Sending…</ShimmerText> : state === "sent" ? "Sent again" : "Try again"}
+      {state === "sending" ? <ShimmerText>Sending…</ShimmerText> : state === "idle" ? "Try again" : AFTER[state]}
     </button>
   );
 }
 
-/** Stops a stuck run, the way Stop does in its chat. */
-export function StopRunButton({ threadId, className }: { threadId: string; className?: string }) {
-  const [state, setState] = useState<"idle" | "stopping" | "stopped">("idle");
+/** Stops a stuck run, the way Stop does in its chat: that run, and only while it is the one going. */
+export function StopRunButton({
+  threadId,
+  runId,
+  className,
+}: {
+  threadId: string;
+  runId?: string;
+  className?: string;
+}) {
+  const [state, setState] = useState<"idle" | "stopping" | "stopped" | "moved" | "finished">("idle");
   const busy = useRef(false);
   const press = async () => {
     if (busy.current || state !== "idle") return;
     busy.current = true;
     setState("stopping");
     try {
-      await interrupt(threadId);
-      setState("stopped");
+      setState(await stopRun(threadId, runId));
     } catch {
       setState("idle");
       toast("Couldn't stop it. Try again in a moment.");
@@ -102,7 +117,17 @@ export function StopRunButton({ threadId, className }: { threadId: string; class
       )}
     >
       <OctagonX size={13} aria-hidden="true" />
-      {state === "stopping" ? <ShimmerText>Stopping…</ShimmerText> : state === "stopped" ? "Stopped" : "Stop"}
+      {state === "stopping" ? (
+        <ShimmerText>Stopping…</ShimmerText>
+      ) : state === "stopped" ? (
+        "Stopped"
+      ) : state === "moved" ? (
+        "Already moved on"
+      ) : state === "finished" ? (
+        "Already finished"
+      ) : (
+        "Stop"
+      )}
     </button>
   );
 }
@@ -147,7 +172,7 @@ export function EmptyReplyNotice({
             <TryAgainButton
               bot={bot}
               threadId={threadId}
-              message={turn.message}
+              runId={turn.runId}
               className="h-9 px-3.5 text-[13px] max-sm:min-h-11"
             />
           </div>

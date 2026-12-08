@@ -37,6 +37,18 @@ test('the silence limit is configurable: ten minutes of nothing is stuck at a te
   const tenMinutes = new Date(now - 10 * 60_000).toISOString();
   const recent = { runs: [{ ...run, startedAt: tenMinutes }], turnItems: [] };
   assert.equal(detectStuckThread(recent, now), null, 'the default is an hour');
-  assert.deepEqual(detectStuckThread(recent, now, 10 * 60_000), { signal: 'quiet', detail: 'No progress for over 10 minutes' });
+  assert.deepEqual(detectStuckThread(recent, now, 10 * 60_000), { signal: 'quiet', detail: 'No progress for over 10 minutes', runId: 'r', since: tenMinutes });
   assert.equal(detectStuckThread(recent, now, 11 * 60_000), null);
+});
+
+// fork (#57): the signal names the run it is about and when that run started, so an action on it (Try again, Stop) and a dismissal
+// of it are for that run: a notice minutes old does not touch the run that is going by then.
+test('every signal carries the run it is about and when that run started', () => {
+  assert.deepEqual(detectStuckThread(projection([]), now), { signal: 'quiet', detail: 'No progress for over an hour', runId: 'r', since: old });
+  const items = Array.from({length: 5}, (_, n) => tool(n, {status: 'failed', output: String(n)}));
+  assert.deepEqual([detectStuckThread(projection(items), now)?.runId, detectStuckThread(projection(items), now)?.since], ['r', old]);
+  const card = { id:'card', runId:'r', ordinal:1, type:'user_input_request', requestId:'q', status:'waiting', startedAt: old, updatedAt:old };
+  assert.equal(detectStuckThread(projection([card], [{id:'q', status:'pending'}]), now)?.runId, 'r');
+  // A newer run of the same thread is a different notice.
+  assert.equal(detectStuckThread({ runs: [{ ...run, id: 'r2', startedAt: '2026-12-06T11:00:00Z' }], turnItems: [] }, now)?.runId, 'r2');
 });

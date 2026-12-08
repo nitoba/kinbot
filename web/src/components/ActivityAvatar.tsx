@@ -6,7 +6,7 @@ import type { AvatarState } from "../lib/character";
 import { isLegacyDefinition } from "../lib/objectAvatars";
 import { badgeForState, PAUSED_STATE, STUCK_STATE, type FaceBadgeKind } from "../lib/fork/faceBadge"; // fork: status badge
 import { usePausedFace } from "../lib/fork/spendHooks"; // fork: a bot its cap has stopped
-import { useStuckFace } from "../lib/fork/watchdog"; // fork: a run the watchdog says may be stuck (#57)
+import { useStuckFace } from "../lib/fork/useStuck"; // fork: a run the watchdog says may be stuck (#57)
 
 // ---------- this browser's own activity per thread (composer, uploads, voice) ----------
 const local = new Map<string, LocalActivity>();

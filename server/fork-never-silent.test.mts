@@ -3,13 +3,19 @@
 // notifier and the real push store, with T3's shell stream played by the test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createPushNotifier, type PushPreview } from "./push.mts";
+import { latestPreview } from "./thread-meta.mts";
 import {
   createStuckReporter,
   finishedWithoutReply,
   justEnded,
   stuckChanges,
   stuckQuietMs,
+  failureOver,
+  BACK_TO_WORK,
   FAILED_BODY,
   SILENT_BODY,
 } from "./fork-never-silent.mts";
@@ -75,11 +81,14 @@ async function rig(
     // A push is built across a few awaits (the owner, the preview, the bot's picture): wait for it, or for nothing.
     await until(() => sent.length > 0, 30);
     await new Promise((resolve) => setTimeout(resolve, 15));
-    return sent.slice();
+    // What this run said; closing the notice of the run before it (a "resolved") is its own test's business.
+    return sent.filter((push) => push.kind !== "resolved");
   };
   return { notifier, sent, snapshot, update, run };
 }
 const chat = { tags: ["kinbot:chat"] };
+/** What a turn of the person's own that wrote nothing looks like in the preview (the evidence of "finished without replying"). */
+const PERSON = { fromPerson: true, worked: false };
 
 test("a bot's chat that fails pushes it, kept like a failure, with a way back to the chat", async () => {
   const { notifier, snapshot, run } = await rig();
@@ -121,13 +130,13 @@ test("a completion with nothing to read is a failure notice, not 'Finished'; wit
   const { notifier, snapshot, run } = await rig({ preview: async () => newest });
   snapshot();
   const extra = { ...chat, latestRunStartedAt: "2026-11-10T09:59:00.000Z" };
-  newest = { role: "user", text: "Summarise my inbox", at: "2026-11-10T09:59:10.000Z" };
+  newest = { role: "user", text: "Summarise my inbox", at: "2026-11-10T09:59:10.000Z", turn: PERSON };
   const [silent] = await run("chat-1", "completed", extra);
   assert.deepEqual(
     [silent.body, silent.kind, silent.tag, silent.url],
     [SILENT_BODY, "failed", "failed:alpha:chat-1", "/?bot=alpha&thread=chat-1"],
   );
-  newest = { role: "assistant", text: "Done: 3 unread.", at: "2026-11-10T09:59:30.000Z" };
+  newest = { role: "assistant", text: "Done: 3 unread.", at: "2026-11-10T09:59:30.000Z", turn: PERSON };
   const [spoke] = await run("chat-1", "completed", extra);
   assert.deepEqual([spoke.body, spoke.kind], ["Done: 3 unread.", "finished"]);
   newest = null;
@@ -143,7 +152,12 @@ test("a completion with nothing to read is a failure notice, not 'Finished'; wit
 test("OAuth renewal: a turn that waited on the sign-in and then ended empty is told, and the wait is closed first", async () => {
   // T3 #40386: the provider asks to sign in again in the middle of a turn, the person (or the renewal) answers, and the
   // turn ends with nothing. The push says so; it does not say "Finished" and it does not leave the sign-in notice open.
-  const newest: PushPreview = { role: "user", text: "Summarise my inbox", at: "2026-11-10T09:59:10.000Z" };
+  const newest: PushPreview = {
+    role: "user",
+    text: "Summarise my inbox",
+    at: "2026-11-10T09:59:10.000Z",
+    turn: PERSON,
+  };
   const { notifier, sent, snapshot, update } = await rig({ preview: async () => newest });
   const extra = { ...chat, latestRunStartedAt: "2026-11-10T09:59:00.000Z" };
   snapshot();
@@ -231,6 +245,11 @@ test("a stuck run pushes once, as a failure that is never dropped as seen, and c
   );
   await notifier.stuck(shell as never, null);
   assert.deepEqual([sent[1].kind, sent[1].tag], ["resolved", "stuck:alpha:chat-1"]);
+  assert.equal(
+    sent[1].body,
+    BACK_TO_WORK,
+    "an older worker that shows it says the run is back, not that something was answered",
+  );
   notifier.stop();
 });
 
@@ -303,24 +322,38 @@ test("the reporter tells the notifier once per change, and still closes a notice
 
 test("the rules that say a turn was silent, and that a thread has only just ended", () => {
   const run = { latestRunStartedAt: "2026-11-10T09:59:00.000Z" };
-  assert.equal(finishedWithoutReply(run, { role: "user", text: "hi", at: null }), true);
-  assert.equal(finishedWithoutReply(run, { role: "assistant", text: "old", at: "2026-11-09T00:00:00.000Z" }), true);
-  assert.equal(finishedWithoutReply(run, { role: "assistant", text: "new", at: "2026-11-10T09:59:30.000Z" }), false);
+  assert.equal(finishedWithoutReply(run, { role: "user", text: "hi", at: null, turn: PERSON }), true);
+  assert.equal(
+    finishedWithoutReply(run, { role: "assistant", text: "old", at: "2026-11-09T00:00:00.000Z", turn: PERSON }),
+    true,
+  );
+  assert.equal(
+    finishedWithoutReply(run, { role: "assistant", text: "new", at: "2026-11-10T09:59:30.000Z", turn: PERSON }),
+    false,
+  );
+  assert.equal(
+    finishedWithoutReply(run, { role: "user", text: "hi", at: null }),
+    false,
+    "no word on who wrote it: no claim",
+  );
   assert.equal(
     finishedWithoutReply(run, {
       role: "assistant",
       text: "Messaged Dev: hi",
       at: "2026-11-09T00:00:00.000Z",
       kind: "sent",
+      turn: PERSON,
     }),
     false,
   );
   assert.equal(finishedWithoutReply(run, null), false);
   const now = Date.parse(NOW);
-  assert.equal(justEnded({ status: "failed", updatedAt: NOW }, now), true);
-  assert.equal(justEnded({ status: "running", updatedAt: NOW }, now), false);
-  assert.equal(justEnded({ status: "completed", updatedAt: "2026-11-10T09:00:00.000Z" }, now), false);
+  assert.equal(justEnded({ status: "failed", latestRunCompletedAt: NOW }, now), true);
+  assert.equal(justEnded({ status: "running", latestRunCompletedAt: NOW }, now), false);
+  assert.equal(justEnded({ status: "completed", latestRunCompletedAt: "2026-11-10T09:00:00.000Z" }, now), false);
   assert.equal(justEnded({ status: "completed" }, now), false, "no time, no claim");
+  // A thread touched just now (a rename, a pin) but with no end time of its own is not news: nothing is guessed from updatedAt.
+  assert.equal(justEnded({ status: "failed", updatedAt: NOW } as never, now), false);
 });
 
 test("KINBOT_STUCK_MINUTES sets how long a run may be silent; nonsense keeps the watchdog's hour", () => {
@@ -328,4 +361,173 @@ test("KINBOT_STUCK_MINUTES sets how long a run may be silent; nonsense keeps the
   assert.equal(stuckQuietMs("15", hour), 15 * 60_000);
   assert.equal(stuckQuietMs(undefined, hour), hour);
   for (const bad of ["", "abc", "0", "-5", "5000", "NaN"]) assert.equal(stuckQuietMs(bad, hour), hour, bad);
+});
+
+// ---- Fix round: who wrote the message, what the turn did, how long a notice lives ----
+
+const PREVIEW = { role: "user", text: "Summarise my inbox", at: "2026-11-10T09:59:10.000Z" };
+const RUN_STARTED = { ...chat, latestRunStartedAt: "2026-11-10T09:59:00.000Z" };
+
+test("a turn that answered another bot, a room, a routine or an automation is plain 'Finished', never 'without replying'", async () => {
+  let turn: PushPreview["turn"] = { fromPerson: false, worked: false };
+  const { notifier, snapshot, run } = await rig({ preview: async () => ({ ...PREVIEW, turn }) });
+  snapshot();
+  // The preview says the turn answered someone else's message (the same rule the page uses, shared/fork-turn.mts).
+  const [other] = await run("chat-1", "completed", RUN_STARTED);
+  assert.deepEqual([other.body, other.kind], ["Finished", "finished"]);
+  turn = { fromPerson: true, worked: false };
+  const [person] = await run("chat-1", "completed", RUN_STARTED);
+  assert.deepEqual([person.body, person.kind], [SILENT_BODY, "failed"], "the person's own message is");
+  notifier.stop();
+});
+
+const userMessage = (over: Record<string, unknown> = {}) => ({
+  ordinal: 1,
+  type: "user_message",
+  runId: "r1",
+  messageId: "m1",
+  text: "Summarise my inbox",
+  createdBy: "user",
+  creationSource: "web",
+  ...over,
+});
+
+test("the preview says whose message the newest turn answered: another bot, a room's prompt, a routine, an automation are not the person's", () => {
+  const run = { id: "r1", userMessageId: "m1", requestedAt: "2026-11-10T09:59:00.000Z" };
+  const turn = (message: Record<string, unknown>, room = false, extra: object[] = []) =>
+    latestPreview({ runs: [run], turnItems: [userMessage(message), ...extra] } as never, () => null, room)?.turn;
+  assert.deepEqual(turn({}), { fromPerson: true, worked: false });
+  assert.equal(turn({ senderThreadId: "other-bot" })?.fromPerson, false, "another bot's message");
+  assert.equal(turn({ createdBy: "agent" })?.fromPerson, false, "an agent's");
+  assert.equal(turn({ scheduledTaskId: "task-1" })?.fromPerson, false, "a routine's");
+  assert.equal(
+    turn({ text: "From Monitor: disk is full", creationSource: "server" })?.fromPerson,
+    false,
+    "an automation's",
+  );
+  assert.equal(turn({}, true)?.fromPerson, false, "a room's framed prompt");
+});
+
+test("a turn that did something besides write is not 'without replying': tools, commands and file changes are work", async () => {
+  const run = { id: "r1", userMessageId: "m1", requestedAt: "2026-11-10T09:59:00.000Z" };
+  const message = {
+    ordinal: 1,
+    type: "user_message",
+    runId: "r1",
+    messageId: "m1",
+    text: "Tidy the notes",
+    createdBy: "user",
+    creationSource: "web",
+  };
+  const worked = (type: string) =>
+    latestPreview({
+      runs: [run],
+      turnItems: [message, { ordinal: 2, type, runId: "r1", status: "completed" }],
+    } as never)?.turn?.worked;
+  for (const type of ["command_execution", "file_change", "dynamic_tool", "web_search", "subagent"])
+    assert.equal(worked(type), true, type);
+  assert.equal(worked("assistant_message"), false);
+  // And through the notifier: the preview of a turn that worked is a plain "Finished".
+  const {
+    notifier,
+    snapshot,
+    run: finish,
+  } = await rig({ preview: async () => ({ ...PREVIEW, turn: { fromPerson: true, worked: true } }) });
+  snapshot();
+  const [push] = await finish("chat-1", "completed", RUN_STARTED);
+  assert.deepEqual([push.body, push.kind], ["Finished", "finished"]);
+  notifier.stop();
+});
+
+test("a failure notice closes when the chat runs again or is opened on another device; other chats' visits are not news", async () => {
+  const { notifier, sent, snapshot, update, run } = await rig();
+  snapshot();
+  const [failed] = await run("chat-1", "failed", {
+    ...chat,
+    lastVisitedAt: "2026-11-10T08:00:00.000Z",
+    latestRunCompletedAt: "2026-11-10T09:59:50.000Z",
+  });
+  assert.equal(failed.kind, "failed");
+  // Opened on another device after it ended.
+  sent.length = 0;
+  update(
+    thread("chat-1", "failed", {
+      ...chat,
+      lastVisitedAt: "2026-11-10T09:59:59.000Z",
+      latestRunCompletedAt: "2026-11-10T09:59:50.000Z",
+    }),
+  );
+  await until(() => sent.length > 0, 30);
+  assert.deepEqual([sent[0]?.kind, sent[0]?.tag], ["resolved", "failed:alpha:chat-1"]);
+  // A chat that never failed: a visit says nothing.
+  sent.length = 0;
+  update(thread("chat-2", "completed", { ...chat, lastVisitedAt: "2026-11-10T07:00:00.000Z" }));
+  update(thread("chat-2", "completed", { ...chat, lastVisitedAt: "2026-11-10T09:00:00.000Z" }));
+  await settle();
+  assert.deepEqual(
+    sent.filter((push) => push.kind === "resolved"),
+    [],
+  );
+  // A retry (a new run) closes the notice too.
+  await run("chat-3", "failed", chat);
+  sent.length = 0;
+  update(thread("chat-3", "running", chat));
+  await until(() => sent.length > 0, 30);
+  assert.deepEqual([sent[0]?.kind, sent[0]?.tag], ["resolved", "failed:alpha:chat-3"]);
+  notifier.stop();
+  const active = new Set(["running", "waiting"]);
+  assert.equal(failureOver({ status: "failed" }, { status: "running" }, active), true);
+  assert.equal(failureOver({ status: "failed" }, { status: "failed" }, active), false);
+});
+
+const quiet: WatchdogSignal = { signal: "quiet", detail: "No progress for over an hour" };
+const looping: WatchdogSignal = { signal: "looping", detail: "Repeated tool calls have the same result" };
+
+test("a gateway that restarts does not tell again about a thread that is still stuck, and still closes it when it clears", async () => {
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "stuck-notified-")), "stuck-notified.json");
+  const calls: [string, string | null][] = [];
+  const pusher = {
+    stuck: async (shell: { id: string }, signal: WatchdogSignal | null) =>
+      void calls.push([shell.id, signal?.signal ?? null]),
+  };
+  const shells = new Map([["a", { id: "a" }]]);
+  const before = createStuckReporter(pusher, { file });
+  await before(new Map([["a", quiet]]), shells);
+  assert.deepEqual(calls, [["a", "quiet"]]);
+  // The gateway restarts: a new reporter, the same file. Still stuck: nothing is said again.
+  const after = createStuckReporter(pusher, { file });
+  await after(new Map([["a", quiet]]), shells);
+  assert.deepEqual(calls, [["a", "quiet"]], "not told again");
+  // It clears after the restart: the notice sent before it is still closed.
+  await after(new Map(), shells);
+  assert.deepEqual(calls.at(-1), ["a", null]);
+  // And a restart in between does not forget that it was closed.
+  const third = createStuckReporter(pusher, { file });
+  await third(new Map(), shells);
+  assert.equal(calls.length, 2);
+});
+
+test("a thread that flaps between stuck and fine is told once in half an hour, not every time", async () => {
+  let clock = 1_000_000;
+  const calls: [string, string | null][] = [];
+  const report = createStuckReporter<{ id: string }>(
+    { stuck: async (shell, signal) => void calls.push([shell.id, signal?.signal ?? null]) },
+    { now: () => clock },
+  );
+  const shells = new Map([["a", { id: "a" }]]);
+  await report(new Map([["a", quiet]]), shells);
+  clock += 5 * 60_000;
+  await report(new Map(), shells);
+  clock += 5 * 60_000;
+  await report(new Map([["a", looping]]), shells); // stuck again ten minutes later
+  clock += 60_000;
+  await report(new Map(), shells);
+  assert.deepEqual(
+    calls.filter(([, signal]) => signal !== null),
+    [["a", "quiet"]],
+    "one stuck notice, however it flapped",
+  );
+  clock += 31 * 60_000;
+  await report(new Map([["a", quiet]]), shells);
+  assert.equal(calls.filter(([, signal]) => signal !== null).length, 2, "stuck again half an hour later is news again");
 });

@@ -17,6 +17,7 @@ import {
   needsOrder,
   requestInfo,
   stepSelection,
+  stuckKey,
   type NeedsFilter,
   type NeedsItem,
 } from "../../lib/fork/needsYou";
@@ -405,8 +406,18 @@ function ItemBody({ item }: { item: NeedsItem }) {
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
-          {item.inApp && <TryAgainButton bot={item.bot} threadId={item.id} stop className="h-8 px-3 text-[13px]" />}
-          {item.inApp && <StopRunButton threadId={item.id} className="h-8 px-3 text-[13px]" />}
+          {item.inApp && (
+            <TryAgainButton
+              bot={item.bot}
+              threadId={item.id}
+              runId={item.runId ?? undefined}
+              stop
+              className="h-8 px-3 text-[13px]"
+            />
+          )}
+          {item.inApp && (
+            <StopRunButton threadId={item.id} runId={item.runId ?? undefined} className="h-8 px-3 text-[13px]" />
+          )}
           <button
             type="button"
             onClick={() => openThread(item)}
@@ -414,6 +425,8 @@ function ItemBody({ item }: { item: NeedsItem }) {
           >
             Open <ArrowUpRight size={13} aria-hidden="true" />
           </button>
+          {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
+          <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
       </div>
     );

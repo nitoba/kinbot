@@ -13,8 +13,7 @@ import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a li
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
 import { waitingBody } from "../shared/waiting-words.mts"; // fork
-import { FAILED_BODY, SILENT_BODY, failedTag, finishedWithoutReply, justEnded, stuckBody, stuckTag } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
-import type { WatchdogSignal } from "./watchdog.mts"; // fork
+import { SILENT_BODY, createBotNotices, failedTag, failureOver, finishedWithoutReply, justEnded } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
 import { classifyPushError, createActivity, isDeviceKind, parseClientReport, type DeviceKind, type PushFailure } from "./fork-push-quiet.mts"; // fork: quiet while a desktop is active, and why a send failed
 
 const MAX_SUBSCRIPTIONS = 20;
@@ -514,13 +513,14 @@ type ShellThread = {
   latestRunStartedAt?: string | null;
   latestRunRequestedAt?: string | null;
   latestUserMessageAt?: string | null;
-  /** fork: when the latest run ended, to tell a thread that has only just ended from one seen long after. */
+  /** fork (#57): when the latest run ended, and when the chat was last opened (on any device). */
   latestRunCompletedAt?: string | null;
+  lastVisitedAt?: string | null;
   updatedAt?: string | null;
 };
 
 /** The newest visible item of a thread, as the app's own preview reports it. */
-export type PushPreview = { role: string; text: string; at: string | null; /** fork: what the preview is (text, attachment, question, sent). */ kind?: string; routine?: { taskId: string; runId: string }; pass?: true };
+export type PushPreview = { role: string; text: string; at: string | null; /** fork: what the preview is (text, attachment, question, sent). */ kind?: string; /** fork (#57): the newest run: whose message it answered, and whether the bot did anything. */ turn?: { fromPerson: boolean; worked: boolean }; routine?: { taskId: string; runId: string }; pass?: true };
 
 /** What the gateway's task subscription says about a routine, as far as alerts read it. */
 type RoutineTask = { id: string; title: string; projectId?: string | null; threadId?: string | null; threadMode?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null };
@@ -640,6 +640,9 @@ export function createPushNotifier({
     const chat = parentId === thread.id ? thread : previous.get(parentId);
     return chat ? all.find((bot) => isTaggedBotChat(bot, chat)) ?? null : null;
   }
+
+  // fork: what a bot's problems say (failed, finished empty, stuck) lives in fork-never-silent.mts (#57)
+  const notices = createBotNotices<ShellThread>({ send: (payload) => send(payload as PushPayload), ownerFor, identity: (owner) => botIdentity(owner as Bot), log });
 
   /** Tasks T3 bound to this exact conversation. A new-thread task has no thread until it runs. */
   const boundTasks = (thread: ShellThread) => routineTasks.filter((task) => task.threadId === thread.id && taskMode(task) !== "new_thread");
@@ -783,7 +786,7 @@ export function createPushNotifier({
       return sendRoutine(routine, thread, kind, value);
     }
     if (!owner) return;
-    // fork: the run completed and the bot wrote nothing to read. That is a problem, not "Finished": it says so, and is kept for the person like a failure.
+    // fork: the run completed and the bot wrote nothing to read, to a person who was waiting: a problem, not "Finished" (#57).
     const silent = kind === "finished" && !completionBody(thread, value) && finishedWithoutReply(thread, value);
     const body = silent ? SILENT_BODY : kind === "finished"
       ? completionBody(thread, value) ?? "Finished"
@@ -805,74 +808,29 @@ export function createPushNotifier({
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind: silent ? "failed" : kind,
     });
+    if (silent) notices.noted(thread.id); // fork
     log(`push: ${silent ? "silent" : kind} ${owner.slug}`);
   }
 
-  /**
-   * fork: a bot's own chat failed (#57). Not a routine's run (its alert is the routine's own choice): a person who asked
-   * and got an error hears it, off-screen, with a way back to the chat. The same tag per conversation, so a second
-   * failure replaces the first.
-   */
-  async function notifyBotFailed(thread: ShellThread) {
-    const owner = await ownerFor(thread);
-    if (!owner) return;
-    await send({
-      title: owner.name,
-      body: FAILED_BODY,
-      tag: failedTag(owner.slug, thread.id),
-      url: `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`,
-      bot: owner.slug,
-      ...(thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
-      ...await botIdentity(owner),
-      timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
-      kind: "failed",
-    });
-    log(`push: failed ${owner.slug}`);
-  }
-
-  /**
-   * fork: the watchdog says a thread's run may be stuck (#57), or that it no longer is (`null`: the notice is closed
-   * everywhere, like an answered request). The caller says it once per change (`stuckChanges`); a hidden or muted bot is
-   * the person's choice and stays quiet, as for every other push.
-   */
-  async function stuck(thread: ShellThread, signal: WatchdogSignal | null) {
-    const owner = await ownerFor(thread, signal === null);
-    if (!owner) return;
-    const tag = stuckTag(owner.slug, thread.id);
-    const view = thread.id !== owner.mainThreadId ? { thread: thread.id } : {};
-    if (!signal) {
-      await send({ title: owner.name, body: "Answered", tag, url: `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`, bot: owner.slug, ...view, ...await botIdentity(owner), kind: "resolved" });
-      log(`push: stuck over ${owner.slug}`);
-      return;
-    }
-    await send({
-      title: owner.name,
-      body: stuckBody(signal),
-      tag,
-      url: `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`,
-      bot: owner.slug,
-      ...view,
-      ...await botIdentity(owner),
-      timestamp: Date.now(),
-      kind: "failed",
-    });
-    log(`push: stuck ${owner.slug}`);
-  }
-
-  /**
-   * A run ended in a failure. A routine's run speaks as the routine says (its own alert); anything else in a bot's chat
-   * is the person's own turn failing, which they hear about (fork, #57).
-   */
+  /** A routine run ended in a provider failure; only an explicit per-routine choice speaks up. */
   async function notifyFailed(thread: ShellThread) {
-    if (routines && routineCandidate(thread)) {
-      const value = preview ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null) : null;
-      const routine = await routineFor(thread, value?.routine ?? null);
-      if (routine) {
-        if (routine.alerts.failed) await sendRoutine(routine, thread, "failed", value);
-        return;
-      }
+    if (!routines || !routineCandidate(thread)) return notices.botFailed(thread); // fork: not a routine's thread: the bot's own turn failed (#57)
+    const bound = boundTasks(thread);
+    let wanted = false;
+    for (const task of bound) {
+      const record = await routines.alerts(task.id).catch(() => null);
+      if (effectiveAlerts(record, "own").failed) { wanted = true; break; }
     }
-    await notifyBotFailed(thread);
+    if (!wanted) for (const task of routineTasks.filter((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId)) {
+      const record = await routines.alerts(task.id).catch(() => null);
+      if (effectiveAlerts(record, "new").failed) { wanted = true; break; }
+    }
+    if (!wanted) return;
+    const value = preview ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null) : null;
+    const routine = await routineFor(thread, value?.routine ?? null);
+    if (!routine) return notices.botFailed(thread); // fork: a turn of the person's own in a routine's thread (#57)
+    if (!routine.alerts.failed) return;
+    await sendRoutine(routine, thread, "failed", value);
   }
 
   /** The request was answered, here or on another device: close its notification everywhere. */
@@ -940,8 +898,8 @@ export function createPushNotifier({
     const next = event.thread;
     const before = previous.get(next.id);
     previous.set(next.id, next);
-    // fork: a thread created after the roster was read can first show up already finished or failed (#57): that is news,
-    // not a first look. Before the roster there is no telling a new thread from an old one, so nothing is said.
+    // fork: a thread created after the roster was read can first show up already ended (#57): that is news, not a first
+    // look. Before the roster there is no telling a new thread from an old one, so nothing is said.
     const arrivedEnded = !before && seeded && justEnded(next, now().getTime());
     if (!before && !arrivedEnded) return;
     const archived = event.location === "archive" || !!next.archivedAt;
@@ -949,6 +907,7 @@ export function createPushNotifier({
     if (before?.pendingRuntimeRequest && !before.archivedAt && (!next.pendingRuntimeRequest || archived)) {
       inOrder(next.id, () => resolve(next));
     }
+    if (before && failureOver(before, next, ACTIVE)) inOrder(next.id, () => notices.failureOver(next)); // fork: a failure notice is over (#57)
     if (archived) return;
     if (next.snoozedUntil && Date.parse(next.snoozedUntil) > now().getTime()) return;
     const wasActive = arrivedEnded || ACTIVE.has(before!.activityRunStatus ?? before!.status);
@@ -1029,7 +988,7 @@ export function createPushNotifier({
   }
 
   return {
-    stuck, // fork: the watchdog's word, from the gateway's scan
+    stuck: notices.stuck, // fork: the watchdog's word, from the gateway's scan (#57)
     start() {
       if (!started) started = run();
       return started;

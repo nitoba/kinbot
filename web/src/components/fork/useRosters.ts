@@ -4,7 +4,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { rostersOf, type BotRoster } from "../../lib/fork/sidebar";
 import { useQuietPass } from "../../lib/fork/useQuietPass";
-import { useStuckThreads } from "../../lib/fork/watchdog";
+import { useLiveStuck } from "../../lib/fork/useStuck";
 import type { Bot } from "../../lib/types";
 import { useApp } from "../../store";
 
@@ -39,7 +39,7 @@ export function useRosters(bots: readonly Bot[], selected: string | null): Recor
   const threadId = useApp((state) => (selected ? state.selectedThreadId : null));
   const at = useSyncExternalStore(subscribeMinute, readMinute, readMinute);
   const quiet = useQuietPass();
-  const stuck = useStuckThreads(); // fork: a working chat the watchdog flagged (#57)
+  const stuck = useLiveStuck(); // fork: a working chat the watchdog flagged (#57)
   return useMemo(() => {
     const all = rostersOf(bots, threads, { slug: selected, threadId }, at * MINUTE, quiet, stuck);
     for (const [slug, roster] of Object.entries(all)) {

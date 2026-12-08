@@ -18,6 +18,7 @@ import type { RemoveOps, RoomDiscussions } from "./fork-room-discussions.mts"; /
 import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
 import { lastAttentionAt } from "../shared/fork-room-attention.mts"; // fork
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
+import { mergeRouting } from "./fork-room-router.mts"; // fork (#125)
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -212,7 +213,13 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
             const members = Array.isArray(body.members) ? (room.parentId ? discussionMembers : validateMembers)(body.members, [...roster.values()]) : null; // fork: a discussion may hold one member
-            const updated = await rooms.update(id, { ...body, ...(members ? { members } : {}) });
+            let updated = await rooms.update(id, { ...body, ...(members ? { members } : {}) });
+            // fork (#125): a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
+            if (updated.settings.defaultResponder === "router" || body.routing) {
+              const labels = Object.fromEntries([...roster.values()].map((bot) => [bot.slug, bot.label]));
+              const merged = mergeRouting(updated, labels);
+              if (JSON.stringify(merged) !== JSON.stringify(updated.routing ?? {})) updated = await rooms.update(id, { routing: merged });
+            }
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
             return send(res, 200, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true;

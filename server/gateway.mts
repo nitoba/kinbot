@@ -62,6 +62,9 @@ import { executorConfiguration, executorMcpDefinition, publicExecutorConfigurati
 import { createExecutorClient } from "./executor-client.mts";
 import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
 import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
+import { createRouterStore } from "./fork-router-config.mts"; // fork (#125)
+import { createRoomRouter } from "./fork-room-router.mts"; // fork (#125)
+import { createRouterRoutes } from "./fork-router-routes.mts"; // fork (#125)
 import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
 import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
@@ -483,7 +486,11 @@ const roomDiscussions = createRoomDiscussions({
   log: (line) => console.log(line),
   hasPending: (room) => roomHasPending(roomRpc, room),
 });
+// fork (#125): the room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
+const routerStore = createRouterStore({ file: path.join(keysDir, "router.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
+const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
+  router: roomRouter, // fork (#125)
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -1848,6 +1855,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
+const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
 const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   store: connectorBots,
   codexUnresolved: async () => {
@@ -2580,6 +2588,7 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
+    if (await routerRoutes.handle(req, res, url)) return; // fork (#125)
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id

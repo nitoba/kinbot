@@ -196,8 +196,11 @@ const realFetch = globalThis.fetch;
 let gatewayCalls: string[] = [];
 /** What the gateway says about each routine's runs (#58); `missed` is the slot that waits on the person. */
 let healthBody: Record<string, { dots: unknown[]; missed: string | null; missedCount?: number }> = {};
+/** What the gateway's watchdog says (`GET /api/watchdog`, #57): thread id → the stuck run. */
+let watchdogBody: Record<string, unknown> = {};
 beforeEach(() => {
   healthBody = {};
+  watchdogBody = {};
   stubT3();
   gatewayDown = false;
   gatewayCalls = [];
@@ -209,6 +212,7 @@ beforeEach(() => {
       return realFetch(gatewayBase + url, init);
     }
     if (url.startsWith("/api/routine-history/health")) return Response.json({ tasks: healthBody });
+    if (url.startsWith("/api/watchdog")) return Response.json(watchdogBody);
     return Response.json([]);
   }) as typeof fetch;
   mod.useRoutineHealth.setState({ tasks: {}, loaded: false });
@@ -798,6 +802,7 @@ const routine = (id: string, title: string, bot: typeof atlas) => ({
   runCount: 4,
 });
 /** The gateway found 07:30's slot missed; the page reads it as the routine's health. */
+const selectedPane = () => document.querySelector('section[aria-label="Selected request"]')!;
 const missAt = (minutes: number, taskId = "task-brief") => {
   healthBody = { [taskId]: { dots: [{ id: "m", at: ago(minutes), state: "missed" }], missed: ago(minutes) } };
   mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
@@ -925,4 +930,86 @@ test("a routine nobody owns, or on another machine, is not shown as anyone's mis
   mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
   await mountPage(false, []);
   assert.deepEqual(optionIds(), []);
+});
+
+test("a missed run, a stuck run (#57) and a failed run (#96) wait together, each with its own actions and all counted", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  const calls: [string, unknown][] = [];
+  (mod.t3 as { call: unknown }).call = async (tag: string, payload: unknown) => {
+    calls.push([tag, payload]);
+    return {};
+  };
+  const running = {
+    id: "login",
+    title: "Login refactor",
+    bot: dev,
+    inApp: true,
+    group: "working",
+    status: "Running",
+    facts: { startedAt: ago(200) },
+    at: ago(200),
+    archived: false,
+  };
+  watchdogBody = {
+    login: { signal: "quiet", detail: "No progress for over an hour", runId: "run-9", since: ago(200) },
+  };
+  // The notice is only about the run going now.
+  const threads = (mod.useApp as unknown as { getState: () => { threads: Record<string, object> } }).getState().threads;
+  mod.useApp.setState({
+    threads: { ...threads, login: { ...threads.login, status: "running", activeRunId: "run-9" } },
+  });
+  await mountPage(false, [rows[0], routineFailed, running]);
+  await env.mod.act(async () => {
+    await env.flush();
+    await env.flush();
+  });
+  // One list: the approval, the failed routine run, the stuck turn and the missed run; each with its own badge.
+  const kinds = Object.fromEntries(
+    [...document.querySelectorAll('[role="option"]')].map((el) => [
+      el.id,
+      el.querySelector(".kin-kind-badge")?.getAttribute("data-kind"),
+    ]),
+  );
+  assert.deepEqual(kinds, {
+    "needs-prod": "approval",
+    "needs-missed:task-brief": "missed",
+    "needs-backups": "failed",
+    "needs-login": "stuck",
+  });
+  assert.match(
+    document.querySelector("header")!.textContent!,
+    /4 things are waiting on you/,
+    "the header counts all four",
+  );
+  assert.deepEqual(
+    tabs().map((tab) => tab.textContent),
+    ["All4", "Approvals1", "Questions0", "Failed1", "Stuck1", "Missed1"],
+  );
+  // Each kind's own actions.
+  await env.click(document.getElementById("needs-missed:task-brief"));
+  assert.ok(
+    env.buttonNamed(/^Run now/, selectedPane()) &&
+      env.buttonNamed("Dismiss", selectedPane()) &&
+      env.buttonNamed(/^Open/, selectedPane()),
+  );
+  await env.click(document.getElementById("needs-backups"));
+  assert.ok(
+    env.buttonNamed(/^Try again/, selectedPane()) &&
+      env.buttonNamed("Dismiss", selectedPane()) &&
+      env.buttonNamed(/^Open/, selectedPane()),
+  );
+  await env.click(document.getElementById("needs-login"));
+  assert.ok(
+    env.buttonNamed(/^Try again/, selectedPane()) &&
+      env.buttonNamed(/^Stop/, selectedPane()) &&
+      env.buttonNamed("Dismiss", selectedPane()) &&
+      env.buttonNamed(/^Open/, selectedPane()),
+  );
+  // Dismissing the missed run leaves the other three.
+  await env.click(document.getElementById("needs-missed:task-brief"));
+  await env.click(env.buttonNamed("Dismiss", selectedPane()));
+  assert.equal(document.getElementById("needs-missed:task-brief"), null);
+  assert.match(document.querySelector("header")!.textContent!, /3 things are waiting on you/);
+  assert.ok(document.getElementById("needs-login") && document.getElementById("needs-backups"));
 });

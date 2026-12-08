@@ -176,13 +176,13 @@ test("missed runs count and sort with everything else that waits, and the Missed
     },
   ] as never;
   const missed = items();
-  const all = needsItems(rows, NOW, {}, missed);
+  const all = needsItems(rows, NOW, {}, {}, missed);
   assert.deepEqual(
     all.map((item) => item.id),
     ["missed:brief", "run"],
     "newest first, like the rest",
   );
-  assert.deepEqual(needsCounts(all), { all: 2, approval: 1, question: 0, failed: 0, missed: 1 });
+  assert.deepEqual(needsCounts(all), { all: 2, approval: 1, question: 0, failed: 0, stuck: 0, missed: 1 });
   assert.deepEqual(
     needsItems(rows, NOW, {}).map((item) => item.id),
     ["run"],
@@ -194,6 +194,11 @@ test("missed runs count and sort with everything else that waits, and the Missed
   );
   assert.deepEqual(
     visibleFilters(needsCounts(all), "all").map((filter) => filter.id),
+    ["all", "approval", "question", "failed", "missed"],
+    "Stuck is there only while something is stuck, Missed only while something is missed",
+  );
+  assert.deepEqual(
+    visibleFilters({ ...needsCounts(all), stuck: 1 }, "all").map((filter) => filter.id),
     NEEDS_FILTERS.map((filter) => filter.id),
   );
   assert.ok(

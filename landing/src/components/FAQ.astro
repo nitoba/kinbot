@@ -1,0 +1,23 @@
+---
+import { FAQList } from './faq/FAQList';
+import type { Dictionary } from '../i18n';
+import '../styles/install-faq-footer.css';
+
+interface Props {
+  d: Dictionary;
+}
+
+const { d } = Astro.props;
+---
+
+<section class="ifx-faq-section" id="faq">
+  <div class="ifx-faq">
+    <header class="ifx-faq-head" data-reveal>
+      <span class="ifx-eyebrow">{d.faq.eyebrow}</span>
+      <h2 class="ifx-title ifx-faq-title">{d.faq.title}</h2>
+      <p class="ifx-faq-sub">{d.faq.sub}</p>
+    </header>
+
+    <FAQList client:load items={d.faq.items} />
+  </div>
+</section>

@@ -10,6 +10,7 @@ import type { MenuItem } from "../ui";
 import { useDismissed } from "../../lib/fork/needsDismissed";
 import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
+import { useLiveStuck } from "../../lib/fork/useStuck";
 import { useWorkRows } from "../useWorkOverview";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
@@ -52,7 +53,8 @@ export function useNeedsItems() {
   const dismissed = useDismissed((state) => state.dismissed); // fork: a dismissed failure leaves the list at once
   const missed = useMissedItems(); // fork
   useEffect(() => void loadDismissed(), []); // fork: what was dismissed on the gateway, on this device or another
-  return useMemo(() => needsItems(rows, now, dismissed, missed), [rows, now, dismissed, missed]);
+  const stuck = useLiveStuck(); // fork: a run the watchdog says is stuck waits on you too (#57)
+  return useMemo(() => needsItems(rows, now, dismissed, stuck, missed), [rows, now, dismissed, stuck, missed]);
 }
 
 /** The account menu's "Health" entry, with how many things need a look (the menu itself is Threebot's, in Sidebar.tsx). */

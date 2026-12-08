@@ -5,6 +5,7 @@ import path from "node:path";
 import { roomMessageWords } from "./fork-room-preamble.mts"; // fork
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { didWork, fromPerson } from "../shared/fork-turn.mts"; // fork: what the latest turn was and did (#57)
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -24,6 +25,13 @@ export type TurnItem = {
   attachments?: unknown[] | null;
   questions?: unknown;
   input?: unknown;
+  /** fork: what the turn item says about who wrote a message and which run it belongs to. */
+  runId?: string | null;
+  messageId?: string | null;
+  createdBy?: string | null;
+  creationSource?: string | null;
+  senderThreadId?: string | null;
+  scheduledTaskId?: string | null;
 };
 /** T3's `orchestration.getThreadProjection` result; rows are either the item or `{ item }`. */
 export type ThreadProjection = {
@@ -49,6 +57,8 @@ export type Preview = {
   remoteWork?: { kind: "active" } | { kind: "done"; at: string };
   /** The full assistant reply was a quiet "(pass)"; `text` is shortened and flattened, so it can't tell. */
   pass?: true;
+  /** fork (#57): about the newest run, for "finished without replying": whose message it answered and whether the bot did anything. */
+  turn?: { fromPerson: boolean; worked: boolean };
 };
 export type NameFor = (threadId: string) => string | null | undefined;
 type VoiceCall = { at: string; seconds: number };
@@ -108,8 +118,13 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     return at && Number.isFinite(Date.parse(at)) ? [at] : [];
   }).sort().at(-1);
   const remoteWork: Preview["remoteWork"] = active ? { kind: "active" } : latestFinish ? { kind: "done", at: latestFinish } : undefined;
+  // fork: the newest run, as the person sees it. A room's prompts are framed by the room, never typed by the person.
+  const latestRun = runs.at(-1);
+  const everything = ((projection?.turnItems ?? projection?.visibleTurnItems ?? []).map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort((a, b) => b.ordinal - a.ordinal);
+  const started = latestRun ? everything.find((item) => item.type === "user_message" && (item.runId === latestRun.id || (typeof latestRun.userMessageId === "string" && item.messageId === latestRun.userMessageId))) : undefined;
+  const turn = latestRun && typeof latestRun.id === "string" ? { fromPerson: !room && !!started && fromPerson(started) && !routine, worked: didWork(everything, latestRun.id) } : undefined;
   const withRoutine = (preview: Preview): Preview => ({
-    ...preview, ...(routine ? { routine } : {}), ...(routineOrigin ? { routineOrigin } : {}), ...(remoteWork ? { remoteWork } : {}),
+    ...preview, ...(routine ? { routine } : {}), ...(routineOrigin ? { routineOrigin } : {}), ...(remoteWork ? { remoteWork } : {}), ...(turn ? { turn } : {}),
   });
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;

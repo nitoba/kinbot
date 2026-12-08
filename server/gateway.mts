@@ -1,7 +1,7 @@
 // Serves the Threebot app, authenticates its clients, and connects Bots to their T3 environments.
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
-import { detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
+import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
 import { importRoutines, portableRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
@@ -66,8 +66,9 @@ import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // fork: routineOwner, for spend caps
-import { createPushNotifier, createPushStore, type PushPayload } from "./push.mts";
+import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
 import { presenceAllowed } from "./fork-push-quiet.mts"; // fork
+import { createStuckReporter, stuckQuietMs } from "./fork-never-silent.mts"; // fork: a push when a bot gets stuck (#57)
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -642,24 +643,35 @@ async function startSelfUpdate({ target, onExit }: { target?: string; onExit?: (
 
 // Stuck-thread notices for this machine's active threads, read once a minute (see watchdog.mts).
 const watchdogNotices = new Map<string, WatchdogSignal>();
+const stuckAfterMs = stuckQuietMs(process.env.KINBOT_STUCK_MINUTES, QUIET_MS); // fork: how long a run may be silent (#57)
 let watchdogScanning = false;
+// fork: what the scan found is also said to the person, once, off-screen (a push), and closed when it clears (#57).
+const stuckReporter = createStuckReporter<PushThread>({ stuck: (thread, signal) => pushNotifier.stuck(thread, signal) }, { file: path.join(appDir, "stuck-notified.json"), log: (line) => console.error(line) }); // fork: a restart does not tell again about what is still stuck
 async function scanWatchdog() {
   if (watchdogScanning || remoteOnly) return;
   watchdogScanning = true;
+  // Threads this scan could not read (T3 timed out): a blip is not "no longer stuck".
+  const unread = new Set<string>();
+  let shells = new Map<string, PushThread>();
+  let scanned = false;
   try {
     const threads = await shellThreads(false);
     const active = threads.filter((thread) => !thread.archivedAt && (thread.pendingRuntimeRequest || ['running', 'waiting', 'starting', 'preparing'].includes(thread.activityRunStatus ?? thread.status)));
+    shells = new Map(threads.map((thread) => [thread.id, thread as PushThread]));
+    scanned = true;
     const ids = new Set(active.map((thread) => thread.id));
     for (const id of watchdogNotices.keys()) if (!ids.has(id)) watchdogNotices.delete(id);
     for (const thread of active) {
       try {
         const client = await withTimeout(t3rpc(), 10_000, 'T3 timed out');
         const projection = await withTimeout(client.call('orchestration.getThreadProjection', { threadId: thread.id }), 15_000, 'T3 timed out');
-        const notice = detectStuckThread(projection as Parameters<typeof detectStuckThread>[0]);
+        const notice = detectStuckThread(projection as Parameters<typeof detectStuckThread>[0], Date.now(), stuckAfterMs);
         if (notice) watchdogNotices.set(thread.id, notice); else watchdogNotices.delete(thread.id);
-      } catch { watchdogNotices.delete(thread.id); }
+      } catch { watchdogNotices.delete(thread.id); unread.add(thread.id); }
     }
   } catch { watchdogNotices.clear(); } finally { watchdogScanning = false; }
+  // A list T3 would not give says nothing about any thread: no notice is said or closed on it.
+  if (scanned) await stuckReporter(watchdogNotices, shells, unread);
 }
 setTimeout(() => void scanWatchdog(), 5_000).unref();
 setInterval(() => void scanWatchdog(), 60_000).unref();

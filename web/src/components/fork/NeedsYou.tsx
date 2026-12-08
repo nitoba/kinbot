@@ -4,7 +4,7 @@
 // thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
 import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRight, CalendarX, CircleAlert } from "lucide-react";
+import { ArrowUpRight, CalendarX, CircleAlert, Hourglass } from "lucide-react";
 import { openRoutines, refreshRoutineAlerts, selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
@@ -18,6 +18,7 @@ import {
   needsOrder,
   requestInfo,
   stepSelection,
+  stuckKey,
   type NeedsFilter,
   type NeedsItem,
 } from "../../lib/fork/needsYou";
@@ -52,6 +53,7 @@ import {
   ReplyBox,
 } from "./NeedsParts";
 import { DismissFailure, RetryRoutine } from "./RetryRoutine";
+import { StopRunButton, TryAgainButton } from "./SilentTurn";
 import { Segmented } from "./Segmented";
 import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
@@ -203,6 +205,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           label="Filter"
           value={filter}
           onChange={setFilter}
+          // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.
           items={visibleFilters(counts, filter).map(({ id, label }) => ({
             id,
             label,
@@ -356,7 +359,7 @@ function ItemDetail({
   const room = useApp((state) => roomThreadsOf(state.rooms).has(item.id));
   const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
   // A question is answered in its card; a thread on another machine can't take a message from here.
-  const replyable = item.inApp && item.kind !== "question" && item.kind !== "missed";
+  const replyable = item.inApp && item.kind !== "question" && item.kind !== "stuck" && item.kind !== "missed";
   // On a phone an approval's decisions sit in a bar at the bottom (frame PVCls), under the thumb.
   const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
@@ -396,6 +399,46 @@ function ItemDetail({
 }
 
 function ItemBody({ item }: { item: NeedsItem }) {
+  if (item.kind === "stuck") {
+    // The watchdog's amber, as in the conversation: nothing has failed yet, so Stop and Try again are the way out.
+    return (
+      <div className="rounded-2xl border border-warn bg-warn-bg px-4 py-3.5">
+        <div className="flex items-start gap-3">
+          <Hourglass size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
+          <div className="min-w-0 text-[13.5px] leading-5">
+            <p className="font-medium">{item.bot.name} may be stuck</p>
+            <p className="text-muted">
+              {item.detail ? `${item.detail}. ` : ""}
+              Try again stops this turn and sends your last message once more.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
+          {item.inApp && (
+            <TryAgainButton
+              bot={item.bot}
+              threadId={item.id}
+              runId={item.runId ?? undefined}
+              stop
+              className="h-8 px-3 text-[13px]"
+            />
+          )}
+          {item.inApp && (
+            <StopRunButton threadId={item.id} runId={item.runId ?? undefined} className="h-8 px-3 text-[13px]" />
+          )}
+          <button
+            type="button"
+            onClick={() => openThread(item)}
+            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
+          >
+            Open <ArrowUpRight size={13} aria-hidden="true" />
+          </button>
+          {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
+          <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
+        </div>
+      </div>
+    );
+  }
   if (item.kind === "missed") {
     return (
       <div className="rounded-2xl border border-dashed border-warn bg-warn-bg px-4 py-3.5">

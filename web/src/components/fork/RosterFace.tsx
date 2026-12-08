@@ -26,6 +26,7 @@ export function RosterFace({
       picture={bot.avatarImage}
       size={size}
       role={botRole(bot)}
+      stuck={roster.stuck === true}
       badge
       badgeSurface={surface}
     />

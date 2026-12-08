@@ -1,6 +1,6 @@
 // fork: the status badge on a bot's face (Guide · Characters). It draws whatever kind it is given; which kind a face
 // wears comes from lib/fork/faceBadge.ts, from the same state that picks the character's pose.
-import { Hand, Moon, Pause, X } from "lucide-react";
+import { Hand, Hourglass, Moon, Pause, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BADGE_GLYPH_MIN, badgeDiameter, FACE_BADGE_LABEL, type FaceBadgeKind } from "../../lib/fork/faceBadge";
 import { reducedMotion } from "../../lib/fork/faceMotion";
@@ -21,7 +21,16 @@ function Glyph({ kind, size }: { kind: FaceBadgeKind; size: number }) {
       </svg>
     );
   }
-  const Icon = kind === "waiting" ? Hand : kind === "sleeping" ? Moon : kind === "paused" ? Pause : X;
+  const Icon =
+    kind === "waiting"
+      ? Hand
+      : kind === "sleeping"
+        ? Moon
+        : kind === "paused"
+          ? Pause
+          : kind === "stuck"
+            ? Hourglass
+            : X;
   return <Icon size={size} strokeWidth={kind === "failed" ? 3 : 2.4} aria-hidden="true" />;
 }
 

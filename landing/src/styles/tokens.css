@@ -1,0 +1,87 @@
+/* Design tokens: mirrored from docs/design/kinbot-redesign.pen. Dark first. */
+:root {
+  color-scheme: dark;
+
+  --bg: #0b0c0e;
+  --bg-soft: #0e0f12;
+  --surface: #111113;
+  --raised: #18191b;
+  --raised-2: #1d1f23;
+  --line: #26282c;
+  --line-strong: #34383d;
+
+  --tint: rgba(255, 255, 255, 0.045);
+  --tint-strong: rgba(255, 255, 255, 0.08);
+  --hairline: rgba(255, 255, 255, 0.07);
+
+  --fg: #edeef0;
+  --muted: #b0b4ba;
+  --soft: #8b8f98;
+  --faint: #626a7d;
+
+  --accent: #3dd6ae;
+  --accent-deep: #00c972;
+  --accent-soft: rgba(61, 214, 174, 0.12);
+  --accent-line: rgba(61, 214, 174, 0.26);
+  --on-accent: #04140f;
+
+  --green: #00c972;
+  --blue: #1084fe;
+  --orange: #ff6700;
+  --magenta: #ff309b;
+  --violet: #9159fe;
+  --warn: #ffb547;
+  --danger: #ff6b78;
+  --focus: #5ca8ff;
+
+  --shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  --shadow-soft: 0 12px 40px rgba(0, 0, 0, 0.35);
+  --hero-glow: rgba(24, 60, 45, 0.55);
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --nav-h: 76px;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f2f3f6;
+  --bg-soft: #eceef2;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --raised-2: #f6f7f9;
+  --line: #e0e1e6;
+  --line-strong: #cdd2dc;
+
+  --tint: rgba(16, 20, 28, 0.05);
+  --tint-strong: rgba(16, 20, 28, 0.09);
+  --hairline: rgba(16, 20, 28, 0.08);
+
+  --fg: #1c2024;
+  --muted: #60646c;
+  --soft: #80838d;
+  --faint: #8d93a2;
+
+  --accent: #0e9f7e;
+  --accent-deep: #00a35c;
+  --accent-soft: rgba(14, 159, 126, 0.1);
+  --accent-line: rgba(14, 159, 126, 0.25);
+  --on-accent: #ffffff;
+
+  --warn: #b25e00;
+  --danger: #d11a2e;
+  --focus: #0063d1;
+
+  --shadow: 0 28px 70px rgba(20, 24, 40, 0.14);
+  --shadow-soft: 0 12px 36px rgba(20, 24, 40, 0.1);
+  --hero-glow: rgba(0, 201, 114, 0.16);
+}
+
+@media (max-width: 767px) {
+  :root {
+    --nav-h: 60px;
+  }
+}

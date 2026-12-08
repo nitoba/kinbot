@@ -129,6 +129,12 @@ const RISKY: Record<string, string> = {
   binaryTag: "---\nallowed-tools: !!binary QmFzaA==\n---\n",
   setTag: "---\nallowed-tools: !!set {Bash: null}\n---\n",
   escapedKey: '---\n"allowed\\x2Dtools": Bash\n---\n',
+  seqKey: "---\nname: s\n[allowed-tools]: Bash\n---\n",
+  complexSeqKey: "---\n? - allowed-tools\n: Bash\n---\n",
+  nestedSeqKey: "---\n[[allowed-tools]]: Bash\n---\n",
+  taggedSeqKey: "---\n!!str [allowed-tools]: Bash\n---\n",
+  seqHooks: "---\n[hooks]: 7\n---\n",
+  aliasKey: "---\nk: &k allowed-tools\n*k : Bash\n---\n",
 };
 
 test("the store sees every pre-approval Claude Code sees, or refuses the header (round-3 review)", () => {
@@ -144,6 +150,8 @@ test("the store sees every pre-approval Claude Code sees, or refuses the header 
   for (const name of ["openTab", "openSpacesCrlf", "camel", "upper", "underscore", "spaced", "emptyThenHeader"])
     assert.equal(parseFrontmatter(RISKY[name]).meta.allowedTools, "Bash", name);
   for (const name of ["plugB", "mergeAlias", "mergeTag", "dupInMerge", "docEnd", "closeTrailingText", "nbspOpen"])
+    assert.equal(parseFrontmatter(RISKY[name]).meta.invalid, true, name);
+  for (const name of ["seqKey", "complexSeqKey", "nestedSeqKey", "seqHooks", "aliasKey"])
     assert.equal(parseFrontmatter(RISKY[name]).meta.invalid, true, name);
   for (const name of ["dashFour", "binaryTag", "setTag"])
     assert.equal(parseFrontmatter(RISKY[name]).meta.invalid, true, name);

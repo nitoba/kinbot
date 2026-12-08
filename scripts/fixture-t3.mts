@@ -7,6 +7,7 @@ import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
+import { seedNeverSilent } from './fork-fixture-silent.mts'; // fork: a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
 import { PROVIDERS_SCENARIO, createProviderFixture } from './fork-fixture-providers.mts'; // fork: the providers scenario's states and RPCs
 import { seedSpend } from './fork-fixture-spend.mts'; // fork
@@ -273,9 +274,10 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
+  const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? mcp;
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? neverSilent ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();

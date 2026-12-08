@@ -1,0 +1,168 @@
+---
+import '../styles/hero.css';
+import { CopyCommand } from './ui/CopyCommand';
+import { HeroMobileCta } from './ui/HeroMobileCta';
+import { HeroCrew } from './hero/HeroCrew';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  d: Dictionary;
+}
+
+const { d } = Astro.props;
+
+// The headline is split into words at build time: each word rises through its own mask on load.
+let wordIndex = 0;
+const lines = d.hero.headline.map((line) =>
+  line.split(' ').map((text) => ({ text, w: wordIndex++ })),
+);
+
+// Fireflies for the stage light: fixed at build time, so the page is the same on every load.
+const seeded = (i: number, n: number) => {
+  const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+const motes = Array.from({ length: 24 }, (_, i) => ({
+  x: 3 + seeded(i, 1) * 94,
+  y: 26 + seeded(i, 2) * 70,
+  size: 2 + seeded(i, 3) * 3.4,
+  depth: (seeded(i, 4) - 0.5) * 2.6,
+  rise: 0.18 + seeded(i, 5) * 0.8,
+  warm: seeded(i, 6) > 0.8,
+  delay: seeded(i, 7) * 4,
+}));
+const orbs = [
+  { key: 'a', depth: -0.9 },
+  { key: 'b', depth: 0.7 },
+  { key: 'c', depth: -0.5 },
+  { key: 'd', depth: 1.1 },
+];
+---
+
+<div class="hero-track" data-hero-track>
+<section class="hero" id="top" data-hero>
+  <div class="hero-bg" aria-hidden="true">
+    <span class="hero-bloom"></span>
+    <span class="hero-dusk" data-dusk></span>
+    <span class="hero-glow hero-glow-green" data-glow="green"></span>
+    <span class="hero-glow hero-glow-warm" data-glow="warm"></span>
+    {
+      orbs.map((orb, index) => (
+        <span class={`hero-orb hero-orb-${orb.key}`} data-depth={orb.depth}>
+          <i class="hero-orb-core" data-orb={index}></i>
+        </span>
+      ))
+    }
+    {
+      motes.map((mote) => (
+        <span
+          class="hero-mote"
+          data-depth={mote.depth.toFixed(2)}
+          style={`--x:${mote.x.toFixed(2)}%;--y:${mote.y.toFixed(2)}%;--s:${mote.size.toFixed(2)}px;--td:${mote.delay.toFixed(2)}s`}
+        >
+          <i class:list={['hero-mote-dot', { 'is-warm': mote.warm }]} data-mote data-rise={mote.rise.toFixed(2)}></i>
+        </span>
+      ))
+    }
+    <span class="hero-veil" data-veil></span>
+    <span class="hero-spot" data-spot></span>
+  </div>
+
+  <div class="container-page relative">
+    <div class="hero-inner">
+      <div class="hero-live-wrap" data-hero-live>
+        <span class="hero-live hero-intro" data-hero-live-content style="--d:60">
+          <span class="live-dot"></span>
+          <span class="hero-live-desk">{d.hero.live}</span>
+          <span class="hero-live-phone">{d.hero.livePhone}</span>
+        </span>
+      </div>
+
+      <h1 class="hero-title display" data-hero-title data-depth="0.3">
+        {
+          lines.map((words, index) => (
+            <span class="hero-line" data-hero-line style={`--i:${index}`}>
+              {words.map((word, at) => (
+                <>
+                  <span class="hero-word">
+                    <span class="hero-word-in" style={`--w:${word.w}`}>
+                      {word.text}
+                    </span>
+                  </span>
+                  {at < words.length - 1 ? ' ' : ''}
+                </>
+              ))}
+            </span>
+          ))
+        }
+      </h1>
+
+      <div class="hero-sub-wrap" data-hero-sub>
+        <p class="hero-sub hero-intro" data-hero-sub-content style="--d:520">
+          <span class="hero-sub-desk">{d.hero.sub}</span>
+          <span class="hero-sub-phone">{d.hero.subPhone}</span>
+        </p>
+      </div>
+
+      <div class="hero-cta hero-cta-desk hero-intro" style="--d:640">
+        <div class="hero-cmd" data-hero-cmd>
+          <span class="hero-cmd-lift" data-hero-cmd-lift aria-hidden="true"></span>
+          <CopyCommand
+            client:load
+            command={d.common.installCommand}
+            copy={d.common.copy}
+            copied={d.common.copied}
+            failed={d.common.copyFailed}
+            hint={d.common.copyHint}
+          />
+        </div>
+        <p class="hero-note hero-note-desk" data-hero-note>{d.hero.note}</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-crew-wrap">
+    <div class="container-page">
+      <HeroCrew hero={d.hero} client:load />
+    </div>
+  </div>
+
+  <div class="container-page hero-phone-cta">
+    <div class="hero-cta hero-intro" style="--d:760">
+      <HeroMobileCta
+        client:load
+        command={d.common.installCommand}
+        box={d.hero.mobile.box}
+        copyLink={d.hero.mobile.copyLink}
+        show={d.hero.mobile.show}
+        hide={d.hero.mobile.hide}
+        copied={d.hero.mobile.copied}
+        copy={d.common.copy}
+        copiedLabel={d.common.copied}
+        failed={d.common.copyFailed}
+        hint={d.common.copyHint}
+      />
+      <p class="hero-note">{d.hero.notePhone}</p>
+    </div>
+  </div>
+
+  <noscript>
+    <style>
+      .hero-pill {
+        opacity: 1 !important;
+        animation: none !important;
+      }
+    </style>
+  </noscript>
+</section>
+</div>
+
+<script>
+  // loops (live dot, shimmer, breathing) pause while the hero is off-screen
+  const hero = document.querySelector<HTMLElement>('[data-hero]');
+  if (hero) {
+    new IntersectionObserver(([entry]) => {
+      hero.toggleAttribute('data-offscreen', !entry?.isIntersecting);
+    }).observe(hero);
+  }
+</script>

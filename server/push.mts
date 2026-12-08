@@ -13,6 +13,7 @@ import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a li
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
 import { waitingBody } from "../shared/waiting-words.mts"; // fork
+import { SILENT_BODY, createBotNotices, failedTag, failureOver, finishedWithoutReply, justEnded } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
 import { classifyPushError, createActivity, isDeviceKind, parseClientReport, type DeviceKind, type PushFailure } from "./fork-push-quiet.mts"; // fork: quiet while a desktop is active, and why a send failed
 
 const MAX_SUBSCRIPTIONS = 20;
@@ -496,6 +497,8 @@ export function createPushStore({
   return store;
 }
 
+/** fork: a thread as T3's shell stream describes it; the gateway's watchdog hands the notifier the same shape. */
+export type PushThread = ShellThread;
 type ShellThread = {
   id: string;
   projectId?: string | null;
@@ -510,11 +513,14 @@ type ShellThread = {
   latestRunStartedAt?: string | null;
   latestRunRequestedAt?: string | null;
   latestUserMessageAt?: string | null;
+  /** fork (#57): when the latest run ended, and when the chat was last opened (on any device). */
+  latestRunCompletedAt?: string | null;
+  lastVisitedAt?: string | null;
   updatedAt?: string | null;
 };
 
 /** The newest visible item of a thread, as the app's own preview reports it. */
-export type PushPreview = { role: string; text: string; at: string | null; routine?: { taskId: string; runId: string }; pass?: true };
+export type PushPreview = { role: string; text: string; at: string | null; /** fork: what the preview is (text, attachment, question, sent). */ kind?: string; /** fork (#57): the newest run: whose message it answered, and whether the bot did anything. */ turn?: { fromPerson: boolean; worked: boolean }; routine?: { taskId: string; runId: string }; pass?: true };
 
 /** What the gateway's task subscription says about a routine, as far as alerts read it. */
 type RoutineTask = { id: string; title: string; projectId?: string | null; threadId?: string | null; threadMode?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null };
@@ -576,6 +582,8 @@ export function createPushNotifier({
   now?: () => Date;
 }) {
   const previous = new Map<string, ShellThread>();
+  /** fork: T3 has handed over its roster on this connection; a thread not in `previous` after that was created later (#57). */
+  let seeded = false;
   /** Tasks from T3's own subscription; empty until it answers, so no routine is invented. */
   let routineTasks: RoutineTask[] = [];
   /** The last routine notice per conversation, so an answer can close it after the wait is gone. */
@@ -632,6 +640,9 @@ export function createPushNotifier({
     const chat = parentId === thread.id ? thread : previous.get(parentId);
     return chat ? all.find((bot) => isTaggedBotChat(bot, chat)) ?? null : null;
   }
+
+  // fork: what a bot's problems say (failed, finished empty, stuck) lives in fork-never-silent.mts (#57)
+  const notices = createBotNotices<ShellThread>({ send: (payload) => send(payload as PushPayload), ownerFor, identity: (owner) => botIdentity(owner as Bot), log });
 
   /** Tasks T3 bound to this exact conversation. A new-thread task has no thread until it runs. */
   const boundTasks = (thread: ShellThread) => routineTasks.filter((task) => task.threadId === thread.id && taskMode(task) !== "new_thread");
@@ -775,7 +786,9 @@ export function createPushNotifier({
       return sendRoutine(routine, thread, kind, value);
     }
     if (!owner) return;
-    const body = kind === "finished"
+    // fork: the run completed and the bot wrote nothing to read, to a person who was waiting: a problem, not "Finished" (#57).
+    const silent = kind === "finished" && !completionBody(thread, value) && finishedWithoutReply(thread, value);
+    const body = silent ? SILENT_BODY : kind === "finished"
       ? completionBody(thread, value) ?? "Finished"
       : sideChat(thread) ? "A side chat is waiting for you" : waitingBody(thread.pendingRuntimeRequest);
     const waiting = kind === "waiting";
@@ -784,23 +797,24 @@ export function createPushNotifier({
     await send({
       title: owner.name,
       body,
-      tag: waiting ? waitingTag(owner.slug, thread.id) : chat ? `${owner.slug}:${thread.id}` : owner.slug,
-      url: waiting || chat
+      tag: waiting ? waitingTag(owner.slug, thread.id) : silent ? failedTag(owner.slug, thread.id) : chat ? `${owner.slug}:${thread.id}` : owner.slug,
+      url: waiting || chat || silent
         ? `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`
         : `/?bot=${encodeURIComponent(owner.slug)}`,
       bot: owner.slug,
       // A side chat is a conversation of its own; the Bot's chat is the Bot's view.
-      ...((waiting || chat) && thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
+      ...((waiting || chat || silent) && thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
       ...await botIdentity(owner),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
-      kind,
+      kind: silent ? "failed" : kind,
     });
-    log(`push: ${kind} ${owner.slug}`);
+    if (silent) notices.noted(thread.id); // fork
+    log(`push: ${silent ? "silent" : kind} ${owner.slug}`);
   }
 
   /** A routine run ended in a provider failure; only an explicit per-routine choice speaks up. */
   async function notifyFailed(thread: ShellThread) {
-    if (!routines || !routineCandidate(thread)) return;
+    if (!routines || !routineCandidate(thread)) return notices.botFailed(thread); // fork: not a routine's thread: the bot's own turn failed (#57)
     const bound = boundTasks(thread);
     let wanted = false;
     for (const task of bound) {
@@ -814,7 +828,8 @@ export function createPushNotifier({
     if (!wanted) return;
     const value = preview ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null) : null;
     const routine = await routineFor(thread, value?.routine ?? null);
-    if (!routine || !routine.alerts.failed) return;
+    if (!routine) return notices.botFailed(thread); // fork: a turn of the person's own in a routine's thread (#57)
+    if (!routine.alerts.failed) return;
     await sendRoutine(routine, thread, "failed", value);
   }
 
@@ -868,6 +883,7 @@ export function createPushNotifier({
         if (before?.pendingRuntimeRequest && !before.archivedAt && (!thread.pendingRuntimeRequest || thread.archivedAt)) inOrder(thread.id, () => resolve(thread));
       }
       previous.clear();
+      seeded = true; // fork
       for (const thread of event.snapshot?.threads ?? []) if (typeof thread?.id === "string") previous.set(thread.id, thread);
       answered?.([...previous.values()].filter((thread) => !thread.pendingRuntimeRequest || thread.archivedAt).map((thread) => thread.id)); // fork
       return;
@@ -882,17 +898,21 @@ export function createPushNotifier({
     const next = event.thread;
     const before = previous.get(next.id);
     previous.set(next.id, next);
-    if (!before) return;
+    // fork: a thread created after the roster was read can first show up already ended (#57): that is news, not a first
+    // look. Before the roster there is no telling a new thread from an old one, so nothing is said.
+    const arrivedEnded = !before && seeded && justEnded(next, now().getTime());
+    if (!before && !arrivedEnded) return;
     const archived = event.location === "archive" || !!next.archivedAt;
     // Before the archive and snooze guards: an answered (or archived) request's notice is stale either way.
-    if (before.pendingRuntimeRequest && !before.archivedAt && (!next.pendingRuntimeRequest || archived)) {
+    if (before?.pendingRuntimeRequest && !before.archivedAt && (!next.pendingRuntimeRequest || archived)) {
       inOrder(next.id, () => resolve(next));
     }
+    if (before && failureOver(before, next, ACTIVE)) inOrder(next.id, () => notices.failureOver(next)); // fork: a failure notice is over (#57)
     if (archived) return;
     if (next.snoozedUntil && Date.parse(next.snoozedUntil) > now().getTime()) return;
-    const wasActive = ACTIVE.has(before.activityRunStatus ?? before.status);
+    const wasActive = arrivedEnded || ACTIVE.has(before!.activityRunStatus ?? before!.status);
     const nowStatus = next.activityRunStatus ?? next.status;
-    if (!before.pendingRuntimeRequest && next.pendingRuntimeRequest) {
+    if (!before?.pendingRuntimeRequest && next.pendingRuntimeRequest) {
       inOrder(next.id, () => notify(next, "waiting"));
     } else if (!sideChat(next) && wasActive && nowStatus === "completed" && !next.pendingRuntimeRequest) {
       inOrder(next.id, () => notify(next, "finished"));
@@ -905,6 +925,7 @@ export function createPushNotifier({
     while (!stopped) {
       try {
         const client = await connect();
+        seeded = false; // fork: the next snapshot is this connection's roster
         // A reconnect may land on a different T3: until its task snapshot arrives, guessing a
         // routine from the previous one would attribute someone else's run.
         routineTasks = [];
@@ -967,6 +988,7 @@ export function createPushNotifier({
   }
 
   return {
+    stuck: notices.stuck, // fork: the watchdog's word, from the gateway's scan (#57)
     start() {
       if (!started) started = run();
       return started;

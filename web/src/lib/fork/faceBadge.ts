@@ -5,7 +5,7 @@
 import type { AvatarState } from "../character";
 import { BUSY_STATES } from "../avatarActivity";
 
-export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused"; // fork: paused by a spending cap
+export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused" | "stuck"; // fork: paused by a spending cap; stuck by the watchdog (#57)
 
 export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
   working: "Working",
@@ -13,6 +13,7 @@ export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
   sleeping: "Asleep",
   failed: "Failed",
   paused: "Paused by budget",
+  stuck: "May be stuck",
 };
 
 /** A face this small has no room for a badge. */
@@ -35,6 +36,7 @@ const OF_STATE: Partial<Record<AvatarState, FaceBadgeKind>> = {
 /** The badge a face in this state wears, or null when it wears none. */
 export function badgeForState(state: AvatarState | null | undefined): FaceBadgeKind | null {
   if (!state) return null;
+  if (state === STUCK_STATE) return "stuck";
   return OF_STATE[state] ?? (BUSY_STATES.has(state) && !NOT_WORK.has(state) ? "working" : null);
 }
 
@@ -44,6 +46,13 @@ export function badgeForState(state: AvatarState | null | undefined): FaceBadgeK
  */
 export const PAUSED_STATE: AvatarState = "drowsy";
 
+/**
+ * The mood a bot wears while the watchdog says its run may be stuck (#57): `confused`, the engine's own pose for "this is
+ * not going anywhere", with an amber "May be stuck" chip. It is not `failed`: nothing has failed yet, and the person may
+ * be able to wait it out.
+ */
+export const STUCK_STATE: AvatarState = "confused";
+
 /** The chip's diameter in px for a face of this size; 0 when there is no room. */
 export function badgeDiameter(size: number) {
   if (!(size >= BADGE_MIN_SIZE)) return 0;
@@ -51,9 +60,9 @@ export function badgeDiameter(size: number) {
 }
 
 /** A bot's status in the words every list already uses, as the face state it wears. */
-export type FaceStatus = "working" | "waiting" | "sleeping" | "failed" | "idle";
+export type FaceStatus = "working" | "waiting" | "sleeping" | "failed" | "idle" | "stuck";
 
-export const stateOfStatus = (status: FaceStatus): AvatarState => status;
+export const stateOfStatus = (status: FaceStatus): AvatarState => (status === "stuck" ? STUCK_STATE : status);
 
 /** A BotStatus or a chat row's state, folded to what a face can show. */
 export function faceStatusOf(status: string | null | undefined): FaceStatus {

@@ -1,0 +1,200 @@
+/* Settings pages (issue #92, front 4): the designed sections ("07 · Settings" in docs/design). Layout is in the
+   components (components/fork/Settings*.tsx); this file has what Tailwind classes can't say. */
+
+/* The switches turn the bot colour when on, with a dark knob, as the boards draw them. */
+.kin-settings .switch[aria-checked="true"] {
+  background-color: var(--bot);
+}
+.kin-settings .switch[aria-checked="true"] > span {
+  background-color: var(--on-bot);
+}
+
+/* A card that is on: Tailscale and the Cloudflare link when they run. */
+.kin-panel[data-tone="on"] {
+  border-color: color-mix(in srgb, var(--bot) 38%, transparent);
+  background-color: color-mix(in srgb, var(--bot) 9%, var(--bg-chat));
+}
+
+/* Appearance: three window previews for the theme, and compact chips for the colours. */
+.kin-theme-tile {
+  position: relative;
+  display: flex;
+  height: 92px;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+}
+.kin-theme-tile[data-picked="true"] {
+  border-color: var(--bot);
+}
+.kin-theme-win {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 8px 0 10px;
+}
+.kin-theme-win[data-mode="dark"] {
+  background: #08090a;
+  --kin-t-rail: #17181b;
+  --kin-t-card: #1d1e22;
+  --kin-t-line: #34363b;
+}
+.kin-theme-win[data-mode="light"] {
+  background: #eceef1;
+  --kin-t-rail: #dfe2e6;
+  --kin-t-card: #ffffff;
+  --kin-t-line: #c3c7cd;
+}
+.kin-theme-rail {
+  width: 12px;
+  border-radius: 6px 6px 0 0;
+  background: var(--kin-t-rail);
+  position: relative;
+}
+.kin-theme-rail::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bot);
+}
+.kin-theme-card {
+  flex: 1;
+  border-radius: 8px 8px 0 0;
+  background: var(--kin-t-card);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.kin-theme-card > i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--kin-t-line);
+}
+.kin-theme-card > i:first-child {
+  width: 60%;
+}
+.kin-theme-card > i:last-child {
+  width: 42%;
+}
+.kin-theme-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.kin-theme-pick > i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+button[aria-checked="true"] > .kin-theme-pick {
+  color: var(--fg);
+}
+button[aria-checked="true"] > .kin-theme-pick > i {
+  border-color: var(--bot);
+}
+button[aria-checked="true"] > .kin-theme-pick > i::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bot);
+}
+.kin-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+}
+.kin-chip[aria-checked="true"] {
+  border-color: var(--bot);
+}
+.kin-chip > .kin-chip-dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.kin-chip > .kin-chip-dot > i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* Remote access's address line: a monospace link with Copy and the QR on the right. */
+.kin-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+}
+
+/* A bot row being dragged to another section. */
+[data-bot][data-dragging="true"] {
+  opacity: 0.45;
+}
+[data-section-drop][data-over="true"] > .kin-panel {
+  border-color: var(--bot);
+}
+
+/* The phone's Permissions list and the sheet a row opens. */
+.kin-sheet-in {
+  animation: kin-sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes kin-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-sheet-in {
+    animation: none;
+  }
+}
+
+/* On a phone a row is a column: the text block must not keep the 200 px it asks for beside its control in a wide row. */
+@media (max-width: 760px) {
+  .kin-settings .kin-set-row > :first-child {
+    flex-basis: auto;
+  }
+}
+@media (max-width: 760px) {
+  .kin-theme-tile {
+    height: 64px;
+  }
+  .kin-theme-win {
+    padding: 8px 5px 0 6px;
+    gap: 4px;
+  }
+  .kin-theme-card {
+    padding: 7px 5px;
+  }
+}

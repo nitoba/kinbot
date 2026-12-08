@@ -15,6 +15,8 @@ export type ChatLive = {
   unread: boolean;
   /** The words under the title; null when the chat has nothing live to say. */
   line: string | null;
+  /** fork: a working chat the watchdog says may be stuck (#57). */
+  stuck?: boolean;
 };
 
 type LiveShell = Partial<
@@ -74,6 +76,9 @@ export function botLine(lives: Readonly<Record<string, ChatLive>>, selected: str
   const entries = Object.entries(lives);
   const here = selected ? lives[selected] : undefined;
   const elsewhere = entries.filter(([id]) => id !== selected).map(([, live]) => live);
+  if (here?.kind === "working" && here.stuck) return { text: "May be stuck here", tone: "waiting" };
+  if (elsewhere.some((live) => live.kind === "working" && live.stuck))
+    return { text: "Stuck in another chat", tone: "waiting" };
   if (here?.kind === "working") return { text: "Working in this chat", tone: "working" };
   if (elsewhere.some((live) => live.kind === "working")) return { text: "Busy in another chat", tone: "working" };
   if (here?.kind === "approval" || here?.kind === "question") return { text: "Waiting for you here", tone: "waiting" };
@@ -87,7 +92,8 @@ export function botLine(lives: Readonly<Record<string, ChatLive>>, selected: str
 /** The bot's face status for the badge: the same facts, folded the way every face folds them. */
 export function botFace(lives: Readonly<Record<string, ChatLive>>): FaceStatus {
   const kinds = Object.values(lives).map((live) => live.kind);
-  if (kinds.includes("working")) return "working";
+  if (kinds.includes("working"))
+    return Object.values(lives).some((live) => live.kind === "working" && live.stuck) ? "stuck" : "working";
   if (kinds.includes("approval") || kinds.includes("question")) return "waiting";
   if (kinds.includes("failed")) return "failed";
   return "idle";

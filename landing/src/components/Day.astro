@@ -1,0 +1,321 @@
+---
+import '../styles/day.css';
+import { ApprovalCard } from './day/ApprovalCard';
+import { PhoneReplies } from './day/PhoneReplies';
+import AppSim from './sim/AppSim';
+import DayIcon from './day/DayIcon.astro';
+import { face, kinbotFace } from '../lib/crew';
+import type { Dictionary, Locale } from '../i18n';
+
+interface Props {
+  d: Dictionary;
+  locale: Locale;
+}
+
+const { d, locale } = Astro.props;
+const beats = d.day.beats;
+const lastStop = beats.length - 1;
+
+type IconName = 'calendar-clock' | 'brain' | 'hand' | 'inbox' | 'users' | 'share-2' | 'smartphone' | 'bell' | 'moon' | 'lock';
+
+const chipIcons: Record<string, [IconName, IconName]> = {
+  brief: ['calendar-clock', 'brain'],
+  approval: ['hand', 'inbox'],
+  room: ['users', 'share-2'],
+  phone: ['smartphone', 'bell'],
+  sleep: ['moon', 'lock'],
+};
+
+const whoFace: Record<string, string> = {
+  brief: face('working', 'hex'),
+  approval: face('waiting', 'drop'),
+  room: face('happy', 'sphere'),
+  phone: face('curious', 'drop'),
+  sleep: face('sleeping', 'tablet'),
+};
+
+// [awake, asleep] per sleeper, left to right.
+const sleepers: [string, string][] = [
+  [face('idle', 'hex'), face('sleeping', 'hex')],
+  [face('idle', 'drop'), face('drowsy', 'drop')],
+  [kinbotFace('idle'), kinbotFace('sleeping')],
+  [face('idle', 'sphere'), face('sleeping', 'sphere')],
+  [face('idle', 'tablet'), face('sleeping', 'tablet')],
+];
+
+// Stars on the 828 x 480 night canvas: x, y, size.
+const stars = [
+  [90, 70, 2], [300, 40, 3], [520, 90, 2], [700, 50, 3],
+  [180, 160, 2], [620, 180, 2], [420, 140, 2], [760, 140, 2],
+];
+
+const clockFill = 1 / (lastStop + 1);
+---
+
+<section
+  class="section dy-section"
+  id="what"
+  data-day-section
+  data-times={beats.map((beat) => beat.time).join(',')}
+  data-events={JSON.stringify(d.day.clockEvents)}
+>
+  <script is:inline>
+    (function () {
+      var s = document.getElementById('what');
+      if (!s) return;
+      var m = window.matchMedia;
+      if (m('(prefers-reduced-motion: reduce)').matches) return;
+      s.classList.add(m('(min-width: 1100px) and (min-height: 600px)').matches ? 'is-pinned' : 'is-sticky');
+    })();
+  </script>
+
+  <div class="dy-ground" aria-hidden="true">
+    <span class="dy-ground-warm"></span>
+    <span class="dy-ground-cool"></span>
+    <span class="dy-ground-edge dy-ground-top"></span>
+    <span class="dy-ground-edge dy-ground-bottom"></span>
+  </div>
+
+  <div class="container-page dy-wrap">
+    <header class="dy-header" data-reveal>
+      <span class="eyebrow dy-eyebrow">{d.day.eyebrow}</span>
+      <h2 class="display dy-title">{d.day.title}</h2>
+      <p class="dy-sub">{d.day.sub}</p>
+    </header>
+
+    <div class="dy-track" data-day-track>
+      <div class="dy-stage" data-day-stage>
+        <div class="dy-light" aria-hidden="true">
+          <span class="dy-light-sun"></span>
+          <span class="dy-light-moon"></span>
+        </div>
+        <div class="dy-clock" data-day-clock style={`--p:${clockFill * 0.19}`}>
+          <div class="dy-clock-head">
+            <span class="dy-clock-now" data-clock-now>{beats[0]?.time}</span>
+            <span class="dy-clock-event dy-long" data-clock-event>{d.day.clockEvents[0]}</span>
+            <span class="dy-clock-event dy-short" data-clock-short>{d.day.stops[0]}</span>
+
+            <svg class="dy-sky" data-sky viewBox="0 0 120 36" width="120" height="36" aria-hidden="true" focusable="false">
+              <defs>
+                <clipPath id="dy-sky-clip"><rect x="0" y="0" width="120" height="32.6"></rect></clipPath>
+              </defs>
+              <path class="dy-sky-line" d="M2 32.6h116"></path>
+              <path class="dy-sky-arc" d="M8 32 A52 26 0 0 1 112 32"></path>
+              <g clip-path="url(#dy-sky-clip)">
+                <g data-sun>
+                  <circle class="dy-sun-halo" r="10"></circle>
+                  <circle class="dy-sun" r="4.6"></circle>
+                </g>
+                <g data-moon>
+                  <circle class="dy-moon" r="4.4"></circle>
+                  <circle class="dy-moon-cut" cx="2.4" cy="-1.8" r="3.7"></circle>
+                </g>
+              </g>
+            </svg>
+
+            <span class="dy-clock-note">{d.day.clockNote}</span>
+          </div>
+
+          <div class="dy-bar" data-bar>
+            <span class="dy-bar-line" aria-hidden="true"></span>
+            <span class="dy-bar-progress" aria-hidden="true"></span>
+            <span class="dy-bar-orb" aria-hidden="true"></span>
+            <ol class="dy-stops" aria-label={d.day.title}>
+              {
+                beats.map((beat, index) => (
+                  <li
+                    class={`dy-stop ${index === 0 ? 'is-first is-active is-reached' : ''} ${index === lastStop ? 'is-last' : ''}`}
+                    data-stop={index}
+                    style={`left:${(index / lastStop) * 100}%`}
+                  >
+                    <span class="dy-stop-dot" aria-hidden="true" />
+                    <span class="dy-stop-label">{`${beat.time}  ${d.day.stops[index]}`}</span>
+                    <button type="button" class="dy-stop-hit" data-stop-hit={index} aria-label={`${beat.time} ${d.day.stops[index]}`} />
+                  </li>
+                ))
+              }
+            </ol>
+          </div>
+        </div>
+
+        <div class="dy-beats">
+          {
+            beats.map((beat, index) => (
+              <article class={`dy-beat dy-beat-${beat.scene} ${index === 0 ? 'is-active' : ''}`} data-beat={index}>
+                <div class="dy-text">
+                  <div class="dy-meta">
+                    <span class="dy-time"><span class="dy-time-in">{beat.time}</span></span>
+                    <div class="dy-who">
+                      <span class="dy-who-face">
+                        <img src={whoFace[beat.scene]} alt="" width="40" height="40" loading="lazy" draggable={false} />
+                      </span>
+                      <span class="dy-who-name">{beat.who}</span>
+                    </div>
+                  </div>
+                  <h3 class="dy-beat-title">{beat.title}</h3>
+                  <p class="dy-beat-body">
+                    <span class="dy-long">{beat.body}</span>
+                    <span class="dy-short">{beat.bodyShort}</span>
+                  </p>
+                  <ul class="dy-chips">
+                    {beat.chips.map((chip, chipIndex) => (
+                      <li class="dy-chip">
+                        <DayIcon name={chipIcons[beat.scene]?.[chipIndex] ?? 'brain'} />
+                        {chip}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div class="dy-visual">
+                  {beat.scene === 'brief' && beat.brief && (
+                    <div class="dy-scene dy-scene-brief">
+                      <div class="dy-brief">
+                        <div class="dy-brief-head">
+                          <img
+                            src={face('happy', 'hex')}
+                            alt=""
+                            width="44"
+                            height="44"
+                            class="dy-brief-face"
+                            draggable={false}
+                          />
+                          <span class="dy-sender">{beat.brief.sender}</span>
+                          <span class="dy-tag">
+                            <DayIcon name="calendar-clock" size={13} />
+                            {beat.brief.tag}
+                          </span>
+                          <span class="dy-spacer" />
+                          <span class="dy-brief-time">{beat.brief.time}</span>
+                        </div>
+                        <p class="dy-lead" data-type>
+                          {beat.brief.lead}
+                        </p>
+                        <ul class="dy-items">
+                          {beat.brief.items.map((item) => (
+                            <li class="dy-item">
+                              <span class="dy-item-glow" aria-hidden="true" />
+                              <span class="dy-bullet" aria-hidden="true" />
+                              <span class="dy-item-text" data-type>
+                                {item}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div class="dy-memory">
+                        <DayIcon name="brain" size={16} />
+                        {beat.brief.memory}
+                      </div>
+
+                      <img
+                        src="/assets/banner/orange-proud.png"
+                        alt=""
+                        width="210"
+                        height="210"
+                        class="dy-render"
+                        loading="lazy"
+                        draggable={false}
+                      />
+                    </div>
+                  )}
+
+                  {beat.scene === 'approval' && beat.approval && (
+                    <div class="dy-scene dy-scene-approval">
+                      <ApprovalCard client:load approval={beat.approval} />
+                    </div>
+                  )}
+
+                  {beat.scene === 'room' && beat.room && (
+                    <div class="dy-scene dy-scene-room">
+                      <div data-sim-slot="room" data-active="false" class="sim-slot dy-room">
+                        <img
+                          src="/assets/shots/room-several.png"
+                          alt={beat.room.roomAlt}
+                          width="1100"
+                          height="700"
+                          class="dy-room-img"
+                          loading="lazy"
+                        />
+                        <AppSim client:visible={{ rootMargin: '300px' }} scene="room" locale={locale} />
+                      </div>
+                    </div>
+                  )}
+
+                  {beat.scene === 'phone' && beat.phone && (
+                    <div class="dy-scene dy-scene-phone">
+                      <div class="dy-phone">
+                        <div class="dy-lock">
+                          <span class="dy-lock-date">{beat.phone.date}</span>
+                          <span class="dy-lock-clock">{beat.phone.clock}</span>
+                          <div class="dy-notif">
+                            <div class="dy-notif-head">
+                              <img src={face('curious', 'drop')} alt="" width="26" height="26" draggable={false} />
+                              <span class="dy-notif-app">{beat.phone.app}</span>
+                              <span class="dy-spacer" />
+                              <span class="dy-notif-time">{beat.phone.time}</span>
+                            </div>
+                            <p class="dy-notif-body">{beat.phone.body}</p>
+                            <PhoneReplies client:load replies={beat.phone.replies} sent={beat.phone.sent} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="dy-pwa">
+                        <p class="dy-pwa-title">{beat.phone.pwaTitle}</p>
+                        <p class="dy-pwa-body">{beat.phone.pwaBody}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {beat.scene === 'sleep' && beat.sleep && (
+                    <div class="dy-scene dy-scene-sleep">
+                      <span class="dy-lamp" aria-hidden="true" />
+                      <div class="dy-stars" aria-hidden="true">
+                        {stars.map(([x, y, size], starIndex) => (
+                          <span
+                            class="dy-star"
+                            style={`left:${x}px;top:${y}px;width:${size}px;height:${size}px;--i:${starIndex}`}
+                          />
+                        ))}
+                      </div>
+                      <span class="dy-floor" aria-hidden="true" />
+
+                      {sleepers.map(([awake, asleep], sleeperIndex) => (
+                        <span class={`dy-sleeper dy-sleeper-${sleeperIndex}`} data-sleeper={sleeperIndex}>
+                          <span class="dy-sleeper-body">
+                            <img class="dy-awake" src={awake} alt="" width="130" height="130" draggable={false} />
+                            <img class="dy-asleep" src={asleep} alt="" width="130" height="130" draggable={false} />
+                          </span>
+                        </span>
+                      ))}
+                      <span class="dy-zzz-slot dy-zzz-slot-a" aria-hidden="true"><span class="dy-zzz dy-zzz-a">z</span></span>
+                      <span class="dy-zzz-slot dy-zzz-slot-b" aria-hidden="true"><span class="dy-zzz dy-zzz-b">z</span></span>
+
+                      <div class="dy-next">
+                        <span class="dy-next-text">{beat.sleep.next}</span>
+                        <span class="dy-vault">
+                          <span class="dy-vault-icon" aria-hidden="true">
+                            <DayIcon name="lock-open" size={12} class="dy-lock-open" />
+                            <DayIcon name="lock" size={12} class="dy-lock-shut" />
+                          </span>
+                          {beat.sleep.vault}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { initDay } from './day/day-scroll';
+  initDay();
+</script>

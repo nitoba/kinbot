@@ -72,7 +72,7 @@ function browserCall(item: TurnItem): CallDescription | null {
   const path = safePath(url)?.replace(/\/$/, "") ?? "";
   return {
     ...call,
-    kind: "web",
+    kind: "fetch",
     words: { done: "Opened", live: "Opening…", wants: "Wants to open a page", stopped: "Stopped opening a page" },
     target: `${domain}${path}`,
     body: null,

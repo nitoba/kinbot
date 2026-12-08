@@ -30,7 +30,7 @@ import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
-import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
+import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
@@ -575,7 +575,12 @@ async function migrateCommand() { // fork
     log: updateLogger(home), gatewayLog: path.join(home, "logs", "gateway.log"),
   });
   if (result === "done" && readRuntimeChoice(home)) writeRuntimeChoice(home, "bun");
+  if (result === "done") { // fork (#84): the `kinbot` command follows the service onto Bun
+    try { for (const file of moveLaunchersToBun({ binDir: process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin"), bun: bunSpec().bin })) say(`${file} now runs on Bun.`); }
+    catch (error) { console.error("Could not move the kinbot command to Bun:", error instanceof Error ? error.message : error); }
+  }
   if (result !== "done") process.exitCode = 1;
+  await forgetHelper({ home }); // fork (#84): last, on a Mac: booting out the helper's own job ends this process
 }
 
 /** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork

@@ -2,7 +2,7 @@
 // service: the platform, `exec`, the filesystem roots and the helper's start are all injected or in a temp folder.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import {
   bunIsNewEnough,
   considerMigration,
   decideMigration,
+  forgetHelper,
   gatewayAnswers,
   gatewayListening,
   isBundledRuntime,
@@ -21,6 +22,8 @@ import {
   migrateService,
   migrationCommand,
   migrationStateFile,
+  moveLaunchersToBun,
+  nodeBackupFile,
   readMigrationState,
   reloadService,
   runtimeNote,
@@ -447,7 +450,8 @@ test("helper: Bun answers, so the service stays on Bun and the state says done",
   assert.equal(readMigrationState(h.deps.home)?.version, "0.3.0");
   assert.match(h.lines.join("\n"), /now runs on Bun/);
   assert.equal(runtimeNote(h.deps.home), null);
-  assert.match(readFileSync(`${h.file}.node-backup`, "utf8"), /the unit the user had/);
+  assert.match(readFileSync(nodeBackupFile(h.deps.home, h.file), "utf8"), /the unit the user had/);
+  assert.equal(existsSync(`${h.file}.node-backup`), false, "#84: never beside the service file, with its live Label");
 });
 
 test("helper: Bun never answers, so Node is put back, answers, and the state says fell-back", async () => {
@@ -522,7 +526,7 @@ test("helper: without a Bun, or without a Node to go back to, it writes nothing"
   assert.equal(await migrateService(noBun.deps), "refused");
   assert.deepEqual(noBun.calls, []);
   assert.equal(readMigrationState(noBun.deps.home)?.status, "no-bun");
-  assert.equal(existsSync(`${noBun.file}.node-backup`), false);
+  assert.equal(existsSync(nodeBackupFile(noBun.deps.home, noBun.file)), false);
 
   const noNode = helper({});
   noNode.deps.nodeSpec = () => {
@@ -647,7 +651,7 @@ test("Linux, end to end with the real writes: Bun never answers, and the unit is
     });
     assert.equal(result, "fell-back");
     assert.equal(readFileSync(unit, "utf8"), before, "the unit is byte for byte the Node one again");
-    assert.equal(readFileSync(`${unit}.node-backup`, "utf8"), before);
+    assert.equal(readFileSync(nodeBackupFile(where, unit), "utf8"), before);
     assert.equal(r.calls.filter((call) => call.endsWith("restart threebot.service")).length, 2);
     assert.equal(readMigrationState(where)?.status, "fell-back");
   }));
@@ -769,7 +773,7 @@ test(
           .split("\n")
           .some((line) => line.startsWith(`ExecStart=${wanted} --no-env-file `) && line.endsWith("cli.mjs serve")),
       );
-      assert.match(readFileSync(`${m.unit}.node-backup`, "utf8"), /^ExecStart=\S*node /m);
+      assert.match(readFileSync(nodeBackupFile(m.home, m.unit), "utf8"), /^ExecStart=\S*node /m);
       assert.deepEqual(m.calls().trim().split("\n"), [
         "systemctl --user daemon-reload",
         "systemctl --user enable --now threebot.service",
@@ -891,3 +895,51 @@ for (const [how, setUp] of [
     },
   );
 }
+
+// fork (#84): what the move left behind on the real Mac: the helper's job stayed loaded, and the `kinbot` command stayed on Node.
+test("macOS: once the move is over the helper's job is booted out and its plist removed, never while it is trying", async () => {
+  const dir = testDir("kb-forget-");
+  const plist = path.join(dir, "runtime-migrate.plist");
+  writeFileSync(plist, "<plist/>");
+  const r = recorder();
+  writeMigrationState(dir, { status: "trying", at: "x", version: "0.3.0", note: "" });
+  await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
+  assert.deepEqual([r.calls, existsSync(plist)], [[], true], "a helper that is still moving is left alone");
+  writeMigrationState(dir, { status: "done", at: "x", version: "0.3.0", note: "" });
+  await forgetHelper({ home: dir, platform: "linux", exec: r.exec });
+  assert.deepEqual([r.calls, existsSync(plist)], [[], true], "Linux has no such job");
+  await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
+  assert.equal(existsSync(plist), false);
+  assert.deepEqual(
+    r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
+    ["launchctl bootout gui/UID/tools.threebot.gateway.migrate"],
+  );
+  // A gateway that starts after an earlier move (here, on Bun) clears what that move left.
+  const again = recorder();
+  const s = start({ platform: "darwin", runtime: "bun", exec: again.exec }, { dirOf: testDir("kb-forget-start-") });
+  writeMigrationState(s.deps.home, { status: "fell-back", at: "x", version: "0.2.0", note: "" });
+  writeFileSync(path.join(s.deps.home, "runtime-migrate.plist"), "<plist/>");
+  await s.run();
+  assert.equal(existsSync(path.join(s.deps.home, "runtime-migrate.plist")), false);
+});
+
+const nodeLauncher = (root: string) =>
+  `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nTHREEBOT_HOME="\${THREEBOT_HOME:-${root}}" exec "/opt/homebrew/bin/node" "${root}/runtime/current/server/cli.mjs" "$@"\n`;
+
+test("after the move, the installer's Node launchers run on Bun the way the installer writes them; others are left alone", () => {
+  const bin = testDir("kb-launchers-");
+  writeFileSync(path.join(bin, "kinbot"), nodeLauncher("/Users/me/.threebot"));
+  writeFileSync(path.join(bin, "threebot"), '#!/bin/sh\n# the person\'s own\nexec node /x/cli.mjs "$@"\n');
+  assert.deepEqual(moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }), [path.join(bin, "kinbot")]);
+  assert.equal(
+    readFileSync(path.join(bin, "kinbot"), "utf8"),
+    `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nTHREEBOT_HOME="\${THREEBOT_HOME:-/Users/me/.threebot}" exec "/Users/me/.bun/bin/bun" --no-env-file "/Users/me/.threebot/runtime/current/server/cli.mjs" "$@"\n`,
+  );
+  assert.equal(statSync(path.join(bin, "kinbot")).mode & 0o777, 0o755);
+  assert.match(readFileSync(path.join(bin, "threebot"), "utf8"), /the person's own/);
+  assert.deepEqual(
+    moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }),
+    [],
+    "a Bun launcher is left as it is",
+  );
+});

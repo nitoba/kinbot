@@ -1939,6 +1939,34 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* fork (#84, L4): a project Kinbot can't read: listed with why, never picked. */
+.kin-adopt-project[data-blocked] {
+  cursor: default;
+  animation: kin-adopt-blocked-in 180ms ease-out both;
+}
+.kin-adopt-project[data-blocked]:hover {
+  background: none;
+}
+.kin-adopt-project[data-blocked] .kin-adopt-name {
+  color: var(--fg-muted);
+}
+.kin-adopt-why {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+@keyframes kin-adopt-blocked-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-adopt-project[data-blocked] {
+    animation: none;
+  }
+}
 .kin-adopt-count {
   flex: none;
   color: var(--text-subtle);

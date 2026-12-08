@@ -584121,6 +584121,7 @@
                         40
                       ],
                       "justifyContent": "center",
+                      "alignItems": "end",
                       "children": [
                         {
                           "type": "frame",
@@ -584133,8 +584134,11 @@
                             {
                               "type": "frame",
                               "id": "cF7JT",
+                              "x": 0,
+                              "y": 0,
                               "name": "User Message",
-                              "width": "fill_container",
+                              "enabled": false,
+                              "width": "fill_container(720)",
                               "layout": "vertical",
                               "gap": 4,
                               "alignItems": "end",
@@ -584553,8 +584557,11 @@
                                         {
                                           "type": "frame",
                                           "id": "RRoT8",
+                                          "x": 2,
+                                          "y": 62,
                                           "name": "Used query_db on Postgres Call",
-                                          "width": "fill_container",
+                                          "enabled": false,
+                                          "width": "fill_container(672)",
                                           "height": 30,
                                           "gap": 12,
                                           "alignItems": "center",
@@ -584647,8 +584654,11 @@
                                         {
                                           "type": "frame",
                                           "id": "i4wy9",
+                                          "x": 2,
+                                          "y": 62,
                                           "name": "Edited Call",
-                                          "width": "fill_container",
+                                          "enabled": false,
+                                          "width": "fill_container(672)",
                                           "height": 30,
                                           "gap": 12,
                                           "alignItems": "center",
@@ -585673,15 +585683,10 @@
                                               "id": "GDACu",
                                               "name": "Did Row",
                                               "width": "fill_container",
-                                              "height": 30,
                                               "fill": "$warn-bg",
                                               "cornerRadius": "$radius-sm",
                                               "gap": 10,
-                                              "padding": [
-                                                0,
-                                                8
-                                              ],
-                                              "alignItems": "center",
+                                              "padding": 8,
                                               "children": [
                                                 {
                                                   "type": "icon",
@@ -585694,31 +585699,34 @@
                                                   "fill": "$warn-text"
                                                 },
                                                 {
-                                                  "type": "text",
-                                                  "id": "T0QadR",
-                                                  "name": "reports/incident-2026-12",
-                                                  "fill": "$warn-text",
-                                                  "content": "reports/incident-2026-12-08.pdf",
-                                                  "fontFamily": "$body",
-                                                  "fontSize": 12.5,
-                                                  "fontWeight": "normal"
-                                                },
-                                                {
-                                                  "type": "text",
-                                                  "id": "ZZbze",
-                                                  "name": "said it was created, but",
-                                                  "fill": "$warn-text",
-                                                  "content": "said it was created, but it isn’t there",
-                                                  "fontFamily": "$body",
-                                                  "fontSize": 12.5,
-                                                  "fontWeight": "normal"
-                                                },
-                                                {
                                                   "type": "frame",
-                                                  "id": "UX2vb",
-                                                  "name": "Spacer",
+                                                  "id": "yIN1j",
+                                                  "name": "Texts",
                                                   "width": "fill_container",
-                                                  "height": 1
+                                                  "layout": "vertical",
+                                                  "gap": 2,
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "T0QadR",
+                                                      "name": "reports/incident-2026-12",
+                                                      "fill": "$warn-text",
+                                                      "content": "reports/incident-2026-12-08.pdf",
+                                                      "fontFamily": "$body",
+                                                      "fontSize": 12.5,
+                                                      "fontWeight": "normal"
+                                                    },
+                                                    {
+                                                      "type": "text",
+                                                      "id": "ZZbze",
+                                                      "name": "said it was created, but",
+                                                      "fill": "$warn-text",
+                                                      "content": "Atlas said it created this file, but it isn’t there.",
+                                                      "fontFamily": "$body",
+                                                      "fontSize": 12.5,
+                                                      "fontWeight": "normal"
+                                                    }
+                                                  ]
                                                 },
                                                 {
                                                   "id": "wOT9J",
@@ -586186,8 +586194,11 @@
                             {
                               "type": "frame",
                               "id": "clHqI",
+                              "x": 0,
+                              "y": 0,
                               "name": "Presence Bar",
-                              "width": "fill_container",
+                              "enabled": false,
+                              "width": "fill_container(720)",
                               "stroke": "$divider",
                               "strokeWidth": {
                                 "bottom": 1
@@ -592767,6 +592778,7 @@
                         40
                       ],
                       "justifyContent": "center",
+                      "alignItems": "end",
                       "children": [
                         {
                           "type": "frame",
@@ -594168,8 +594180,11 @@
                             {
                               "type": "frame",
                               "id": "PZqnU",
+                              "x": 0,
+                              "y": 0,
                               "name": "Presence Bar",
-                              "width": "fill_container",
+                              "enabled": false,
+                              "width": "fill_container(720)",
                               "stroke": "$divider",
                               "strokeWidth": {
                                 "bottom": 1
@@ -596808,7 +596823,10 @@
                 {
                   "type": "frame",
                   "id": "rhyh6",
+                  "x": 336,
+                  "y": 6,
                   "name": "New Chat Icon",
+                  "enabled": false,
                   "width": 44,
                   "height": 44,
                   "fill": "$bot-bg",
@@ -605599,12 +605617,12 @@
                                   "id": "o3AwP3",
                                   "name": "Ask Body",
                                   "width": "fill_container",
+                                  "layout": "vertical",
                                   "gap": 12,
                                   "padding": [
                                     14,
                                     16
                                   ],
-                                  "alignItems": "center",
                                   "children": [
                                     {
                                       "type": "frame",
@@ -605628,6 +605646,7 @@
                                           "type": "frame",
                                           "id": "FnFKV",
                                           "name": "Source",
+                                          "width": "fill_container",
                                           "gap": 6,
                                           "alignItems": "center",
                                           "children": [
@@ -605646,17 +605665,9 @@
                                               "id": "jSRCA",
                                               "name": "hetzner.com/cloud/…/dedi",
                                               "fill": "$text-muted",
-                                              "content": "hetzner.com/cloud/…/dedicated-vcpu-limits",
-                                              "fontFamily": "$body",
-                                              "fontSize": 12,
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "ZAcuh",
-                                              "name": "· while comparing VPS pr",
-                                              "fill": "$text-subtle",
-                                              "content": "· while comparing VPS providers",
+                                              "textGrowth": "fixed-width",
+                                              "width": "fill_container",
+                                              "content": "hetzner.com/cloud/…/dedicated-vcpu-limits · while comparing VPS providers",
                                               "fontFamily": "$body",
                                               "fontSize": 12,
                                               "fontWeight": "normal"
@@ -605666,40 +605677,57 @@
                                       ]
                                     },
                                     {
-                                      "id": "v7nprJ",
-                                      "type": "ref",
-                                      "ref": "g8wNvy",
-                                      "name": "Keep",
-                                      "height": 30,
-                                      "variant": {
-                                        "kind": "primary"
-                                      },
-                                      "descendants": {
-                                        "eulVT": {
-                                          "icon": "check"
+                                      "type": "frame",
+                                      "id": "L78BeC",
+                                      "name": "Ask Actions",
+                                      "width": "fill_container",
+                                      "gap": 8,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "ld7Al",
+                                          "name": "Spacer",
+                                          "width": "fill_container",
+                                          "height": 1
                                         },
-                                        "myGW2": {
-                                          "content": "Keep"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "MHuA0",
-                                      "type": "ref",
-                                      "ref": "g8wNvy",
-                                      "name": "Don’t keep",
-                                      "height": 30,
-                                      "variant": {
-                                        "kind": "ghost"
-                                      },
-                                      "descendants": {
-                                        "Oscc6": {
-                                          "enabled": false
+                                        {
+                                          "id": "MHuA0",
+                                          "type": "ref",
+                                          "ref": "g8wNvy",
+                                          "name": "Don’t keep",
+                                          "height": 30,
+                                          "variant": {
+                                            "kind": "ghost"
+                                          },
+                                          "descendants": {
+                                            "Oscc6": {
+                                              "enabled": false
+                                            },
+                                            "S5N1k": {
+                                              "content": "Don’t keep"
+                                            }
+                                          }
                                         },
-                                        "S5N1k": {
-                                          "content": "Don’t keep"
+                                        {
+                                          "id": "v7nprJ",
+                                          "type": "ref",
+                                          "ref": "g8wNvy",
+                                          "name": "Keep",
+                                          "height": 30,
+                                          "variant": {
+                                            "kind": "primary"
+                                          },
+                                          "descendants": {
+                                            "eulVT": {
+                                              "icon": "check"
+                                            },
+                                            "myGW2": {
+                                              "content": "Keep"
+                                            }
+                                          }
                                         }
-                                      }
+                                      ]
                                     }
                                   ]
                                 }
@@ -606373,232 +606401,35 @@
                                 },
                                 {
                                   "type": "frame",
-                                  "id": "FvY7a",
-                                  "name": "Memory · Ana’s birthday is on",
+                                  "id": "T5gsW",
+                                  "name": "Show older",
                                   "width": "fill_container",
-                                  "cornerRadius": "$radius-lg",
-                                  "gap": 12,
+                                  "gap": 6,
                                   "padding": [
                                     10,
                                     12
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "jNibG",
-                                      "name": "Source Disc",
-                                      "width": 30,
-                                      "height": 30,
-                                      "fill": "$warn-bg",
-                                      "cornerRadius": 15,
-                                      "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "id": "p8cvvk",
-                                          "name": "mail",
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "mail",
-                                          "library": "lucide",
-                                          "fill": "$warn-text"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "q8eFXq",
-                                      "name": "Texts",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 5,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "OGTVB",
-                                          "name": "Ana’s birthday is on 14 ",
-                                          "fill": "$text",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "Ana’s birthday is on 14 March.",
-                                          "fontFamily": "$body",
-                                          "fontSize": 14,
-                                          "fontWeight": "500"
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "iQEKX",
-                                          "name": "Meta",
-                                          "gap": 6,
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "u5s57",
-                                              "name": "Email you approved · Re:",
-                                              "fill": "$text-muted",
-                                              "content": "Email you approved · Re: Viagem de março",
-                                              "fontFamily": "$body",
-                                              "fontSize": 12,
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "IA26f",
-                                              "name": "· 9:30 AM",
-                                              "fill": "$text-subtle",
-                                              "content": "· 9:30 AM",
-                                              "fontFamily": "$body",
-                                              "fontSize": 12,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "id": "l0cQQ",
-                                      "name": "chevron-down",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "chevron-down",
-                                      "library": "lucide",
-                                      "fill": "$text-subtle"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "pR6Ze",
-                                  "name": "Day · THIS WEEK",
-                                  "width": "fill_container",
-                                  "gap": 8,
-                                  "padding": [
-                                    10,
-                                    0,
-                                    6,
-                                    0
                                   ],
                                   "alignItems": "center",
                                   "children": [
                                     {
                                       "type": "text",
-                                      "id": "zDV8B",
-                                      "name": "THIS WEEK",
-                                      "fill": "$text-subtle",
-                                      "content": "THIS WEEK",
+                                      "id": "u7WDS",
+                                      "name": "Show older",
+                                      "fill": "$bot-text",
+                                      "content": "Show 17 older",
                                       "fontFamily": "$body",
-                                      "fontSize": 11.5,
-                                      "fontWeight": "600",
-                                      "letterSpacing": 0.5
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "aOopa",
-                                      "name": "Rule",
-                                      "width": "fill_container",
-                                      "height": 1,
-                                      "fill": "$divider"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "cS0ro",
-                                  "name": "Memory · Works from Florianóp",
-                                  "width": "fill_container",
-                                  "cornerRadius": "$radius-lg",
-                                  "gap": 12,
-                                  "padding": [
-                                    10,
-                                    12
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "syKP4",
-                                      "name": "Source Disc",
-                                      "width": 30,
-                                      "height": 30,
-                                      "fill": "$bot-bg",
-                                      "cornerRadius": 15,
-                                      "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "id": "d1OHW",
-                                          "name": "message-square",
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "message-square",
-                                          "library": "lucide",
-                                          "fill": "$bot-text"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "Eq2JL",
-                                      "name": "Texts",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 5,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "Z6mMnA",
-                                          "name": "Works from Florianópolis",
-                                          "fill": "$text",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "Works from Florianópolis on Tuesdays and Thursdays.",
-                                          "fontFamily": "$body",
-                                          "fontSize": 14,
-                                          "fontWeight": "500"
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "pc8uo",
-                                          "name": "Meta",
-                                          "gap": 6,
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "Vv26F",
-                                              "name": "Chat · Trip to Floripa",
-                                              "fill": "$text-muted",
-                                              "content": "Chat · Trip to Floripa",
-                                              "fontFamily": "$body",
-                                              "fontSize": 12,
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "HyvPF",
-                                              "name": "· Tue",
-                                              "fill": "$text-subtle",
-                                              "content": "· Tue",
-                                              "fontFamily": "$body",
-                                              "fontSize": 12,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
-                                        }
-                                      ]
+                                      "fontSize": 12.5,
+                                      "fontWeight": "600"
                                     },
                                     {
                                       "type": "icon",
-                                      "id": "iC4jq",
+                                      "id": "hAiyJ",
                                       "name": "chevron-down",
-                                      "width": 13,
-                                      "height": 13,
+                                      "width": 12,
+                                      "height": 12,
                                       "icon": "chevron-down",
                                       "library": "lucide",
-                                      "fill": "$text-subtle"
+                                      "fill": "$bot-text"
                                     }
                                   ]
                                 }

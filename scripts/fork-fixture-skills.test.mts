@@ -38,6 +38,15 @@ test(
       assert.equal(detail.body.audit.verdict, "passed");
       const sha = detail.body.sha;
 
+      // A commit the store never showed is not added (a commit of a fork, say).
+      const forked = await fixture.request("/api/skills/install", "POST", {
+        repo: "anthropics/skills",
+        skill: "pdf",
+        sha: "b".repeat(40),
+        bots: ["alpha"],
+        confirm: true,
+      });
+      assert.equal(forked.body.code, "stale-commit");
       // The gateway asks for a yes for a Codex bot, and starts nothing without it.
       const asked = await fixture.request("/api/skills/install", "POST", {
         repo: "anthropics/skills",

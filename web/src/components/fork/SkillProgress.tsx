@@ -27,7 +27,7 @@ export function SkillProgress({
           material={bot.material}
           picture={bot.avatarImage}
           size={32}
-          state={job.status === "running" ? "receiving" : "happy"}
+          state={job.status === "running" ? "humming" : "happy"}
         />
         <BookOpen size={16} className="kin-skill-book" aria-hidden="true" />
         <span>{botCount > 1 ? `${botCount} bots are learning…` : `${bot.name} is learning…`}</span>

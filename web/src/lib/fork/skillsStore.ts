@@ -99,7 +99,7 @@ export type Diff = {
   audit: Audit | null;
 };
 
-export type Confirmation = { kind: "codex" | "risk"; slug?: string; verdict?: string };
+export type Confirmation = { kind: "codex" | "risk" | "permissions"; slug?: string; verdict?: string };
 export class StoreError extends Error {
   status: number;
   code: string | null;

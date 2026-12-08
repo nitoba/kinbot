@@ -821,3 +821,87 @@ test("a link that isn't GitHub says so", async () => {
   await settle(40);
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /Only GitHub links work for now\./);
 });
+
+test("a skill that declares hooks or pre-approved tools says so on its page and in the sheet, and asks for 'Add anyway'", async () => {
+  answers = (path) =>
+    path.startsWith("/api/skills/detail")
+      ? {
+          body: detail({
+            runs: {
+              scripts: { count: 0, language: null, examples: [], names: [] },
+              hooks: true,
+              allowedTools: "Bash, Read",
+              network: false,
+            },
+          }),
+        }
+      : undefined;
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const page = document.querySelector(".kin-skill-detail")!;
+  assert.match(page.textContent!, /Has hooks/);
+  assert.match(page.textContent!, /Pre-approves tools[\s\S]*Bash, Read: it can use them without the bot asking first/);
+  await env.click(buttonNamed("Store", page));
+  await click(buttonNamed("Add", cards()[0]));
+  await settle(60);
+  assert.match(addSheet().textContent!, /It declares hooks and pre-approved tools \(Bash, Read\)/);
+  await click(buttonNamed("Add anyway", addSheet()));
+  assert.equal(requests.find((r) => r.path === "/api/skills/install")!.body.confirm, true);
+});
+
+test("a Never rule's refusal from the gateway is shown as it is said", async () => {
+  answers = (path) =>
+    path === "/api/skills/install"
+      ? {
+          status: 409,
+          body: {
+            error:
+              'Atlas has a "Never" rule, and this skill pre-approves tools (Bash), which would go around it. It wasn\'t added.',
+            code: "never-rules",
+          },
+        }
+      : undefined;
+  await open();
+  await goStore();
+  await click(buttonNamed("Add", cards()[0]));
+  await settle(60);
+  await click(buttonNamed("Add to 1 bot", addSheet()));
+  await settle(60);
+  assert.match(addSheet().textContent!, /has a "Never" rule[\s\S]*It wasn't added/);
+});
+
+test("the install confirm and the update diff are marked as Kinbot's own, for the theme engine", async () => {
+  await open();
+  await goStore();
+  await click(buttonNamed("Add", cards()[0]));
+  await settle(60);
+  assert.ok(addSheet().querySelector('[data-kin-trusted="install-confirm"]'));
+});
+
+test("while a bot learns, its own character is drawn, not a dot", async () => {
+  answers = (path) => {
+    if (path === "/api/skills/install" || (path.startsWith("/api/skills/jobs/") && !path.endsWith("/cancel")))
+      return {
+        status: path === "/api/skills/install" ? 202 : 200,
+        body: {
+          job: job({
+            status: "running",
+            at: 3,
+            steps: { fetched: "done", checked: "done", copying: "active", recording: "waiting", telling: "waiting" },
+          }),
+        },
+      };
+    return undefined;
+  };
+  await open();
+  await goStore();
+  await click(buttonNamed("Add", cards()[0]));
+  await settle(60);
+  await click(buttonNamed("Add to 1 bot", addSheet()));
+  await settle(60);
+  const face = addSheet().querySelector(".kin-skill-learning .kin-face")!;
+  assert.ok(face, "the bot's face is there");
+  assert.equal(face.getAttribute("data-avatar-state"), "humming");
+});

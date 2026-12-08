@@ -68,7 +68,13 @@ export function SkillAdd({
       ? detail.audit.verdict
       : null;
   const scripts = detail?.runs.scripts.count ?? 0;
-  const strong = codex.length > 0 || risk !== null;
+  const power = detail
+    ? [
+        detail.runs.hooks ? "hooks" : null,
+        detail.runs.allowedTools ? `pre-approved tools (${detail.runs.allowedTools})` : null,
+      ].filter(Boolean)
+    : [];
+  const strong = codex.length > 0 || risk !== null || power.length > 0;
   const first = bots[chosen[0]?.slug ?? currentSlug];
 
   const toggle = (slug: string) =>
@@ -144,7 +150,7 @@ export function SkillAdd({
           )}
         </div>
       ) : (
-        <div className="kin-skill-sheet-body">
+        <div className="kin-skill-sheet-body" data-kin-trusted="install-confirm">
           <ul className="kin-skill-pick" aria-label="Bots">
             {where === null && (
               <li className="shimmer-container">
@@ -199,6 +205,12 @@ export function SkillAdd({
             <Note tone="danger" icon={<ShieldAlert size={14} />}>
               The security checks on skills.sh call this skill {risk === "high" ? "high" : "medium"} risk. Read its page
               before you add it.
+            </Note>
+          )}
+          {power.length > 0 && (
+            <Note tone="danger" icon={<ShieldAlert size={14} />}>
+              It declares {power.join(" and ")}, which go around the bot's own rules about what it asks first. Read its
+              page before you add it.
             </Note>
           )}
           {scripts > 0 && !strong && (

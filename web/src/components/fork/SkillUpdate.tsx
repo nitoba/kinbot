@@ -100,7 +100,7 @@ export function SkillUpdate({
       label={`Update ${skill.name}`}
       className="skills-add-sheet w-full sm:w-[460px]"
     >
-      <div className="kin-skill-sheet-body">
+      <div className="kin-skill-sheet-body" data-kin-trusted="update-diff">
         {diff ? (
           <p className="kin-skill-commits">
             <code>{diff.shortFrom}</code>

@@ -290,6 +290,8 @@ export async function startSkillsFixture(root: string) {
     shas,
     /** The environment the gateway's skills worker and catalog read (docs: FORK.md, "Skills store"). */
     env: {
+      // The mirrors and knobs below count only with this (server/fork-skills-source.mts, `fixtureEnv`).
+      KINBOT_SKILLS_FIXTURE: "1",
       KINBOT_SKILLS_GIT_BASE: pathToFileURL(mirror).href,
       SKILLS_API_URL: origin,
       SKILLS_DOWNLOAD_URL: origin,

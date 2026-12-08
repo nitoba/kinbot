@@ -174,6 +174,17 @@ export function SkillDetail({
                     </small>
                   </span>
                 </li>
+                <li className={runs.allowedTools ? "is-warn" : ""}>
+                  <ShieldAlert size={15} aria-hidden="true" />
+                  <span>
+                    <strong>{runs.allowedTools ? "Pre-approves tools" : "Pre-approves nothing"}</strong>
+                    <small>
+                      {runs.allowedTools
+                        ? `${runs.allowedTools}: it can use them without the bot asking first.`
+                        : "Every tool it uses is asked about as usual."}
+                    </small>
+                  </span>
+                </li>
                 <li className={runs.network ? "is-warn" : ""}>
                   <Globe size={15} aria-hidden="true" />
                   <span>

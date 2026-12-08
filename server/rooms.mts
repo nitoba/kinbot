@@ -23,7 +23,7 @@ export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
 
 export const ROOM_MODES = ["panel", "roundtable"] as const;
-export const RESPONDERS = ["lead", "everyone", "mentions"] as const;
+export const RESPONDERS = ["lead", "everyone", "mentions", "router"] as const; // fork (#125): "router" lets a decision model pick the bot when nobody is @mentioned
 export const MENTION_POLICIES = ["anywhere", "leading"] as const;
 
 export type RoomMode = (typeof ROOM_MODES)[number];
@@ -134,6 +134,12 @@ export type Room = {
   turns: RoomTurn[];
   /** fork: set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
   parentId?: string | null;
+  /**
+   * fork (#125): what each member is good at, in a line the person wrote; the room router reads these. Only the room's own
+   * routes write them (no bot tool does), but the rooms live in `.botapp/threebot.db`, which a bot can write while bots are
+   * isolated: moving room settings and these lines out of a bot's reach is a follow-up, not something this field enforces.
+   */
+  routing?: Record<string, string>;
 };
 
 /** What a route needs to validate a member list: the slug and the name the user will type. */
@@ -206,6 +212,17 @@ export function normalizeSettings(patch: unknown, members: string[], current?: R
   return settings;
 }
 
+/** fork (#125): the router's lines about a room's current members: one short line of plain text each. */
+export const MAX_ROUTING_LINE = 160;
+export function routingLines(value: object, members: { slug: string }[]): Record<string, string> {
+  const lines: Record<string, string> = {};
+  for (const member of members) {
+    const line = (value as Record<string, unknown>)[member.slug];
+    if (typeof line === "string") lines[member.slug] = line.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, MAX_ROUTING_LINE);
+  }
+  return lines;
+}
+
 /**
  * Members are Bots, 2 to 8 of them, and their names must be unique inside the room: an `@Name` in
  * the room has to resolve to exactly one member.
@@ -273,6 +290,8 @@ export type CreateRoomInput = {
   pinned?: unknown;
   members: BotIdentity[];
   settings?: unknown;
+  /** fork (#125): the lines of "What each bot is good at", kept as the update route keeps them: one plain short line per member. */
+  routing?: unknown;
   /** fork: the channel a discussion room belongs to; the fork's discussions module is the only caller that sets it. */
   parentId?: string | null;
 };
@@ -411,6 +430,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           members,
           formerMembers: [],
           turns: [],
+          ...(input.routing && typeof input.routing === "object" ? { routing: routingLines(input.routing, members) } : {}), // fork (#125)
           ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // fork: a discussion's room names its channel in the same write that creates it
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
@@ -475,6 +495,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           room.formerMembers = [...room.formerMembers.filter((member) => !kept.has(member.slug)), ...removed];
           room.members = next;
         }
+        if (patch.routing && typeof patch.routing === "object") room.routing = routingLines(patch.routing, room.members); // fork (#125)
         room.settings = normalizeSettings(patch.settings, room.members.map((member) => member.slug), room.settings);
         await save({ ...state, rooms: state.rooms.map((candidate) => (candidate.id === id ? room : candidate)) });
         return clone(room);

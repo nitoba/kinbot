@@ -523,7 +523,8 @@ function ItemBody({ item }: { item: NeedsItem }) {
  */
 function WaitingOnBots() {
   const rows = useWorkRows();
-  const waiting = useMemo(() => waitingOnBots(rows), [rows]);
+  const now = useNow();
+  const waiting = useMemo(() => waitingOnBots(rows, now), [rows, now]);
   if (!waiting.length) return null;
   return (
     <section aria-label="Waiting on other bots" data-waiting-on-bots="">
@@ -543,8 +544,9 @@ function WaitingOnBots() {
               <StatusFace bot={entry.bot} status="idle" size={32} badge={false} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] leading-5">{entry.title}</span>
-                <span className="block truncate text-[12.5px] leading-[18px] text-muted">
-                  A helper asked {entry.bot.name} a question. It reaches you only if {entry.bot.name} can't answer.
+                <span className="line-clamp-2 block text-[12.5px] leading-[18px] text-muted">
+                  A helper asked {entry.bot.name} a question. It comes to you if {entry.bot.name} can't answer, or
+                  hasn't in 10 minutes.
                 </span>
               </span>
             </button>

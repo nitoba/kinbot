@@ -10,6 +10,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "room-router"
   | "connectors"
   | "vault"
   | "machines"
@@ -22,7 +23,7 @@ export type SectionId =
 export type GroupId = "you" | "bots" | "access" | "system";
 
 /** What a row needs from the device or the server before it exists. A row that needs nothing is always there. */
-export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model";
+export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model" | "router";
 
 /** `tag` is a pill beside the label ("Experimental"), and `caution` one sentence under the label, before the helper. */
 export type SettingRow = { id: string; label: string; helper: string; need?: Need; tag?: string; caution?: string };
@@ -222,6 +223,21 @@ export const SECTIONS: readonly SettingsSection[] = [
       ),
       row("models.providers", "Providers", "Sign in to a provider, or install it, so your bots can use it."),
       row("models.usage", "Plan usage", "How much of each provider's plan your Bots have used."),
+    ],
+  },
+  {
+    id: "room-router",
+    group: "bots",
+    label: "Room router",
+    subtitle:
+      "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",
+    rows: [
+      row(
+        "room-router.model",
+        "Decision model",
+        "A small model that reads the room's last few messages and picks one bot, or nobody. Bots never see its key.",
+      ),
+      row("room-router.limit", "Daily limit", "After it, the lead answers until tomorrow.", "router"),
     ],
   },
   {

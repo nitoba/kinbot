@@ -70,10 +70,11 @@ sha256() {
 # fork: Node 22.18 or newer; what the launcher may run.
 node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' >/dev/null 2>&1; }
 # fork: a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
-# reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says). Never persisted.
+# reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says; vite-plus's `bin/bun`
+# links to its `vp`, which picks a Bun by folder and HOME and runs it from a folder named after that version). Never persisted.
 shim_path() {
   case "$1" in
-    */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*) return 0 ;;
+    */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*|*/vite-plus/*) return 0 ;;
   esac
   return 1
 }
@@ -131,9 +132,12 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 # measured on (1.4.4+; a prerelease of 1.4.4 counts as older). One that is missing or too old is replaced by Bun's own
 # installer, into ~/.bun with no sudo, and that fixed path is what the launcher runs.
 bun_ok() { [ -x "$1" ] && "$1" -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' >/dev/null 2>&1; }
+# fork (#84): a version manager's `bun` is never run nor written: its Bun moves when the manager switches (vite-plus also downloads
+# one for every new HOME). Bun's own install in ~/.bun is used instead, installed when it is missing or too old.
 find_bun() {
   for candidate in "$(command -v bun 2>/dev/null || true)" "$BUN_HOME/bin/bun"; do
-    if [ -n "$candidate" ] && bun_ok "$candidate"; then printf '%s' "$candidate"; return 0; fi
+    if [ -z "$candidate" ] || shim_path "$candidate"; then continue; fi
+    if bun_ok "$candidate"; then printf '%s' "$candidate"; return 0; fi
   done
   return 1
 }
@@ -146,6 +150,9 @@ bun_failed() {
 }
 say "Conferindo o Bun..."
 BUN="$(find_bun || true)"
+if [ -z "$BUN" ] && shim_path "$(command -v bun 2>/dev/null || true)"; then
+  say "O bun do seu PATH é de um gerenciador de versões; o Kinbot usa o Bun oficial, em $BUN_HOME."
+fi
 if [ -z "$BUN" ]; then
   say "Instalando o Bun (leva cerca de um minuto)..."
   fetch "$BUN_INSTALL_URL" "$TMP/bun-install.sh" || die "não consegui baixar o instalador do Bun: $BUN_INSTALL_URL"

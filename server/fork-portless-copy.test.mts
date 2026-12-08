@@ -2,18 +2,8 @@
 // trusted, one that can't be rebuilt from a verified package is refused, and the pinned digest is the portless this Kinbot ships.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -30,11 +20,12 @@ import {
   stableEntry,
   treeDigest,
 } from "./fork-portless-copy.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const roots: string[] = [];
 const temp = () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-copy-"));
+  const dir = testDir("kb-copy-");
   roots.push(dir);
   return dir;
 };

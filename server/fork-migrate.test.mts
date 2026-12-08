@@ -2,9 +2,9 @@
 // service: the platform, `exec`, the filesystem roots and the helper's start are all injected or in a temp folder.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
@@ -28,6 +28,7 @@ import {
 } from "./fork-migrate.mts";
 import { type RuntimeName, readRuntimeChoice, stableRuntime } from "./fork-runtime.mts";
 import { launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const home = "/home/me/.threebot";
 const cli = `${home}/runtime/current/server/cli.mjs`;
@@ -200,7 +201,7 @@ test("the helper starts outside the service on Linux, with what it needs, and as
 
 function start(
   overrides: Partial<Parameters<typeof considerMigration>[0]> = {},
-  { dirOf = mkdtempSync(path.join(tmpdir(), "kb-migrate-")) } = {},
+  { dirOf = testDir("kb-migrate-") } = {},
 ) {
   const lines: string[] = [];
   const started: { command: string[]; stateThen: MigrationState | null }[] = [];
@@ -276,7 +277,7 @@ test("KINBOT_RUNTIME=node keeps the service on Node, and the log says it was cho
 });
 
 test("a runtime chosen on purpose is seen the same way when it is only in THREEBOT_HOME/runtime-choice", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-choice-"));
+  const dir = testDir("kb-choice-");
   writeFileSync(path.join(dir, "runtime-choice"), "node\n");
   assert.equal(readRuntimeChoice(dir), "node"); // cli.mts puts this into KINBOT_RUNTIME before `serve` runs
 });
@@ -311,7 +312,7 @@ test("a start on the Windows bundle stays on Node and says the bundle carries it
 });
 
 test("a start that can't write down that it tried does not try (a read-only home would otherwise loop)", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-migrate-ro-"));
+  const dir = testDir("kb-migrate-ro-");
   const blocker = path.join(dir, "file");
   writeFileSync(blocker, "not a folder");
   const s = start({ home: path.join(blocker, "home") }, { dirOf: dir });
@@ -380,7 +381,7 @@ test("macOS: the helper runs as a launchd job of its own, so booting the gateway
 });
 
 test("the state file is read back, and anything else in it is no state", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-state-"));
+  const dir = testDir("kb-state-");
   assert.equal(readMigrationState(dir), null);
   writeMigrationState(dir, state("done"));
   assert.equal(readMigrationState(dir)?.status, "done");
@@ -391,7 +392,7 @@ test("the state file is read back, and anything else in it is no state", () => {
 });
 
 test("Settings → Updates shows the note when Kinbot stays on Node for a reason, and nothing otherwise", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-note-"));
+  const dir = testDir("kb-note-");
   assert.equal(runtimeNote(dir), null);
   for (const [status, shown] of [
     ["no-bun", true],
@@ -410,7 +411,7 @@ test("Settings → Updates shows the note when Kinbot stays on Node for a reason
 // ---- migrateService: the helper, with the service writes and the health answers injected ----
 
 function helper(answers: Record<string, boolean>, { applyFails = "", reloadFails = false } = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-helper-"));
+  const dir = testDir("kb-helper-");
   const file = path.join(dir, "threebot.service");
   writeFileSync(file, "# the unit the user had\n" + textOn("linux", "node"));
   const calls: string[] = [];
@@ -536,7 +537,7 @@ test("helper: without a Bun, or without a Node to go back to, it writes nothing"
 // ---- the real writes, on Linux and macOS, with `exec` faked and the folders in a temp dir ----
 
 function withFolders<T>(fn: (dir: string) => Promise<T>, { needsHome = false } = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-apply-"));
+  const dir = testDir("kb-apply-");
   const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   process.env.HOME = dir;
   process.env.XDG_CONFIG_HOME = path.join(dir, "config");
@@ -685,7 +686,7 @@ const linux = { skip: process.platform !== "linux" && "writes a systemd unit" };
 const cliMjs = new URL("./cli.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 
 function machine() {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-mig-cli-"));
+  const dir = testDir("kb-mig-cli-");
   const bin = path.join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   const script = (name: string, body: string) => {

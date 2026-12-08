@@ -18,7 +18,16 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
-import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import {
+  bunIsNewEnough,
+  currentRuntime,
+  MIN_BUN,
+  RUNTIME_ENV,
+  type RuntimeName,
+  runtimeInServiceFile,
+  stableRuntime,
+} from "./fork-runtime.mts";
+export { bunIsNewEnough, MIN_BUN } from "./fork-runtime.mts";
 import { run } from "./release.mts";
 import { binary, mayRun } from "./fork-binaries.mts";
 import { loadLaunchAgent, startLaunchdJob } from "./fork-launchd.mts";
@@ -31,9 +40,6 @@ import {
   serviceSupported,
 } from "./service.mts";
 import { replaceFileSync } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
-
-/** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
-export const MIN_BUN = [1, 4, 4] as const;
 
 export type MigrationStatus = "trying" | "done" | "fell-back" | "no-bun" | "refused" | "chose-node" | "bundle";
 export type MigrationState = { status: MigrationStatus; at: string; version: string; note: string };
@@ -62,15 +68,6 @@ const SHOWN: MigrationStatus[] = ["no-bun", "refused", "fell-back"];
 export function runtimeNote(home: string): string | null {
   const state = readMigrationState(home);
   return state && SHOWN.includes(state.status) ? state.note : null;
-}
-
-/** True when `version` (what `bun --version` prints) is at least MIN_BUN. A prerelease of the minimum is older than it. */
-export function bunIsNewEnough(version: string): boolean {
-  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(version.trim());
-  if (!m) return false;
-  const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
-  for (let i = 0; i < 3; i++) if (parts[i] !== MIN_BUN[i]) return parts[i] > MIN_BUN[i];
-  return !m[4].startsWith("-");
 }
 
 const NOTES = {

@@ -3,12 +3,13 @@
 // user had just left. The CLI is run for real on an installed layout, as update-log.test.mts does.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAutoUpdateStore, createAutoUpdater } from "./auto-update.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** What the gateway's update check answers when `version` is out. */
@@ -32,7 +33,7 @@ function installed(home: string, version: string) {
 
 test("after `kinbot rollback` the automatic update never installs the version the user left, and a newer one still comes", async (t) => {
   if (process.platform === "win32") return t.skip("symlinked versions");
-  const home = mkdtempSync(path.join(tmpdir(), "kb-rollback-"));
+  const home = testDir("kb-rollback-");
   const before = installed(home, "0.1.0");
   const left = installed(home, "0.2.0");
   symlinkSync(before, path.join(home, "runtime", "previous"));
@@ -66,7 +67,7 @@ test("after `kinbot rollback` the automatic update never installs the version th
 
 test("`kinbot rollback` still finishes when the skip can't be written: it warns, and the version is switched back", (t) => {
   if (process.platform === "win32") return t.skip("symlinked versions");
-  const home = mkdtempSync(path.join(tmpdir(), "kb-rollback-"));
+  const home = testDir("kb-rollback-");
   const before = installed(home, "0.1.0");
   const left = installed(home, "0.2.0");
   symlinkSync(before, path.join(home, "runtime", "previous"));

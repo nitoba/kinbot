@@ -10,7 +10,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -20,11 +19,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readRuntimeChoice, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const posix = { skip: process.platform === "win32" && "install.sh needs a POSIX shell" };
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -89,11 +89,18 @@ esac
 `;
 
 /** The real binary behind `name`, or null when this machine has none: those tests skip. */
+// fork (#84): never a version manager's shim. vite-plus's `node` and `bun` pick a version by HOME and download one (about 300 MB)
+// for every new HOME, and each test has its own: on a Mac with vite-plus that filled the disk. The binary it runs is asked for
+// once, here, with the real HOME.
 const real = (name: "node" | "bun") => {
+  if (name === "bun" && process.versions.bun) return process.execPath;
   try {
     return stableRuntime(name);
   } catch {
-    return null;
+    const shim = onPath(name);
+    if (!shim) return null;
+    const found = spawnSync(shim, ["-p", "process.execPath"], { encoding: "utf8" }).stdout?.trim();
+    return found && existsSync(found) ? found : null;
   }
 };
 
@@ -181,7 +188,7 @@ function machine({
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "kb-installers-"))); // macOS: /var is a link to /private/var
+  const root = realpathSync(testDir("kb-installers-")); // macOS: /var is a link to /private/var
   const tools = path.join(root, "tools");
   const home = path.join(root, "home");
   mkdirSync(tools);
@@ -737,6 +744,29 @@ test("no Bun: Bun's official installer runs once, into ~/.bun, and the launcher 
     readFileSync(path.join(m.root, "bun-install.log"), "utf8"),
     "install --frozen-lockfile --production --silent\n",
   );
+});
+
+// fork (#84): on the real Mac the launcher and the service named vite-plus's shim and its versioned Bun, and every run of that shim
+// with a new HOME downloaded a Bun of its own.
+test("a version manager's `bun` (vite-plus) is never run nor written: Bun's own install in ~/.bun is", posix, (t) => {
+  const m = machine({ bun: false });
+  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+  const shim = path.join(m.home, ".local", "share", "vite-plus", "bin");
+  mkdirSync(shim, { recursive: true });
+  writeFileSync(
+    path.join(shim, "bun"),
+    `#!/bin/sh\necho "vite-plus bun $*" >> "${path.join(m.root, "calls.log")}"\nexec "${real("bun")}" "$@"\n`,
+  );
+  chmodSync(path.join(shim, "bun"), 0o755);
+  const result = m.run([], { PATH: `${shim}:${m.tools}` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    m.log().filter((line) => /^(vite-plus|bun-installer)/.test(line)),
+    ["bun-installer BUN_INSTALL=unset"],
+    "the shim never ran; Bun's installer put Bun in ~/.bun",
+  );
+  assert.match(result.stdout, /gerenciador de versões/);
+  assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun));
 });
 
 test("a Bun older than 1.4.4 is replaced by the one Bun's installer puts in BUN_INSTALL, not touched", posix, (t) => {

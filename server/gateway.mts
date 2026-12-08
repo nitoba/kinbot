@@ -107,6 +107,7 @@ import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-pr
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
+import { createThemeRoutes, createThemeStore, lookProblem } from "./fork-themes.mts"; // fork: your own themes (#118)
 import { applyChatPermissions } from "./chat-permissions.mts";
 import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
 import { withTimeout } from "./timeout.mts";
@@ -871,6 +872,10 @@ const DEFAULT_SETTINGS = {
   palette: DEFAULT_PALETTE, // fork: was Threebot's AMOLED
   paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
+  themeId: "", // fork: one of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
+  corners: "soft", // fork: Sharp, Soft or Round, for every device
+  font: "geist", // fork: Geist, Inter or the system font
+  uiScale: 100, // fork: Interface size as a zoom: 90, 100, 110 or 125
   timezone: "",
   autoReview: true,
   // Requests relayed from the user's other chats and Bots carry their permission (see chat-permissions.mts).
@@ -1950,6 +1955,16 @@ const spendGuard = createSpendGuard({
   beforeView: async () => { if (Date.now() - usagePass.lastPassAt > 120_000) await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
   log: (line) => console.log(line),
 });
+// fork: your own themes are files in `<appDir>/themes` (#118); a theme that is removed while in use falls back to its preset
+const themeStore = createThemeStore({ dir: path.join(appDir, "themes") });
+const themeRoutes = createThemeRoutes({
+  store: themeStore, send, readBody, requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  afterRemove: (id) => withFileLock(settingsPath, async () => {
+    const current = await getSettings();
+    if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
+  }),
+});
 const spendRoutes = createSpendRoutes({
   guard: spendGuard, send, readBody, requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
@@ -2481,6 +2496,8 @@ const server = http.createServer(async (req, res) => {
       const patch = await readBody(req);
       return await withFileLock(settingsPath, async () => {
         const current = await getSettings();
+        const lookError = await lookProblem(patch, themeStore); // fork: palette, theme, accent, corners, font, size and themeId are checked (#118)
+        if (lookError) return send(res, 400, { error: lookError });
         const next = { ...current, ...patch };
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
@@ -2573,6 +2590,7 @@ const server = http.createServer(async (req, res) => {
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
+    if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork

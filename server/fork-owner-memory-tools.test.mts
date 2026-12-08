@@ -33,6 +33,18 @@ test("OpenCode's form follows the owner's file: servers by default, the flat for
   assert.equal(openCodeForm(['{"mcp":{"servers":{"ai-memory":{}}}}', null]), "servers");
   assert.equal(openCodeForm([null, '{\n "mcp": {\n  // a note\n  "servers": {}\n }\n}']), "servers");
   assert.equal(openCodeForm(['{"mcp":{"ai-memory":{"type":"remote"}}}', null]), "flat");
+  // fork (#116 review): `servers` not first under `mcp`, or after a block comment, is still OpenCode 2's form (the reviewer's probe
+  // read both as flat, and the bot got an entry OpenCode 2 ignores).
+  assert.equal(
+    openCodeForm(['{"mcp": {"timeout": 5, "servers": {"ai-memory": {"type":"remote","url":"x"}}}}', null]),
+    "servers",
+  );
+  assert.equal(openCodeForm([null, '{"mcp": { /* mine */ "servers": {"ai-memory": {}}}}']), "servers");
+  assert.equal(
+    openCodeForm([null, '{\n  // "servers": {}\n  "mcp": {"ai-memory": {"url": "http://a//b"},},\n}']),
+    "flat",
+    "a comment or a // in a string is no sign",
+  );
   assert.equal(
     openCodeForm(['{"mcp":{"browse":{"type":"local"}}}', null]),
     "servers",
@@ -149,8 +161,8 @@ test("commitFiles commits only the files it is given, and only when they changed
   writeFileSync(path.join(root, "ignored.json"), "{}");
   assert.equal(
     await commitFiles(root, ["ignored.json"], "ignored"),
-    false,
-    "git refuses an ignored file: false, not a throw",
+    true,
+    "the gateway's own file is committed even when the bot's .gitignore names it (#116 review)",
   );
 });
 

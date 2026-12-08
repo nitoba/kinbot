@@ -36,15 +36,45 @@ export function kiroUserConfig(home: string, env: NodeJS.ProcessEnv = process.en
 export type OpenCodeForm = "servers" | "flat";
 
 /**
- * The form the owner's OpenCode config is written in. The files may be JSONC, so this reads the text and not the JSON: `servers`
- * as the first key under `mcp` means 2; otherwise a server named like the owner's memory one directly under `mcp` means the
- * older flat form. With no sign of either, 2: what a current OpenCode writes, and the one this machine's install reads.
+ * JSON with comments and trailing commas (OpenCode's `.jsonc`, and `.json` files people write by hand), read as JSON: comments go
+ * (never inside a string), then the commas before a closing bracket. Null when it still isn't JSON.
+ */
+export function parseJsonc(text: string): unknown {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '"') {
+      const start = i;
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      out += text.slice(start, i + 1);
+    } else if (char === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (char === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      i = close === -1 ? text.length : close + 1;
+      out += " ";
+    } else out += char;
+  }
+  try {
+    return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The form the owner's OpenCode config is written in, from what the files hold once read (comments allowed): an object at
+ * `mcp.servers` means 2; otherwise a server named like the owner's memory one directly under `mcp` means the older flat form.
+ * With no sign of either (or nothing that reads), 2: what a current OpenCode writes, and the one this machine's install reads.
  */
 export function openCodeForm(texts: (string | null)[]): OpenCodeForm {
-  const text = texts.filter((value): value is string => typeof value === "string").join("\n");
-  if (/"mcp"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*)*"servers"\s*:/.test(text)) return "servers";
-  const names = OWNER_MEMORY_SERVERS.join("|");
-  return new RegExp(String.raw`"mcp"\s*:\s*\{[^]*?"(?:${names})"\s*:`).test(text) ? "flat" : "servers";
+  const configs = texts.filter((value): value is string => typeof value === "string").map(parseJsonc);
+  const mcps = configs
+    .map((config) => (isRecord(config) && isRecord(config.mcp) ? config.mcp : null))
+    .filter((mcp) => mcp !== null);
+  if (mcps.some((mcp) => isRecord(mcp.servers))) return "servers";
+  return mcps.some((mcp) => OWNER_MEMORY_SERVERS.some((name) => name in mcp)) ? "flat" : "servers";
 }
 
 /**

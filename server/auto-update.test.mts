@@ -431,3 +431,60 @@ test("a rollback that didn't know T3 Code's version holds the release until a ne
   await updater.consider(found("0.3.0"));
   assert.deepEqual(state.installs, ["0.3.0"]);
 });
+
+// fork (#85, #84 L2): what the reviews of #80 and #83 left open.
+test("a release with no way back is held, not failed: it says to update by hand, and isn't downloaded again until a newer one", async () => {
+  const f = file();
+  const installs: string[] = [];
+  let verdict: unknown = null;
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); }, outcome: () => verdict as never, t3Version: async () => "0.1.14" });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  verdict = run({ phase: "deferred", code: "no-way-back", reason: "there is no way back from 0.2.0: v0.1.0 isn't kept in /x/runtime/versions, so an update that failed couldn't be undone", t3: "0.1.14" });
+  await updater.settle();
+  const { notice } = await updater.status();
+  assert.ok(notice?.kind === "deferred" && /no way back/.test(notice.reason ?? "") && /installer/.test(notice.reason ?? ""), JSON.stringify(notice));
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).skip ?? [], [], "held back, not skipped as failed");
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"], "not downloaded again at every check");
+  await updater.consider(found("0.3.0"));
+  assert.deepEqual(installs, ["0.2.0", "0.3.0"], "a newer release is still looked at");
+});
+
+test("the store reads the file every time: a skip another process wrote isn't undone by this gateway's next change", async () => {
+  const f = file();
+  const gatewayStore = createAutoUpdateStore(f);
+  await gatewayStore.update(() => ({ auto: true, pending: { from: "0.1.0", to: "0.2.0", url: "u", at } }));
+  await gatewayStore.read(); // the gateway has looked at it
+  await createAutoUpdateStore(f).skip("0.2.0"); // `kinbot rollback`, from its own process
+  await gatewayStore.update(() => ({ waiting: null }));
+  const saved = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepEqual([saved.skip, saved.pending], [["0.2.0"], null]);
+});
+
+test("an updater the lock turned away (a `kinbot rollback` held it) lets go of the pending release, which is looked at again, never skipped", async () => {
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found("0.3.0"));
+  // The rollback writes no run, so nothing tells the gateway why the updater stopped: the updater says so itself.
+  await createAutoUpdateStore(f).turnedAway("0.3.0", null);
+  await updater.failed("0.3.0", new Error("the updater exited (1) without switching")); // macOS hears the exit
+  const restarted = gateway(f, "0.1.0", state); // Linux: the rollback restarted the service
+  await restarted.settle();
+  const saved = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepEqual([saved.pending ?? null, saved.skip ?? [], saved.notice ?? null], [null, [], null]);
+  await restarted.consider(found("0.3.0"));
+  assert.deepEqual(state.installs, ["0.3.0", "0.3.0"], "tried again at the next check");
+});
+
+test("a turned-away updater leaves the pending release alone while an updater for that same release is going", async () => {
+  const f = file();
+  const store = createAutoUpdateStore(f);
+  await store.update(() => ({ pending: { from: "0.1.0", to: "0.2.0", url: "u", at } }));
+  await store.turnedAway("0.2.0", run({ ...verifying }));
+  assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0");
+  await store.turnedAway("0.3.0", null);
+  assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0", "another release's updater has nothing to let go of");
+});

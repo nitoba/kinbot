@@ -256,11 +256,21 @@ test(
     const w = await install(t, { "0.2.0": {} });
     // The updater of another process (this one stands in for it: alive, on this boot) holds the lock.
     writeFileSync(lockFile(w.home), JSON.stringify({ pid: process.pid, boot: bootId(), at: new Date().toISOString() }));
+    // The gateway's automatic update started this updater. The holder may be `kinbot rollback`, which writes no run (#85).
+    const auto = path.join(w.home, "bots", ".botapp", "auto-update.json");
+    const pending = { from: "0.1.0", to: "0.2.0", url: "u", at: new Date().toISOString() };
+    writeFileSync(auto, JSON.stringify({ auto: true, pending }));
     assert.equal(await w.update("0.2.0"), 1);
     assert.equal(w.current(), "0.1.0");
     assert.deepEqual(w.systemctl(), []);
     assert.equal(readRun(w.home), null, "it didn't touch the other updater's run");
     assert.match(w.log(), /Another update is running/);
+    const saved = JSON.parse(readFileSync(auto, "utf8"));
+    assert.deepEqual(
+      [saved.pending ?? null, saved.skip ?? []],
+      [null, []],
+      "let go, to be looked at again, never skipped",
+    );
   },
 );
 
@@ -366,5 +376,6 @@ test(
     assert.match(done.said, /no database backup taken by 0\.1\.0/);
     assert.deepEqual(calls(w), before);
     assert.equal(w.current(), "0.2.0");
+    assert.ok(!existsSync(lockFile(w.home)), "the lock it took to read the target is let go");
   },
 );

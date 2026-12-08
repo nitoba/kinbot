@@ -86,6 +86,7 @@ const DEFER_CODES: readonly string[] = [
   "t3-down",
   "download-failed",
   "backup-failed",
+  "no-way-back",
   "interrupted",
 ];
 const MAX_RUN_BYTES = 64 * 1024;

@@ -12,7 +12,7 @@ import { activate, compareVersions, currentVersion, findRelease, homeDir, instal
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
-import { acquireUpdateLock } from "./fork-update-lock.mts"; // fork
+import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts"; // fork
 import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
@@ -453,6 +453,9 @@ async function update(flags: Flags, rest: string[]) {
     // gateway answers and reaches T3, and put the old version and database back when it doesn't.
     report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
+    // fork: turned away by the lock (another update, or `kinbot rollback`, held it): this release was never tried, so the gateway's
+    // automatic update looks at it again instead of counting it as failed (#85).
+    if (error instanceof UpdateBusy) await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).turnedAway(release.version, readRun(home, () => {})).catch(() => {});
     stop(error instanceof Error ? error.message : String(error));
   }
 }
@@ -491,15 +494,16 @@ async function rollbackCommand(flags: Flags) {
   // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it).
   // Everything that can say no is settled before anything is stopped, and the service is started again whatever happens after.
   const managed = serviceSupported() && serviceInstalled(spec());
-  const target = await previousVersionDir(home).catch((error): never => fail(error instanceof Error ? error.message : String(error)));
   const restore = Boolean(flags["restore-database"]);
-  // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
-  const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
-  if (restore && !backup) fail(`There is no database backup taken by ${path.basename(target)} to restore.`);
-  if (restore && !managed && (await health())) fail(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
-  let lock;
-  try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+  const lock = (() => { try { return acquireUpdateLock(home); } catch (error) { return fail(error instanceof Error ? error.message : String(error)); } })();
+  // fork: the target and its backup are read under the lock, so an update that ends meanwhile can't change what this goes back to (#85).
+  const refuse = (message: string): never => { lock.release(); return fail(message); };
   try {
+    const target = await previousVersionDir(home).catch((error): never => refuse(error instanceof Error ? error.message : String(error)));
+    // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
+    const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
+    if (restore && !backup) refuse(`There is no database backup taken by ${path.basename(target)} to restore.`);
+    if (restore && !managed && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
     const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
     if (!backup) {
       const back = await rollback(home);

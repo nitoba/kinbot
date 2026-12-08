@@ -12,6 +12,10 @@ export const PENDING_MS = 30 * 60 * 1000;
 /** How long a release waits for Bots to go quiet before the automatic update stops waiting for it. */
 export const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const BUSY = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+/** fork: why a held-back release waits instead of being downloaded again at every check: until T3 Code changes, or a newer release. */
+const HELD = ["t3-incompatible", "rolled-back", "no-way-back"];
+/** fork: what a release held back for having no way back tells the person to do. */
+const UPDATE_BY_HAND = "run the installer again (curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh)";
 
 /** The fields of a T3 thread this file reads. */
 export interface BotThread {
@@ -77,16 +81,17 @@ export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "linea
 }
 
 export function createAutoUpdateStore(file: string) {
-  let state: AutoUpdateState | null = null;
-  const read = async (): Promise<AutoUpdateState> => state ??= { auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) };
+  // fork: read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
+  // gateway that wrote back the copy it held would undo it (#84, L2).
+  const read = async (): Promise<AutoUpdateState> => ({ auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) });
   let chain: Promise<unknown> = Promise.resolve();
   const store = {
     read,
-    /** Apply `change(state)` and save; changes run one at a time. */
+    /** Apply `change(state)` and save; changes run one at a time, each on what the file holds when it runs. */
     update(change: (state: AutoUpdateState) => Partial<AutoUpdateState>): Promise<AutoUpdateState> {
       const next = chain.then(async () => {
         const s = await read();
-        state = { ...s, ...change(s) };
+        const state = { ...s, ...change(s) };
         await fs.mkdir(path.dirname(file), { recursive: true });
         await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
         return state;
@@ -105,6 +110,12 @@ export function createAutoUpdateStore(file: string) {
     },
     /** fork: never install `version` on its own again: the user went back from it (`kinbot rollback`). A newer release still comes. */
     skip: (version: string) => store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), version])] })),
+    /**
+     * fork: an updater for `version` was turned away by the lock (another update, or `kinbot rollback`, held it): the release was never
+     * tried, so the pending update is let go and the next check looks at it again, never counted as failed. Not while `run` says an
+     * updater for that same release is going (that one is the update, and it was this one that was turned away).
+     */
+    turnedAway: (version: string, run: UpdateRun | null) => store.update((cur) => (cur.pending?.to === version && !(run?.to === version && isActive(run)) ? { pending: null } : {})),
   };
   return store;
 }
@@ -165,6 +176,13 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (run && isFinished(run) && run.phase !== "done") {
       running = false; // the updater ended without restarting us: this gateway may look again
       const reason = run.reason;
+      if (run.phase === "deferred" && run.code === "no-way-back") {
+        // fork: nothing was tried, so nothing failed: this install keeps no copy of the version it runs, so an update it can't undo is
+        // never made on its own. Held until a newer release (it would be downloaded in full every check), and the person is told.
+        log(`auto-update: ${to} is waiting: ${reason}`);
+        const same = s.deferred?.version === to && s.deferred.code === run.code;
+        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: null }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason: `${reason}. Update by hand: ${UPDATE_BY_HAND}` } }) }));
+      }
       if (run.phase === "deferred" && (run.code === "t3-incompatible" || run.code === "t3-down")) {
         const same = s.deferred?.version === to && s.deferred.code === run.code && s.deferred.t3 === run.t3;
         log(`auto-update: ${to} is waiting: ${reason}`);
@@ -206,7 +224,7 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     // fork: a release held back for T3 Code, or rolled back by the guard, waits for T3 Code to change (or a newer release), so it isn't
     // downloaded again every check. The guard's own run says so too, whatever this file was told: a gateway that settled early, or never.
     const last = outcome();
-    const heldAt = s.deferred?.version === target && (s.deferred.code === "t3-incompatible" || s.deferred.code === "rolled-back") ? s.deferred.t3 : last?.to === target && last.phase === "rolledBack" ? (last.t3 ?? null) : undefined;
+    const heldAt = s.deferred?.version === target && HELD.includes(s.deferred.code) ? s.deferred.t3 : last?.to !== target ? undefined : last.phase === "rolledBack" ? (last.t3 ?? null) : last.phase === "deferred" && last.code === "no-way-back" ? null : undefined;
     // A T3 Code that wasn't known then (null) is held until a newer release: that it shows a version now is no evidence this one works.
     if (heldAt !== undefined && (heldAt === null || heldAt === await t3Version().catch(() => null))) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();

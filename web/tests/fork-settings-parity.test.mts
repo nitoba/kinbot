@@ -380,11 +380,16 @@ test("Vault: a CSV is read on this device, shown, and imported in one call", asy
 
 // ---------- Permissions ----------
 
-test("Permissions says what is true: the rules are instructions, and T3 doesn't enforce them", async () => {
+test("Permissions says what is true: Never rules are enforced by Kinbot, the Always ask list is only an instruction", async () => {
   m.useApp.setState({ settingsSection: "permissions" });
   await mount(h(m.SettingsPage, { narrow: false, onBack: () => {} }));
   await settle();
-  assert.match(text(), /Your Always ask rules go to every bot as instructions; T3 doesn't enforce them\./);
+  assert.match(
+    text(),
+    /Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce\./,
+  );
+  assert.match(text(), /Kinbot enforces the Always allow and Never allow rules above/);
+  assert.match(text(), /nothing stops one that doesn't/);
   assert.match(text(), /Bots are told to stop and ask when an action matches, even with full access\./);
   assert.doesNotMatch(text(), /Wins over full access|apply to every bot, even with full access/);
 });

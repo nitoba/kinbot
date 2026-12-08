@@ -1,15 +1,17 @@
-// fork: a bot's access level (delivery 4). The level is operator state, kept in `<appDir>/access-levels.json`,
+// fork: a bot's access level (delivery 4). The level is operator state, kept in the keys' folder (`~/.config/kinbot/keys/<install>/access-levels.json`; before this it was `<appDir>/access-levels.json`, where a bot in the sandbox could write `full-access` for itself; `migrateAccessLevels` moves it),
 // never in the bot's own `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import {
+  ACCESS_LEVELS,
   effectiveRuntimeMode,
   globalRuntimeMode,
   parseAccessLevel,
   type AccessLevel,
 } from "../shared/access-level.mts";
+import { hasNever, modeUnderRules, type ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 import { isT3Timeout } from "./t3rpc.mts";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -18,7 +20,14 @@ import { replaceFile } from "./fork-safe-write.mts";
 export type AccessLevels = ReadonlyMap<string, AccessLevel>;
 
 /** The saved levels, one writer at a time and replaced atomically. A bot with no entry follows the global default. */
-export function createAccessLevelStore({ file }: { file: string }) {
+export function createAccessLevelStore({
+  file,
+  beforeWrite = () => {},
+}: {
+  file: string;
+  /** Run before every write: it throws when the folder is no longer the real, closed one (`assertAppKeys`). */
+  beforeWrite?: () => void;
+}) {
   let pending: Promise<unknown> = Promise.resolve();
   function exclusive<T>(operation: () => Promise<T>): Promise<T> {
     const result = pending.then(operation);
@@ -49,12 +58,21 @@ export function createAccessLevelStore({ file }: { file: string }) {
   }
 
   async function write(levels: ReadonlyMap<string, AccessLevel>) {
+    beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(Object.fromEntries(levels), null, 2) + "\n");
   }
 
   return {
     all: () => exclusive(read),
+    /** Replaces every level at once (the move out of `.botapp` writes them in one go). */
+    setAll: (levels: ReadonlyMap<string, AccessLevel>) => exclusive(() => write(levels)),
+    /** Whether the file is there at all. */
+    exists: () =>
+      fs.lstat(file).then(
+        () => true,
+        () => false,
+      ),
     get: (slug: string) => exclusive(async () => (await read()).get(slug)),
     /** `null` clears the entry: the bot follows the global default again. */
     set: (slug: string, level: AccessLevel | null) =>
@@ -72,6 +90,114 @@ export function createAccessLevelStore({ file }: { file: string }) {
   };
 }
 export type AccessLevelStore = ReturnType<typeof createAccessLevelStore>;
+
+const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+
+/**
+ * Moves the access levels from `.botapp` (under the bots' folder, where a bot in the sandbox can write) to the keys' folder, where it
+ * can't: a bot that could write `full-access` for itself would unlock everything. It never loses a person's levels:
+ *  1. the new file exists: it is the truth, and the old copy is taken away without being read (a bot may have put it there);
+ *  2. else the old file is read (the file itself, never a link at its name). A level is taken for a known bot, and also for any
+ *     other slug when it is stricter than the default: a bot whose metadata is unreadable at this moment still has its directory, and
+ *     a strict level must never be dropped;
+ *  3. the levels are written to a temporary name beside the new file, read back and compared, then renamed into place; only after
+ *     that is the old file removed. A write that doesn't read back leaves no new file at all and keeps the old, so the next start
+ *     tries again;
+ *  4. a file that can't be read or parsed is left where it is, the levels stay at the defaults, and a warning says so. Nothing is
+ *     written, and the old file is read again at the next start.
+ * Resolves what happened, for the log and the tests.
+ */
+export async function migrateAccessLevels({
+  oldFile,
+  newFile,
+  beforeWrite = () => {},
+  knownSlugs,
+  defaultLevel = "auto-review",
+  warn = () => {},
+  beforeVerify = async () => {},
+}: {
+  oldFile: string;
+  newFile: string;
+  /** Run before every write: it throws when the keys' folder is no longer the real, closed one (`assertAppKeys`). */
+  beforeWrite?: () => void;
+  /** The bots that exist (their folders count, whatever their metadata): rejects when it can't be known (nothing is moved then). */
+  knownSlugs: () => Promise<ReadonlySet<string>>;
+  /** What a bot with no level of its own gets: a level stricter than this is never dropped, known bot or not. */
+  defaultLevel?: AccessLevel;
+  warn?: (message: string) => void;
+  /** Runs between the write and the read back (the tests damage the file there). */
+  beforeVerify?: (temporary: string) => Promise<void>;
+}): Promise<"none" | "moved" | "already-moved" | "unreadable" | "unknown-bots"> {
+  const temporary = `${newFile}.migrating`;
+  const old = await fs.lstat(oldFile).catch(() => null);
+  if (!old) return "none";
+  if (
+    await fs.lstat(newFile).then(
+      () => true,
+      () => false,
+    )
+  ) {
+    await fs.rm(oldFile, { force: true });
+    await fs.rm(temporary, { force: true });
+    return "already-moved";
+  }
+  let parsed: unknown;
+  try {
+    const handle = await fs.open(oldFile, READ_NO_LINK);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > 1 << 20) throw new Error("not a regular file of a sensible size");
+      parsed = JSON.parse(await handle.readFile("utf8"));
+    } finally {
+      await handle.close();
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not a JSON object");
+  } catch (error) {
+    warn(
+      `[access] Couldn't read ${oldFile} (${(error as Error)?.message ?? error}), so the bots' access levels start at the default. The file is left where it is; fix or remove it.`,
+    );
+    return "unreadable";
+  }
+  let known: ReadonlySet<string>;
+  try {
+    known = await knownSlugs();
+  } catch (error) {
+    warn(
+      `[access] Couldn't tell which bots exist (${(error as Error)?.message ?? error}), so ${oldFile} is left where it is.`,
+    );
+    return "unknown-bots";
+  }
+  const levels = new Map<string, AccessLevel>();
+  let skipped = 0;
+  for (const [slug, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const level = parseAccessLevel(value);
+    const stricter = !!level && ACCESS_LEVELS.indexOf(level) < ACCESS_LEVELS.indexOf(defaultLevel);
+    if (level && (known.has(slug) || stricter)) levels.set(slug, level);
+    else skipped += 1;
+  }
+  const staging = createAccessLevelStore({ file: temporary, beforeWrite });
+  try {
+    await fs.rm(temporary, { force: true });
+    await staging.setAll(levels);
+    await beforeVerify(temporary);
+    const written = await staging.all();
+    if (written.size !== levels.size || [...levels].some(([slug, level]) => written.get(slug) !== level))
+      throw new Error("they don't read back the same");
+    beforeWrite();
+    await fs.rename(temporary, newFile);
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => {});
+    throw new Error(
+      `The access levels couldn't be written to the keys' folder (${(error as Error)?.message ?? error}); ${oldFile} was kept and nothing was put in its place.`,
+      { cause: error },
+    );
+  }
+  await fs.rm(oldFile, { force: true });
+  warn(
+    `[access] Moved ${levels.size} access level${levels.size === 1 ? "" : "s"} from ${oldFile} to the keys' folder${skipped ? ` (${skipped} entr${skipped === 1 ? "y" : "ies"} for no known bot, or a level that isn't one, left out)` : ""}.`,
+  );
+  return "moved";
+}
 
 /**
  * A bot as the API returns it: the saved level, whatever its bot.json says. A bot that wrote `accessLevel`
@@ -136,9 +262,55 @@ type ThreadRef = {
   archivedAt?: string | null;
   runtimeMode?: string | null;
   tags?: readonly string[] | null;
-  lineage?: BotChatThread["lineage"];
+  lineage?: (BotChatThread["lineage"] & { rootThreadId?: string | null }) | null;
 };
-type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null };
+type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null; adopted?: boolean };
+type ThreadLineage = {
+  parentThreadId?: string | null;
+  rootThreadId?: string | null;
+  sideChat?: boolean;
+  workflowStep?: boolean;
+};
+
+/**
+ * Whether a thread is Kinbot's to put at a bot's mode (and, for a "Never" rule, to answer for). The bot's main thread, its
+ * tagged chats and its room threads always are. Besides them, whatever one of them started (a subagent, a delegated task: it is the bot
+ * acting) and, in a bot's own project (one Kinbot made), every other thread: a routine's, one the bot launched. Both only while the
+ * bot has a "Never" rule (`underRules`): a thread that stayed at Full access would ask nothing and the rule couldn't hold. Without
+ * a rule they are left as T3 gave them (the person may have made them). Never a side chat or a workflow step, and never the
+ * person's own conversations in an adopted bot's project, which holds them besides.
+ */
+export function ownsThread(
+  bot: BotRef,
+  thread: { id: string; projectId?: string | null; tags?: readonly string[] | null; lineage?: ThreadLineage | null },
+  {
+    roomThreads,
+    byId,
+    underRules = false,
+  }: { roomThreads: ReadonlySet<string>; byId: (id: string) => ThreadRef | undefined; underRules?: boolean },
+): boolean {
+  if (thread.lineage?.sideChat === true || thread.lineage?.workflowStep === true) return false;
+  const direct = (candidate: {
+    id: string;
+    tags?: readonly string[] | null;
+    projectId?: string | null;
+    lineage?: ThreadLineage | null;
+  }) =>
+    candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate as ThreadRef);
+  if (direct(thread)) return true;
+  if (!bot.projectId || thread.projectId !== bot.projectId) return false;
+  // Without a rule a helper or a routine keeps the mode T3 gave it: only a Never rule needs them where T3 asks.
+  if (!underRules) return false;
+  const seen = new Set([thread.id]);
+  for (let next = thread.lineage?.parentThreadId ?? thread.lineage?.rootThreadId; next && !seen.has(next);) {
+    seen.add(next);
+    const parent = byId(next);
+    if (!parent) break;
+    if (direct(parent)) return true;
+    next = parent.lineage?.parentThreadId ?? parent.lineage?.rootThreadId;
+  }
+  return !bot.adopted;
+}
 /** What T3's shell stream sends (`orchestration.subscribeShell`): a snapshot, then one event per changed thread. */
 type ShellEvent = {
   kind: string;
@@ -248,6 +420,7 @@ export function createAccessReconciler({
   onPendingChange = () => {},
   log = () => {},
   isRemote,
+  rules = async () => [],
 }: {
   store: AccessLevelStore;
   bots: () => Promise<BotRef[]>;
@@ -277,6 +450,12 @@ export function createAccessReconciler({
    * bot's mode without a write here (that thread isn't in this T3, so the write would fail and mark the bot pending).
    */
   isRemote?: (slug: string) => Promise<boolean>;
+  /**
+   * The bot's approval rules (issue #62). A bot with a "Never" rule runs at T3's `approval-required` mode whatever its
+   * level, because T3 asks nothing in Full access and the gateway can only decline what T3 asks about; the gateway then
+   * answers for the level (fork-approval-enforcer.mts). Read each time a mode is chosen, so a rule saved a moment ago counts.
+   */
+  rules?: (slug: string) => Promise<readonly ApprovalRule[]>;
 }) {
   const queues = new Map<string, Promise<unknown>>();
   /**
@@ -324,7 +503,7 @@ export function createAccessReconciler({
     });
   /** The mode the saved level (else the global default) gives this bot, read now. */
   const modeFor = async (slug: string) =>
-    effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings()));
+    modeUnderRules(effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings())), await rules(slug));
   const exists = async (slug: string) => (await bots()).some((bot) => bot.slug === slug);
   const find = async (slug: string) => {
     const bot = (await bots()).find((candidate) => candidate.slug === slug);
@@ -376,10 +555,12 @@ export function createAccessReconciler({
         room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
       ),
     );
-    const owned = (candidate: ThreadRef) =>
-      candidate.id === bot.mainThreadId || roomThreads.has(candidate.id) || isTaggedBotChat(bot, candidate);
-    const live = (await withDeadline(snapshot(), callTimeoutMs, "the thread list")).filter(
-      (candidate) => !candidate.archivedAt && owned(candidate),
+    const underRules = hasNever(await rules(slug));
+    const everything = await withDeadline(snapshot(), callTimeoutMs, "the thread list");
+    const byId = new Map(everything.map((candidate) => [candidate.id, candidate]));
+    const live = everything.filter(
+      (candidate) =>
+        !candidate.archivedAt && ownsThread(bot, candidate, { roomThreads, byId: (id) => byId.get(id), underRules }),
     );
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const runtimeMode = await modeFor(slug);
@@ -579,6 +760,8 @@ export function createAccessReconciler({
         await reconcile(slug);
       }),
     withThreadAccess,
+    /** The bot's rules changed: its threads are brought to the mode the rules and its level give, in its queue. */
+    reapply: (slug: string) => serial(slug, () => reconcile(slug)),
     /**
      * Puts a thread of the bot at its saved mode and resolves with that mode once T3 acknowledged it. The app calls
      * this before it sends to a thread whose mode it saw drift. Only the bot's main thread and chats qualify.

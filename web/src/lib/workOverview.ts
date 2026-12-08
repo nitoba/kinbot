@@ -70,7 +70,7 @@ export type WorkState =
 
 export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & WorkState & {
   /** fork: what the shell that produced the row said, so Needs you needn't look the thread up (a remote one isn't in the store). */
-  requestKind?: "approval" | "question"; archived?: boolean;
+  requestKind?: "approval" | "question"; archived?: boolean; /** fork (#63): a helper's question its own bot answers: not waiting on you. */ waitsOnBot?: boolean;
   /** fork: what the row is (subagent, worktree, delegate, routine, room reply) and what it said about itself; the Work board reads it. */
   facts?: RowFacts;
 };

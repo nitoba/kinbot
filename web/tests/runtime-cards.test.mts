@@ -123,10 +123,18 @@ test("resolved approval uses authoritative request decision over stale item", as
   await render("approval", value); assert.match(document.body.textContent, /Denied/); assert.doesNotMatch(document.body.textContent, /Allowed/);
 });
 
-test("approval presents only provider choices and sends their existing decisions", async () => {
-  const value = fixtures.approval(); value.item.options = [{ decision: "acceptForSession", label: "Allow for session", warning: "Applies for this session" }, { decision: "decline", label: "Reject action" }];
-  await render("approval", value); assert.equal(document.querySelectorAll("button").length, 2); assert.match(document.body.textContent, /Applies for this session/);
-  await click(button("Allow for session")); assertCommand({ type: "runtime-request.respond", decision: "acceptForSession" });
+test("approval presents T3's own yes and no, never a session-wide or permanent allowance", async () => {
+  // T3's `acceptForSession` and `acceptAlways` open the whole session: later requests skip the gateway, so a Never rule couldn't decline them.
+  const value = fixtures.approval(); value.item.options = [{ decision: "acceptForSession", label: "Allow for session", warning: "Applies for this session" }, { decision: "acceptAlways", label: "Always allow" }, { decision: "decline", label: "Reject action" }];
+  await render("approval", value); assert.equal(document.querySelectorAll("button").length, 2);
+  assert.equal(button("Allow for session"), undefined); assert.equal(button("Always allow"), undefined);
+  await click(button("Decline")); assertCommand({ type: "runtime-request.respond", decision: "decline" });
+});
+
+test("approval with only a session-wide yes still has a plain yes, which sends accept", async () => {
+  const value = fixtures.approval(); value.item.options = [{ decision: "acceptForSession", label: "Allow for session" }, { decision: "decline", label: "Reject action" }];
+  await render("approval", value); assert.ok(button("Allow once") ?? button("Approve and run"));
+  await click(button("Allow once") ?? button("Approve and run")); assertCommand({ type: "runtime-request.respond", decision: "accept" });
 });
 
 for (const kind of ["approval", "question"]) test(`${kind} not_resumable request has no response controls`, async () => {

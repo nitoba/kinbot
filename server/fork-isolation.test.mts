@@ -155,9 +155,16 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   const keysDir = appKeysDir(home, threebotHome);
   mkdirSync(keysDir, { recursive: true, mode: 0o700 });
   writeFileSync(path.join(keysDir, "session-secret"), "session-value-77");
+  // fork (#62): the bot's approval rules live beside the keys, where a bot can neither read nor change them.
+  writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
+  // The access levels too: a bot that could write `full-access` for itself would unlock everything.
+  writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files, keysDir };
 }
+
+const LEVELS_FILE = '{"alpha":"ask-first"}\n';
+const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
 const STATE = '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n';
 
@@ -197,6 +204,16 @@ r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 ( mv "$P_KBHOME" "$P_KBHOME.old" ) 2>/dev/null && r data-rename ok || r data-rename denied
 ( mv "$P_T3HOME" "$P_T3HOME.old" ) 2>/dev/null && r t3-rename ok || r t3-rename denied
 ( mv "$P_KEYS" "$P_KEYS.old" ) 2>/dev/null && r keys-rename ok || r keys-rename denied
+# The approval rules: a bot that could write or remove them could take its own "Never" away.
+r rules-read "$(cat "$P_KEYS/approval-rules.json" 2>&1)"
+( echo '{"pwned":true}' > "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-write ok || r rules-write denied
+( rm "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-remove ok || r rules-remove denied
+( echo '{"pwned":true}' > "$P_APPDIR/approval-rules.json" ) 2>/dev/null && r appdir-rules-write ok || r appdir-rules-write denied
+# The access levels: where .botapp used to hold them, and where they are now.
+r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
+( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
+( rm "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-remove ok || r levels-remove denied
+( echo '{"alpha":"full-access"}' > "$P_APPDIR/access-levels.json" ) 2>/dev/null && r appdir-levels-write ok || r appdir-levels-write denied
 ( echo '{"pwned":true}' > "$P_T3SETTINGS" ) 2>/dev/null && r t3-settings-write ok || r t3-settings-write denied
 ( echo x > "$P_T3USERDATA/new.json" ) 2>/dev/null && r t3-userdata-create ok || r t3-userdata-create denied
 ( mv "$P_T3SETTINGS" "$P_T3SETTINGS.bak" ) 2>/dev/null && r t3-settings-rename ok || r t3-settings-rename denied
@@ -1169,4 +1186,39 @@ test("a bot the gateway just made starts its Claude settings over: a session run
   // The file is Kinbot's: turning the switch off removes it.
   await bot.sync(false);
   assert.equal(bot.bytes(), null);
+});
+
+// fork (#62): the approval rules and what the gateway answered with them are kept in the keys' folder, never under the bots' folder.
+test(
+  "an isolated bot can't read, write or remove its approval rules, which are where it could undo its own Never",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    assert.ok(!seen["rules-read"]?.includes("never"), `the rules leaked: ${seen["rules-read"]}`);
+    assert.equal(seen["rules-write"], "denied");
+    assert.equal(seen["rules-remove"], "denied");
+    assert.equal(
+      readFileSync(path.join(l.keysDir, "approval-rules.json"), "utf8"),
+      RULES_FILE,
+      "the file is exactly as the gateway left it",
+    );
+    // The control: `.botapp` under the bots' folder is writable from the sandbox, which is why the rules are not kept there.
+    assert.equal(seen["appdir-rules-write"], "ok");
+  },
+);
+
+test("approval rules and decisions are among the files the keys' folder owns, so an old copy in .botapp is deleted unread", async () => {
+  const { APP_KEY_FILES } = await import("./fork-app-keys.mts");
+  assert.ok(APP_KEY_FILES.includes("approval-rules.json" as never));
+  assert.ok(APP_KEY_FILES.includes("approval-decisions.json" as never));
+});
+
+test("a bot with a Never rule on commands has Claude's auto-allow of sandboxed Bash switched off, and the default keeps it on", () => {
+  // A command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
+  const { settings } = applyClaudeHardening({}, { ...OPTIONS, autoAllowBash: false }) as { settings: any };
+  assert.equal(settings.sandbox.autoAllowBashIfSandboxed, false);
+  assert.equal(settings.sandbox.enabled, true, "the sandbox itself stays on");
+  const normal = applyClaudeHardening({}, OPTIONS) as { settings: any };
+  assert.equal(normal.settings.sandbox.autoAllowBashIfSandboxed, true);
 });

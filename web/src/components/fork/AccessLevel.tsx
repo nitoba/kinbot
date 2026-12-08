@@ -4,7 +4,7 @@
 // threads' runtime modes never disagree.
 import { useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { Check, CheckCircle2, ChevronDown, Hand, ListChecks, ShieldCheck, ShieldOff, Zap } from "lucide-react";
+import { Ban, Check, CheckCircle2, ChevronDown, Hand, ListChecks, ShieldCheck, ShieldOff, Zap } from "lucide-react";
 import {
   ACCESS_DESCRIPTION,
   ACCESS_LABEL,
@@ -22,6 +22,9 @@ import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { Modal, Pill } from "../ui";
 import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
+import { useRuleActions } from "./ApprovalRuleLine";
+import { BotRulesSection } from "./ApprovalRulesList";
+import { describeScope, rulesOf, useApprovalRules } from "../../lib/fork/approvalRules";
 import { ModalFooter } from "./ModalFooter";
 
 const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
@@ -128,6 +131,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
           <span>Following the default ({ACCESS_LABEL[access.globalLevel]}).</span>
         )}
       </div>
+      <BotRulesSection bot={bot} />
       {access.dialog}
     </div>
   );
@@ -261,11 +265,12 @@ export function FullAccessConfirm({
   onClose,
   onConfirm,
 }: {
-  bot: Pick<Bot, "name"> & Partial<Pick<Bot, "shape" | "color" | "avatarImage">>;
+  bot: Pick<Bot, "name"> & Partial<Pick<Bot, "shape" | "color" | "avatarImage" | "slug">>;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
+  const never = useApprovalRules((state) => rulesOf(state, bot.slug)).filter((rule) => rule.effect === "never");
   return (
     <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[480px] max-w-full">
       <div className="flex flex-col gap-4 p-4 text-[13.5px]">
@@ -280,14 +285,24 @@ export function FullAccessConfirm({
         </p>
         <Block title="Stops asking" items={STOPS_ASKING} icon={<CheckCircle2 size={14} aria-hidden="true" />} />
         <Block
+          title="Still blocked — your Never rules (Kinbot enforces these)"
+          items={
+            never.length
+              ? never.map((rule) => describeScope(rule.scope))
+              : ["No Never rules yet. Add some in Settings → Permissions."]
+          }
+          icon={<Ban size={14} aria-hidden="true" />}
+          warn
+        />
+        <Block
           title="Told to ask anyway — your Always Ask rules"
           items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
           icon={<Hand size={14} aria-hidden="true" />}
           warn
         />
         <p className="text-[12.5px] text-muted">
-          These are instructions {bot.name} follows. T3 doesn't stop it if it doesn't, so only give full access to a bot
-          you trust.
+          Never rules are enforced by Kinbot. The Always Ask list is only an instruction {bot.name} follows; nothing
+          stops it if it doesn't, so only give full access to a bot you trust.
         </p>
       </div>
       <ModalFooter note={`Change anytime in ${bot.name} › Permissions`}>
@@ -324,42 +339,78 @@ function Block({ title, items, warn, icon }: { title: string; items: string[]; w
 }
 
 /**
- * The "Always for <bot>" control on an approval card: raise the bot's access so it stops asking for this kind of
- * request, and answer this one. It's offered while there is a level above the bot's current one.
+ * The "Always for <bot>" control on an approval card: remember this answer for the bot ("Always allow" or "Never allow", with
+ * the scope it would cover said in words), or raise the bot's access so it stops asking for this kind of request.
+ * "Never allow" is offered at every level, Full access included: it is the one rule T3 can't be talked out of.
  */
 export function AlwaysForBot({
   threadId,
-  approve,
+  item,
+  answer,
   disabled,
 }: {
   threadId: string;
-  approve: () => unknown;
+  item: unknown;
+  /** Answers this request. Resolves false when the answer didn't go out. */
+  answer: (decision: "accept" | "decline") => Promise<boolean>;
   disabled?: boolean;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   if (!bot) return null;
-  return <AlwaysMenu bot={bot} approve={approve} disabled={disabled} />;
+  return <AlwaysMenu bot={bot} item={item} answer={answer} disabled={disabled} />;
 }
 
-function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unknown; disabled?: boolean }) {
+function AlwaysMenu({
+  bot,
+  item,
+  answer,
+  disabled,
+}: {
+  bot: Bot;
+  item: unknown;
+  answer: (decision: "accept" | "decline") => Promise<boolean>;
+  disabled?: boolean;
+}) {
   // A raised level answers the request that prompted it, once the level has saved.
-  const access = useBotAccess(bot, approve);
+  const access = useBotAccess(bot, () => answer("accept"));
+  const rules = useRuleActions(bot, item, answer);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const above = levelsAbove(access.effective);
-  if (!above.length) return null;
+  const offer = rules.offer;
   const choices: AlwaysChoice[] = [
     {
       label: "Allow this once",
       detail: "Same as Approve",
       icon: <Check size={15} />,
-      onSelect: () => void approve(),
+      onSelect: () => void answer("accept"),
     },
+    ...(offer?.canAllow && !offer.blockedBy
+      ? [
+          {
+            label: `Always allow for ${bot.name}`,
+            detail: `Covers ${describeScope(offer.scope)}. Edit it in Settings › Permissions.`,
+            icon: <ShieldCheck size={15} />,
+            onSelect: () => void rules.remember("allow"),
+          } satisfies AlwaysChoice,
+        ]
+      : []),
+    ...(offer
+      ? [
+          {
+            label: `Never allow for ${bot.name}`,
+            detail: `Declines ${describeScope(offer.scope)}, even in Full access.`,
+            icon: <Ban size={15} />,
+            warn: true,
+            onSelect: () => void rules.remember("never"),
+          } satisfies AlwaysChoice,
+        ]
+      : []),
     ...above.map<AlwaysChoice>((level) =>
       level === "full-access"
         ? {
             label: `Give ${bot.name} full access…`,
-            detail: `${bot.name} stops asking. Your Always Ask rules still apply.`,
+            detail: `${bot.name} stops asking. A Never rule still blocks what it names.`,
             icon: <ShieldOff size={15} />,
             warn: true,
             onSelect: () => access.choose("full-access"),
@@ -372,6 +423,7 @@ function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unkno
           },
     ),
   ];
+  if (choices.length < 2) return null;
   return (
     <>
       <button
@@ -379,7 +431,7 @@ function AlwaysMenu({ bot, approve, disabled }: { bot: Bot; approve: () => unkno
         type="button"
         aria-haspopup="menu"
         aria-expanded={!!anchor}
-        disabled={disabled || access.busy}
+        disabled={disabled || access.busy || rules.busy}
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
         className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-12"
       >

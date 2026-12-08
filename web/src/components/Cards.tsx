@@ -7,8 +7,15 @@ import { SubagentRow } from "./ThreadFamily";
 import { sameTaskBot } from "../lib/threadFamily";
 import { Pill, Spinner } from "./ui";
 import { AlwaysForBot } from "./fork/AccessLevel"; // fork
+import { ApprovalRuleLine, useRuleActions } from "./fork/ApprovalRuleLine"; // fork (#62)
+import { StaleRequest } from "./fork/StaleRequest"; // fork (#63)
+import { useNow } from "./fork/WorkLog"; // fork
+import { sameApproval } from "../lib/fork/approvalGuard"; // fork
+import { describeScope, useApprovalRules } from "../lib/fork/approvalRules"; // fork
+import { staleKind } from "../lib/fork/staleRequests"; // fork
+import { botOfProject } from "../lib/fork/access"; // fork
 import { ApprovalFrame } from "./fork/ApprovalFrame"; // fork
-import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, selectThread, useApp } from "../store";
+import { answerQuestion, answerSecret, assetUrl, dismissQuestion, openDialog, respondRequest, selectThread, toast, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
 import { clockTime, dayLabel, fullDay, fullTime } from "../lib/messageTime";
 import { assetKey, assetSource } from "../lib/assetCopies";
@@ -172,11 +179,26 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const pending = status === "pending";
   const response = useRequestResponse(pending);
   const offline = useApp((state) => state.offline); // fork: an approval is never queued, so it can't be answered while T3 can't be reached
+  const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId)); // fork
+  const updatedAt = useApp((state) => state.threads[threadId]?.updatedAt); // fork
+  const requestId = request?.id ?? item.requestId;
+  const gateway = useApprovalRules((state) => state.decisions[requestId]); // fork (#62): what the gateway answered with a rule
+  const now = useNow(pending, 60_000); // fork
   const decided = approvalDecision(item, request);
   const options = approvalOptions(item.options);
   const kindLabel: Record<string, string> = { command: "Run a command", "file-change": "Change files", "file-read": "Read files", permission: "Use a tool", "mcp-elicitation": "Use a connected app" };
-  const statusLabel = pending ? "Waiting for you" : status === "expired" ? "Expired" : status === "cancelled" || decided === "cancel" ? "Cancelled" : status === "unavailable" ? "Unavailable" : decided === "decline" ? "Denied" : decided ? "Allowed" : "Resolved";
-  const act = (decision: ApprovalDecision) => response.send(() => respondRequest(threadId, request?.id ?? item.requestId, decision));
+  const statusLabel = pending ? "Waiting for you" : gateway?.effect === "never" ? "Blocked by Never" : gateway?.effect === "allow" ? "Allowed by your rule" : status === "expired" ? "Expired" : status === "cancelled" || decided === "cancel" ? "Cancelled" : status === "unavailable" ? "Unavailable" : decided === "decline" ? "Denied" : decided ? "Allowed" : "Resolved";
+  // fork (#63): the answer goes out for the request the person was shown. If T3 changed what it asks since, nothing is sent.
+  const act = (decision: ApprovalDecision) => response.send(async () => {
+    if (!sameApproval(item, useApp.getState().threadData[threadId]?.items[item.id])) {
+      toast("This request changed. Look at it again before you answer.");
+      throw new Error("The request changed");
+    }
+    await respondRequest(threadId, requestId, decision);
+  });
+  const rules = useRuleActions(bot, item, (decision) => act(decision));
+  const stale = staleKind(request, request?.createdAt ?? item.startedAt, now);
+  const staleOnCard = stale ?? (status === "unavailable" ? "dead" : null);
   return ( // fork: the card is drawn by ApprovalFrame; the request, its response and what each button sends stay here
     <ApprovalFrame
       threadId={threadId}
@@ -191,9 +213,12 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
       disabled={response.disabled || offline}
       offline={offline}
       onAct={act}
-      always={<AlwaysForBot threadId={threadId} approve={() => act("accept")} disabled={response.disabled || offline} />}
+      always={<AlwaysForBot threadId={threadId} item={item} answer={(decision) => act(decision)} disabled={response.disabled || offline} />}
       feedback={<ResponseFeedback pending={pending} state={response.state} />}
       expiresAt={typeof item.expiresAt === "string" ? item.expiresAt : undefined} /* fork: "expires in 28 min" when T3 sends a time */
+      rule={bot && rules.offer && !rules.offer.blockedBy ? <ApprovalRuleLine botName={bot.name} scope={rules.offer.scope} canAllow={rules.offer.canAllow} busy={rules.busy || response.disabled || offline} onAllow={() => void rules.remember("allow")} onNever={() => void rules.remember("never")} /> : null}
+      ruleNote={gateway?.effect === "never" ? <>Blocked by your Never rule{gateway.scope ? <>: {describeScope(gateway.scope)}</> : null}. {bot?.name ?? "The bot"} was told no, even in Full access.</> : gateway?.effect === "allow" ? <>Allowed by your rule{gateway.scope ? <>: {describeScope(gateway.scope)}</> : null}.</> : gateway?.effect === "level" ? <>Allowed by {bot?.name ?? "the bot"}'s Full access. Your Never rules still applied.</> : null}
+      old={staleOnCard && bot ? <StaleRequest kind={staleOnCard} botName={bot.name} waitedMs={Math.max(0, now - Date.parse(request?.createdAt ?? item.startedAt ?? ""))} threadId={threadId} at={updatedAt} /> : null}
     />
   );
 }

@@ -1,5 +1,7 @@
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts"; // fork
+import { modeUnderRules } from "../../../shared/fork-approval-rules.mts"; // fork
+import { rulesOf, useApprovalRules } from "../lib/fork/approvalRules"; // fork
 import { api } from "../lib/api";
 import { DRAWING_OPTIONS, drawingModel, drawingPrompt, drawingResult, drawingTitle, fixPrompt, type DrawingOption } from "../lib/avatarDrawing";
 import { rememberColor } from "../lib/recentColors";
@@ -265,8 +267,9 @@ export function defaultModel(s = get()): ModelSelection | null {
 }
 
 // fork: the bot's own access level wins; without one this is the global Settings → Permissions mode, as before.
-export function runtimeMode(s = get(), bot?: Pick<Bot, "accessLevel">) {
-  return effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(s.settings));
+// fork: and a bot with a Never rule runs where T3 asks (shared/fork-approval-rules.mts), so the gateway can decline what the rule covers.
+export function runtimeMode(s = get(), bot?: Pick<Bot, "accessLevel"> & { slug?: string }) {
+  return modeUnderRules(effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(s.settings)), rulesOf(useApprovalRules.getState(), bot?.slug));
 }
 
 export function archivedInT3(bot: Bot, projects: Record<string, ProjectShell>) {

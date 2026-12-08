@@ -1,7 +1,7 @@
 // fork: where a bot's access level lives (operator state, not its own bot.json), how it reaches T3's runtime mode,
 // and the route that changes it.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -9,12 +9,14 @@ import {
   createAccessLevelStore,
   createAccessReconciler,
   createReconnector,
+  migrateAccessLevels,
   createSharedConnection,
   threadNotFound,
   withLevel,
   withLevels,
   withoutLevel,
 } from "./fork-access.mts";
+import type { ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { createAccessRoutes } from "./fork-access-routes.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { deliverBrief, launchMain } from "./provisioner.mts";
@@ -157,7 +159,12 @@ type FakeThread = {
   runtimeMode: string;
   archivedAt?: string | null;
   tags?: string[];
-  lineage?: { parentThreadId?: string | null; sideChat?: boolean; workflowStep?: boolean };
+  lineage?: {
+    parentThreadId?: string | null;
+    rootThreadId?: string | null;
+    sideChat?: boolean;
+    workflowStep?: boolean;
+  };
 };
 const TAGGED = ["kinbot:chat"];
 async function world(
@@ -173,7 +180,7 @@ async function world(
   const store = createAccessLevelStore({ file: path.join(dir, "access-levels.json") });
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const bots = [
-    { slug: "alpha", name: "Alpha", projectId: "project-alpha", mainThreadId: "main-alpha" },
+    { slug: "alpha", name: "Alpha", projectId: "project-alpha", mainThreadId: "main-alpha", adopted: true },
     { slug: "beta", name: "Beta", projectId: "project-beta", mainThreadId: "main-beta" },
     // A slug that is also a property of every object: it must still be a bot like any other.
     { slug: "constructor", name: "Constructor", projectId: "project-constructor", mainThreadId: "main-constructor" },
@@ -205,6 +212,21 @@ async function world(
       runtimeMode: "full-access",
       tags: TAGGED,
       lineage: { workflowStep: true },
+    },
+    // fork (#62): what a bot's own threads start: a helper the main thread launched (alpha is adopted, so only lineage says it is
+    // hers), and a routine's thread and one the bot launched in its own project (beta's project is Kinbot's own).
+    {
+      id: "helper1",
+      projectId: "project-alpha",
+      runtimeMode: "full-access",
+      lineage: { parentThreadId: "main-alpha", rootThreadId: "main-alpha" },
+    },
+    { id: "routine-b", projectId: "project-beta", runtimeMode: "full-access" },
+    {
+      id: "launched-b",
+      projectId: "project-beta",
+      runtimeMode: "full-access",
+      lineage: { parentThreadId: "main-beta", rootThreadId: "main-beta" },
     },
     { id: "main-beta", projectId: "project-beta", runtimeMode: "auto" },
     { id: "chat-beta", projectId: "project-beta", runtimeMode: "auto", tags: TAGGED },
@@ -263,7 +285,10 @@ async function world(
   };
   /** Runs after T3 created a thread: throw to make the answer get lost. */
   let lostAck: (command: Record<string, any>) => Promise<void> = noDelay;
+  /** fork: each bot's approval rules (issue #62). */
+  const ruleSets = new Map<string, ApprovalRule[]>();
   const reconciler = createAccessReconciler({
+    rules: async (slug) => ruleSets.get(slug) ?? [],
     store,
     bots: async () => bots,
     settings: async () => settings,
@@ -287,6 +312,7 @@ async function world(
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
   return {
+    ruleSets,
     remoteSlugs,
     store,
     rooms,
@@ -1952,4 +1978,280 @@ test("a level of its own can't be saved for a bot on another machine, because no
   // The same level on a bot here is applied as ever.
   await w.reconciler.setLevel("beta", "ask-first");
   assert.equal(await w.store.get("beta"), "ask-first");
+});
+
+// fork: issue #62. T3 asks nothing in Full access, so a "Never" rule can only be enforced if T3 is made to ask.
+const blockRule: ApprovalRule = {
+  id: "r1",
+  effect: "never",
+  scope: { type: "command", prefix: "rm -rf" },
+  createdAt: "2026-12-07T00:00:00Z",
+};
+const allowRule: ApprovalRule = {
+  id: "r2",
+  effect: "allow",
+  scope: { type: "command", prefix: "git status" },
+  createdAt: "2026-12-07T00:00:00Z",
+};
+
+test("a bot with a Never rule runs at approval-required in every level, and goes back when the rule goes", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("alpha", "full-access", { confirmFullAccess: true });
+  assert.deepEqual(w.modes(["main-alpha", "chat-alpha", "room-alpha"]), ["full-access", "full-access", "full-access"]);
+  w.ruleSets.set("alpha", [blockRule]);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(
+    w.modes(["main-alpha", "chat-alpha", "room-alpha"]),
+    ["approval-required", "approval-required", "approval-required"],
+    "T3 asks about everything, so the gateway can decline what a Never rule covers",
+  );
+  assert.equal(await w.memberMode("alpha"), "approval-required");
+  assert.deepEqual(w.modes(["main-beta"]), ["auto"], "another bot is untouched");
+  w.ruleSets.set("alpha", []);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(
+    w.modes(["main-alpha", "chat-alpha"]),
+    ["full-access", "full-access"],
+    "no Never rule: the level's own mode again",
+  );
+});
+
+test("an Always allow rule alone does not change the mode, and a Never rule holds when a chat is made", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("alpha", "auto-review");
+  w.ruleSets.set("alpha", [allowRule]);
+  await w.reconciler.reapply("alpha");
+  assert.deepEqual(w.modes(["main-alpha"]), ["auto"], "an allow rule asks for nothing T3 wasn't already asking");
+  w.ruleSets.set("alpha", [allowRule, blockRule]);
+  const { threadId } = await w.reconciler.createChat("alpha");
+  assert.equal(
+    w.threads.find((thread) => thread.id === threadId)!.runtimeMode,
+    "approval-required",
+    "a new chat is born where T3 asks",
+  );
+});
+
+test("a helper, a routine's thread and a launched thread follow the bot's mode too, and the person's own conversation in an adopted project does not", async (t) => {
+  const w = await world(t, { autoReview: true });
+  w.ruleSets.set("alpha", [blockRule]);
+  w.ruleSets.set("beta", [blockRule]);
+  await w.reconciler.setLevel("alpha", "full-access", { confirmFullAccess: true });
+  await w.reconciler.setLevel("beta", "full-access", { confirmFullAccess: true });
+  await w.reconciler.reapply("alpha");
+  await w.reconciler.reapply("beta");
+  assert.equal(
+    w.modes(["helper1"])[0],
+    "approval-required",
+    "alpha is adopted: a helper started by its main thread is hers",
+  );
+  assert.deepEqual(
+    w.modes(["routine-b", "launched-b"]),
+    ["approval-required", "approval-required"],
+    "beta's project is Kinbot's own: every thread there is hers",
+  );
+  assert.deepEqual(
+    w.modes(["routine-b", "launched-b"]),
+    ["approval-required", "approval-required"],
+    "after the last Never rule they stay as they were put: stricter, never looser, since without a rule they are no longer the level's to change",
+  );
+  assert.equal(
+    w.modes(["routine-b"])[0],
+    "approval-required",
+    "a thread that is the bot's only while it has a Never rule stays as it was put: stricter, never looser",
+  );
+});
+
+test("without a Never rule a bot's other threads in its project are left as they were: the person may have made them", async (t) => {
+  const w = await world(t, { autoReview: true });
+  await w.reconciler.setLevel("beta", "ask-first");
+  assert.equal(
+    w.modes(["routine-b"])[0],
+    "full-access",
+    "a thread no one started from the bot is not the level's to change",
+  );
+  assert.equal(
+    w.modes(["launched-b"])[0],
+    "full-access",
+    "a helper or a launched thread keeps the mode T3 gave it: without a rule it is not the level's to change",
+  );
+});
+
+// ---------- the access levels move out of `.botapp` (where an isolated bot could write full-access for itself) ----------
+
+const fileGone = (file: string) =>
+  readFile(file, "utf8").then(
+    () => false,
+    () => true,
+  );
+
+async function migrationWorld(t: TestContext, old: string | null) {
+  const dir = await tempDir(t);
+  const oldFile = path.join(dir, ".botapp", "access-levels.json");
+  const newFile = path.join(dir, "keys", "access-levels.json");
+  if (old !== null) {
+    await mkdir(path.dirname(oldFile), { recursive: true });
+    await writeFile(oldFile, old);
+  }
+  const warnings: string[] = [];
+  const store = createAccessLevelStore({ file: newFile });
+  const run = (
+    known: string[] | Error = ["alpha", "beta"],
+    more: {
+      defaultLevel?: "ask-first" | "auto-review" | "full-access";
+      beforeVerify?: (temporary: string) => Promise<void>;
+    } = {},
+  ) =>
+    migrateAccessLevels({
+      oldFile,
+      newFile,
+      knownSlugs: async () => {
+        if (known instanceof Error) throw known;
+        return new Set(known);
+      },
+      warn: (message) => void warnings.push(message),
+      ...more,
+    });
+  return { oldFile, newFile, store, run, warnings, gone: fileGone };
+}
+
+test("the levels move to the keys' folder: validated, written, read back, and only then the old file goes", async (t) => {
+  const w = await migrationWorld(
+    t,
+    JSON.stringify({
+      alpha: "full-access",
+      beta: "ask-first",
+      ghost: "full-access",
+      gamma: "auto-review",
+      delta: "root",
+    }),
+  );
+  assert.equal(await w.run(["alpha", "beta", "delta"]), "moved");
+  assert.deepEqual(
+    [...(await w.store.all())].toSorted(),
+    [
+      ["alpha", "full-access"],
+      ["beta", "ask-first"],
+    ],
+    "only known bots and known levels are taken",
+  );
+  assert.deepEqual(JSON.parse(await readFile(w.newFile, "utf8")), { alpha: "full-access", beta: "ask-first" });
+  assert.equal(await w.gone(w.oldFile), true, "the old file is removed after the new one read back");
+  assert.match(w.warnings.join("\n"), /Moved 2 access levels/);
+  assert.match(w.warnings.join("\n"), /3 entries for no known bot, or a level that isn't one, left out/);
+});
+
+test("a file that can't be read is left where it is, nothing is written, and a warning says so", async (t) => {
+  for (const broken of ["{ not json", "[1, 2]", "null", '"text"']) {
+    const w = await migrationWorld(t, broken);
+    assert.equal(await w.run(), "unreadable", broken);
+    assert.equal(await readFile(w.oldFile, "utf8"), broken, "the old file is exactly as it was");
+    assert.equal(await w.gone(w.newFile), true, "no new file: the levels are the defaults");
+    assert.match(w.warnings.join("\n"), /Couldn't read .*The file is left where it is/s);
+  }
+});
+
+test("when the bots can't be listed the old file is left alone, and a symlink is never followed", async (t) => {
+  const unknown = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  assert.equal(await unknown.run(new Error("roster down")), "unknown-bots");
+  assert.equal(await unknown.gone(unknown.oldFile), false);
+  assert.equal(await unknown.gone(unknown.newFile), true);
+  const linked = await migrationWorld(t, null);
+  await mkdir(path.dirname(linked.oldFile), { recursive: true });
+  await writeFile(path.join(path.dirname(linked.oldFile), "elsewhere.json"), JSON.stringify({ alpha: "full-access" }));
+  await symlink("elsewhere.json", linked.oldFile);
+  assert.equal(await linked.run(), "unreadable", "a link at the name is refused, never read");
+  assert.equal(await linked.gone(linked.newFile), true);
+});
+
+test("once the new file is there the old location is never read again: a copy a bot left is removed unread", async (t) => {
+  const w = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  await w.run();
+  await writeFile(w.oldFile, JSON.stringify({ alpha: "full-access" })); // what a bot in the sandbox could write
+  assert.equal(await w.run(), "already-moved");
+  assert.equal(await w.gone(w.oldFile), true);
+  assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]], "the levels are the ones the person set");
+  assert.equal(await w.run(), "none", "and with nothing left to move it does nothing");
+});
+
+test("a damaged file is moved over by the person's next change only after it was left alone", async (t) => {
+  const w = await migrationWorld(t, "{ not json");
+  assert.equal(await w.run(), "unreadable");
+  await w.store.set("alpha", "ask-first");
+  assert.equal(
+    await w.run(),
+    "already-moved",
+    "the person chose a level: the new file is the truth, the damaged one is taken away",
+  );
+});
+
+test("the store runs its guard before every write, so a keys' folder that became a link is never written through", async (t) => {
+  const dir = await tempDir(t);
+  let trusted = true;
+  const store = createAccessLevelStore({
+    file: path.join(dir, "keys", "access-levels.json"),
+    beforeWrite: () => {
+      if (!trusted) throw new Error("the keys' folder can't be trusted");
+    },
+  });
+  await store.set("alpha", "ask-first");
+  trusted = false;
+  await assert.rejects(store.set("alpha", "full-access"), /can't be trusted/);
+  await assert.rejects(store.setAll(new Map([["alpha", "full-access" as const]])), /can't be trusted/);
+  assert.deepEqual([...(await store.all())], [["alpha", "ask-first"]]);
+});
+
+test("a level stricter than the default is kept even for a bot that can't be listed at this moment; a looser one is not", async (t) => {
+  // A bot whose bot.json is unreadable right now still has its folder: the gateway lists folders too. But if the list misses it,
+  // its strict level must not be the price.
+  const w = await migrationWorld(
+    t,
+    JSON.stringify({ alpha: "ask-first", beta: "full-access", gamma: "auto-review", delta: "ask-first" }),
+  );
+  assert.equal(await w.run(["beta"], { defaultLevel: "full-access" }), "moved");
+  assert.deepEqual(
+    [...(await w.store.all())].toSorted(),
+    [
+      ["alpha", "ask-first"],
+      ["beta", "full-access"],
+      ["delta", "ask-first"],
+      ["gamma", "auto-review"],
+    ],
+    "with a looser default every level of an unlisted bot is stricter, so none is dropped",
+  );
+  const other = await migrationWorld(
+    t,
+    JSON.stringify({ alpha: "ask-first", beta: "full-access", gamma: "auto-review", delta: "auto-review" }),
+  );
+  assert.equal(await other.run(["delta"], { defaultLevel: "auto-review" }), "moved");
+  assert.deepEqual(
+    [...(await other.store.all())].toSorted(),
+    [
+      ["alpha", "ask-first"],
+      ["delta", "auto-review"],
+    ],
+    "with the usual default only a strict level of an unlisted bot is kept: an unlisted bot's full-access is left out",
+  );
+});
+
+test("a write that doesn't read back leaves no new file and keeps the old, so the next start tries again", async (t) => {
+  const w = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  await assert.rejects(
+    w.run(["alpha"], { beforeVerify: (temporary) => writeFile(temporary, "{ damaged") }),
+    /couldn't be written to the keys' folder .*was kept and nothing was put in its place/s,
+  );
+  assert.equal(await w.gone(w.newFile), true, "no new file: it would have won at the next start");
+  assert.equal(await w.gone(`${w.newFile}.migrating`), true, "and no half-written leftover");
+  assert.equal(await readFile(w.oldFile, "utf8"), JSON.stringify({ alpha: "ask-first" }), "the old file is untouched");
+  assert.equal(await w.run(["alpha"]), "moved", "the next start moves it");
+  assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]]);
+  assert.equal(await w.gone(w.oldFile), true);
+});
+
+test("a stale temporary file from a crash is replaced, never trusted", async (t) => {
+  const w = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  await mkdir(path.dirname(w.newFile), { recursive: true });
+  await writeFile(`${w.newFile}.migrating`, JSON.stringify({ alpha: "full-access" }));
+  assert.equal(await w.run(["alpha"]), "moved");
+  assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]]);
+  assert.equal(await w.gone(`${w.newFile}.migrating`), true);
 });

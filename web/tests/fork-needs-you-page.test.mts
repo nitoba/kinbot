@@ -629,7 +629,10 @@ test("the Always menu has two-line choices with icons: allow once, then full acc
   assert.match(items[0]!.textContent!, /Allow this once\s*Same as Approve/);
   assert.ok(items[0]!.querySelector("svg"), "an icon on each choice");
   const last = items.at(-1)!;
-  assert.match(last.textContent!, /Give Atlas full access…\s*Atlas stops asking\. Your Always Ask rules still apply\./);
+  assert.match(
+    last.textContent!,
+    /Give Atlas full access…\s*Atlas stops asking\. A Never rule still blocks what it names\./,
+  );
   assert.ok(last.querySelector(".text-warn-text"), "full access is amber");
 });
 

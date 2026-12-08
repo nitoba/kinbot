@@ -20,7 +20,8 @@ export const ACCESS_LABEL: Record<AccessLevel, string> = {
 export const ACCESS_DESCRIPTION: Record<AccessLevel, string> = {
   "ask-first": "Asks before commands, file changes and sending anything.",
   "auto-review": "A reviewer model lets safe actions through and asks about risky ones.",
-  "full-access": "Never asks. Your Always Ask rules are instructions it follows, not a limit T3 enforces.",
+  "full-access":
+    "Never asks, except where a Never rule blocks an action (Kinbot enforces those). Your Always Ask list is only an instruction.",
 };
 
 /** Least to most trusting. */

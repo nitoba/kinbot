@@ -9,6 +9,8 @@ export type ComposerStatusInput = {
   queued: number;
   /** Messages kept on this device because T3 can't be reached; null while it can. */
   offlineQueued?: number | null;
+  /** The bot's latest call is in T3's browser: the line says so (#119). */
+  browsing?: boolean;
 };
 
 export type ComposerStatus = { text: string; tone: "waiting" | "working" | "offline"; stop: boolean };
@@ -22,6 +24,7 @@ export function composerStatus({
   working,
   queued,
   offlineQueued = null,
+  browsing = false,
 }: ComposerStatusInput): ComposerStatus | null {
   if (offlineQueued !== null && offlineQueued > 0) {
     return {
@@ -35,5 +38,6 @@ export function composerStatus({
     return { text: `${botName} is waiting for ${what} above`, tone: "waiting", stop: true };
   }
   if (!working && queued === 0) return null;
+  if (browsing && queued === 0) return { text: `${botName} is using the browser`, tone: "working", stop: true };
   return { text: `${botName} is working${queued > 0 ? ` · ${inLine(queued)}` : ""}`, tone: "working", stop: true };
 }

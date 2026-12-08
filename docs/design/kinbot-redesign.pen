@@ -460755,15 +460755,15 @@
                             },
                             "colors": [
                               {
-                                "color": "$shimmer-base",
+                                "color": "$text-muted",
                                 "position": 0
                               },
                               {
-                                "color": "$shimmer-hl",
+                                "color": "$text",
                                 "position": 0.5
                               },
                               {
-                                "color": "$shimmer-base",
+                                "color": "$text-muted",
                                 "position": 1
                               }
                             ]
@@ -462623,15 +462623,15 @@
                                 },
                                 "colors": [
                                   {
-                                    "color": "$shimmer-base",
+                                    "color": "$text-muted",
                                     "position": 0
                                   },
                                   {
-                                    "color": "$shimmer-hl",
+                                    "color": "$text",
                                     "position": 0.5
                                   },
                                   {
-                                    "color": "$shimmer-base",
+                                    "color": "$text-muted",
                                     "position": 1
                                   }
                                 ]
@@ -464999,29 +464999,21 @@
                                 "type": "gradient",
                                 "gradientType": "linear",
                                 "enabled": true,
-                                "rotation": -100,
+                                "rotation": 90,
                                 "size": {
                                   "height": 1
                                 },
                                 "colors": [
                                   {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 0
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.34
-                                  },
-                                  {
-                                    "color": "#FFFFFF",
+                                    "color": "$text",
                                     "position": 0.5
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.66
-                                  },
-                                  {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 1
                                   }
                                 ]
@@ -465634,29 +465626,21 @@
                                 "type": "gradient",
                                 "gradientType": "linear",
                                 "enabled": true,
-                                "rotation": -100,
+                                "rotation": 90,
                                 "size": {
                                   "height": 1
                                 },
                                 "colors": [
                                   {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 0
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.34
-                                  },
-                                  {
-                                    "color": "#FFFFFF",
+                                    "color": "$text",
                                     "position": 0.5
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.66
-                                  },
-                                  {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 1
                                   }
                                 ]
@@ -467121,29 +467105,21 @@
                                         "type": "gradient",
                                         "gradientType": "linear",
                                         "enabled": true,
-                                        "rotation": -100,
+                                        "rotation": 90,
                                         "size": {
                                           "height": 1
                                         },
                                         "colors": [
                                           {
-                                            "color": "$bot-text",
+                                            "color": "$text-muted",
                                             "position": 0
                                           },
                                           {
-                                            "color": "$bot-text",
-                                            "position": 0.34
-                                          },
-                                          {
-                                            "color": "#FFFFFF",
+                                            "color": "$text",
                                             "position": 0.5
                                           },
                                           {
-                                            "color": "$bot-text",
-                                            "position": 0.66
-                                          },
-                                          {
-                                            "color": "$bot-text",
+                                            "color": "$text-muted",
                                             "position": 1
                                           }
                                         ]
@@ -468737,15 +468713,15 @@
                                                 },
                                                 "colors": [
                                                   {
-                                                    "color": "$shimmer-base",
+                                                    "color": "$text-muted",
                                                     "position": 0
                                                   },
                                                   {
-                                                    "color": "$shimmer-hl",
+                                                    "color": "$text",
                                                     "position": 0.5
                                                   },
                                                   {
-                                                    "color": "$shimmer-base",
+                                                    "color": "$text-muted",
                                                     "position": 1
                                                   }
                                                 ]
@@ -470502,29 +470478,21 @@
                                 "type": "gradient",
                                 "gradientType": "linear",
                                 "enabled": true,
-                                "rotation": -100,
+                                "rotation": 90,
                                 "size": {
                                   "height": 1
                                 },
                                 "colors": [
                                   {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 0
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.34
-                                  },
-                                  {
-                                    "color": "#FFFFFF",
+                                    "color": "$text",
                                     "position": 0.5
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.66
-                                  },
-                                  {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 1
                                   }
                                 ]
@@ -471137,29 +471105,21 @@
                                 "type": "gradient",
                                 "gradientType": "linear",
                                 "enabled": true,
-                                "rotation": -100,
+                                "rotation": 90,
                                 "size": {
                                   "height": 1
                                 },
                                 "colors": [
                                   {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 0
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.34
-                                  },
-                                  {
-                                    "color": "#FFFFFF",
+                                    "color": "$text",
                                     "position": 0.5
                                   },
                                   {
-                                    "color": "$bot-text",
-                                    "position": 0.66
-                                  },
-                                  {
-                                    "color": "$bot-text",
+                                    "color": "$text-muted",
                                     "position": 1
                                   }
                                 ]
@@ -472624,29 +472584,21 @@
                                         "type": "gradient",
                                         "gradientType": "linear",
                                         "enabled": true,
-                                        "rotation": -100,
+                                        "rotation": 90,
                                         "size": {
                                           "height": 1
                                         },
                                         "colors": [
                                           {
-                                            "color": "$bot-text",
+                                            "color": "$text-muted",
                                             "position": 0
                                           },
                                           {
-                                            "color": "$bot-text",
-                                            "position": 0.34
-                                          },
-                                          {
-                                            "color": "#FFFFFF",
+                                            "color": "$text",
                                             "position": 0.5
                                           },
                                           {
-                                            "color": "$bot-text",
-                                            "position": 0.66
-                                          },
-                                          {
-                                            "color": "$bot-text",
+                                            "color": "$text-muted",
                                             "position": 1
                                           }
                                         ]
@@ -474240,15 +474192,15 @@
                                                 },
                                                 "colors": [
                                                   {
-                                                    "color": "$shimmer-base",
+                                                    "color": "$text-muted",
                                                     "position": 0
                                                   },
                                                   {
-                                                    "color": "$shimmer-hl",
+                                                    "color": "$text",
                                                     "position": 0.5
                                                   },
                                                   {
-                                                    "color": "$shimmer-base",
+                                                    "color": "$text-muted",
                                                     "position": 1
                                                   }
                                                 ]
@@ -476317,15 +476269,15 @@
                                     },
                                     "colors": [
                                       {
-                                        "color": "$shimmer-base",
+                                        "color": "$text-muted",
                                         "position": 0
                                       },
                                       {
-                                        "color": "$shimmer-hl",
+                                        "color": "$text",
                                         "position": 0.5
                                       },
                                       {
-                                        "color": "$shimmer-base",
+                                        "color": "$text-muted",
                                         "position": 1
                                       }
                                     ]

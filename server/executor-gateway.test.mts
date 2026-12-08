@@ -26,6 +26,11 @@ async function fakeExecutor(t: TestContext) {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(chunk);
     state.requests.push({ path: req.url!, method: req.method!, body: Buffer.concat(chunks).toString(), authorization: req.headers.authorization });
     if (state.unauthorized) return json(res, 401, { error: TOKEN });
+    // fork (#101): Executor's MCP, which the gateway serves to the bots; GET is the server's own stream, left open.
+    if (req.url!.startsWith('/org/workspace/mcp')) {
+      if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': open\n\n'); return; }
+      return json(res, 200, { jsonrpc: '2.0', id: 1, result: {} });
+    }
     const route = req.url!.replace('/api/organizations/workspace', '');
     if (route === '/apps') return json(res, 200, [app]);
     if (route === '/apps/app_fixture') return json(res, 200, app);
@@ -96,7 +101,7 @@ async function gateway(t: TestContext, executorEnv: Record<string, string> = {},
   };
   const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) });
   assert.equal(login.status, 200); cookie = login.headers.get('set-cookie')!.split(';')[0];
-  return { root, botsRoot, request, logs: () => stdout + stderr };
+  return { root, botsRoot, request, base, logs: () => stdout + stderr };
 }
 
 test('all Executor gateway routes require app authentication before reaching upstream', async (t) => {
@@ -156,7 +161,7 @@ for (const hasCredential of [true, false]) test(`every Bot gets the selected Clo
   const deadline = Date.now() + 3000;
   let files: Awaited<ReturnType<typeof read>>[] | undefined;
   while (Date.now() < deadline) {
-    try { files = await Promise.all(['alpha', 'beta'].map(read)); if (files.every(({ json }) => hasCredential ? json.mcpServers.executor?.url === 'https://mcp.executor.sh/org/workspace/mcp' : !json.mcpServers.executor)) break; } catch {}
+    try { files = await Promise.all(['alpha', 'beta'].map(read)); if (files.every(({ json }) => hasCredential ? json.mcpServers.executor?.url === `${app.base}/mcp/executor` : !json.mcpServers.executor)) break; } catch {}
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   assert.equal(files?.length, 2, 'both Bot managed configurations are generated');
@@ -164,9 +169,11 @@ for (const hasCredential of [true, false]) test(`every Bot gets the selected Clo
     assert.equal(mcp.mcpServers.retained.command, 'never-executed');
     assert.equal(mcp.mcpServers.bot.headers.Authorization, `Bearer ${tokenForBot('fixture-bot-token', path.basename(directory))}`);
     if (hasCredential) {
-      assert.deepEqual(mcp.mcpServers.executor, { type: 'http', url: 'https://mcp.executor.sh/org/workspace/mcp', headers: { Authorization: `Bearer ${TOKEN}`, 'X-Executor-Organization': 'workspace' } });
-      assert.match(toml, /https:\/\/mcp\.executor\.sh\/org\/workspace\/mcp/);
-      assert.match(toml, /"X-Executor-Organization" = "workspace"/);
+      // fork (#101): the gateway's address and the bot's own token. Executor's address, organization and token stay in the gateway.
+      assert.deepEqual(mcp.mcpServers.executor, { type: 'http', url: `${app.base}/mcp/executor`, headers: { Authorization: `Bearer ${tokenForBot('fixture-bot-token', path.basename(directory))}` } });
+      assert.ok(toml.includes(`${app.base}/mcp/executor`));
+      assert.doesNotMatch(toml, /mcp\.executor\.sh|X-Executor-Organization/);
+      for (const text of [JSON.stringify(mcp), toml, await readFile(path.join(directory, '.pi/mcp.json'), 'utf8')]) assert.ok(!text.includes(TOKEN), 'no file in the bot\'s folder holds Executor\'s token');
     } else { assert.equal(mcp.mcpServers.executor, undefined); assert.doesNotMatch(toml, /mcp_servers\.executor/); }
     assert.doesNotMatch(JSON.stringify(mcp), /stale-backup-token|fake-backup-token|old-backup\.invalid/);
     assert.doesNotMatch(toml, /fake-backup-token|old-backup\.invalid/);
@@ -178,45 +185,72 @@ for (const hasCredential of [true, false]) test(`every Bot gets the selected Clo
   }
 });
 
-test('each Bot gets its own Executor approval mode in every managed harness config', async (t) => {
-  const app = await gateway(t, { EXECUTOR_BACKEND: 'cloud', EXECUTOR_CLOUD_ORG: 'workspace', EXECUTOR_CLOUD_TOKEN: TOKEN }, {
+/** What a bot's client sends to the gateway's Executor address with its own token: one MCP message. */
+const asBot = (app: { base: string }, slug: string, method = 'POST', extra: Record<string, string> = {}) => fetch(`${app.base}/mcp/executor`, {
+  method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tokenForBot('fixture-bot-token', slug)}`, ...extra },
+  ...(method === 'POST' ? { body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) } : {}),
+});
+
+test('each Bot gets its own Executor approval mode, applied by the gateway on every request', async (t) => {
+  const upstream = await fakeExecutor(t);
+  const app = await gateway(t, { EXECUTOR_URL: upstream.origin, EXECUTOR_PUBLIC_URL: upstream.origin, EXECUTOR_ORG: 'workspace', EXECUTOR_TOKEN: TOKEN }, {
     alpha: { executorApproval: 'automatic' },
     beta: { executorApproval: 'ask' },
   });
-  type ManagedConfig = { mcp: { mcpServers: Record<string, { url?: string }> }; toml: string; pi: { mcpServers: Record<string, { url?: string }> } };
-  const read = async (slug: string): Promise<ManagedConfig> => {
-    const directory = path.join(app.botsRoot, slug);
-    return {
-      mcp: JSON.parse(await readFile(path.join(directory, '.mcp.json'), 'utf8')),
-      toml: await readFile(path.join(directory, '.codex/config.toml'), 'utf8'),
-      pi: JSON.parse(await readFile(path.join(directory, '.pi/mcp.json'), 'utf8')),
-    };
-  };
-  const urls = {
-    automatic: 'https://mcp.executor.sh/org/workspace/mcp?elicitation_mode=automatic',
-    model: 'https://mcp.executor.sh/org/workspace/mcp?elicitation_mode=model',
-  };
-  const deadline = Date.now() + 3000;
-  let files: Record<string, ManagedConfig> | undefined;
-  while (Date.now() < deadline) {
-    try {
-      const [alpha, beta] = await Promise.all([read('alpha'), read('beta')]);
-      if (alpha.mcp.mcpServers.executor?.url === urls.automatic && beta.mcp.mcpServers.executor?.url === urls.model) {
-        files = { alpha, beta };
-        break;
-      }
-    } catch {}
+  // Both bots' files carry the same address: the mode isn't a thing a bot can read in its folder or change there.
+  const read = async (slug: string) => JSON.parse(await readFile(path.join(app.botsRoot, slug, '.mcp.json'), 'utf8')).mcpServers.executor?.url as string | undefined;
+  for (let tries = 0; tries < 300 && !((await read('alpha').catch(() => undefined))?.endsWith('/mcp/executor') && (await read('beta').catch(() => undefined))?.endsWith('/mcp/executor')); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(await read('alpha'), `${app.base}/mcp/executor`);
+  assert.equal(await read('beta'), `${app.base}/mcp/executor`);
+  assert.equal((await asBot(app, 'alpha')).status, 200);
+  assert.equal((await asBot(app, 'beta')).status, 200);
+  const mcp = upstream.state.requests.filter((row) => row.path.startsWith('/org/workspace/mcp'));
+  assert.deepEqual(mcp.map((row) => [row.path, row.authorization]), [
+    ['/org/workspace/mcp?elicitation_mode=automatic', `Bearer ${TOKEN}`],
+    ['/org/workspace/mcp?elicitation_mode=model', `Bearer ${TOKEN}`],
+  ]);
+  assert.ok(!mcp.some((row) => JSON.stringify(row).includes('fixture-bot-token')), 'Executor never sees a bot\'s token');
+  // Nobody else gets in: no token, the shared token, another bot's token on a bot that does not exist.
+  assert.equal((await fetch(`${app.base}/mcp/executor`, { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await fetch(`${app.base}/mcp/executor`, { method: 'POST', headers: { authorization: 'Bearer fixture-bot-token' }, body: '{}' })).status, 403);
+  // A bot's token is revoked alone: the gateway's door shuts for that bot and stays open for the other.
+  assert.equal((await app.request('/api/bots/alpha/mcp-token/revoke', 'POST')).status, 200);
+  assert.equal((await asBot(app, 'alpha')).status, 401);
+  assert.equal((await asBot(app, 'beta')).status, 200);
+  assert.doesNotMatch(app.logs(), new RegExp(TOKEN));
+});
+
+test('Disconnect and Replace token reach a chat that is running, with no restart', async (t) => {
+  const upstream = await fakeExecutor(t);
+  const app = await gateway(t, {}, {});
+  const settings = { backend: 'self-hosted', url: upstream.origin, organization: 'workspace' };
+  const saved = await app.request('/api/executor/settings', 'PUT', { ...settings, token: TOKEN });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await asBot(app, 'alpha')).status, 200);
+  // A chat's own stream, open when the token is replaced: it is cut, and the next request carries the new token.
+  const stream = await asBot(app, 'alpha', 'GET', { accept: 'text/event-stream', 'mcp-session-id': 's1' });
+  assert.equal(stream.status, 200);
+  const reader = stream.body!.getReader();
+  const cut = (async () => { try { for (;;) if ((await reader.read()).done) return 'ended'; } catch { return 'cut'; } })();
+  const replaced = await app.request('/api/executor/settings', 'PUT', { ...settings, token: 'replaced-gateway-executor-token' });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+  assert.equal((await asBot(app, 'alpha')).status, 200);
+  const sent = upstream.state.requests.filter((row) => row.path.startsWith('/org/workspace/mcp') && row.method === 'POST').map((row) => row.authorization);
+  assert.deepEqual(sent, [`Bearer ${TOKEN}`, 'Bearer replaced-gateway-executor-token']);
+  assert.ok(['cut', 'ended'].includes(await Promise.race([cut, new Promise<string>((resolve) => setTimeout(() => resolve('still open'), 3000))])), 'the stream that was open is cut');
+  // Disconnect: the next request is refused at once, and nothing reaches Executor.
+  const before = upstream.state.requests.length;
+  const gone = await app.request('/api/executor/settings', 'DELETE');
+  assert.equal(gone.status, 200);
+  const refused = await asBot(app, 'alpha');
+  assert.equal(refused.status, 503);
+  assert.equal(upstream.state.requests.length, before, 'Executor was not asked again');
+  // The bot's files hold no Executor any more (the gateway rewrites them), and never held the token.
+  for (let tries = 0; tries < 300; tries++) {
+    const text = await readFile(path.join(app.botsRoot, 'alpha', '.mcp.json'), 'utf8');
+    if (!text.includes('mcp/executor')) break;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  if (!files) throw new Error('both Bot managed configurations should be generated with their own mode');
-  const alpha: ManagedConfig = files.alpha;
-  const beta: ManagedConfig = files.beta;
-  assert.equal(alpha.mcp.mcpServers.executor.url, urls.automatic);
-  assert.equal(alpha.pi.mcpServers.executor.url, urls.automatic);
-  assert.ok(alpha.toml.includes(urls.automatic), "alpha's Codex config carries its own mode");
-  assert.ok(!alpha.toml.includes(urls.model), "alpha's Codex config does not carry the other mode");
-  assert.equal(beta.mcp.mcpServers.executor.url, urls.model);
-  assert.equal(beta.pi.mcpServers.executor.url, urls.model);
-  assert.ok(beta.toml.includes(urls.model), "beta's Codex config carries its own mode");
-  assert.ok(!beta.toml.includes(urls.automatic), "beta's Codex config does not carry the other mode");
+  assert.doesNotMatch(await readFile(path.join(app.botsRoot, 'alpha', '.mcp.json'), 'utf8'), /mcp\/executor|replaced-gateway/);
+  assert.doesNotMatch(app.logs(), new RegExp(`${TOKEN}|replaced-gateway-executor-token`));
 });

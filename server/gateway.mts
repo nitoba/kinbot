@@ -57,6 +57,7 @@ import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // fork: loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
+import { createExecutorProxy } from "./fork-executor-proxy.mts"; // fork (#101)
 import { T3Client } from "./t3rpc.mts";
 import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
@@ -184,7 +185,7 @@ const resolveThreadLink = createThreadLinkResolver();
 const dataRoot = process.env.THREEBOT_HOME ?? path.join(homedir(), ".threebot");
 const cfg: {
   port: number; host: string; t3Url: string; botsRoot: string; staticDir: string; password: string;
-  vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string;
+  vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string; executorMcpUrl?: string;
 } = {
   port: Number(process.env.PORT ?? 3780),
   host: process.env.HOST ?? "127.0.0.1",
@@ -257,6 +258,8 @@ const checkProfileT3 = secondaryProfile
 let executorConfig = executorConfiguration();
 // Bots reach their own tool server (the Vault) here, from this machine only.
 cfg.botMcpUrl = (process.env.BOT_MCP_URL ?? `http://127.0.0.1:${cfg.port}/mcp/bot`).replace(/\/$/, "");
+// fork (#101): and Executor's, served by the gateway too (`server/fork-executor-proxy.mts`): a bot holds its own token for this address and never Executor's.
+cfg.executorMcpUrl = (process.env.BOT_EXECUTOR_MCP_URL ?? cfg.botMcpUrl.replace(/\/bot$/, "/executor")).replace(/\/$/, "");
 // Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
 // token dropped beside the server (how installer releases ship it).
 const tokenPath = process.env.T3_TOKEN_FILE
@@ -1165,9 +1168,10 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const botToken = workspaceToken(slug);
   const servers: Record<string, McpServer> = { bot: { type: 'http', url: cfg.botMcpUrl, headers: { Authorization: `Bearer ${botToken}` } } };
   try {
-    const elicitationMode = executorApproval === 'automatic' ? 'automatic' : executorApproval === 'ask' ? 'model' : undefined;
-    const definition = executorMcpDefinition(executorConfig.profile, { elicitationMode });
-    if (definition && connectorBots.executorFor(slug)) servers.executor = definition; // fork: only the bots that get Executor
+    // fork (#101): the bot gets the gateway's address and its own token; the gateway adds Executor's, and the bot's approval mode (`executorProxy`).
+    // The credential is still read here, so a profile whose token file can't be read leaves Executor out of the bot's tools, as before.
+    const definition = executorMcpDefinition(executorConfig.profile);
+    if (definition && connectorBots.executorFor(slug)) servers.executor = { type: 'http', url: cfg.executorMcpUrl!, headers: { Authorization: `Bearer ${botToken}` } }; // fork: only the bots that get Executor
   }
   catch { console.error('Executor credential unavailable; managed Executor MCP is disabled.'); }
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
@@ -1783,6 +1787,14 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
   return null;
 }
 
+// fork (#101): Executor's MCP for the bots, with Executor's token added here and the bot's approval mode applied on every request.
+const executorElicitation = (approval: Bot['executorApproval']) => (approval === 'automatic' ? 'automatic' as const : approval === 'ask' ? 'model' as const : undefined);
+const executorProxy = createExecutorProxy({
+  resolveAuth: resolveMcpAuth,
+  profile: () => executorConfig.profile,
+  allowed: (slug) => connectorBots.executorFor(slug),
+  approval: async (slug) => executorElicitation((await getBot(slug).catch(() => null))?.executorApproval),
+});
 // fork (#112): memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
 const memoryWire = createMemoryWire({
   home: dataRoot, keysDir, sharedFile: path.join(appDir, "shared-memory.md"),
@@ -1877,6 +1889,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   // Every bot's tool config carries the Executor address and token, so each is written again with the new setup.
   changed: () => {
     executorConfig = executorConfigurationWith(executorSaved.read());
+    executorProxy.revoke(); // fork (#101): a chat that is running loses (Disconnect) or changes (Replace token) its Executor at once, with no restart
     void refreshAllAgentsMd().catch((error) => console.warn("Executor: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
   },
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
@@ -1891,7 +1904,10 @@ const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
     const all = Object.fromEntries(Object.entries(list.servers).map(([name, server]) => [name, { ...server, enabled: true }]));
     return planStdio(effectiveStdio({ servers: all, projects: {} } as unknown as ListView, null)).unresolved;
   },
-  changed: () => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)),
+  changed: () => {
+    executorProxy.revoke(); // fork (#101): a bot left out of Executor loses it in the chats that are running too
+    void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+  },
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 const accessRoutes = createAccessRoutes({
@@ -2131,6 +2147,7 @@ async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
   const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
   void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
+  executorProxy.revoke(slug); // fork (#101)
   void memoryWire.forget(slug); // fork (#112): its key stops working and its copy in memory search goes; the Markdown files are not touched
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
@@ -2141,6 +2158,7 @@ async function removeBotWithLevel(slug: string) {
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {}); // fork
+  executorProxy.revoke(slug); // fork (#101)
   void memoryWire.forget(slug); // fork (#112)
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
@@ -2272,7 +2290,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
   try {
-    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" })) return send(res, 403, { error: "This profile is only available on this device" });
+    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })) return send(res, 403, { error: "This profile is only available on this device" });
     if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p)) return send(res, 403, { error: "Remote access is only available for the Personal profile" });
     // Access leaves everything under /welcome public, so the landing page must be
     // the only thing that answers there, even for encoded paths that climb out of it.
@@ -2290,6 +2308,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (publicPortClosed(req)) {
       if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
+      if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res); // fork (#101)
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
@@ -2305,6 +2324,7 @@ const server = http.createServer(async (req, res) => {
     if (await webhookRoutes().handle(req, res, url)) return;
     // The Bots' own tool server: local callers with its bearer only, never the app's login.
     if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
+    if (p === "/mcp/executor") return await executorProxy.handle(req, res); // fork (#101): Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
@@ -2422,6 +2442,7 @@ const server = http.createServer(async (req, res) => {
       // Read the settings first: an unreadable settings.json must not leave the workspace holding a revoked token.
       const settings = await getSettings();
       db.setMeta(workspaceTokenKey(bot.slug), randomUUID());
+      executorProxy.revoke(bot.slug); // fork (#101): its Executor connections open under the old token are cut too
       await writeAgentsMd(bot, settings);
       db.recordAudit({ botSlug: bot.slug, action: "mcp.token.rotate", status: "ok" });
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });

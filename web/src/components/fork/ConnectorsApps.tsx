@@ -152,7 +152,7 @@ function ManageExecutor({
           <span className="min-w-0 flex-1 basis-[240px]">
             {`Bots lose their apps until you connect Executor again, and Kinbot forgets the token. Revoke it in Executor too (${
               settings.backend === "cloud" ? "app.executor.sh/account/tokens" : "Account › Tokens, in your Executor"
-            }): until you do, the token still works. A chat that is running keeps using it until it restarts. If your .env has EXECUTOR_* settings, they apply again.`}
+            }): until you do, the token still works anywhere else you used it. A chat that is running loses its apps at once, with no restart. If your .env has EXECUTOR_* settings, they apply again.`}
           </span>
           <Pill variant="danger" loading={busy} onClick={() => void disconnect()} className="max-md:h-11">
             {busy ? "Disconnecting…" : "Disconnect"}

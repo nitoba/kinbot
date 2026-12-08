@@ -57,7 +57,9 @@ async function until<T>(read: () => T | Promise<T>, done: (value: T) => boolean)
 }
 const SLUGS = ["alpha", "beta", "gamma"];
 /** Executor as a server of the bot (the comment in Codex's file that names it is not that). */
-const HOLDS_EXECUTOR = /mcp_servers\.executor|"executor"|acme-home|mcp\.executor\.sh|fixture-only/;
+const HOLDS_EXECUTOR = /mcp_servers\.executor|"executor"|mcp\/executor|acme-home|mcp\.executor\.sh|fixture-only/;
+/** Executor's own address, organization and token: none of it is ever in a bot's folder or in T3's settings (#101). */
+const EXECUTORS_OWN = /acme-home|mcp\.executor\.sh|fixture-only/;
 
 test(
   "Test & save keeps the token private, tells the bots, survives a restart and Disconnect removes it everywhere",
@@ -135,19 +137,35 @@ test(
         () => botConfig(fixture.root, "alpha").executor,
         (value) => Boolean(value),
       );
-      assert.equal(executor?.url, "https://mcp.executor.sh/org/acme-home/mcp");
+      // The bot's tools point at the gateway, with the bot's own token; Executor's address, organization and token stay in the gateway (#101).
+      assert.equal(executor?.url, `${fixture.url}/mcp/executor`);
+      assert.deepEqual(Object.keys(executor.headers), ["Authorization"]);
+      assert.notEqual(executor.headers.Authorization, `Bearer ${TOKEN}`);
       for (const slug of SLUGS) {
         const files = await until(
           () => folderFiles(fixture.root, slug),
-          (value) => Object.values(value).every((text) => text.includes("acme-home")),
+          (value) => Object.values(value).every((text) => text.includes("/mcp/executor")),
         );
-        for (const [name, text] of Object.entries(files))
-          assert.match(text, /acme-home/, `${slug}: ${name} holds Executor`);
+        for (const [name, text] of Object.entries(files)) {
+          assert.match(text, /\/mcp\/executor/, `${slug}: ${name} holds Executor's door`);
+          assert.doesNotMatch(text, EXECUTORS_OWN, `${slug}: ${name} holds nothing of Executor's own`);
+        }
         const t3 = await until(
           () => t3Servers(fixture, slug),
-          (value) => /acme-home/.test(value),
+          (value) => /\/mcp\/executor/.test(value),
         );
-        assert.match(t3, /mcp\.executor\.sh\/org\/acme-home/, `${slug}: T3's settings hold Executor`);
+        assert.match(t3, /\/mcp\/executor/, `${slug}: T3's settings hold Executor's door`);
+        assert.doesNotMatch(t3, EXECUTORS_OWN, `${slug}: T3's settings hold nothing of Executor's own`);
+        // What the fake T3 holds for the project: the gateway's address, and the bot's own token, marked
+        // sensitive so a real T3 moves it to its secret store. Not measured against a real T3 (docs/design/ISOLATION.md).
+        const entry = JSON.parse(t3).executor;
+        assert.equal(entry.enabled, true);
+        assert.equal(entry.transport.url, `${fixture.url}/mcp/executor`);
+        assert.deepEqual(
+          entry.transport.headers.map((header: Json) => [header.name, header.sensitive]),
+          [["Authorization", true]],
+        );
+        assert.ok(!entry.transport.headers[0].value, "and read back redacted, as T3 answers a stored secret");
       }
 
       // A restart keeps it.

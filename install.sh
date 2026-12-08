@@ -322,6 +322,15 @@ fi
 chmod 755 "$BIN_DIR/$CMD"
 done
 
+# ---- 4b. Memory search (issue #112) ----
+# fork: the bots search their memory through ai-memory, a release pinned in the app with its SHA-256. `kinbot memory install`
+# downloads and checks it into THREEBOT_HOME/runtime; without it the bots keep reading their memory files, so a failure
+# here never stops the install (the app tries again when it starts, and Health says if it still isn't there).
+if [ "${KINBOT_MEMORY:-}" != off ] && [ "${KINBOT_MEMORY_INSTALL:-}" != off ]; then
+  say "Baixando a busca de memória dos bots..."
+  THREEBOT_HOME="$HOME_DIR" "$BIN_DIR/kinbot" memory install </dev/null || say "Não consegui baixar a busca de memória agora. Os bots continuam lendo os arquivos de memória; para tentar de novo: kinbot memory install"
+fi
+
 # ---- 5. `kinbot up` ----
 # fork: the port the app listens on: PORT in THREEBOT_HOME/.env, else 3780. A gateway that already runs this version is
 # left alone; one on an older version is restarted onto the new one (what an update does).

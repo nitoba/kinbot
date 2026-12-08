@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, RefreshCw, Sparkles } from "lucide-react";
 import { Pill, Spinner } from "./ui";
+import { MemorySearch } from "./fork/MemorySearch"; // fork (#112): search over what the bot remembers
 import { RichMarkdown } from "./RichMarkdown";
 import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { chatDraft } from "../lib/chatDrafts";
@@ -103,6 +104,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       </div>
       <p className="mb-4 text-[12.5px] leading-relaxed text-muted">What {bot.name} remembers between sessions. It edits these files as it learns, and so can you. New sessions start with them.</p>
       {error && <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't refresh memory: {error}</div>}
+      <MemorySearch key={bot.slug} bot={bot} />{/* fork (#112) */}
 
       <MemoryFileCard
         key={`${bot.slug}:bot`}

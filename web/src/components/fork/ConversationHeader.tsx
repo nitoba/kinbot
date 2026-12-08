@@ -202,7 +202,7 @@ export function PhoneHeader({
   };
   return (
     <header
-      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 bg-chat px-2"
+      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 border-b border-line bg-chat px-2"
       style={botTokens(bot.color)}
     >
       {onBack && (
@@ -240,7 +240,7 @@ export function PhoneHeader({
         onClick={() => setSwitching(true)}
         className="kin-crumb flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-lg px-1.5 text-left hover:bg-hover"
       >
-        <span className="font-display flex min-w-0 items-center gap-1 text-[17px] leading-5 font-semibold text-fg">
+        <span className="flex min-w-0 items-center gap-1 text-[15px] leading-5 font-semibold text-fg">
           <span className="truncate">{title}</span>
           <ChevronDown size={15} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
           <span className="sr-only">, switch chat</span>

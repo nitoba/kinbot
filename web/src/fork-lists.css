@@ -39,6 +39,13 @@
   border-color: var(--border-strong, var(--border));
   background: var(--fill-2);
 }
+/* On a phone there is no ↵ to press (the board's "Approve and run" has no key chip): the unlayered display below would
+   beat Tailwind's max-sm:hidden, so the phone hides it here. */
+@media (max-width: 639px) {
+  .kin-approval-key {
+    display: none !important;
+  }
+}
 .kin-approval-key {
   display: inline-grid;
   place-items: center;

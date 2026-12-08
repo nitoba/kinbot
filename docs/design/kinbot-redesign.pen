@@ -522181,6 +522181,435 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "YNNof",
+          "x": 0,
+          "y": 50995,
+          "name": "14 · Themes · Motion storyboard",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 2140,
+          "fill": "$bg-chat",
+          "layout": "vertical",
+          "gap": 20,
+          "padding": 48,
+          "children": [
+            {
+              "type": "text",
+              "id": "F0XGEh",
+              "name": "Motion Title",
+              "fill": "$text",
+              "content": "Motion · a theme change is something you watch happen; reduced motion swaps instantly",
+              "fontFamily": "$display",
+              "fontSize": 20,
+              "fontWeight": "600"
+            },
+            {
+              "type": "frame",
+              "id": "YwBKT",
+              "name": "Motion Steps",
+              "width": "fill_container",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "luXdg",
+                  "name": "1 · Pick a theme Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "MMH37",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "1 · Pick a theme",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "F7THFS",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The whole app cross-fades to the new colours from the card you clicked, like ink spreading; the check mark pops on the card.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Ag5ew",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "320 ms · ease-out",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "npqnn",
+                  "name": "2 · Hover a card Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "DXgWf",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "2 · Hover a card",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "oWBDk",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The thumbnail lifts 2 px and its accent bar slides a little to the right.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "O3RHR",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "140 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "heV40",
+                  "name": "3 · Drag a colour Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "nDOMc",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "3 · Drag a colour",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "MjRCK",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The live preview follows the picker every frame; the derived swatches ripple left to right as they update.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "sfHWo",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "60 ms stagger",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "FCOgX",
+                  "name": "4 · Contrast changes Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "tWBTQ",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "4 · Contrast changes",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "AWnlv",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "OK → warning: the badge flips like a card and turns amber; blocked: a 2 px shake and Save dims.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "f0seB6",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "200 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "VaX4Q",
+              "name": "Motion Steps 2",
+              "width": "fill_container",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "XdYYY",
+                  "name": "5 · Fix Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "UInK7",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "5 · Fix",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "FYMzx",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The colour slides to the nearest readable value, the badge turns green with a small burst.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Y4kMC",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "260 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "U3O5n",
+                  "name": "6 · Interface size Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "lPJhb",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "6 · Interface size",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "rTl3l",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The app scales around the pointer, never jumping the page; the % chip counts up.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "tijsx",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "220 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "toZdf",
+                  "name": "7 · Import Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "lDyTL",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "7 · Import",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "afC9i",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "The file drops into the zone, the zone fills while reading, the thumbnail assembles stripe by stripe.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "j7EGgj",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "400 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ks4mi",
+                  "name": "8 · Save Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": "$radius-lg",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 8,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "wqkIN",
+                      "name": "Step Title",
+                      "fill": "$text",
+                      "content": "8 · Save",
+                      "fontFamily": "$body",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "tAEPa",
+                      "name": "Step Desc",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Save becomes a check, the new theme card flies into Yours and settles with a bounce.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "$body",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "qPoxH",
+                      "name": "Step Timing",
+                      "fill": "$accent",
+                      "content": "360 ms",
+                      "fontFamily": "$mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },

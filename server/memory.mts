@@ -109,16 +109,19 @@ export async function readIfExists(file: string): Promise<string> { // fork (#66
 }
 
 /** Read both files, bounded for the prompt. */
-export async function readSnapshot({ botDir, sharedFile, limits = {} }: { botDir: string; sharedFile: string; limits?: Partial<MemoryLimits> }): Promise<MemorySnapshot> {
+// fork (#66): `judge` keeps only what the review ledger judged (fork-memory-ledger.mts), so a heading, a comment or a line nobody
+// judged never reaches a session; the revisions cover the judged text too, since a ledger change can change it with the file as it was.
+export async function readSnapshot({ botDir, sharedFile, limits = {}, judge = {} }: { botDir: string; sharedFile: string; limits?: Partial<MemoryLimits>; judge?: { bot?: ((text: string) => string) | null; shared?: ((text: string) => string) | null } }): Promise<MemorySnapshot> {
   const merged = { ...MEMORY_LIMITS, ...limits };
   const [botRaw, sharedRaw] = await Promise.all([readIfExists(memoryFilePath(botDir, sharedFile, "bot")), readIfExists(sharedFile)]);
-  const bot = clipSnapshot(sanitizeMemoryText(botRaw), merged.snapshotBotLines, merged.snapshotBotChars, "memory/MEMORY.md");
-  const shared = clipSnapshot(sanitizeMemoryText(sharedRaw), merged.snapshotSharedLines, merged.snapshotSharedChars, "the shared memory file");
+  const botText = judge.bot ? judge.bot(botRaw) : botRaw, sharedText = judge.shared ? judge.shared(sharedRaw) : sharedRaw; // fork (#66)
+  const bot = clipSnapshot(sanitizeMemoryText(botText), merged.snapshotBotLines, merged.snapshotBotChars, "memory/MEMORY.md");
+  const shared = clipSnapshot(sanitizeMemoryText(sharedText), merged.snapshotSharedLines, merged.snapshotSharedChars, "the shared memory file");
   return {
     bot: bot.text,
     shared: shared.text,
-    revision: revisionOf(botRaw),
-    sharedRevision: revisionOf(sharedRaw),
+    revision: revisionOf(`${botRaw}\0${botText}`), // fork (#66)
+    sharedRevision: revisionOf(`${sharedRaw}\0${sharedText}`), // fork (#66)
     truncated: { bot: bot.truncated, shared: shared.truncated },
   };
 }
@@ -189,7 +192,9 @@ export async function readTombstones(file: string): Promise<string[]> { // fork 
  * Save the Memory tab's text. The save only goes through if the file still has the revision the
  * tab loaded; otherwise the Bot (or another tab) changed it, and the caller gets the current text.
  */
-export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user" }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated" }): Promise<MemorySaveResult> {
+// fork (#66): `adopt` runs inside the file's turn, right after a person's save is written: the review ledger takes their new lines as
+// theirs before a watcher tick waiting for the same turn can read them as the bot's.
+export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user", adopt }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated"; adopt?: (written: string) => Promise<void> }): Promise<MemorySaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   if (text.length > MEMORY_LIMITS.fileChars) return Promise.resolve({ ok: false, code: "invalid", message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.` });
   const error = memoryTextError(text);
@@ -227,6 +232,7 @@ export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevisi
     } else return { ok: false, code: "invalid", message: "Invalid memory write source." };
     const body = next.endsWith("\n") || next === "" ? next : `${next}\n`;
     await (scope === "bot" ? writeInside(botDir, file, body) : writeTextAtomic(file, body)); // fork: the Bot's folder may hold links
+    if (source === "user" && adopt) await adopt(body); // fork (#66)
     return { ok: true, revision: revisionOf(await readIfExists(file)) };
   });
 }

@@ -25,8 +25,14 @@
   .kin-mr-actions {
     display: none;
   }
+  /* Opened on a phone, the actions get a line of their own under the text instead of squeezing it. */
+  .kin-mr-row[data-open] {
+    flex-wrap: wrap;
+  }
   .kin-mr-row[data-open] .kin-mr-actions {
     display: flex;
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

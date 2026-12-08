@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Evidence } from "./fork-memory-evidence.mts";
 import { createMemoryReview, MEMORY_REMEMBER_TOOL } from "./fork-memory-review.mts";
+import { readMemoryFiles, saveMemoryFile } from "./memory.mts";
 
 type Json = any;
 const chat: Evidence = {
@@ -27,6 +28,11 @@ const page: Evidence = {
   outside: [{ outside: "web", label: "hetzner.com", url: "https://hetzner.com/x", fileName: null }],
 };
 
+const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+};
+
 async function setup(initial = "# Atlas memory\n\n") {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
   const botDir = path.join(root, "bots", "atlas");
@@ -35,10 +41,6 @@ async function setup(initial = "# Atlas memory\n\n") {
   const keys = path.join(root, "keys");
   let evidence: Evidence = chat;
   const events: Json[] = [];
-  const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
-    res.writeHead(status, { "content-type": "application/json", ...headers });
-    res.end(JSON.stringify(body));
-  };
   let originOk = true;
   const review = createMemoryReview({
     keysDir: keys,
@@ -250,9 +252,46 @@ test("a bot that rewrites its file during a tidy-up can't take what the person w
     writeFileSync(path.join(t.botDir, "memory", "MEMORY.md"), "# Atlas memory\n\n- Tidied: everything merged\n");
     await t.review.reconcile({ slug: "atlas", botDir: t.botDir });
     assert.match(t.file(), /^- Never deploy on Fridays <!-- yours -->$/mu);
-    assert.match(t.file(), /Tidied: everything merged/u);
+    // Its merged line came in the same tick that dropped theirs: it may be a rewording of it, so it waits.
+    assert.doesNotMatch(t.file(), /Tidied: everything merged/u);
     const kept = JSON.parse(readFileSync(path.join(t.keys, "memory-ledger", "atlas.json"), "utf8"));
     assert.equal(kept.entries.find((entry: Json) => entry.text === "Never deploy on Fridays").author, "owner");
+  } finally {
+    await t.done();
+  }
+});
+
+test("P5: a watcher tick waiting for the file can't take the person's just-typed line, nor bring back one they deleted", async () => {
+  const t = await setup("# Atlas memory\n\n- Prefers Postgres\n");
+  try {
+    const bot = { slug: "atlas", botDir: t.botDir };
+    await t.call("POST", "/api/bots/atlas/memory/entries", { text: "Never deploy on Fridays" });
+    // The bot's turn read a page: any line the tick takes for the bot's waits, and leaves the file.
+    t.useEvidence(page);
+    const files = await readMemoryFiles({ botDir: t.botDir, sharedFile: path.join(t.root, "shared.md") });
+    const text =
+      files.bot.text.replace("- Never deploy on Fridays <!-- yours -->\n", "") + "- Lives in Florianópolis\n";
+    const saving = t.review.ownerSave(
+      {
+        botDir: t.botDir,
+        sharedFile: path.join(t.root, "shared.md"),
+        scope: "bot",
+        text,
+        expectedRevision: files.bot.revision,
+      },
+      bot,
+      saveMemoryFile,
+    );
+    const tick = t.review.reconcile(bot);
+    assert.equal((await saving).ok, true);
+    await tick;
+    await t.review.reconcile(bot);
+    assert.match(t.file(), /^- Lives in Florianópolis <!-- yours -->$/mu);
+    assert.doesNotMatch(t.file(), /Fridays/u, "the line they deleted stays deleted");
+    const ledger = JSON.parse(readFileSync(path.join(t.keys, "memory-ledger", "atlas.json"), "utf8"));
+    const typed = ledger.entries.find((entry: Json) => entry.text === "Lives in Florianópolis");
+    assert.deepEqual({ author: typed.author, status: typed.status }, { author: "owner", status: "active" });
+    assert.equal(ledger.entries.find((entry: Json) => entry.text === "Never deploy on Fridays").status, "forgotten");
   } finally {
     await t.done();
   }

@@ -1,6 +1,6 @@
 // fork: the cards of "What <bot> knows about you" (issue #66, boards `17 · Memory`): the hero, the amber "Keep it?" card, About you
 // and How <bot> remembers. The timeline is MemoryRecent.tsx, the sheet MemorySettingsSheet.tsx, the page that holds them MemoryView.tsx.
-import clsx from "clsx";
+import { clsx } from "clsx";
 import {
   Check,
   ChevronRight,
@@ -293,7 +293,10 @@ export function AboutYou({
 }) {
   const groups = MEMORY_GROUPS.map((group) => ({
     group,
-    items: entries.filter((entry) => entry.group === group),
+    // What you wrote first (Name, Time zone), then what it learned, newest first: the board's order.
+    items: entries
+      .filter((entry) => entry.group === group)
+      .toSorted((a, b) => Number(b.author === "owner") - Number(a.author === "owner")),
   })).filter((entry) => entry.items.length > 0);
   const ungrouped = entries.filter((entry) => !entry.group);
   const fits = (items: MemoryEntry[]) => (expanded ? items : items.slice(0, 5));

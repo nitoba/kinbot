@@ -1,7 +1,7 @@
 // fork: the Undo toast (issue #66, board `17 · Memory`, motion 4): "Remembered · Deploys only after 6 PM · Undo ⌘Z". It lasts 8 seconds; its bar
 // empties over that time and pauses while the pointer or the keyboard is on it. Undo forgets the memory and the toast becomes "Forgotten ·
 // Redo". If it can't be forgotten the toast says so, and offers to try again. It shows for what the bot you are looking at saves.
-import clsx from "clsx";
+import { clsx } from "clsx";
 import { Brain, Redo2, RotateCcw, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MEMORY_UNDO_MS } from "../../../../shared/fork-memory-review.mts";

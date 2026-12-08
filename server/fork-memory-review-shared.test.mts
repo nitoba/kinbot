@@ -20,6 +20,10 @@ import {
   type MemoryEntry,
 } from "../shared/fork-memory-review.mts";
 
+const src = (extra: object) => ({ kind: "chat", label: "Production server", ...extra }) as never;
+const make = (id: string, status: string, author: string, at: string) =>
+  ({ id, status, author, createdAt: at }) as unknown as MemoryEntry;
+
 test("a line is compared without its bullet, its marker or its spacing", () => {
   assert.equal(lineKey("-   Prefers  Postgres <!-- yours -->"), "Prefers Postgres");
   assert.equal(lineKey("1. Prefers Postgres"), "Prefers Postgres");
@@ -76,10 +80,15 @@ test("how long ago, and an address a person can read", () => {
 });
 
 test("a named fact reads as its value, and search ignores accents", () => {
-  assert.equal(factValue({ text: "Time zone is America/São Paulo.", label: "Time zone" }), "America/São Paulo.");
+  assert.equal(factValue({ text: "Time zone is America/São Paulo.", label: "Time zone" }), "America/São Paulo");
   assert.equal(factValue({ text: "Works from Florianópolis", label: "Works from" }), "Florianópolis");
-  assert.equal(factValue({ text: "You deploy only after 6 PM.", label: "Deploys" }), "You deploy only after 6 PM.");
-  assert.equal(factValue({ text: "Prefers tea.", label: null }), "Prefers tea.");
+  assert.equal(factValue({ text: "You deploy only after 6 PM.", label: "Deploys" }), "You deploy only after 6 PM");
+  assert.equal(
+    factValue({ text: "You deploy only after 6 PM.", label: "Deploys", value: "Only after 6 PM." }),
+    "Only after 6 PM",
+  );
+  assert.equal(factValue({ text: "Prefers tea.", label: null }), "Prefers tea");
+  assert.equal(factValue({ text: "Talks a lot…", label: null }), "Talks a lot…");
   const entry = {
     text: "Works from Florianópolis",
     label: null,
@@ -96,7 +105,6 @@ test("what the cards say about where a memory came from", () => {
   assert.equal(keepItTitle("Atlas", "email"), "Atlas read this in an email. Keep it?");
   assert.equal(keepItTitle("Atlas", "file"), "Atlas read this in a file. Keep it?");
   assert.equal(keepItShort("web"), "From a web page · keep it?");
-  const src = (extra: object) => ({ kind: "chat", label: "Production server", ...extra }) as never;
   assert.equal(sourceLine(src({})), "Chat · Production server");
   assert.equal(sourceLine(src({ kind: "routine", label: "Weekly finance check" })), "Routine · Weekly finance check");
   assert.equal(sourceLine(src({ kind: "outside", outside: "web", label: "hetzner.com" })), "Web · hetzner.com");
@@ -104,8 +112,6 @@ test("what the cards say about where a memory came from", () => {
 });
 
 test("the numbers in the hero count what is saved, what you wrote and what waits", () => {
-  const make = (id: string, status: string, author: string, at: string) =>
-    ({ id, status, author, createdAt: at }) as unknown as MemoryEntry;
   const stats = memoryStats([
     make("1", "active", "bot", "2026-12-08T10:00:00Z"),
     make("2", "active", "owner", "2026-12-08T11:00:00Z"),

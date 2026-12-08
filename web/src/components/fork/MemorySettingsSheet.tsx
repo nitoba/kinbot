@@ -1,7 +1,7 @@
 // fork: "Memory settings", the sheet behind the mode pill (issue #66, board `17 · Memory · State sheet`): Save on its own, Ask me first
 // for everything, Off, and whether "Remembered" shows in the chat. Each choice is saved where it stands. Kept in the keys' folder on the
 // gateway, where the bot can't change it.
-import clsx from "clsx";
+import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { useState } from "react";
 import type { MemoryMode, MemorySettings } from "../../../../shared/fork-memory-review.mts";

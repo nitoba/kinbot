@@ -397,3 +397,22 @@ test("the Undo toast follows what the bot you look at saves, and Undo forgets it
     /Forgotten/u,
   );
 });
+
+test("About you reads as the board: what you wrote first, short values with no period; the newest row opens with its quote", async () => {
+  ledger.push(
+    entry("w", "Works from Florianópolis, Tue and Thu.", 30, { label: "Works from", group: "you" }),
+    entry("d", "You deploy to production only after 6 PM.", 0.4, {
+      label: "Deploys",
+      value: "Only after 6 PM",
+      group: "work",
+    }),
+  );
+  await render();
+  const about = host.querySelector('section[aria-label="About you"]');
+  const facts = [...(about?.querySelectorAll("li.kin-mr-fact") ?? [])].map((node) => node.textContent ?? "");
+  assert.deepEqual(facts, ["NameNitoba", "Works fromFlorianópolis, Tue and Thu", "DeploysOnly after 6 PM"]);
+  // The newest row is open on what was said; the others are closed.
+  assert.equal(rows()[0]!.querySelector('[aria-expanded="true"]') !== null, true);
+  assert.match(rows()[0]!.textContent ?? "", /never deploy before 6 PM/u);
+  assert.equal(rows()[1]!.querySelector('[aria-expanded="true"]') !== null, false);
+});

@@ -1,7 +1,7 @@
 // fork: "What <bot> knows about you" (issue #66, boards `17 · Memory`): the hero, the amber "Keep it?" card, Recent as a timeline,
 // About you and How it remembers. It draws one column and, when it has the room (a container query, so it follows the page or the
 // Details panel it sits in), two. The cards are MemoryCards.tsx, the timeline MemoryRecent.tsx, the sheet MemorySettingsSheet.tsx.
-import clsx from "clsx";
+import { clsx } from "clsx";
 import { Brain, Plus, Search, SearchX, Settings2, WifiOff, X, Check, Activity } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchesQuery, MEMORY_UNDO_MS, type MemoryEntry } from "../../../../shared/fork-memory-review.mts";
@@ -92,6 +92,9 @@ export function MemoryView({
 }) {
   return <MemoryViewFor key={bot.slug} bot={bot} toolbarStart={toolbarStart} />;
 }
+
+const fail = (cause: unknown, fallback: string) =>
+  toast(cause instanceof Error && cause.message ? cause.message : fallback);
 
 function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.ReactNode }) {
   const { review, error, stale, refresh, patch } = useMemoryReview(bot.slug);
@@ -202,9 +205,6 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       else next.delete(id);
       return next;
     });
-
-  const fail = (cause: unknown, fallback: string) =>
-    toast(cause instanceof Error && cause.message ? cause.message : fallback);
 
   const keep = async (entry: MemoryEntry) => {
     flag(entry.id, true);

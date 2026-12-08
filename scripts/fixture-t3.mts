@@ -273,7 +273,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const routinesBase = scenario === 'routines' || scenario === 'spend' ? seedRoutines({ threads, items, runs, model: MODEL, withDigest: scenario === 'routines' }) : null; // fork: the Routines page
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
-  const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
+  const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === 'memory-review' }) : null; // fork: the Conversation screen
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork

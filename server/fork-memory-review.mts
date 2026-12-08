@@ -20,8 +20,9 @@ import {
   type MemorySettings,
   type MemoryTurnSummary,
 } from "../shared/fork-memory-review.mts";
-import type { Evidence, EvidenceProvider } from "./fork-memory-evidence.mts";
-import { createMemoryLedger, type LedgerBot, type LedgerResult } from "./fork-memory-ledger.mts";
+import type { EvidenceProvider } from "./fork-memory-evidence.mts";
+import { createMemoryLedger, type Judge, type LedgerBot, type LedgerResult } from "./fork-memory-ledger.mts";
+import { saveMemoryFile, type MemorySaveResult } from "./memory.mts";
 import { replaceFile } from "./fork-safe-write.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
 
@@ -86,7 +87,7 @@ export const MEMORY_REMEMBER_TOOL = {
   name: "memory_remember",
   title: "Remember something",
   description:
-    "Save one lasting fact about the user, their work or the people in their life: a preference, a rule they gave you, a decision, a detail you will need again. One short sentence per call, in plain words. Say it as you would tell it to a colleague (\"Deploys only after 6 PM, São Paulo time\"). It is saved on its own, unless it came from outside the chat (a web page, an email, a file): then it waits for the user's yes, and the answer says so. The gateway works out where it came from; you can't say. It can't change or remove anything: lines the user wrote are theirs, and to take back one of your own lines you edit your memory file. Never save passwords, keys or numbers of documents: those belong in the Vault.",
+    "Save one lasting fact about the user, their work or the people in their life: a preference, a rule they gave you, a decision, a detail you will need again. One short sentence per call, in plain words. Say it as you would tell it to a colleague (\"Deploys only after 6 PM, São Paulo time\"). It is saved on its own, unless it came from outside the chat (a web page, an email, a file): then it waits for the user's yes, and the answer says so. The gateway works out where it came from; you can't say. Set everyBot for a fact every bot needs (the user's name, time zone, key people): it goes in the shared memory instead of yours. It can't change or remove anything: lines the user wrote are theirs, and to take back one of your own lines you edit your memory file. Never save passwords, keys or numbers of documents: those belong in the Vault.",
   inputSchema: {
     type: "object",
     properties: {
@@ -95,17 +96,29 @@ export const MEMORY_REMEMBER_TOOL = {
         type: "string",
         description: 'Optional: a short name for the fact, such as "Time zone" or "Databases".',
       },
+      value: {
+        type: "string",
+        description: 'Optional, with label: the short value shown beside it, such as "Only after 6 PM" for "Deploys".',
+      },
       group: { type: "string", enum: ["you", "work", "people"], description: "Optional: whom or what it is about." },
+      everyBot: {
+        type: "boolean",
+        description: "Optional: true for a fact every bot needs; it is kept in the shared memory every bot reads.",
+      },
     },
     required: ["text"],
     additionalProperties: false,
   },
 } as const;
 
-const ALLOWED = ["text", "label", "group"];
+const ALLOWED = ["text", "label", "value", "group", "everyBot"];
+
+const slugOf = (match: RegExpExecArray | null) => decodeURIComponent(match![1]!);
+const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
 
 export function createMemoryReview({
   keysDir,
+  sharedFile = null,
   beforeWrite,
   botOf,
   evidence,
@@ -118,6 +131,8 @@ export function createMemoryReview({
   log = () => {},
 }: {
   keysDir: string;
+  /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
+  sharedFile?: string | null;
   beforeWrite?: () => void;
   /** The bot of that slug, with the folder its `memory/` is in; null when there is none. */
   botOf: (slug: string) => Promise<LedgerBot | null>;
@@ -134,16 +149,19 @@ export function createMemoryReview({
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
     dir: path.join(keysDir, "memory-ledger"),
+    sharedFile,
     beforeWrite,
     ...(now ? { now } : {}),
     onChange: ({ slug, action, entry }) => emit({ slug, action, id: entry?.id ?? null, text: entry?.text ?? null }),
   });
   const noStore = { "cache-control": "no-store" };
+  /** A line the bot wrote straight into its file: judged on the threads that wrote it. */
+  const fileEvidence = (slug: string) => () => evidence(slug, { file: "memory/MEMORY.md" });
 
   const tools: ExtraTools = {
     tools: [MEMORY_REMEMBER_TOOL],
     instructions:
-      "Save lasting facts with memory_remember: it is saved on its own, and waits for the user when it came from a web page, an email or a file. Don't edit lines in your memory file that end with <!-- yours -->: the user wrote them.",
+      "Save lasting facts with memory_remember (everyBot for what every bot needs): it is saved on its own, and waits for the user when it came from a web page, an email or a file. Don't edit lines in your memory file that end with <!-- yours -->: the user wrote them.",
     async call(name, args = {}, context: { auth: McpAuth }) {
       if (name !== MEMORY_REMEMBER_TOOL.name) return toolError(`Unknown tool ${name}`);
       const auth = context?.auth;
@@ -160,10 +178,12 @@ export function createMemoryReview({
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
         const current = await settings.get(bot.slug);
-        const result = await ledger.remember(bot, args as { text: unknown; label?: unknown; group?: unknown }, {
-          settings: current,
-          evidence: () => evidence(bot.slug),
-        });
+        const result = await ledger.remember(
+          bot,
+          args as { text: unknown; label?: unknown; value?: unknown; group?: unknown; everyBot?: unknown },
+          // Judged on the thread T3 recorded this very call in, and nothing else.
+          { settings: current, evidence: () => evidence(bot.slug, { remember: String(args.text ?? "") }) },
+        );
         log(`memory: ${bot.slug} remembered (${result.result})`);
         return toolJson({ result: result.result, message: result.message });
       } catch (error) {
@@ -173,7 +193,6 @@ export function createMemoryReview({
     },
   };
 
-  const slugOf = (match: RegExpExecArray | null) => decodeURIComponent(match![1]!);
   const BASE =
     /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
 
@@ -194,7 +213,6 @@ export function createMemoryReview({
     run: string | null,
   ): Promise<MemoryTurnSummary & { showInChat: boolean }> {
     const entries = await ledger.forRun(bot, thread, run);
-    const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
     return {
       showInChat: (await settings.get(bot.slug)).showInChat,
       saved: entries.filter((entry) => entry.status === "active").map(pick),
@@ -215,22 +233,45 @@ export function createMemoryReview({
     /** The watcher's tick for one bot: the file and the ledger agree again (a locked line put back, a new line judged). */
     async reconcile(bot: LedgerBot) {
       try {
-        const result = await ledger.reconcile(bot, await settings.get(bot.slug), () => evidence(bot.slug));
+        const result = await ledger.reconcile(bot, await settings.get(bot.slug), fileEvidence(bot.slug));
         if (result.restored) log(`memory: put back ${result.restored} line(s) of ${bot.slug}'s that the person wrote`);
+        return true;
       } catch (error) {
         log(`memory: reconcile failed for ${bot.slug}: ${(error as Error).message}`);
+        return false;
       }
     },
 
-    /** A save from the Memory tab's own editor: its new lines are the person's. */
-    async adoptOwnerSave(bot: LedgerBot) {
-      await ledger.reconcile(
-        bot,
-        await settings.get(bot.slug),
-        async () => ({ readable: true, origin: null, outside: [], runId: null }) as Evidence,
-        "owner",
-      );
+    /**
+     * A save from the Memory tab's own editor. The ledger takes its new lines as the person's inside the same turn as the write,
+     * so a watcher tick waiting for that turn can't judge them as the bot's first. `bot` is null for the shared file.
+     */
+    async ownerSave(
+      input: Parameters<typeof saveMemoryFile>[0],
+      bot: LedgerBot | null,
+      save: typeof saveMemoryFile = saveMemoryFile,
+    ): Promise<MemorySaveResult> {
+      const current = bot ? await settings.get(bot.slug) : null;
+      return save({
+        ...input,
+        adopt: async (written) => {
+          try {
+            if (input.scope === "shared") await ledger.adoptSharedLocked(written);
+            else if (bot && current) await ledger.adoptLocked(bot, current);
+          } catch (error) {
+            log(`memory: adopting the person's save failed: ${(error as Error).message}`);
+            throw error;
+          }
+        },
+      });
     },
+
+    /** What a session and the search copy may read of a bot's files and of the shared one (fork-memory-ledger.mts `judge`). */
+    async judge(bot: LedgerBot): Promise<{ main: Judge | null; note: Judge | null; shared: Judge }> {
+      const [own, shared] = await Promise.all([ledger.judge(bot), ledger.judgeShared()]);
+      return { main: own?.main ?? null, note: own?.note ?? null, shared };
+    },
+    judgeShared: () => ledger.judgeShared(),
 
     async forget(slug: string) {
       await Promise.all([ledger.forgetBot(slug), settings.forget(slug)]).catch((error) =>
@@ -255,7 +296,7 @@ export function createMemoryReview({
       try {
         if (reads && part === "review") {
           const current = await settings.get(slug);
-          return (send(res, 200, await ledger.review(bot, current, () => evidence(slug)), noStore), true);
+          return (send(res, 200, await ledger.review(bot, current, fileEvidence(slug)), noStore), true);
         }
         if (reads)
           return (

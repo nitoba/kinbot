@@ -67,6 +67,8 @@ export type MemoryEntry = {
   text: string;
   /** A short name for a fact ("Time zone"), when the bot gave one. */
   label: string | null;
+  /** What About you shows beside the label ("Only after 6 PM"), when the bot gave one. */
+  value?: string | null;
   group: MemoryGroup | null;
   author: MemoryAuthor;
   status: MemoryStatus;
@@ -78,6 +80,8 @@ export type MemoryEntry = {
   forgottenAt?: string | null;
   /** The T3 run that saved it, so a turn can say "Remembered 1 thing". */
   runId?: string | null;
+  /** `shared`: a fact for every bot, kept in the shared memory file instead of this bot's own. */
+  scope?: "shared" | null;
 };
 
 /** What the person wrote is locked: no bot and no cleanup changes it. Editing a bot's memory makes it theirs. */
@@ -191,11 +195,12 @@ export function keepItShort(kind: OutsideKind | null | undefined): string {
 
 const DAY = 86_400_000;
 
+const startOf = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
 /** Which day a timestamp belongs to, as the timeline names them: Today, Yesterday, a weekday inside the week, a date after. */
 export function dayLabel(iso: string, now: Date = new Date(), locale?: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "Earlier";
-  const startOf = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const gap = Math.round((startOf(now) - startOf(at)) / DAY);
   if (gap <= 0) return "Today";
   if (gap === 1) return "Yesterday";
@@ -279,13 +284,17 @@ export function sourceLine(source: MemorySource): string {
   }
 }
 
+/** A value reads as a value, not a sentence: "Florianópolis, Tue and Thu", with no period at the end. */
+const bare = (value: string) => value.replace(/(?<!\.)\.\s*$/u, "").trim();
+
 /** What a named fact says beside its name: "Time zone is America/São Paulo." under "Time zone" reads "America/São Paulo.". */
-export function factValue(entry: Pick<MemoryEntry, "text" | "label">): string {
+export function factValue(entry: Pick<MemoryEntry, "text" | "label"> & { value?: string | null }): string {
+  if (entry.value?.trim()) return bare(entry.value);
   const label = entry.label?.trim();
-  if (!label || !foldText(entry.text).startsWith(foldText(label))) return entry.text;
+  if (!label || !foldText(entry.text).startsWith(foldText(label))) return bare(entry.text);
   const rest = entry.text
     .slice(label.length)
     .replace(/^\s*(?:[:\-–—]|\b(?:is|are|=)\b)\s*/iu, "")
     .trim();
-  return rest ? `${rest[0]!.toUpperCase()}${rest.slice(1)}` : entry.text;
+  return bare(rest ? `${rest[0]!.toUpperCase()}${rest.slice(1)}` : entry.text);
 }

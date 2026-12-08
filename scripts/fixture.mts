@@ -232,9 +232,9 @@ async function seedMemoryReview(root: string) {
   const chat = (label: string, threadId: string, quote: string | null, runId: string | null = null) => ({ kind: 'chat', label, threadId, messageId: null, quote, quoteAt: quote ? at(0.5) : null, quoteBy: quote ? 'you' : null, runId });
   const entry = (n: number, text: string, hoursAgo: number, source: object, extra: object = {}) => ({ id: `mem_seed${String(n).padStart(2, '0')}`, text, label: null, group: null, author: 'bot', status: 'active', source, createdAt: at(hoursAgo), updatedAt: at(hoursAgo), ...extra });
   const entries: Record<string, unknown>[] = [
-    entry(1, 'You deploy to production only after 6 PM, São Paulo time.', 0.4, chat('Production server', 'thread-conv-prod', '…and please, never deploy to prod before 6 PM, São Paulo time. Learned that the hard way.'), { runId: 'conv-prod-1', label: 'Deploys', group: 'work' }),
+    entry(1, 'You deploy to production only after 6 PM, São Paulo time.', 0.4, chat('Production server', 'thread-conv-prod', '…and please, never deploy to prod before 6 PM, São Paulo time. Learned that the hard way.'), { runId: 'conv-prod-1', label: 'Deploys', value: 'Only after 6 PM', group: 'work' }),
     entry(2, 'Monthly household budget is now R$ 5.200 (raised in November after the rent change).', 3, { kind: 'routine', label: 'Weekly finance check', threadId: null, quote: null, quoteAt: at(3) }),
-    entry(3, 'Prefers Postgres over MySQL for new projects.', 26, chat('Choose a database', 'thread-conv-prod', 'I always end up on Postgres anyway.'), { label: 'Databases', group: 'work' }),
+    entry(3, 'Prefers Postgres over MySQL for new projects.', 26, chat('Choose a database', 'thread-conv-prod', 'I always end up on Postgres anyway.'), { label: 'Databases', value: 'Prefers Postgres', group: 'work' }),
     entry(4, 'Works from Florianópolis, Tue and Thu.', 30, chat('Trip to Floripa', 'thread-conv-prod', null), { label: 'Works from', group: 'you' }),
     entry(5, 'Servers: Hetzner, personal projects.', 31, chat('Compare VPS providers', 'thread-conv-vps', null), { label: 'Servers', group: 'work' }),
     entry(6, 'Partner · birthday 14 March.', 52, chat('Gift ideas for Ana', 'thread-conv-prod', null), { label: 'Ana', group: 'people' }),

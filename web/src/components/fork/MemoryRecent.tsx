@@ -1,7 +1,7 @@
 // fork: "Recent", the timeline of what a bot saved on its own, grouped by day (issue #66, boards `17 · Memory`). A row says what was
 // remembered and where it came from; opened, it shows what was said there. Undo, Edit and More show on hover or focus; on a phone
 // a row swipes to Forget. Editing makes the memory yours and locks it.
-import clsx from "clsx";
+import { clsx } from "clsx";
 import {
   Check,
   ChevronDown,
@@ -156,9 +156,9 @@ function EditField({
   const [error, setError] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    const end = field.current?.value.length ?? 0;
     field.current?.focus();
-    field.current?.setSelectionRange(text.length, text.length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening
+    field.current?.setSelectionRange(end, end);
   }, []);
   const save = async () => {
     const next = text.replace(/\s+/gu, " ").trim();
@@ -258,7 +258,10 @@ function Row({
   fresh,
   changedAt,
   now,
+  startOpen = false,
 }: {
+  /** The newest row opens with what was said, as on the board, so where a memory came from is seen without a click. */
+  startOpen?: boolean;
   entry: MemoryEntry;
   name: string;
   ops: RowOps;
@@ -267,7 +270,7 @@ function Row({
   changedAt: number;
   now: number;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -508,7 +511,7 @@ export function MemoryRecent({
     return [
       ...live.map((entry) => ({ entry, ghost: null as Ghost | null })),
       ...ghosts.map((ghost) => ({ entry: ghost.entry, ghost })),
-    ].sort((a, b) => b.entry.createdAt.localeCompare(a.entry.createdAt));
+    ].toSorted((a, b) => b.entry.createdAt.localeCompare(a.entry.createdAt));
   }, [entries, ghosts]);
   if (merged.length === 0) return <>{empty}</>;
   const shown = merged.slice(0, limit);
@@ -542,6 +545,7 @@ export function MemoryRecent({
                   fresh={fresh.has(entry.id)}
                   changedAt={changed[entry.id] ?? 0}
                   now={now}
+                  startOpen={!narrow && entry.id === shown[0]?.entry.id && !!entry.source.quote}
                 />
               ),
             )}

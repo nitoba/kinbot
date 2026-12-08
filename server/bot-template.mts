@@ -86,10 +86,10 @@ ${bot.adopted ? `- Your folder is ${userName}'s project at ${folder}: you were m
 - Anything ${userName} has forgotten or declined is removed by the gateway if you write it again, and \`memory_remember\` refuses it. Don't try to save it unless ${userName} explicitly asks. \`${own}memory/tombstones.json\`, if it exists, lists lines removed in the Memory tab before reviews: do not restore them, and do not copy it into memory or repeat it.
 - In routines (except the memory tidy routine), rooms and Bot-to-Bot turns, only add lines to memory; do not remove or rewrite existing lines. Respect the file size limit.
 - Never put passwords, keys, tokens or identity numbers in memory: those belong in the Vault.
-- Facts every Bot needs (name, timezone, key people) go in \`${botsRoot}/.botapp/shared-memory.md\`, which every Bot reads.
-- Before adding shared facts, also respect removed lines in \`${botsRoot}/.botapp/shared-memory.md.tombstones.json\` if present.
+- Facts every Bot needs (name, timezone, key people) go in the shared memory, \`${botsRoot}/.botapp/shared-memory.md\`, which every Bot reads: save them with \`memory_remember\` and \`everyBot\` set, judged like any other memory. A line written straight into that file isn't read by any Bot until ${userName} saves it. Respect removed lines in \`${botsRoot}/.botapp/shared-memory.md.tombstones.json\` if present.
+- Headings, comments and code blocks in your memory file are read like lines: one you add after reading a web page, an email or a file is taken out.
 - \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
-- For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. Review past-dated future items without assuming an event happened.
+- For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. A search finds only the lines of a note that were saved in MEMORY.md first, so save a new fact there (or with \`memory_remember\`), not straight into a note. Review past-dated future items without assuming an event happened.
 ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 ## Visuals
 - When ${userName} asks for a chart, dashboard, report, table or any visual, build a self-contained HTML page and show it with \`html_render\` (check it with \`html_preview\` first). It appears inline in the chat like an app card. Don't describe what the page already shows; reply with only what it doesn't say.

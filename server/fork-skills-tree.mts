@@ -1,9 +1,9 @@
 // fork (#120): reading a skill's folder (a staged copy of one commit, or what a bot has installed) and saying what is in it:
 // its files, its SKILL.md, what it can run, and what changed between two copies. Plain files only; nothing here runs.
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, open, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument } from "yaml";
 import { scriptFiles, scriptLanguage, usesNetwork } from "./fork-skills-source.mts";
 
 export type TreeFile = { path: string; size: number };
@@ -31,12 +31,23 @@ export async function readTree(dir: string): Promise<SkillTree> {
   return { files, truncated };
 }
 
+/** The first `limit` bytes of a plain file as text (never more is read), or null for a link, a folder or a missing file. */
 export async function readText(dir: string, file: string, limit = MAX_TEXT): Promise<string | null> {
   const full = path.join(dir, ...file.split("/"));
   const info = await lstat(full).catch(() => null);
   if (!info?.isFile()) return null;
-  const text = await readFile(full, "utf8").catch(() => null);
-  return text === null ? null : text.slice(0, limit);
+  try {
+    const handle = await open(full, "r");
+    try {
+      const buffer = Buffer.alloc(Math.min(limit, info.size));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      return buffer.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
 }
 
 export type Frontmatter = {
@@ -52,38 +63,107 @@ export type Frontmatter = {
 const plain = (value: unknown): string | undefined =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim() : typeof value === "number" ? String(value) : undefined;
 
-/** `allowed-tools` as one line, whether a string, a list or anything else YAML allows. */
-function toolsOf(value: unknown): string | undefined {
+const scalar = (value: unknown): string | undefined => (typeof value === "boolean" ? String(value) : plain(value));
+
+/**
+ * `allowed-tools` as one line: a string, a number or a list of them. Anything else (a map, a `!!set`, `!!binary`, a list of
+ * lists) is null: readers turn those into different things, so what it pre-approves can't be told.
+ */
+function toolsOf(value: unknown): string | undefined | null {
   if (value === null || value === undefined || value === false) return undefined;
-  if (Array.isArray(value)) return value.map((item) => plain(item) ?? JSON.stringify(item)).join(", ") || undefined;
-  return plain(value) ?? JSON.stringify(value);
+  if (Array.isArray(value)) {
+    const items = value.map(scalar);
+    return items.every((item) => item !== undefined) ? items.join(", ") || undefined : null;
+  }
+  return scalar(value) ?? null;
+}
+
+/** A header longer than this is refused: no real skill needs more, and YAML's cost grows with it. */
+export const MAX_HEADER = 16_384;
+
+// Kinbot's fence: `---` (spaces or tabs after it allowed) on the first line and on a closing line; an empty header counts.
+const FENCE = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+// The fences Claude Code 2.1.339 itself uses (both are in its binary): `^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)` and
+// `^---\s*\n([\s\S]*?)---\s*\n?`. Each can take a different header than Kinbot's (the second ends at the first `---`
+// anywhere, the first never takes an empty one), and the store must see every key any of them sees: each header they find is
+// read too, and what it pre-approves is added. The second is written out by hand: as a regex it backtracks quadratically.
+const AGENT_FENCE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/;
+function agentHeaders(source: string): string[] {
+  const found: string[] = [];
+  const first = AGENT_FENCE.exec(source)?.[1];
+  if (first !== undefined) found.push(first);
+  const opening = /^---\s*/.exec(source);
+  const newline = opening ? opening[0].lastIndexOf("\n") : -1;
+  if (opening && newline !== -1) {
+    const close = source.indexOf("---", newline + 1);
+    if (close !== -1) found.push(source.slice(newline + 1, close));
+  }
+  return found;
+}
+
+/** A key as the agents may match it: case, `-`, `_` and spaces don't count (`allowedTools`, `Allowed_Tools`). */
+const keyOf = (key: string) => key.toLowerCase().replace(/[\s_-]/g, "");
+
+/** A header's top-level keys and values, or null when it can't be told what an agent reads from it. */
+function readHeader(text: string): Record<string, unknown> | null {
+  if (text.length > MAX_HEADER) return null;
+  try {
+    // `uniqueKeys` is checked below instead (the package's own check is quadratic in the number of keys).
+    const doc = parseDocument(text, { uniqueKeys: false, merge: false, prettyErrors: false });
+    if (doc.errors.length) return null;
+    if (isMap(doc.contents)) {
+      const seen = new Set<string>();
+      for (const { key } of doc.contents.items) {
+        const value = isScalar(key) ? key.value : key;
+        // A merge key (`<<`, `!!merge`) pulls keys in from elsewhere, and readers disagree on it (YAML 1.2 has none, Bun's
+        // reader applies it): refused rather than guessed.
+        if (typeof value === "symbol" || value === "<<") return null;
+        const name = String(value);
+        if (seen.has(name)) return null;
+        seen.add(name);
+      }
+    }
+    const data: unknown = doc.toJS({ maxAliasCount: 50 });
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The keys of a SKILL.md header the store shows, read with a real YAML parser: a quoted key, a space before the colon, a
- * flow map and a block list all count, as they do for Claude Code. A header that doesn't parse, or names a key twice, is
- * `invalid` (fail closed: the store refuses to add it).
+ * flow map and a block list all count, as they do for Claude Code. Fails closed (`invalid`, the store refuses to add it)
+ * whenever what an agent would pre-approve can't be told: a first line that starts like a fence but isn't one, a header
+ * that never closes or is over `MAX_HEADER`, one that doesn't parse, names a key twice or uses a merge key.
  */
 export function parseFrontmatter(source: string): { meta: Frontmatter; body: string } {
-  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
   const meta: Frontmatter = { hooks: false, invalid: false };
-  // A header that opens and never closes (or was cut at the read limit) can't be told apart from one hiding a key: fail closed.
-  if (!match) return { meta: { ...meta, invalid: /^\uFEFF?---\r?\n/.test(source) }, body: source };
+  const match = FENCE.exec(source);
+  if (!match) return { meta: { ...meta, invalid: /^\uFEFF?---/.test(source) }, body: source };
   const body = source.slice(match[0].length);
-  const doc = parseDocument(match[1], { uniqueKeys: true, prettyErrors: false });
-  if (doc.errors.length) return { meta: { ...meta, invalid: true }, body };
-  const data: unknown = doc.toJS({ maxAliasCount: 50 });
-  if (!data || typeof data !== "object" || Array.isArray(data)) return { meta, body };
-  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-    const name = key.trim();
-    if (name === "name") meta.name = plain(value);
-    else if (name === "description") meta.description = plain(value);
-    else if (name === "license") meta.license = plain(value);
-    else if (/^allowed[-_]tools$/i.test(name)) {
-      const tools = toolsOf(value);
-      if (tools) meta.allowedTools = meta.allowedTools ? `${meta.allowedTools}, ${tools}` : tools;
-    } else if (/^hooks$/i.test(name) && value !== null && value !== undefined && value !== false) meta.hooks = true;
+  const headers = [...new Set([match[1] ?? "", ...agentHeaders(source)])];
+  const tools = new Set<string>();
+  for (const [index, text] of headers.entries()) {
+    const data = readHeader(text);
+    if (!data) {
+      // Kinbot's own header must read. Another fence's may not (the second ends inside a value that holds `---`): an agent
+      // that can't read it sees nothing, unless it names a permission key, which fails closed.
+      if (index === 0 || /allowedtools|hooks/.test(keyOf(text))) return { meta: { ...meta, invalid: true }, body };
+      continue;
+    }
+    for (const [key, value] of Object.entries(data)) {
+      const name = keyOf(key);
+      if (index === 0 && name === "name") meta.name = plain(value);
+      else if (index === 0 && name === "description") meta.description = plain(value);
+      else if (index === 0 && name === "license") meta.license = plain(value);
+      else if (name === "allowedtools") {
+        const listed = toolsOf(value);
+        if (listed === null) return { meta: { ...meta, invalid: true }, body };
+        if (listed) tools.add(listed);
+      } else if (name === "hooks" && value !== null && value !== undefined && value !== false) meta.hooks = true;
+    }
   }
+  if (tools.size) meta.allowedTools = [...tools].join(", ");
   return { meta, body };
 }
 
@@ -217,8 +297,13 @@ export async function changeNotes(before: string, after: string, changes: readon
   return notes;
 }
 
+/** What the `skills` package leaves out of a skill's hash; the copy into a bot leaves the same out (`hashedFiles`). */
 const HASH_SKIP_FILES = new Set(["metadata.json"]);
 const HASH_SKIP_DIRS = new Set([".git", "__pycache__", "__pypackages__"]);
+
+/** Whether `folderHash` covers a folder or file of this name: what it doesn't cover is never copied into a bot either. */
+export const hashCovers = (name: string, folder: boolean) =>
+  folder ? !HASH_SKIP_DIRS.has(name) : !HASH_SKIP_FILES.has(name);
 
 /**
  * The hash the `skills` package records in `skills-lock.json` as `computedHash` for a skill's folder (its documented
@@ -233,8 +318,8 @@ export async function folderHash(dir: string): Promise<string | null> {
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        if (!HASH_SKIP_DIRS.has(entry.name)) await walk(full, relative);
-      } else if (entry.isFile() && !HASH_SKIP_FILES.has(entry.name)) {
+        if (hashCovers(entry.name, true)) await walk(full, relative);
+      } else if (entry.isFile() && hashCovers(entry.name, false)) {
         let content = await readFile(full);
         if (!content.includes(0) && content.includes("\r\n"))
           content = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");

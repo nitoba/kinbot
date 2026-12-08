@@ -9,15 +9,22 @@ import { lstat, readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { folderInside, mkdirInside, removeInside, writeInside } from "./fork-safe-write.mts";
 import { SKILL_FOLDERS, isSkillName } from "./fork-skills-source.mts";
+import { hashCovers } from "./fork-skills-tree.mts";
 
 const refuse = (message: string) => Object.assign(new Error(message), { status: 409, code: "unsafe-folder" });
 const LINK_IN_THE_WAY = "A link is in the way in this bot's folder, so nothing was written.";
+export const NO_FOLDER = "This bot's folder isn't there, so nothing was written.";
 
-/** Every regular file under `dir`; a link or a special file in a staged skill is a refusal (the package already rejects links). */
+/**
+ * Every regular file under `dir` that the skill's hash covers (`hashCovers`): exactly what was checked against the package's
+ * record is copied, never a `.git` or a `metadata.json` nobody checked. A link or a special file in a staged skill is a
+ * refusal (the package already rejects links).
+ */
 async function files(dir: string, prefix = ""): Promise<string[]> {
   const out: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (!hashCovers(entry.name, entry.isDirectory())) continue;
     if (entry.isDirectory()) out.push(...(await files(path.join(dir, entry.name), relative)));
     else if (entry.isFile()) out.push(relative);
     else throw refuse("The staged skill holds something that isn't a plain file, so nothing was written.");
@@ -61,6 +68,10 @@ export async function placeSkill(
   const placed: string[] = [];
   if (!(await lstat(source).catch(() => null))?.isDirectory())
     throw refuse("The reviewed skill is missing, so nothing was written.");
+  // The bot's folder is there already, a real folder: inside the sandbox a path that isn't (a link in the owner's home, which
+  // is an empty tmpfs there) would be made in the tmpfs, and the copy would vanish with the sandbox while saying it worked.
+  if (!(await lstat(cwd).catch(() => null))?.isDirectory())
+    throw Object.assign(new Error(NO_FOLDER), { status: 409, code: "no-folder" });
   const list = await files(source);
   for (const folder of SKILL_FOLDERS) {
     const parent = path.join(cwd, ...folder.split("/"));

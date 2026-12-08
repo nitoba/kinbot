@@ -208,6 +208,18 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 
 Numa sessão de bot (o `cwd` dentro de `<botsRoot>`), o wrapper esconde o store do ai-memory do dono e o token mestre (`~/.local/share/ai-memory`, `$XDG_DATA_HOME/ai-memory`, `~/Library/Application Support/ai-memory`, `$AI_MEMORY_DATA_DIR`; `isolationPlan().botHideDirs`) e monta `$THREEBOT_HOME/bin/kinbot-bot-settings.json` (`{}`) sobre `~/.claude/settings.json`, para os hooks do dono não rodarem; sem esse arquivo a sessão do bot não sobe. As sessões do próprio dono no mesmo wrapper ficam como estão. O resto (servidor MCP negado por nome, `disableAllHooks` com o isolamento desligado, Codex) está no `FORK.md`, seção "Bots never reach the owner's ai-memory".
 
+## O ai-memory do próprio Kinbot (issue #112)
+
+A busca de memória dos bots roda numa instância do ai-memory que é do Kinbot, não do dono. O que muda no isolamento (`isolationPlan()`):
+
+- `THREEBOT_HOME/memory` entra em `hideDirs`: os dados do ai-memory, o token root e o `HOME` do processo leem como vazios em qualquer sessão do wrapper. `makeHiddenPaths` cria a pasta antes de qualquer sessão, para um bot não poder criá-la primeiro.
+- O programa fica em `THREEBOT_HOME/runtime/ai-memory/<versão>/ai-memory`, dentro de `runtime/`, que já é somente leitura (`readOnlyDirs`): nenhuma sessão troca o binário que o gateway inicia fora do wrapper. O gateway ainda confere com `mayRun()` antes de iniciar. (`~/.local/share/kinbot` é travado desde a #114, mas guarda o programa do serviço do proxy; os programas que o Kinbot instala ficam em `runtime/`.)
+- As chaves `aim_` dos bots ficam em `~/.config/kinbot/keys/<instalação>/memory-keys.json`, na pasta que o wrapper esconde inteira.
+- O processo escuta só em `127.0.0.1` e exige token em tudo menos `/healthz`; um bot que alcance a porta (rede do usuário) não tem token. Com o isolamento desligado a pasta de dados fica legível pelo bot como todo o resto; as barreiras que sobram são o gateway (que fixa quem pergunta) e a chave só de leitura. Teste: "the wrapper hides Kinbot's own memory store and keeps its program read-only", em `server/fork-isolation.test.mts`.
+- O servidor MCP do bot que expõe `memory_search` e `memory_read` se chama `bot`: a negação por nome do `ai-memory` do dono (#111) não o alcança.
+
+Detalhes e medidas: `docs/design/MEMORY.md`.
+
 ## O que não está coberto
 
 O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:

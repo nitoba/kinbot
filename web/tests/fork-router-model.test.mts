@@ -271,13 +271,6 @@ const turn = (over: object = {}) => ({
 });
 
 test("the faces glance only while a person's message that names nobody waits for the router", () => {
-  const turn = (over: object = {}) => ({
-    status: "running",
-    text: "Is the disk full again?",
-    mentions: [],
-    runs: [],
-    ...over,
-  });
   const names = ["Atlas", "Dev"];
   assert.equal(isPicking({ responder: "router", turn: turn(), names }), true);
   assert.equal(isPicking({ responder: "lead", turn: turn(), names }), false, "a room not on the router");

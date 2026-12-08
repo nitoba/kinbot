@@ -34,6 +34,7 @@ import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswer
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
+import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stableEntry, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -75,6 +76,11 @@ Usage: ${CLI_NAME} <command> [options]
   password           Set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
+  address <setup|status|remove>   Open ${PRODUCT_NAME} at https://kinbot.localhost instead of a port number. \`setup\` asks for the
+                       administrator password once (it adds a certificate and starts a small proxy), or reuses a portless proxy
+                       that already runs. The old address, http://127.0.0.1:<port>, keeps working. \`remove\` takes away only
+                       ${PRODUCT_NAME}'s own names. // fork
+  doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included. // fork
   uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
                        --purge          Also delete the data in THREEBOT_HOME (asks first)
                        --yes            Don't ask
@@ -570,10 +576,127 @@ async function uninstallCommand(flags: Flags) { // fork
   const s = spec();
   await uninstallKinbot({
     home, binDir, purge: Boolean(flags.purge), say,
+    removeAddress: async () => { // fork: only the names Kinbot added; before the runtime folder (portless's copy) is touched
+      const portless = portlessOf();
+      if (!portless) return [];
+      return (await removeAddress({ kinbotHome: home, portless })).lines;
+    },
     serviceInstalled: () => serviceSupported() && serviceInstalled(s),
     removeService: () => uninstallService(s),
     confirm: (question) => confirm(question, flags.yes, CONFIRM_HINT_PT), // fork: the question is in Portuguese
   });
+}
+
+// ---------- fork: the address (issue #88) ----------
+
+/** portless, run by Bun: the copy of the package that stays when a version folder goes (`copy`), or the one in this release. */
+function portlessOf({ copy = false }: { copy?: boolean } = {}): Portless | null {
+  const bun = findBun()?.path;
+  if (!bun) return null;
+  try {
+    const bundled = bundledPortless(here);
+    const entry = copy ? stableEntry({ bundled, dataDir: dataDirOf() }) : path.join(bundled, "dist", "cli.js");
+    if (!existsSync(entry)) return null;
+    return createPortless({ bun, entry, exec: run });
+  } catch { return null; }
+}
+
+/** Takes PORTLESS_URL out of THREEBOT_HOME/.env, when it is the one Kinbot wrote. */
+async function unsetEnvValue(key: string, only?: string) {
+  if (!existsSync(envFile)) return;
+  const text = readFileSync(envFile, "utf8");
+  const pattern = new RegExp(`^\\s*${key}\\s*=(.*)$`, "m");
+  const found = pattern.exec(text);
+  if (!found || (only !== undefined && parseEnv(`${key}=${found[1]}`)[key] !== only)) return;
+  delete process.env[key];
+  await writeUserFile(envFile, text.replace(pattern, "").replace(/\n{3,}/g, "\n\n"), { isolated: isolationEnabled(home), warn: say });
+}
+
+const addressReportOf = (): Promise<AddressReport> => addressReport({ kinbotHome: home, port: portOf(), portless: portlessOf(), env: process.env });
+
+async function addressCommand([action = "status"]: string[], flags: Flags) {
+  if (action === "status") {
+    const report = await addressReportOf();
+    if (flags.json) return say(JSON.stringify(report, null, 2));
+    return sayAddress(report);
+  }
+  if (action === "remove") {
+    const portless = portlessOf();
+    if (!portless) return say("portless can't run here, so nothing was changed.");
+    const result = await removeAddress({ kinbotHome: home, portless });
+    for (const line of result.lines) say(line);
+    await unsetEnvValue("PORTLESS_URL");
+    if (result.removed.length) await restartIfManaged();
+    return;
+  }
+  if (action !== "setup") fail(`Unknown address action: ${action}. Use setup, status or remove.`);
+  // Exit 0: the name works. Exit 3: it doesn't, and ${PRODUCT_NAME} stays at its old address (the installer says so in its own words).
+  const stay = (lines: string[]) => { for (const line of lines) say(line); process.exitCode = 3; };
+  if (flags.address === false || /^(off|0|no|false)$/i.test(process.env.KINBOT_ADDRESS ?? "")) return stay([`The name was not set up, as asked. ${PRODUCT_NAME} opens at ${fallbackUrl(portOf())}.`]);
+  // Already there and working (the installer runs again, an update): nothing to ask, nothing to restart.
+  const before = await addressReportOf();
+  if (before.configured && before.ready && readRecord(home)?.routes.some((r) => r.name === "kinbot" && r.port === portOf())) return say(`${PRODUCT_NAME} already opens at ${before.url}.`);
+  const found = findBun();
+  const portless = portlessOf({ copy: true });
+  if (!found || !portless) return stay([`The program that makes the name couldn't run here. ${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}.`]);
+  const entry = stableEntry({ bundled: bundledPortless(here), dataDir: dataDirOf() });
+  const result = await setupAddress({
+    platform: process.platform, home: homedir(), kinbotHome: home, port: portOf(), portless, bun: found.path, entry,
+    exec: run, tool: (name) => binary(name),
+  });
+  for (const line of result.lines) say(line);
+  if (!result.ok) return stay([]);
+  // The gateway learns its name from PORTLESS_URL, so it starts again to hear it, and then must answer through the name.
+  await setEnv({ PORTLESS_URL: result.url });
+  const restarted = await restartIfManaged();
+  const answers = await answersThrough(result.url, restarted);
+  if (!answers) {
+    await removeAddress({ kinbotHome: home, portless });
+    await unsetEnvValue("PORTLESS_URL", result.url);
+    await restartIfManaged();
+    return stay([`The name was set up but ${PRODUCT_NAME} doesn't answer through it, so it was taken away again.`, `${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}, as before.`]);
+  }
+  say(`${PRODUCT_NAME} opens at ${result.url}`);
+  say(`The old address ${fallbackUrl(portOf())} keeps working. An installed app and its notifications belong to the old one: open the new address once and install it again.`);
+}
+
+/** The gateway answers at the name (curl checks the certificate as a browser does); a few tries while it starts. No curl counts as unknown, not as a no. */
+async function answersThrough(url: string, waited: boolean) {
+  for (let i = 0; i < (waited ? 10 : 20); i++) {
+    const answer = await probeWithCurl(url, binary("curl"));
+    if (answer !== false) return true;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function sayAddress(report: AddressReport) {
+  if (!report.configured) {
+    say(`Address:   ${report.fallback} (no name set up; \`${CLI_NAME} address setup\` gives ${PRODUCT_NAME} https://kinbot.localhost)`);
+    return;
+  }
+  say(`Address:   ${report.url ?? "?"}${report.ready ? "" : " (not working right now)"}; the old address ${report.fallback} works too`);
+  say(`  Proxy:       ${report.proxy === "running" ? "running" : report.proxy === "stopped" ? "not running" : "unknown"}`);
+  say(`  Certificate: ${report.trusted === true ? "trusted" : report.trusted === false ? "not trusted by this computer" : "unknown"}`);
+  say(`  Name:        ${report.route === "ok" ? "goes to " + PRODUCT_NAME : report.route === "missing" ? "not registered" : report.route === "elsewhere" ? "goes to another program" : "unknown"}`);
+}
+
+/** `kinbot doctor`: what is wrong, in plain words. Exit 1 when something is. */
+async function doctorCommand(flags: Flags) {
+  const h = await health();
+  const address = await addressReportOf();
+  const managed = serviceSupported() && serviceInstalled(spec());
+  const problems: string[] = [];
+  if (!h) problems.push(`${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`);
+  if (address.configured && !address.ready) problems.push(`The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`);
+  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
+  say(`${PRODUCT_NAME} ${currentVersion()}`);
+  say(`Gateway:   ${h ? `running ${h.version} at ${fallbackUrl(portOf())}` : "not running"}`);
+  say(`Service:   ${managed ? "installed" : "not installed"}`);
+  sayAddress(address);
+  say(problems.length ? "\nWhat to do:" : "\nEverything looks fine.");
+  for (const line of problems) say(`  - ${line}`);
+  if (problems.length) process.exitCode = 1;
 }
 
 async function restartIfManaged() {
@@ -746,6 +869,8 @@ try {
   else if (command === "password") await passwordCommand();
   else if (command === "isolation") await isolationCommand(args); // fork
   else if (command === "uninstall") await uninstallCommand(flags); // fork
+  else if (command === "address") await addressCommand(args, flags); // fork
+  else if (command === "doctor") await doctorCommand(flags); // fork
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

@@ -9,7 +9,10 @@
 #   4. Kinbot itself, from a GitHub release checked against the release's SHA256SUMS, in
 #      $THREEBOT_HOME/runtime/versions/<version> with `current` pointing at it, like T3 Code's installer;
 #   5. `kinbot up` (token, background service) and `loginctl enable-linger` where it is allowed;
-#   6. the browser, at Kinbot's welcome page.
+#   6. the name https://kinbot.localhost for Kinbot (`kinbot address setup`): it asks the administrator password once, to trust a
+#      certificate and start a small proxy, or reuses a portless proxy that already runs. Anything that fails leaves Kinbot at
+#      http://127.0.0.1:3780, which keeps working in every case;
+#   7. the browser, at Kinbot's welcome page.
 # Running it again changes nothing that is already right, and never touches a T3 Code that is already running.
 #
 # Settings (environment variables):
@@ -19,6 +22,7 @@
 #   THREEBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
 #   KINBOT_RUNTIME             bun (default) or node: what runs Kinbot. Or pass it to the script:
 #                              curl -fsSL <this file's url> | sh -s -- --runtime node
+#   KINBOT_ADDRESS             off (or --no-address): don't set up https://kinbot.localhost; stay at http://127.0.0.1:3780
 #   KINBOT_T3_URL              where T3 Code answers (default: T3_URL in THREEBOT_HOME/.env, else http://127.0.0.1:3773)
 #   KINBOT_T3_WAIT             seconds to wait for a closed T3 Code desktop app to be opened (default: 30)
 #   KINBOT_BUN_INSTALL_URL     Bun's installer (default: https://bun.sh/install)
@@ -100,6 +104,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --runtime=*) RUNTIME="${1#--runtime=}"; RUNTIME_SOURCE="--runtime"; shift ;;
     --runtime) [ $# -ge 2 ] || die "--runtime precisa de um valor: node ou bun"; RUNTIME="$2"; RUNTIME_SOURCE="--runtime"; shift 2 ;;
+    --no-address) KINBOT_ADDRESS=off; shift ;; # fork
     *) die "Argumento desconhecido \"$1\"" ;;
   esac
 done
@@ -351,9 +356,35 @@ else
   fi
 fi
 
-# ---- 6. Browser ----
+# ---- 6. The name ----
+# fork: https://kinbot.localhost, through a portless proxy (issue #88). `kinbot address setup` does the work in the CLI (it is
+# tested there); this only frames it. It asks the administrator password once, and it never stops the install: whatever goes
+# wrong, Kinbot stays at its own address, which never stopped working. Exit 3 is "not set up", with the reason printed above.
+NAME_URL=""
+case "$(printf '%s' "${KINBOT_ADDRESS:-on}" | tr 'A-Z' 'a-z')" in
+  off|0|no|false) ;; # asked not to: nothing to say, the last line already gives the old address
+  *)
+    if get "$APP_URL/api/health" >/dev/null; then
+      say ""
+      say "Dando ao Kinbot um endereço com nome (https://kinbot.localhost). Pode pedir a senha do seu computador uma vez..."
+      if PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" address setup </dev/null; then
+        NAME_URL="$(PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" address status --json </dev/null 2>/dev/null | sed -n 's/.*"url": *"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+      else
+        say "Não consegui configurar o endereço com nome, e tudo bem: o Kinbot continua em $APP_URL, como antes."
+        say "Para tentar de novo mais tarde, num terminal: kinbot address setup"
+      fi
+    fi ;;
+esac
+
+# ---- 7. Browser ----
 say ""
-say "Pronto! O Kinbot $VERSION está em $APP_URL"
+if [ -n "$NAME_URL" ]; then
+  say "Pronto! O Kinbot $VERSION está em $NAME_URL"
+  say "O endereço antigo, $APP_URL, continua funcionando. O app instalado e as notificações ficam presos ao endereço antigo: abra o novo e instale de novo."
+  APP_URL="$NAME_URL"
+else
+  say "Pronto! O Kinbot $VERSION está em $APP_URL"
+fi
 [ -z "${MOVED_TO_BUN:-}" ] || say "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node."
 # fork: on a Mac the zsh login shell does not have ~/.local/bin: the line to add is printed ready (the file is not edited).
 path_hint() {

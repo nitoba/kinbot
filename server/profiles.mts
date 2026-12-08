@@ -678,7 +678,7 @@ export function isLocalProfileRequest(req: IncomingMessage, id: string, port: nu
     && (!proxied || viaLocalProxy(req.headers))
     && (id === primary.id
       ? loopbackHosts.includes(host ?? "") || localName(host)
-      : host === `${profileHost(id)}:${port}` || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
+      : host === `${profileHost(id)}:${port}` || localName(host) /* fork: this profile's own name (PORTLESS_URL) */ || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
 }
 
 export function profileDirectory(
@@ -686,7 +686,7 @@ export function profileDirectory(
   rootPort: number,
   current: string,
   home?: string,
-  options: { includeConnectionDetails?: boolean } = {},
+  options: { includeConnectionDetails?: boolean; named?: (id: string) => string | null } = {},
 ) {
   const { includeConnectionDetails = false } = options;
   const entries: UserProfile[] = [{ ...(home ? personalProfile(home) : primary), port: rootPort }, ...profiles].map((p) => {
@@ -694,7 +694,7 @@ export function profileDirectory(
     return {
       id: p.id,
       name: p.name,
-      url: profileUrl(p),
+      url: options.named?.(p.id) ?? profileUrl(p), // fork: the profile's name when this page was opened through Kinbot's (issue #88)
       port: p.port,
       ...(full.color && full.color !== "slate" ? { color: full.color } : {}),
       ...(full.avatar && full.avatar !== "initials" ? { avatar: full.avatar } : {}),
@@ -718,8 +718,10 @@ function profileConfigChanged(a: Profile, b: Profile): boolean {
 }
 
 /** Run each extra gateway in its own process, with only its own data and T3 credentials. */
-export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url, primaryT3SecretsDir = defaultT3SecretsDir(), staticDir }: {
+export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url, primaryT3SecretsDir = defaultT3SecretsDir(), staticDir, names }: {
   home: string; profiles: Profile[]; primaryPort: number; primaryT3Url: string; primaryT3SecretsDir?: string; staticDir: string;
+  /** fork: each profile's own name under Kinbot's (fork-profile-names.mts), when Kinbot has one. */
+  names?: { planned: (id: string) => string | null; up: (id: string, port: number) => Promise<void>; down: (id: string) => Promise<void> };
 }) {
   type Entry = {
     profile: Profile;
@@ -797,9 +799,11 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
         ...(holding ? { KINBOT_PROFILE_PORT_HELD: "1" } : {}), // fork
         ...t3, STATIC_DIR: staticDir,
+        ...(names?.planned(profile.id) ? { PORTLESS_URL: names.planned(profile.id)! } : {}), // fork: its own name, so it accepts it (issue #88)
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
       }) });
       entry.child = child;
+      void names?.up(profile.id, profile.port); // fork: the route to its port, when Kinbot has a name (best effort)
       entry.channel = openParentChannel(child); // fork
       if (holding) {
         const release = () => releaseHeldListener(profile.id);
@@ -882,6 +886,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     const byId = new Map(active.map(p => [p.id, p]));
     for (const [id, entry] of running) {
       const next = byId.get(id);
+      if (!next && !stopped) void names?.down(id); // fork: archived or deleted: its route goes (the gateway's own shutdown keeps it)
       if (!next || profileConfigChanged(entry.profile, next)) stopEntry(id, entry);
       // A token renewed from the CLI reaches a running gateway only through this sync (SIGHUP).
       else if (entry.child && entry.token !== currentToken(id)) reload(id);

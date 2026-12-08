@@ -19,7 +19,7 @@ Kinbot is a web app and a small gateway that runs your bots through T3 Code. It 
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 ```
 
-The installer downloads from the [Kinbot releases](https://github.com/nitoba/kinbot/releases). It installs Bun 1.4.4+ into `~/.bun` and T3 Code (`t3`, stable channel) only when they are missing, reuses a T3 Code that answers on `127.0.0.1:3773`, runs `kinbot up`, and opens `http://127.0.0.1:3780/?welcome=1` on a first install. It is idempotent: running it again changes nothing that is right, and updates Kinbot when a newer release exists. It prints its progress in Portuguese and exits non-zero with a `kinbot install:` line on failure.
+The installer downloads from the [Kinbot releases](https://github.com/nitoba/kinbot/releases). It installs Bun 1.4.4+ into `~/.bun` and T3 Code (`t3`, stable channel) only when they are missing, reuses a T3 Code that answers on `127.0.0.1:3773`, runs `kinbot up`, then `kinbot address setup` (the name `https://kinbot.localhost`, see "The address" below), and opens the browser on a first install. It is idempotent: running it again changes nothing that is right, and updates Kinbot when a newer release exists. It prints its progress in Portuguese and exits non-zero with a `kinbot install:` line on failure.
 
 When the T3 Code desktop app is installed but closed, the installer waits 30 seconds (`KINBOT_T3_WAIT`) for it, then stops if Kinbot has no T3 token yet. Ask the person to open T3 Code, then run the installer again.
 
@@ -36,7 +36,7 @@ Installer settings and every flag are in [references/cli.md](references/cli.md).
 | Command | `~/.local/bin/kinbot` (`threebot` is an alias) |
 | Kinbot service | systemd user unit `threebot.service` |
 | T3 Code service, when the installer made it | systemd user unit `t3code` |
-| App address | `http://127.0.0.1:3780` (`PORT` in `.env`) |
+| App address | `http://127.0.0.1:3780` (`PORT` in `.env`), always; and `https://kinbot.localhost` when the name was set up (`kinbot address status`) |
 | T3 Code address | `http://127.0.0.1:3773` (`T3_URL` in `.env`) |
 
 If `kinbot` is not on `PATH`, call `~/.local/bin/kinbot`.
@@ -45,12 +45,25 @@ If `kinbot` is not on `PATH`, call `~/.local/bin/kinbot`.
 
 ```sh
 kinbot status --json
+kinbot doctor
 curl -fsS http://127.0.0.1:3780/api/health
 systemctl --user is-active threebot.service
 curl -fsS http://127.0.0.1:3773/.well-known/t3/environment
 ```
 
 `/api/health` answers `{"ok":true,"version":"…","runtime":"bun"}` when the gateway runs. `kinbot status --json` reports the version, whether the service is installed, whether the gateway runs, the T3 Code URL, and remote access.
+
+## The address
+
+`kinbot address setup` gives Kinbot the name `https://kinbot.localhost` through a portless proxy (pinned 0.19.0, run by Bun, no Node needed). It asks the administrator password **once**, so a person has to be at the terminal: don't run it where nobody can type, and don't loop it. It reuses a portless proxy that already runs (adds one route, never starts a second proxy, never stops, restarts, cleans or trusts over one), takes port 443 on Linux with `/etc/sysctl.d/99-kinbot-portless.conf`, and starts the proxy as a user service (`kinbot-portless.service`; a launchd agent on a Mac). Any failure (password refused, port 443 or the name taken, no systemd) ends with exit code 3 and Kinbot at `http://127.0.0.1:3780`, which never stops working. `--no-address` on the installer or `KINBOT_ADDRESS=off` skips it.
+
+```sh
+kinbot address status [--json]   # configured, ready, proxy, certificate, route
+kinbot address remove            # removes only the routes Kinbot added (`~/.threebot/address.json`)
+kinbot doctor [--json]           # what is wrong, in plain words; exit 1 when something is
+```
+
+Never run `portless clean`, `portless proxy stop` or `portless service install` for Kinbot: other programs share the proxy. A PWA install and its push subscriptions belong to the origin they were made on, so after the name is set up the person must open the new address and install and subscribe again (the app shows "Kinbot has a new address").
 
 ## Update and roll back
 

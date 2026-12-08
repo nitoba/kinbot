@@ -30,7 +30,8 @@ The installer prints one short line per step, in Portuguese. A step that is alre
 2. **T3 Code.** Kinbot reaches your AI accounts through T3 Code. A T3 Code that already runs, such as the desktop app, is used as it is. If the desktop app is installed but closed, the installer asks you to open it and waits 30 seconds. If T3 Code isn't there, the installer installs it and starts it in the background.
 3. **Kinbot.** The installer downloads the newest release, checks it against the release's checksums, and puts it in `~/.threebot`.
 4. **Start.** The installer gets a key from T3 Code and starts Kinbot in the background.
-5. **Browser.** On a first install, your browser opens at <http://127.0.0.1:3780/?welcome=1>.
+5. **A name instead of a number.** The installer gives Kinbot the address <https://kinbot.localhost>. It asks for your computer's password once. See [The address](#the-address) below. If this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
+6. **Browser.** On a first install, your browser opens at Kinbot's address, with `?welcome=1`.
 
 The last line says `Pronto!` and gives Kinbot's address.
 
@@ -69,11 +70,43 @@ The first time Kinbot starts, it opens on a guided setup.
 
 Kinbot runs in the background. It starts when your computer starts, and so does a T3 Code that the installer set up.
 
-- Open Kinbot from its app window, or go to <http://127.0.0.1:3780>.
+- Open Kinbot from its app window, or go to <https://kinbot.localhost> (or <http://127.0.0.1:3780>, which always works).
 - Your bots and settings are in `~/.threebot`. The folder keeps the name of Threebot, the project Kinbot is built on, so Kinbot can keep taking in its updates.
 - To reach Kinbot from your phone, open **Settings › Remote access**.
 
 <img src="assets/install/phone.png" alt="Kinbot on a phone" width="195"/>
+
+## The address
+
+Kinbot opens at **<https://kinbot.localhost>**: a name and a lock in the browser, with no port number. The old address, **<http://127.0.0.1:3780>**, keeps working too, so nothing you had stops.
+
+The name comes from [portless](https://portless.sh), a small program that passes a name on to the program behind it. The installer sets it up once and asks for your computer's password once. It then:
+
+- adds a certificate to the ones your computer trusts, so the browser shows a lock and not a warning;
+- on Linux, lets your own programs use port 443, the port web addresses use (a setting in `/etc/sysctl.d/99-kinbot-portless.conf`);
+- starts the portless proxy with your computer, as a background service of yours (`kinbot-portless.service`; `tools.kinbot.portless` on a Mac), never as root;
+- adds one name, `kinbot.localhost`, that goes to Kinbot.
+
+If a portless proxy already runs on your computer (another project of yours may have started one), Kinbot **uses it as it is**: it only adds its own name. It never starts a second proxy, and never stops, restarts or cleans yours. If another program already holds port 443, or already has the name `kinbot.localhost`, Kinbot leaves it alone and stays at the old address.
+
+If you refuse the password, or anything else fails, the installer says what happened in plain words and Kinbot stays at <http://127.0.0.1:3780>. You can try again later:
+
+| To do this | Type |
+|---|---|
+| Set the name up (or try again) | `kinbot address setup` |
+| See whether it works | `kinbot address status` or `kinbot doctor` |
+| Take Kinbot's name away | `kinbot address remove` |
+| Install without the name | `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh \| sh -s -- --no-address` |
+
+**If you used Kinbot before.** An installed app (the Kinbot window and icon) and your notifications belong to the address they were set up on. The old ones keep working at <http://127.0.0.1:3780>, but they don't move by themselves. Kinbot shows a card, **Kinbot has a new address**, in the old address. Open the new address, install the app again and turn on notifications there, then remove the old app from your browser's app list if you like. Click **Not now** to keep using the old address; the card doesn't come back for that address.
+
+**Other profiles.** Each [extra profile](self-hosting.md#user-profiles) gets its own name under Kinbot's, such as `work.kinbot.localhost`, once Kinbot has its name. The profile's old link keeps working.
+
+**Health.** **Health** shows the address: whether the name works and, if it doesn't, which part broke (the proxy isn't running, the computer doesn't trust the certificate, or the name goes to another program). `kinbot doctor` says the same in the terminal.
+
+**Mac.** The Mac steps are written and checked with fakes, but not tried on a Mac yet. On a Mac the proxy runs as a launchd agent of yours, and the password is asked only to trust the certificate. **Windows** isn't covered yet: Kinbot stays at the old address.
+
+**No Node needed.** portless asks for Node 24, but Kinbot runs it on Bun, which is already installed, so the installer doesn't add Node. Kinbot starts the proxy itself instead of using portless's own `service install`, which under Bun would write a service that needs Node, and which for a root service would run a script from your home folder as root.
 
 ## Update, go back, or uninstall
 
@@ -84,13 +117,13 @@ A new install updates itself when a new release comes out, and waits while a bot
 | Update to the newest version | `kinbot update` |
 | Go back to the version before the last update | `kinbot rollback` |
 | Install one exact older version, such as 0.2.0 | `kinbot update 0.2.0 --allow-downgrade` |
-| Remove Kinbot and keep your bots and settings | `kinbot uninstall` |
+| Remove Kinbot and keep your bots and settings | `kinbot uninstall` (it also removes Kinbot's names from the portless proxy, and nothing else) |
 | Remove Kinbot and delete your bots, chats and saved logins | `kinbot uninstall --purge` |
 
 > [!WARNING]
 > `kinbot uninstall --purge` deletes everything in `~/.threebot`. Kinbot asks first. Type `s` and press Enter to confirm. You can't undo it.
 
-Uninstalling leaves T3 Code and Bun installed, because other programs can use them.
+Uninstalling leaves T3 Code and Bun installed, because other programs can use them. It also leaves the portless proxy running, because other programs can use it: it only removes the names Kinbot added. To stop the proxy that Kinbot's installer started, type `systemctl --user disable --now kinbot-portless` (Linux) or `launchctl bootout gui/$(id -u)/tools.kinbot.portless` (Mac).
 
 ## Fix a problem
 
@@ -100,10 +133,12 @@ If the terminal says `kinbot: command not found`, type `~/.local/bin/kinbot` in 
 |---|---|
 | **T3 Code isn't answering** in the first step | Wait. Kinbot asks again every 10 seconds, or click **Try again**. If you use the T3 Code desktop app, open it. Otherwise restart your computer, or type `systemctl --user restart t3code`. |
 | The installer stops and asks you to open T3 Code | Open the T3 Code desktop app, then run the install command again. |
+| The installer says it couldn't set up the address, or <https://kinbot.localhost> doesn't open | Kinbot still opens at <http://127.0.0.1:3780>. Type `kinbot doctor` to see which part broke, and `kinbot address setup` to try again. The password is asked again, so run it in a terminal you can type in. |
+| The browser warns about the certificate at <https://kinbot.localhost> | Your computer doesn't trust the certificate yet, or Chrome needs `certutil` to read it (`sudo dnf install nss-tools`, or `sudo apt install libnss3-tools`). Type `kinbot address setup` and give the password. |
 | The browser didn't open | Go to <http://127.0.0.1:3780> yourself. The setup waits there. The installer opens the browser only on a first install. |
 | **Firefox can't install apps on Linux** | Kinbot works the same in a Firefox tab. For the app window, open <http://127.0.0.1:3780> in Chromium, Chrome, Edge or Brave and install it there. |
 | **Notifications are blocked** | Allow notifications for Kinbot in your browser's site settings, then click **Turn on notifications** again. |
 | Brave says it has no push service | In Brave, open **Settings › Privacy** and turn on **Use Google services for push messaging**. Or use Chrome or Edge. |
 | The installer says the app doesn't answer on port 3780 | Another program uses that port. Type `kinbot up --port 3790` and then `kinbot service restart`, and open <http://127.0.0.1:3790>. Updates keep the new port. |
 
-Something else? `kinbot status` shows what runs, and the log is `~/.threebot/logs/gateway.log`. Report it on the [Kinbot issues](https://github.com/nitoba/kinbot/issues) page with the installer's last lines and the end of the log.
+Something else? `kinbot doctor` says what is wrong in plain words, `kinbot status` shows what runs, and the log is `~/.threebot/logs/gateway.log`. Report it on the [Kinbot issues](https://github.com/nitoba/kinbot/issues) page with the installer's last lines and the end of the log.

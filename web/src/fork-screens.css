@@ -243,6 +243,44 @@
     animation: kin-update-spin 900ms linear infinite;
   }
 }
+/* ---- "Kinbot has a new address" (issue #88) ----
+ * A card at the bottom right, above the update notice's place so both can show; on a phone it sits above the toast. The globe
+ * turns a little when the card is hovered or its button focused, the arrow nudges toward the new address, and the card leaves
+ * as it came (`data-leaving`). */
+.kin-address-notice {
+  right: 20px;
+  bottom: 76px;
+}
+@media (max-width: 759px) {
+  .kin-address-notice {
+    right: 16px;
+    bottom: 72px;
+    left: 16px;
+    width: auto;
+    margin-inline: auto;
+    max-width: 400px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-address-icon svg,
+  .kin-address-open svg {
+    transition: transform var(--motion-in) var(--ease-kin);
+  }
+  .kin-address-notice:hover .kin-address-icon svg,
+  .kin-address-notice:focus-within .kin-address-icon svg {
+    transform: rotate(25deg) scale(1.08);
+  }
+  .kin-address-open:hover svg,
+  .kin-address-open:focus-visible svg {
+    transform: translate(2px, -2px);
+  }
+  .kin-address-open:active {
+    transform: scale(0.985);
+  }
+  .kin-address-notice[data-leaving] {
+    animation: kin-exit-fade var(--motion-out) ease-in forwards;
+  }
+}
 @keyframes kin-install-bob {
   50% {
     transform: translateY(3px);

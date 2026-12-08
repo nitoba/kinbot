@@ -108,6 +108,13 @@ if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + a
 const restart = argv.join(" ") === "service restart";
 const runtime = (restart && process.env.RESTART_RUNTIME) || (process.versions.bun ? "bun" : "node");
 if (process.env.HEALTH_FILE && (restart || (argv[0] === "up" && !existsSync(process.env.HEALTH_FILE)))) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}", runtime }));
+// \`address setup\` (the name https://kinbot.localhost, issue #88): ADDRESS_EXIT is how it ended (0 works, 3 falls back), and
+// \`address status --json\` says the name the way the real one does once it works.
+if (argv[0] === "address") {
+  if (argv[1] === "status") console.log(JSON.stringify({ configured: true, url: "https://kinbot.localhost", fallback: "http://127.0.0.1:3780", ready: true }, null, 2));
+  else console.log(process.env.ADDRESS_EXIT === "3" ? "The name was not set up. Kinbot still opens at http://127.0.0.1:3780, as before." : "The name https://kinbot.localhost now goes to Kinbot.");
+  process.exit(argv[1] === "setup" ? Number(process.env.ADDRESS_EXIT ?? 0) : 0);
+}
 console.log(JSON.stringify({ runtime: process.versions.bun ? "bun" : "node", runtimeEnv: process.env.KINBOT_RUNTIME ?? null, home: process.env.THREEBOT_HOME, argv }));
 `;
 
@@ -280,6 +287,7 @@ function machine({
         RELEASE_DIR: release,
         THREEBOT_VERSION: VERSION,
         THREEBOT_RELEASE_BASE_URL: "https://releases.invalid/dl",
+        KINBOT_ADDRESS: "off", // the name (issue #88) has its own tests below; the older ones are about the rest of the installer
         KINBOT_BUN_INSTALL_URL: "https://bun.invalid/bun-install",
         KINBOT_T3_INSTALL_URL: "https://t3.invalid/t3-install.sh",
         KINBOT_T3_URL: "http://t3.invalid:3773",
@@ -326,6 +334,52 @@ function machine({
     freshBun: path.join(home, ".bun", "bin", "bun"),
   };
 }
+
+// ---- the name, https://kinbot.localhost (issue #88) ----
+
+test("the installer sets up the name after `kinbot up`, says so, and opens the browser there", posix, () => {
+  const m = machine({ browser: true });
+  const result = m.run([], { KINBOT_ADDRESS: "on" });
+  assert.equal(result.status, 0, result.stderr);
+  const calls = m.log();
+  const up = calls.indexOf("kinbot up");
+  assert.ok(up >= 0 && calls.indexOf("kinbot address setup") > up, calls.join("\n"));
+  assert.match(result.stdout, /Pode pedir a senha do seu computador uma vez/);
+  assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em https:\/\/kinbot\.localhost/);
+  assert.match(result.stdout, /O endereço antigo, http:\/\/127\.0\.0\.1:3780, continua funcionando/);
+  assert.ok(calls.includes("xdg-open https://kinbot.localhost/?welcome=1"), calls.join("\n"));
+  rmSync(m.root, { recursive: true, force: true });
+});
+
+test("when the name can't be set up the install still ends well, at the old address, in plain words", posix, () => {
+  const m = machine({ browser: true });
+  const result = m.run([], { KINBOT_ADDRESS: "on", ADDRESS_EXIT: "3" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /Não consegui configurar o endereço com nome, e tudo bem: o Kinbot continua em http:\/\/127\.0\.0\.1:3780, como antes\./,
+  );
+  assert.match(result.stdout, /kinbot address setup/);
+  assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
+  assert.ok(m.log().includes("xdg-open http://127.0.0.1:3780/?welcome=1"), m.log().join("\n"));
+  assert.ok(!m.log().includes("kinbot address status --json"), "no name to ask for");
+  rmSync(m.root, { recursive: true, force: true });
+});
+
+test("--no-address and KINBOT_ADDRESS=off leave the name alone and end at the old address", posix, () => {
+  for (const [args, env] of [
+    [["--no-address"], { KINBOT_ADDRESS: "on" }],
+    [[], { KINBOT_ADDRESS: "off" }],
+  ] as const) {
+    const m = machine();
+    const result = m.run([...args], { ...env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(!m.log().some((line) => line.includes("address")), m.log().join("\n"));
+    assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
+    assert.doesNotMatch(result.stdout, /endereço com nome/);
+    rmSync(m.root, { recursive: true, force: true });
+  }
+});
 
 const wrapperText = (m: ReturnType<typeof machine>, runtime: "node" | "bun") => {
   const lines = ["#!/bin/sh", "# Written by the Kinbot installer: runs the installed version."];

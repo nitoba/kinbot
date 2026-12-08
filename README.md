@@ -96,7 +96,7 @@ A bot runs on whatever T3 Code runs: Claude, Codex, Cursor, Grok Build, OpenCode
 
 ## Install details
 
-The one command installs [Bun](https://bun.sh) (into `~/.bun`, no sudo) and [T3 Code](https://t3.codes) (the stable channel) only if they are missing, and runs T3 Code as a background service. A T3 Code that is already running on `127.0.0.1:3773`, like the desktop app, is used as it is and never touched. Then it downloads the latest [release](https://github.com/nitoba/kinbot/releases), checks it against the release's SHA-256 sums, installs it in `~/.threebot`, runs `kinbot up` (a T3 token, Kinbot as a background service: systemd on Linux, launchd on macOS), keeps it running after you log out where the system allows (`loginctl enable-linger`) and opens <http://127.0.0.1:3780/?welcome=1>. Running it again changes nothing that is already right, and updates Kinbot when there is a newer release. The same command works on macOS. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
+The one command installs [Bun](https://bun.sh) (into `~/.bun`, no sudo) and [T3 Code](https://t3.codes) (the stable channel) only if they are missing, and runs T3 Code as a background service. A T3 Code that is already running on `127.0.0.1:3773`, like the desktop app, is used as it is and never touched. Then it downloads the latest [release](https://github.com/nitoba/kinbot/releases), checks it against the release's SHA-256 sums, installs it in `~/.threebot`, runs `kinbot up` (a T3 token, Kinbot as a background service: systemd on Linux, launchd on macOS), keeps it running after you log out where the system allows (`loginctl enable-linger`), gives Kinbot the name <https://kinbot.localhost> through [portless](https://portless.sh) (it asks your computer's password once, reuses a portless proxy that already runs, and falls back to <http://127.0.0.1:3780>, which always works) and opens Kinbot in the browser. See [the address](docs/install.md#the-address). Running it again changes nothing that is already right, and updates Kinbot when there is a newer release. The same command works on macOS. Kinbot runs on Bun; Node 22.18 or newer still works as the way back (`--runtime node`).
 
 Some names still say Threebot: the data folder `~/.threebot`, settings such as `THREEBOT_HOME`, the service `threebot.service` and the Windows installer. Kinbot is built on [Threebot](#built-on-threebot) and keeps those names so it can keep taking in Threebot's updates. The `threebot` command also still works, as another name for `kinbot`.
 
@@ -109,7 +109,7 @@ irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 kinbot up
 ```
 
-`kinbot up` asks T3 Code for a token, starts Kinbot as a background service (the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first bot.
+`kinbot up` asks T3 Code for a token, starts Kinbot as a background service (the Startup folder on Windows) and prints its address, <http://127.0.0.1:3780>. Open it and create your first bot. `kinbot address setup` gives it the name <https://kinbot.localhost> too, and `kinbot doctor` says what is wrong, if anything.
 
 **On your phone.** Open **Settings → Remote access**:
 

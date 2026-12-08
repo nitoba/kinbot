@@ -108,12 +108,14 @@ type Options = {
   proxyPort?: number;
   /** A certificate is already in portless's folder (Kinbot didn't make it). */
   existingCa?: boolean;
-  /** What the CA in portless's folder looks like when it is read: its fingerprint and whether it has the name constraint. */
-  ca?: { fingerprint?: string; constrained?: boolean };
+  /** What the CA in portless's folder looks like when it is read: its bytes, its fingerprint and whether it has the name constraint. */
+  ca?: { pem?: string; fingerprint?: string; constrained?: boolean };
   /** The CA is swapped for another one after Kinbot made it. */
   swapCaAfterMaking?: boolean;
   /** Called with each root command's argv just before it runs. */
   beforeRoot?: (argv: string[]) => void;
+  /** The first `update-ca-trust` never returns (the system's bundle rebuild hangs). */
+  hangFirstUpdate?: boolean;
   /** Called from the proxy's wait loop (`sleep`), where a test can press Ctrl-C. */
   onSleep?: () => void;
   /** Called with each command of the person's (`name arg arg`) just before it runs. */
@@ -138,6 +140,7 @@ function world(platform: NodeJS.Platform, options: Options = {}) {
     caMade: 0,
     nss: false,
     swapped: false,
+    hung: false,
   };
   const exec: string[] = [];
   const rootCalls: { argv: string[]; input?: string }[] = [];
@@ -187,6 +190,10 @@ function world(platform: NodeJS.Platform, options: Options = {}) {
       if (program === "rm" && argv[2] === SYSCTL_FILE) s.sysctlFile = null;
       if (program === "rm" && argv[2] === ANCHOR) s.anchors.delete(ANCHOR);
       if (program === "sysctl") s.portStart = Number(rest[1].split("=")[1]);
+      if (program === "update-ca-trust" && options.hangFirstUpdate && !s.hung) {
+        s.hung = true;
+        await new Promise(() => {}); // the first rebuild of the bundle never returns
+      }
       if (program === "update-ca-trust") s.trusted = s.anchors.has(ANCHOR) && !options.trustNeverTakes;
       void text;
     },
@@ -252,13 +259,14 @@ function world(platform: NodeJS.Platform, options: Options = {}) {
       writeFileSync(path.join(dir, "ca-key.pem"), "key");
       s.caMade++;
       s.swapped = options.swapCaAfterMaking === true;
-      return { fingerprint: "AA:BB" };
+      return { fingerprint: "AA:BB", pem: "-----PEM-----" };
     },
     readCa: () => ({
-      pem: "-----PEM-----",
+      pem: s.swapped ? "-----SWAPPED-----" : (options.ca?.pem ?? "-----PEM-----"),
       info: {
         fingerprint: s.swapped ? "SWAPPED" : (options.ca?.fingerprint ?? "AA:BB"),
         constrained: options.ca?.constrained ?? true,
+        serverAuthOnly: true,
       },
     }),
     trustStore: () => ({ kind: "linux", file: ANCHOR, update: "/usr/bin/update-ca-trust" }),
@@ -1980,11 +1988,191 @@ test("removal doesn't say it took the certificate out when it skipped that step,
     file: "/etc/pki/ca-trust/source/anchors/somebody-elses.crt",
     update: "/usr/bin/update-ca-trust",
   });
-  deps.undoChanges.readCa = () => ({ pem: "x", info: { fingerprint: "SOMEBODY-ELSES", constrained: false } });
+  deps.undoChanges.readCa = () => ({
+    pem: "x",
+    info: { fingerprint: "SOMEBODY-ELSES", constrained: false, serverAuthOnly: false },
+  });
   const result = await removeAddress(deps);
   assert.doesNotMatch(lines(result), /Took the certificate out/);
   assert.match(lines(result), /isn't where Kinbot put it, so it was left alone/);
   assert.match(lines(result), /isn't the one Kinbot made, so it was left alone/);
   assert.equal(w.s.anchors.size, 1, "the anchor Kinbot wrote is untouched by a removal that doesn't match it");
   assert.equal(readFileSync(path.join(w.stateDir, "ca.pem"), "utf8"), "ca", "and so is the CA file");
+});
+
+// ---------- the fourth round: the recorded fingerprint can't belong to a planted CA ----------
+
+test("root is handed Kinbot's own bytes from memory, and a CA file that differs in one byte (the same fingerprint or not) is refused", async () => {
+  const ok = world("linux");
+  assert.equal((await setupAddress(ok.deps)).ok, true);
+  assert.equal(ok.root.find((c) => c.argv[1] === ANCHOR)?.input, "-----PEM-----");
+  const swapped = world("linux", { ca: { pem: "-----PEM-----\n# planted" } }); // same fingerprint reported, different bytes
+  const result = await setupAddress(swapped.deps);
+  assert.equal(!result.ok && result.reason, "trust-failed");
+  assert.match(lines(result), /isn't the one Kinbot made a moment ago \(it changed\)/);
+  assert.ok(!swapped.root.some((c) => c.argv[1] === ANCHOR), "no certificate reached root");
+  assertUntouched(swapped);
+});
+
+test(
+  "the swap race, for real: a CA swapped in right after Kinbot wrote its own (openssl certificates, the real files) is never trusted",
+  { skip: !hasOpenssl && "no openssl" },
+  async () => {
+    const w = world("linux");
+    const attackerDir = temp();
+    const run = (...args: string[]) => spawnSync("/usr/bin/openssl", args, { cwd: attackerDir, encoding: "utf8" });
+    // The reviewer's CA: portless's name, a DNS/IP-only constraint, no key usage restriction.
+    const planted = run(
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-nodes",
+      "-keyout",
+      "p.key",
+      "-out",
+      "p.pem",
+      "-days",
+      "5",
+      "-config",
+      "/dev/null",
+      "-subj",
+      "/CN=portless Local CA",
+      "-addext",
+      "basicConstraints=critical,CA:TRUE",
+      "-addext",
+      "nameConstraints=critical,permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0",
+    );
+    assert.equal(planted.status, 0, planted.stderr);
+    let made: { fingerprint: string; pem: string } | null = null;
+    w.deps.makeCa = (dir) => {
+      made = createConstrainedCa(dir);
+      // A same-user process watching the folder replaces both files the moment they are written.
+      writeFileSync(path.join(dir, "ca.pem"), readFileSync(path.join(attackerDir, "p.pem")));
+      writeFileSync(path.join(dir, "ca-key.pem"), readFileSync(path.join(attackerDir, "p.key")));
+      return made;
+    };
+    delete w.deps.readCa; // the real one: it reads and checks the files in the folder
+    const result = await setupAddress(w.deps);
+    assert.ok(made, "Kinbot made its own CA first");
+    const plantedFingerprint = verifyCa(readFileSync(path.join(attackerDir, "p.pem"), "utf8")).fingerprint;
+    assert.notEqual(plantedFingerprint, (made as { fingerprint: string }).fingerprint);
+    assert.equal(!result.ok && result.reason, "trust-failed");
+    assert.match(lines(result), /isn't the one Kinbot made a moment ago \(it changed\)/);
+    assert.ok(!w.root.some((c) => c.argv[1] === ANCHOR), "root never saw a certificate");
+    assert.ok(
+      w.root.every((c) => c.input === undefined || !c.input.includes("BEGIN CERTIFICATE")),
+      "and no root command carried one on stdin",
+    );
+    assertUntouched(w);
+  },
+);
+
+test("a pending signal after the CA is made and before the proxy starts leaves the files for the rollback to remove, once", async () => {
+  const w = world("linux");
+  const inner = w.deps.makeCa!;
+  w.deps.makeCa = (dir) => {
+    const made = inner(dir);
+    w.interrupt.handler?.(); // the signal comes right after the files exist
+    return made;
+  };
+  const result = await setupAddress(w.deps);
+  assert.equal(result.ok, false);
+  assertUntouched(w);
+});
+
+test("after the grace period a step still running may finish after the undo: what the run had changed is kept in the record", async () => {
+  const w = world("linux", {
+    hangFirstUpdate: true,
+    beforeRoot: (argv) => {
+      if (argv.join(" ") === "/usr/bin/update-ca-trust" && !w.s.hung) w.interrupt.handler?.(); // Ctrl-C while the bundle is being rebuilt
+    },
+  });
+  w.deps.graceMs = 20;
+  void setupAddress(w.deps);
+  await wait(() => w.interrupt.exits.length > 0);
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.match(
+    w.interrupt.said.join("\n"),
+    /A step was still running when the run was stopped: what it was doing is kept in the record, and `kinbot address remove` will check it/,
+  );
+  const record = readRecord(w.kinbotHome, w.home)!;
+  assert.ok(record, "the record is still there");
+  assert.deepEqual(
+    Object.keys(record.changes).toSorted(),
+    ["ca", "copy", "sysctl", "trust", "unit"],
+    "everything this run had changed, for `address remove` to put back",
+  );
+  assert.deepEqual(record.routes, []);
+  // The step that was hanging finished after the undo, as in the race: the bundle has the certificate again. `address remove` finishes it.
+  w.s.anchors.add(ANCHOR);
+  w.s.trusted = true;
+  w.s.proxyUp = false;
+  const removed = await removeAddress({
+    kinbotHome: w.kinbotHome,
+    userHome: w.home,
+    portless: w.portless,
+    ports: [3780],
+    undoChanges: {
+      elevate: w.deps.elevate,
+      exec: w.deps.exec,
+      stateDir: w.stateDir,
+      dataDir: w.dataDir,
+      platform: "linux",
+      tool: w.deps.tool!,
+      trustStore: w.deps.trustStore,
+      portStart: () => w.s.portStart,
+      readCa: w.deps.readCa,
+    },
+  });
+  assert.equal(w.s.anchors.size, 0);
+  assert.equal(readRecord(w.kinbotHome, w.home), null);
+  assert.match(lines(removed), /Took the certificate out of the trusted ones\./);
+});
+
+test("a second signal while the undo runs changes nothing: one rollback, one sudo -k, one exit", async () => {
+  const w = world("linux", {
+    beforeRoot: (argv) => {
+      if (argv.join(" ") === `/usr/bin/tee ${SYSCTL_FILE}`) {
+        w.interrupt.handler?.();
+        w.interrupt.handler?.();
+        w.interrupt.handler?.();
+      }
+    },
+    onExec: (line) => {
+      if (line.includes("disable --now")) w.interrupt.handler?.(); // and once more while the undo is running
+    },
+  });
+  w.deps.graceMs = 20;
+  await setupAddress(w.deps);
+  await new Promise((resolve) => setTimeout(resolve, 60)); // longer than the grace: its timer must not have been armed twice
+  assert.deepEqual(w.interrupt.exits, [130]);
+  assert.equal(w.root.filter((c) => c.argv.join(" ") === `/usr/bin/rm -f ${SYSCTL_FILE}`).length, 1);
+  assert.equal(w.state.dropped, 1);
+});
+
+test("with the real signal handlers, a second SIGHUP while the undo runs doesn't end the undo half done", async () => {
+  const w = world("linux");
+  delete w.deps.onInterrupt;
+  const inner = w.deps.exec;
+  let signals = 0;
+  w.deps.exec = ((...args: Parameters<typeof inner>) => {
+    const line = args[1].join(" ");
+    if (line.includes("enable --now") || line.includes("disable --now")) {
+      signals++;
+      process.emit("SIGHUP"); // once while a step runs, once while the undo runs
+    }
+    return inner(...args);
+  }) as typeof inner;
+  const result = await setupAddress(w.deps);
+  assert.equal(signals, 2, "both signals were sent");
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    w.interrupt.exits,
+    [130],
+    "the second signal was swallowed: the undo finished and the run ended once",
+  );
+  assertUntouched(w);
 });

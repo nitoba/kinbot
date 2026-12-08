@@ -12,7 +12,7 @@
 // copy of its key is useless against any other site. A proxy that already runs keeps the CA it has, as it is.
 import { execFileSync, spawn } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -86,6 +86,8 @@ export type CaInfo = {
   fingerprint: string;
   /** The CA may only sign `localhost`, `*.localhost` and loopback addresses, by a critical name constraint (see `nameConstrained`). */
   constrained: boolean;
+  /** Its extended key usage is `serverAuth` and nothing else: it can't sign S/MIME or client-authentication certificates. */
+  serverAuthOnly: boolean;
 };
 
 // ---------- the name constraint, read from the certificate itself ----------
@@ -154,8 +156,8 @@ export function certExtensions(der: Buffer): CertExtension[] | null {
 }
 
 /**
- * Whether the certificate carries a CRITICAL name constraint whose permitted names are only `localhost`, names under `.localhost`
- * and loopback addresses (127.0.0.0/8, ::1), and nothing else: a CA like that can't sign for any other site, so a copy of its key
+ * Whether the certificate carries a CRITICAL name constraint whose permitted names are only `localhost`, names under `.localhost`,
+ * loopback addresses (127.0.0.0/8, ::1) and e-mail addresses and URIs on those hosts, with every one of those four types constrained: a CA like that can't sign for any other site, so a copy of its key
  * is no use against one. The extension is found by walking the certificate (`certExtensions`) and comparing each OID, a certificate
  * with the same extension twice is refused, and the subtrees are read from the DER, not from text. Kinbot never TRUSTS a CA on this
  * alone (only on the fingerprint it recorded when it made one); this is what `doctor` and the tests report.
@@ -177,19 +179,47 @@ export function nameConstrained(cert: X509Certificate): boolean {
   if (!subtrees.length) return false;
   let dns = 0;
   let ip = 0;
+  let email = 0;
+  let uri = 0;
+  const hosts = ["localhost", ".localhost"];
   for (const subtree of subtrees) {
     const name = children(ext.value, subtree)[0];
     if (!name) return false;
     const value = ext.value.subarray(name.start, name.end);
     if (name.tag === 0x82) {
       dns++;
-      if (!["localhost", ".localhost"].includes(value.toString("latin1"))) return false;
+      if (!hosts.includes(value.toString("latin1"))) return false;
     } else if (name.tag === 0x87) {
       ip++;
       if (!loopbackSubtree(value)) return false;
+    } else if (name.tag === 0x81) {
+      email++;
+      if (!hosts.includes(value.toString("latin1"))) return false;
+    } else if (name.tag === 0x86) {
+      uri++;
+      if (!hosts.includes(value.toString("latin1"))) return false;
     } else return false;
   }
-  return dns > 0 && ip > 0;
+  // A name type with no constraint at all is unrestricted: DNS and IP are what TLS servers use, but e-mail and URI must not be left
+  // open either (a CA that can sign any e-mail address is a S/MIME CA).
+  return dns > 0 && ip > 0 && email > 0 && uri > 0;
+}
+
+/** serverAuth, 1.3.6.1.5.5.7.3.1, as the content of an OBJECT IDENTIFIER. */
+const SERVER_AUTH_OID = "2b06010505070301";
+
+/** Whether the extended key usage extension is there, and lists serverAuth and nothing else. */
+function serverAuthOnly(extensions: CertExtension[]): boolean {
+  const eku = extensions.filter((e) => e.oid === "551d25");
+  if (eku.length !== 1) return false;
+  const seq = tlv(eku[0].value, 0);
+  if (!seq || seq.tag !== 0x30 || seq.end !== eku[0].value.length) return false;
+  const oids = children(eku[0].value, seq);
+  return (
+    oids.length === 1 &&
+    oids[0].tag === 0x06 &&
+    eku[0].value.subarray(oids[0].start, oids[0].end).toString("hex") === SERVER_AUTH_OID
+  );
 }
 
 /** Whether `mask` is a prefix mask: ones, then zeros, never a zero before a one. */
@@ -249,7 +279,12 @@ export function verifyCa(
     }
     if (!server.verify(ca.publicKey)) throw new Error("the proxy's certificate wasn't made by this CA");
   }
-  return { fingerprint: ca.fingerprint256, constrained: nameConstrained(ca) };
+  const extensions = certExtensions(ca.raw);
+  return {
+    fingerprint: ca.fingerprint256,
+    constrained: nameConstrained(ca),
+    serverAuthOnly: extensions ? serverAuthOnly(extensions) : false,
+  };
 }
 
 /**
@@ -288,39 +323,44 @@ export function readVerifiedCa(stateDir: string): { pem: string; info: CaInfo } 
 
 /**
  * Makes the CA for a portless state folder that has none: the same one portless makes (P-256, `portless Local CA`, ten years), plus
- * a name constraint, `localhost`, `*.localhost` and loopback addresses only, that clients enforce. Returns what it made (its
- * fingerprint, taken right after: only a CA with exactly that fingerprint is ever trusted), or null, touching nothing, when a CA is
- * already there. portless keeps a CA that is valid and strong, so its own certificates are then signed by this one.
+ * a name constraint (`localhost`, `*.localhost`, loopback addresses, and e-mail and URIs on those hosts only) and `serverAuth` as its
+ * only key usage. Returns the certificate's bytes and its fingerprint, or null, touching nothing, when a CA is already there.
+ *
+ * The certificate and its key are made IN MEMORY: openssl writes them to Kinbot's pipes, never to the folder, so the bytes whose
+ * fingerprint is recorded (and that root will be handed) are the bytes openssl made, whatever happens to the folder afterwards. Only
+ * then are the files created there, exclusively (a file that appeared meanwhile is not overwritten, and fails the setup). portless
+ * keeps a CA that is valid and strong, so its own certificates are then signed by this one.
  */
 export function createConstrainedCa(
   stateDir: string,
   { openssl = systemTool("openssl") }: { openssl?: string | null } = {},
-): { fingerprint: string } | null {
+): { fingerprint: string; pem: string } | null {
   if (existsSync(path.join(stateDir, "ca.pem")) || existsSync(path.join(stateDir, "ca-key.pem"))) return null;
   if (!openssl) throw new Error("openssl isn't installed, and the certificate can't be made without it");
-  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  const key = path.join(stateDir, "ca-key.pem");
-  const cert = path.join(stateDir, "ca.pem");
-  const config = path.join(stateDir, `ca-req-${process.pid}.cnf`);
-  const run = (args: string[]) =>
-    execFileSync(openssl, args, { env: { ...SAFE_ENV }, stdio: ["ignore", "ignore", "pipe"] });
-  const before = process.umask(0o077);
-  try {
-    run(["ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", key]);
-    writeFileSync(config, `[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = ${CA_COMMON_NAME}\n`);
-    run([
+  // One openssl, key and certificate both on stdout (`-keyout - -out -`): nothing is written anywhere, and no pipe is read as a file
+  // (`/dev/stdin` isn't openable when stdin is a socket, as Node makes it). `-config /dev/null`: nothing from the system's
+  // openssl.cnf (some add extensions of their own).
+  const output = execFileSync(
+    openssl,
+    [
       "req",
-      "-new",
       "-x509",
-      "-sha256",
-      "-key",
-      key,
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-nodes",
+      "-keyout",
+      "-",
       "-out",
-      cert,
+      "-",
+      "-sha256",
       "-days",
       "3650",
       "-config",
-      config,
+      "/dev/null",
+      "-subj",
+      `/CN=${CA_COMMON_NAME}`,
       "-addext",
       "basicConstraints=critical,CA:TRUE",
       "-addext",
@@ -333,31 +373,46 @@ export function createConstrainedCa(
       "extendedKeyUsage=serverAuth",
       "-addext",
       `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
-    ]);
+    ],
+    { env: { ...SAFE_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 20 },
+  );
+  const key = /-----BEGIN (?:EC |RSA )?PRIVATE KEY-----[\s\S]*?-----END (?:EC |RSA )?PRIVATE KEY-----\n/.exec(
+    output,
+  )?.[0];
+  const pem = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----\n/.exec(output)?.[0];
+  if (!key || !pem) throw new Error("openssl didn't give back a key and a certificate");
+  const info = verifyCa(pem);
+  if (!info.constrained || !info.serverAuthOnly)
+    throw new Error("the certificate was made without its name constraint or its key usage");
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  const keyFile = path.join(stateDir, "ca-key.pem");
+  const certFile = path.join(stateDir, "ca.pem");
+  const written: string[] = [];
+  try {
+    // "wx": never over a file that is there. The key first, private from its first byte.
+    writeFileSync(keyFile, key, { flag: "wx", mode: 0o600 });
+    written.push(keyFile);
+    writeFileSync(certFile, pem, { flag: "wx", mode: 0o644 });
+    written.push(certFile);
   } catch (error) {
-    rmSync(key, { force: true });
-    rmSync(cert, { force: true });
-    throw error;
-  } finally {
-    process.umask(before);
-    rmSync(config, { force: true });
+    for (const file of written) rmSync(file, { force: true });
+    throw new Error(`a file appeared in ${stateDir} while the certificate was being made (${message(error)})`, {
+      cause: error,
+    });
   }
-  chmodSync(key, 0o600);
-  chmodSync(cert, 0o644);
-  const info = verifyCa(readFileSync(cert, "utf8"));
-  if (!info.constrained) {
-    rmSync(key, { force: true });
-    rmSync(cert, { force: true });
-    throw new Error("the certificate was made without its name constraint");
-  }
-  return { fingerprint: info.fingerprint };
+  return { fingerprint: info.fingerprint, pem };
 }
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** What the CA Kinbot makes may sign: `localhost`, names under it, and the loopback addresses. */
 const NAME_CONSTRAINT_LIST = [
   "permitted;DNS:localhost",
   "permitted;DNS:.localhost",
   "permitted;IP:127.0.0.0/255.0.0.0",
   "permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+  "permitted;email:localhost",
+  "permitted;email:.localhost",
+  "permitted;URI:localhost",
+  "permitted;URI:.localhost",
 ].join(",");
 
 // ---------- the system's trust store ----------

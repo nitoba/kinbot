@@ -2,13 +2,32 @@
 // real openssl certificates), what the CA Kinbot makes may and may not sign, and which folders are trusted to hold portless's secrets.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { X509Certificate } from "node:crypto";
-import { assertOwnDir, certExtensions, createConstrainedCa, nameConstrained, verifyCa } from "./fork-portless-ca.mts";
+import {
+  assertOwnDir,
+  certExtensions,
+  createConstrainedCa,
+  nameConstrained,
+  readVerifiedCa,
+  verifyCa,
+} from "./fork-portless-ca.mts";
 
+const BASE =
+  "permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
+const MAIL = "permitted;email:localhost,permitted;email:.localhost,permitted;URI:localhost,permitted;URI:.localhost";
 const hasOpenssl = spawnSync("/usr/bin/openssl", ["version"]).status === 0;
 const skip = !hasOpenssl && "no openssl";
 const roots: string[] = [];
@@ -53,9 +72,28 @@ test(
   { skip },
   () => {
     const dir = temp();
-    const good =
-      "permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
+    const good = `${BASE},${MAIL}`;
     assert.equal(nameConstrained(constrainedBy(dir, "good", good)), true);
+    assert.equal(
+      nameConstrained(constrainedBy(dir, "nomail", BASE)),
+      false,
+      "e-mail and URI left unconstrained: a CA that can sign any e-mail address",
+    );
+    assert.equal(
+      nameConstrained(constrainedBy(dir, "nouri", `${BASE},permitted;email:localhost`)),
+      false,
+      "URI left unconstrained",
+    );
+    assert.equal(
+      nameConstrained(constrainedBy(dir, "wideemail", `${BASE},permitted;email:example.com,permitted;URI:localhost`)),
+      false,
+      "e-mail on another domain",
+    );
+    assert.equal(
+      nameConstrained(constrainedBy(dir, "wideuri", `${BASE},permitted;email:localhost,permitted;URI:.example.com`)),
+      false,
+      "URIs on another domain",
+    );
     assert.equal(nameConstrained(new X509Certificate(ca(dir, "none", []))), false, "no constraint at all");
     assert.equal(
       nameConstrained(constrainedBy(dir, "noncritical", good, false)),
@@ -109,7 +147,7 @@ test("verifyCa says whether the CA is constrained, and the CA Kinbot makes is", 
   const stateDir = path.join(dir, "state");
   const made = createConstrainedCa(stateDir);
   const info = verifyCa(readFileSync(path.join(stateDir, "ca.pem"), "utf8"));
-  assert.deepEqual([info.constrained, info.fingerprint], [true, made!.fingerprint]);
+  assert.deepEqual([info.constrained, info.serverAuthOnly, info.fingerprint], [true, true, made!.fingerprint]);
   assert.equal(createConstrainedCa(stateDir), null);
 });
 
@@ -302,7 +340,7 @@ test("a certificate that repeats an extension is not name-constrained, and an ex
 
 test("a loopback IP constraint needs a prefix mask: a mask with a hole in it doesn't count", { skip }, () => {
   const dir = temp();
-  const base = "permitted;DNS:localhost,permitted;DNS:.localhost";
+  const base = `permitted;DNS:localhost,permitted;DNS:.localhost,${MAIL}`;
   assert.equal(nameConstrained(constrainedBy(dir, "ok", `${base},permitted;IP:127.0.0.0/255.0.0.0`)), true);
   assert.equal(
     nameConstrained(constrainedBy(dir, "host", `${base},permitted;IP:127.0.0.1/255.255.255.255`)),
@@ -370,5 +408,107 @@ test(
       0,
       "an S/MIME certificate under it is refused",
     );
+  },
+);
+
+test("verifyCa reports serverAuthOnly: the CA's key usage is TLS servers and nothing else", { skip }, () => {
+  const dir = temp();
+  assert.equal(verifyCa(ca(dir, "none", [])).serverAuthOnly, false, "no extended key usage: any purpose");
+  assert.equal(verifyCa(ca(dir, "server", ["extendedKeyUsage=serverAuth"])).serverAuthOnly, true);
+  assert.equal(
+    verifyCa(ca(dir, "both", ["extendedKeyUsage=serverAuth,clientAuth"])).serverAuthOnly,
+    false,
+    "client authentication too",
+  );
+  assert.equal(verifyCa(ca(dir, "mail", ["extendedKeyUsage=emailProtection"])).serverAuthOnly, false, "S/MIME");
+  const stateDir = path.join(dir, "state");
+  createConstrainedCa(stateDir);
+  const info = readVerifiedCa(stateDir).info;
+  assert.deepEqual([info.constrained, info.serverAuthOnly], [true, true]);
+});
+
+test(
+  "the CA Kinbot makes is created from memory: the certificate returned is the file's bytes, files are never overwritten, and the key is private",
+  { skip },
+  () => {
+    const dir = temp();
+    const stateDir = path.join(dir, "state");
+    const made = createConstrainedCa(stateDir)!;
+    assert.equal(readFileSync(path.join(stateDir, "ca.pem"), "utf8"), made.pem);
+    assert.equal(verifyCa(made.pem).fingerprint, made.fingerprint);
+    assert.equal(
+      spawnSync("stat", ["-c", "%a", path.join(stateDir, "ca-key.pem")], { encoding: "utf8" }).stdout.trim(),
+      "600",
+    );
+    assert.equal(
+      readdirSync(stateDir).toSorted().join(","),
+      "ca-key.pem,ca.pem",
+      "no request, config or temporary file left in the folder",
+    );
+    // A swap afterwards doesn't change what Kinbot holds.
+    writeFileSync(path.join(stateDir, "ca.pem"), "planted");
+    assert.equal(verifyCa(made.pem).fingerprint, made.fingerprint);
+    assert.equal(createConstrainedCa(stateDir), null, "and a folder that has files is never written into");
+    assert.equal(readFileSync(path.join(stateDir, "ca.pem"), "utf8"), "planted");
+  },
+);
+
+test(
+  "a key swapped for another one fails closed: the proxy signs its certificate with it, and that certificate doesn't chain to the CA that was made",
+  { skip },
+  () => {
+    const dir = temp();
+    const stateDir = path.join(dir, "state");
+    createConstrainedCa(stateDir);
+    const run = (...args: string[]) => spawnSync("/usr/bin/openssl", args, { cwd: dir, encoding: "utf8" });
+    // The attacker's key (and CA) sign the proxy's certificate, as portless does with the key it finds in the folder.
+    assert.equal(
+      run(
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        "p.key",
+        "-out",
+        "p.pem",
+        "-days",
+        "5",
+        "-config",
+        "/dev/null",
+        "-subj",
+        "/CN=portless Local CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+      ).status,
+      0,
+    );
+    assert.equal(run("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", "s.key").status, 0);
+    assert.equal(run("req", "-new", "-key", "s.key", "-out", "s.csr", "-subj", "/CN=localhost").status, 0);
+    writeFileSync(path.join(dir, "s.ext"), "basicConstraints=CA:FALSE\nsubjectAltName=DNS:kinbot.localhost\n");
+    assert.equal(
+      run(
+        "x509",
+        "-req",
+        "-in",
+        "s.csr",
+        "-CA",
+        "p.pem",
+        "-CAkey",
+        "p.key",
+        "-CAcreateserial",
+        "-out",
+        path.join(stateDir, "server.pem"),
+        "-days",
+        "5",
+        "-extfile",
+        "s.ext",
+      ).status,
+      0,
+    );
+    assert.throws(() => readVerifiedCa(stateDir), /the proxy's certificate wasn't made by this CA/);
   },
 );

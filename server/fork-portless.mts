@@ -484,7 +484,7 @@ export type SetupDeps = {
   /** How many seconds to wait for the proxy after starting it. */
   waitSeconds?: number;
   /** The CA of the proxy's state folder, made (name-constrained) when none is there: its fingerprint, or null when one was there. */
-  makeCa?: (stateDir: string) => { fingerprint: string } | null;
+  makeCa?: (stateDir: string) => { fingerprint: string; pem: string } | null;
   readCa?: typeof readVerifiedCa;
   /** Copies Bun into `dataDir` (a seam for a test). */
   copyBun?: typeof copyBun;
@@ -588,6 +588,12 @@ function createJournal(d: SetupDeps, previous: AddressRecord | null, check: () =
     /** Writes what is about to change, before it does. The routes are the ones that were there before. */
     note: () => (check(), write(previous?.routes ?? [])),
     finish: (routes: AddressRecord["routes"]) => (check(), write(routes)),
+    /** What the run has changed so far, to be written back after a rollback that raced a step still running. */
+    snapshot: (): Changes => ({ ...changes }),
+    keep: (snapshot: Changes) => {
+      Object.assign(changes, snapshot);
+      write(previous?.routes ?? []);
+    },
     /** Undoes everything, last first; a step that worked clears its part of the record, one that failed leaves it. Returns what to say. */
     async rollback(): Promise<string[]> {
       const lines: string[] = [];
@@ -615,8 +621,10 @@ function createJournal(d: SetupDeps, previous: AddressRecord | null, check: () =
 }
 
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+// `on`, not `once`: a second Ctrl-C while the undo runs must be swallowed, not kill the process with the undo half done (the handler
+// ignores repeats).
 const onSignals = (handler: () => void) => {
-  for (const signal of SIGNALS) process.once(signal, handler);
+  for (const signal of SIGNALS) process.on(signal, handler);
   return () => {
     for (const signal of SIGNALS) process.off(signal, handler);
   };
@@ -692,16 +700,36 @@ export async function setupAddress(d: SetupDeps): Promise<SetupResult> {
       await drop();
       return lines;
     })());
-  const stopped = async (): Promise<SetupResult> => {
-    const lines = [...(await settle()), `Stopped. ${PRODUCT_NAME} still opens at ${fallbackUrl(d.port)}, as before.`];
-    for (const line of lines) (d.log ?? console.error)(line);
-    (d.exit ?? process.exit)(130);
-    return { ok: false, reason: "proxy-failed", lines };
-  };
+  let stopping: Promise<SetupResult> | null = null;
+  /**
+   * Ends a stopped run: undo, `sudo -k`, say so, exit 130. `late` is the grace timer: a forward step is still pending, so it may
+   * finish AFTER the undo (a `update-ca-trust` that hangs, then rebuilds the bundle with the certificate in it). What the run had
+   * changed is then kept in the record, so `kinbot address remove` finishes the cleanup instead of believing nothing is left.
+   */
+  const stopped = (late = false): Promise<SetupResult> =>
+    (stopping ??= (async () => {
+      const snapshot = late ? journal.snapshot() : null;
+      const lines = [...(await settle())];
+      if (snapshot && Object.keys(snapshot).length) {
+        try {
+          journal.keep(snapshot);
+          lines.push(
+            "A step was still running when the run was stopped: what it was doing is kept in the record, and `kinbot address remove` will check it.",
+          );
+        } catch {
+          /* the record may not be writable */
+        }
+      }
+      lines.push(`Stopped. ${PRODUCT_NAME} still opens at ${fallbackUrl(d.port)}, as before.`);
+      for (const line of lines) (d.log ?? console.error)(line);
+      (d.exit ?? process.exit)(130);
+      return { ok: false, reason: "proxy-failed", lines } as SetupResult;
+    })());
   let grace: ReturnType<typeof setTimeout> | undefined;
   const off = (d.onInterrupt ?? onSignals)(() => {
+    if (ctl.aborted) return; // a second signal while the run is being undone changes nothing
     ctl.aborted = true;
-    grace = setTimeout(() => void stopped(), d.graceMs ?? INTERRUPT_GRACE_MS);
+    grace = setTimeout(() => void stopped(true), d.graceMs ?? INTERRUPT_GRACE_MS);
     grace.unref?.();
   });
   try {
@@ -828,7 +856,7 @@ async function runSetup(
 
     // The CA first, so the proxy keeps the one made here (with its name constraint) and never makes an unconstrained one. Its
     // fingerprint is taken the moment it exists: that is the only CA this run will trust, however the files change after.
-    let made: { fingerprint: string } | null;
+    let made: { fingerprint: string; pem: string } | null;
     try {
       made = (d.makeCa ?? createConstrainedCa)(d.stateDir);
     } catch (error) {
@@ -860,7 +888,7 @@ async function runSetup(
           "ca-not-ours",
           "The certificate in portless's folder isn't one Kinbot made, so it won't be trusted.",
         );
-      const failed = await trustCa(d, journal, readCa, made.fingerprint, say, tool);
+      const failed = await trustCa(d, journal, readCa, made, say, tool);
       if (failed) return stay("trust-failed", failed);
       if ((await d.portless.inspect()).trusted !== true)
         return stay("trust-failed", "The certificate was added, but this computer still doesn't trust it.");
@@ -905,20 +933,22 @@ type CaRead = { ok: true; ca: ReturnType<typeof readVerifiedCa> } | { ok: false;
  * it, so a swap in between fails. A name constraint is never enough on its own (a certificate can carry one and still be somebody's
  * to plant). The CA is read once, and the bytes that pass are the bytes that are used.
  */
-function judgeCa(d: SetupDeps, readCa: typeof readVerifiedCa, expected: string): CaRead {
+function judgeCa(d: SetupDeps, readCa: typeof readVerifiedCa, expected: { fingerprint: string; pem: string }): CaRead {
   let ca: ReturnType<typeof readVerifiedCa>;
   try {
     ca = readCa(d.stateDir);
   } catch (error) {
     return { ok: false, reason: "trust-failed", line: `The proxy's certificate can't be trusted: ${message(error)}.` };
   }
-  return ca.info.fingerprint === expected
-    ? { ok: true, ca }
-    : {
-        ok: false,
-        reason: "ca-not-ours",
-        line: "The certificate in portless's folder isn't the one Kinbot made a moment ago (it changed), so it won't be trusted.",
-      };
+  // The file in the folder must be byte for byte the certificate Kinbot made: anything else (a swap right after it was written)
+  // is refused. And what root is handed is Kinbot's own bytes from memory, never what the folder holds.
+  if (ca.pem !== expected.pem || ca.info.fingerprint !== expected.fingerprint)
+    return {
+      ok: false,
+      reason: "ca-not-ours",
+      line: "The certificate in portless's folder isn't the one Kinbot made a moment ago (it changed), so it won't be trusted.",
+    };
+  return { ok: true, ca: { pem: expected.pem, info: ca.info } };
 }
 
 /** Whether `systemctl --user` can talk to this person's service manager. */
@@ -1078,13 +1108,13 @@ async function trustCa(
   d: SetupDeps,
   journal: ReturnType<typeof createJournal>,
   readCa: typeof readVerifiedCa,
-  expected: string,
+  expected: { fingerprint: string; pem: string },
   say: (line: string) => void,
   tool: (name: string) => string | null,
 ): Promise<string | null> {
   const judged = judgeCa(d, readCa, expected);
   if (!judged.ok) return judged.line;
-  const ca = judged.ca; // the bytes that passed: root is handed these, nothing is read again
+  const ca = judged.ca; // Kinbot's own bytes, from memory: root is handed these, nothing is read from the folder
   const fingerprint = ca.info.fingerprint;
   if (d.platform === "darwin") {
     journal.changes.trust = { kind: "mac", fingerprint, nss: false };

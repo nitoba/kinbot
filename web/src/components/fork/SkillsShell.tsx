@@ -38,6 +38,7 @@ export function SkillsShell({
   providerError,
   onRetry,
   onRefresh,
+  refreshing,
   initialQuery,
   onClose,
 }: {
@@ -49,6 +50,7 @@ export function SkillsShell({
   onRetry: () => void;
   /** Asks T3 to read the bot's folder again; null when the bot has no model to ask with. */
   onRefresh: (() => void) | null;
+  refreshing: boolean;
   initialQuery: string;
   onClose: () => void;
 }) {
@@ -169,6 +171,8 @@ export function SkillsShell({
               onChanges={(skill) => setSheet({ kind: "update", skill, to: null })}
               onLink={() => setScreen({ kind: "link" })}
               onRemoved={changed}
+              onRefresh={onRefresh}
+              refreshing={refreshing}
               query={query}
               onQuery={setQuery}
             />
@@ -221,6 +225,27 @@ export function SkillsShell({
           onChanged={changed}
         />
       )}
+    </Modal>
+  );
+}
+
+/** The Skills dialog when there is no bot yet: skills belong to a bot, so there is nothing to list or add to. */
+export function SkillsNoBot({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal onClose={onClose} bare label="Skills" className="skills-sheet kin-skills w-full sm:w-[480px]">
+      <header className="kin-skill-header">
+        <div className="kin-skill-header-text">
+          <h2 className="kin-skill-title">Skills</h2>
+          <p>Skills belong to a bot. Make a bot first, then teach it new things here.</p>
+        </div>
+        <IconButton className="kin-skill-close" onClick={onClose} aria-label="Close">
+          <X size={16} />
+        </IconButton>
+      </header>
+      <div className="kin-skill-foot">
+        <span className="kin-skill-foot-note">No bots yet.</span>
+        <Pill onClick={onClose}>Close</Pill>
+      </div>
     </Modal>
   );
 }

@@ -217,6 +217,11 @@ const goStore = async () => {
 const ownRow = (name: string) => document.querySelector<HTMLElement>(`[data-skill="${name}"]`)!;
 const addSheet = () => document.querySelector(".skills-add-sheet")!;
 const cards = () => [...document.querySelectorAll<HTMLElement>(".kin-skill-card")];
+/** Waits, a few ms at a time, until `ready` holds (the grid comes back from the network after a tab change). */
+const until = async (ready: () => boolean, label: string) => {
+  for (let i = 0; i < 100 && !ready(); i++) await settle(10);
+  assert.ok(ready(), label);
+};
 
 test("the dialog names the bot and has the Installed and Store tabs, Installed first", async () => {
   await open();
@@ -844,8 +849,9 @@ test("a skill that declares hooks or pre-approved tools says so on its page and 
   assert.match(page.textContent!, /Has hooks/);
   assert.match(page.textContent!, /Pre-approves tools[\s\S]*Bash, Read: it can use them without the bot asking first/);
   await env.click(buttonNamed("Store", page));
+  await until(() => Boolean(cards()[0] && buttonNamed("Add", cards()[0])), "the store's grid is back");
   await click(buttonNamed("Add", cards()[0]));
-  await settle(60);
+  await until(() => Boolean(addSheet()?.textContent?.includes("pre-approved tools")), "the add sheet says why");
   assert.match(addSheet().textContent!, /It declares hooks and pre-approved tools \(Bash, Read\)/);
   await click(buttonNamed("Add anyway", addSheet()));
   assert.equal(requests.find((r) => r.path === "/api/skills/install")!.body.confirm, true);
@@ -904,4 +910,55 @@ test("while a bot learns, its own character is drawn, not a dot", async () => {
   const face = addSheet().querySelector(".kin-skill-learning .kin-face")!;
   assert.ok(face, "the bot's face is there");
   assert.equal(face.getAttribute("data-avatar-state"), "humming");
+});
+
+test("Installed keeps Threebot's 'Refresh workspace skills', and it asks T3 to read the bot's folder again", async () => {
+  await open();
+  await settle(40);
+  const before = refreshed.length;
+  await click(buttonNamed("Refresh workspace skills"));
+  await settle(20);
+  assert.equal(refreshed.length, before + 1);
+  assert.match(JSON.stringify(refreshed.at(-1)), /"cwd":"\/atlas"/);
+});
+
+test("a store skill that pre-approves tools around a Never rule made after it was added is flagged", async () => {
+  installedSkills = [
+    {
+      name: "git-helper",
+      description: "",
+      origin: "store",
+      modified: false,
+      repo: "a/skills",
+      commit: SHA,
+      folders: [".claude/skills/git-helper"],
+      allowedTools: "Bash",
+      bypassesNever: true,
+    },
+    {
+      name: "pdf-tools",
+      description: "",
+      origin: "store",
+      modified: false,
+      repo: "a/skills",
+      commit: SHA,
+      folders: [".claude/skills/pdf-tools"],
+      allowedTools: null,
+      bypassesNever: false,
+    },
+  ];
+  await open();
+  await settle(40);
+  assert.match(ownRow("git-helper").textContent!, /Goes around a Never rule/);
+  assert.match(ownRow("git-helper").querySelector(".is-never")!.getAttribute("title")!, /pre-approves Bash/);
+  assert.equal(ownRow("pdf-tools").querySelector(".is-never"), null);
+});
+
+test("with no bot yet the dialog still opens, says why it is empty, and closes", async () => {
+  useApp.setState({ bots: {}, selected: null });
+  let closed = 0;
+  await open({ onClose: () => closed++ });
+  assert.match(document.body.textContent!, /Skills belong to a bot/);
+  await click(buttonNamed("Close"));
+  assert.equal(closed, 1);
 });

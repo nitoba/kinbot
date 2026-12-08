@@ -437,6 +437,11 @@
   background: var(--warn-bg);
   color: var(--warn-text);
 }
+.kin-skill-badge.is-never {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .kin-skill-remove {
   height: 28px;
   padding: 0 12px;
@@ -940,6 +945,10 @@
   .skills-add-sheet .kin-skill-steps [data-state="done"] .kin-skill-step-dot {
     animation: kin-skill-tick calc(var(--motion-in) + 140ms) var(--ease-kin);
   }
+  /* Refresh workspace skills: while T3 reads the folder again, the pill breathes (no spinner in the store). */
+  .kin-skill-refresh[aria-busy="true"] {
+    animation: kin-skill-breathe 1.2s ease-in-out infinite;
+  }
   .kin-skill-book {
     transform-origin: left center;
     animation: kin-skill-book 1.6s ease-in-out infinite;
@@ -1162,5 +1171,10 @@
   }
   .kin-skill-link-form {
     flex-direction: column;
+  }
+}
+@keyframes kin-skill-breathe {
+  50% {
+    opacity: 0.55;
   }
 }

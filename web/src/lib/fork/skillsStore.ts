@@ -80,6 +80,10 @@ export type InstalledSkill = {
   repo: string | null;
   commit: string | null;
   folders: string[];
+  /** The tools its header pre-approves, or null. */
+  allowedTools?: string | null;
+  /** The bot has a "Never" rule, made after this skill was added, that these pre-approved tools go around. */
+  bypassesNever?: boolean;
 };
 export type SkillUpdate = { name: string; to: string; toShort: string };
 export type FileChange = {

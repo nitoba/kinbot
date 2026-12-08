@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, refreshWorkspaceSkills, type ProviderSkill } from "../lib/skillsApi";
 import { useApp } from "../store";
-import { SkillsShell } from "./fork/SkillsShell"; // fork: the Skills dialog, with the store (#120)
+import { SkillsNoBot, SkillsShell } from "./fork/SkillsShell"; // fork: the Skills dialog, with the store (#120)
 import { isRemoteBot } from "../lib/fork/remoteBot"; // fork
 
 export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => void; initialQuery?: string }) {
@@ -23,7 +23,8 @@ export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => vo
     catch { if (revision === refreshRevision.current) setError("Couldn't refresh this workspace. Provider discovery needs providers:manage access."); }
     finally { if (revision === refreshRevision.current) setRefreshing(false); }
   };
-  if (!bot) return null;
+  // fork (#120): with no bot yet there is nothing to list or add to; say so, with a way out (Settings keeps the dialog open until onClose).
+  if (!bot) return <SkillsNoBot onClose={onClose} />;
   // fork (#120): Threebot's loading, refresh and its race guard above stay; the dialog around them is the store's.
-  return <SkillsShell bot={bot} remote={isRemoteBot(bot)} provider={skills} providerError={error} onRetry={() => setAttempt((n) => n + 1)} onRefresh={bot.model ? () => void refresh() : null} initialQuery={initialQuery} onClose={onClose} />;
+  return <SkillsShell bot={bot} remote={isRemoteBot(bot)} provider={skills} providerError={error} onRetry={() => setAttempt((n) => n + 1)} onRefresh={bot.model ? () => void refresh() : null} refreshing={refreshing} initialQuery={initialQuery} onClose={onClose} />;
 }

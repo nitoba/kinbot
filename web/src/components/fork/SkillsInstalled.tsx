@@ -3,7 +3,7 @@
 // folder to open) and from the AI provider (what T3 reports, with Copy). Remove slides the row out and leaves Undo in its
 // place for five seconds; only when they are up is the skill really taken out.
 import { clsx } from "clsx";
-import { Hand, Link2, ShieldCheck } from "lucide-react";
+import { Hand, Link2, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { removeInstalled, type InstalledSkill, type SkillUpdate } from "../../lib/fork/skillsStore";
 import type { ProviderSkill } from "../../lib/skillsApi";
@@ -31,6 +31,8 @@ export function SkillsInstalled({
   onChanges,
   onLink,
   onRemoved,
+  onRefresh,
+  refreshing,
   query,
   onQuery,
 }: {
@@ -47,6 +49,9 @@ export function SkillsInstalled({
   onChanges: (skill: InstalledSkill) => void;
   onLink: () => void;
   onRemoved: () => void;
+  /** Asks T3 to read the bot's folder again (Threebot's "Refresh workspace skills"); null when the bot has no model to ask with. */
+  onRefresh: (() => void) | null;
+  refreshing: boolean;
   query: string;
   onQuery: (value: string) => void;
 }) {
@@ -154,6 +159,15 @@ export function SkillsInstalled({
           </>
         ) : (
           <>
+            {skill.bypassesNever && (
+              <span
+                className="kin-skill-badge is-warn is-never"
+                title={`It pre-approves ${skill.allowedTools}, which goes around this bot's "Never" rule. Remove it to keep the rule whole.`}
+              >
+                <ShieldAlert size={12} aria-hidden="true" />
+                Goes around a Never rule
+              </span>
+            )}
             {update && <span className="kin-skill-badge is-ok kin-skill-pulse">Update available</span>}
             {skill.modified && <span className="kin-skill-badge is-warn">Changed here</span>}
             {update && <Pill onClick={() => onUpdate(skill, update)}>Update</Pill>}
@@ -230,6 +244,21 @@ export function SkillsInstalled({
             <p className="kin-skill-empty">No skills{query ? " match your search" : " reported for this workspace"}.</p>
           )}
       </div>
+      {onRefresh && !remote && (
+        <div className="kin-skill-foot">
+          <span className="kin-skill-foot-note">Workspace skills appear when T3 has a snapshot for this bot.</span>
+          <Pill
+            variant="soft"
+            className="kin-skill-refresh"
+            disabled={refreshing}
+            aria-busy={refreshing || undefined}
+            onClick={onRefresh}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            {refreshing ? "Refreshing workspace skills…" : "Refresh workspace skills"}
+          </Pill>
+        </div>
+      )}
     </div>
   );
 }

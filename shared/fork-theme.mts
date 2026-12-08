@@ -1,9 +1,9 @@
 // fork: Kinbot's theme model (issue #118): a base preset plus the colours that were changed, for dark and light, in T3 Code's
 // theme file format. `parseTheme` reads a file nobody vouched for (strict: a closed list of keys, safe colours only, a size
 // cap); `exportTheme` writes one T3 Code reads too. Shared by the web app and the gateway so both judge a file the same way.
-import { isSafeColor, parseColor, toHex } from "./fork-theme-color.mts";
+import { isSafeColor, mix, parseColor, toHex } from "./fork-theme-color.mts";
 import { sanitizeCss, cssToText, describeRemoved, MAX_CSS_INPUT, type CssRemoved } from "./fork-theme-css.mts";
-import { checkRoles, resolveRoles, fixRole, blockers, warnings } from "./fork-theme-derive.mts";
+import { checkRoles, CONTRAST_RULES, resolveRoles, fixRole, blockers, warnings } from "./fork-theme-derive.mts";
 import {
   DEFAULT_PRESET,
   PRESET_IDS,
@@ -85,6 +85,15 @@ const BANNED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const kb = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 
+/** The refusal for a file of this many bytes, which `parseTheme` also gives; a caller that will not read the file at all uses it. */
+export function tooBigError(bytes: number): ThemeError {
+  return {
+    code: "too-big",
+    title: "That file is too big",
+    detail: `${kb(bytes)}. A theme is up to ${kb(MAX_FILE_BYTES)}.`,
+  };
+}
+
 /** A theme id from a name, the way T3 Code makes one; a name with no letters gets a short hash. */
 export function themeIdFromName(name: string): string {
   const text = name.trim().normalize("NFC").toLowerCase();
@@ -110,23 +119,30 @@ export function uniqueId(base: string, taken: (id: string) => boolean): string {
   return id;
 }
 
-/** Removes trailing commas (T3 Code's reader allows them), leaving strings alone. */
+/** Removes trailing commas (T3 Code's reader allows them), leaving strings alone. One forward pass: no slicing of what follows. */
 function lenient(text: string): string {
-  let out = "";
+  const out: string[] = [];
   let quote = false;
+  let from = 0;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (quote) {
-      out += ch;
-      if (ch === "\\") out += text[++i] ?? "";
+      if (ch === "\\") i += 1;
       else if (ch === '"') quote = false;
       continue;
     }
     if (ch === '"') quote = true;
-    if (ch === "," && /^\s*[}\]]/.test(text.slice(i + 1))) continue;
-    out += ch;
+    else if (ch === ",") {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j += 1;
+      if (text[j] === "}" || text[j] === "]") {
+        out.push(text.slice(from, i));
+        from = i + 1;
+      }
+    }
   }
-  return out;
+  out.push(text.slice(from));
+  return out.join("");
 }
 
 function hasBannedKey(value: unknown, depth = 0): boolean {
@@ -194,8 +210,7 @@ export function parseTheme(input: string | unknown, options: ParseOptions = {}):
   let data: unknown = input;
   if (typeof input === "string") {
     const bytes = new TextEncoder().encode(input).length;
-    if (bytes > MAX_FILE_BYTES)
-      return refuse("too-big", "That file is too big", `${kb(bytes)}. A theme is up to ${kb(MAX_FILE_BYTES)}.`);
+    if (bytes > MAX_FILE_BYTES) return { ok: false, error: tooBigError(bytes) };
     try {
       data = JSON.parse(input);
     } catch {
@@ -275,7 +290,22 @@ export function parseTheme(input: string | unknown, options: ParseOptions = {}):
     const result = sanitizeCss(data.css.slice(0, MAX_CSS_INPUT + 1));
     css = cssToText(result.rules);
     report.cssKept = result.rules.length > 0;
+    // Custom properties on the root that name a colour role become that role's colour, so the contrast check sees them;
+    // the rest are dropped. A colour the file's own colours already set wins.
+    const own = faces[appearance] ?? (faces[appearance] = { roles: {}, extra: {} });
+    let gained = 0;
+    for (const [variable, value] of Object.entries(result.variables)) {
+      const role = ROLES.find((r) => (r.vars as readonly string[]).includes(variable));
+      if (role && colourVerdict(value, options.supports) === "ok") {
+        if (!own.roles[role.id]) {
+          own.roles[role.id] = value;
+          gained += 1;
+        }
+      } else result.removed.push({ kind: "property", detail: name });
+    }
+    if (gained) report.mapped += gained;
     report.cssRemoved = describeRemoved(result.removed);
+    if (!report.faces.includes(appearance) && gained) report.faces.push(appearance);
   }
   const theme: KinbotTheme = {
     id: idGiven ?? themeIdFromName(name),
@@ -285,21 +315,34 @@ export function parseTheme(input: string | unknown, options: ParseOptions = {}):
     faces,
     css,
   };
-  if (JSON.stringify(exportTheme(theme)).length > MAX_THEME_BYTES) {
+  if (themeBytes(theme) > MAX_THEME_BYTES) {
     theme.css = "";
     report.cssKept = false;
     report.cssRemoved.push("the part that was too long");
-    if (JSON.stringify(exportTheme(theme)).length > MAX_THEME_BYTES)
+    if (themeBytes(theme) > MAX_THEME_BYTES)
       return refuse("too-big", "That theme is too big", `A theme is up to ${kb(MAX_THEME_BYTES)} once it is read.`);
   }
   return { ok: true, theme, report, source: kinbot ? "kinbot" : "t3" };
 }
 
-/** A name as one line of plain text: control characters and line breaks become spaces. */
-function plainText(text: string): string {
+/** Direction overrides and isolates and the zero-width marks: they can make a name read as another, so they go. */
+const isBidi = (code: number) =>
+  (code >= 0x202a && code <= 0x202e) ||
+  (code >= 0x2066 && code <= 0x2069) ||
+  code === 0x200e ||
+  code === 0x200f ||
+  code === 0x061c ||
+  code === 0x200b ||
+  code === 0x200c ||
+  code === 0x200d ||
+  code === 0xfeff;
+
+/** A name as one line of plain text: control characters and line breaks become spaces, direction tricks are removed. */
+export function plainText(text: string): string {
   let out = "";
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0;
+    if (isBidi(code)) continue;
     out += code < 32 || (code >= 127 && code < 160) || code === 0x2028 || code === 0x2029 ? " " : ch;
   }
   return out.replace(/\s+/g, " ").trim();
@@ -340,6 +383,9 @@ export function exportTheme(theme: KinbotTheme): Record<string, unknown> {
 
 export const exportText = (theme: KinbotTheme) => `${JSON.stringify(exportTheme(theme), null, 2)}\n`;
 
+/** What the theme weighs as the bytes that would be written (UTF-8), which is what the 64 KB cap is about. */
+export const themeBytes = (theme: KinbotTheme) => new TextEncoder().encode(exportText(theme)).length;
+
 /** A theme file name: `<id>.json`. */
 export const themeFileName = (theme: Pick<KinbotTheme, "id" | "name">) =>
   `${isThemeId(theme.id) ? theme.id : themeIdFromName(theme.name)}.json`;
@@ -368,9 +414,35 @@ export function saveBlockers(theme: KinbotTheme): { mode: FaceMode; role: RoleId
   );
 }
 
+const labelOf = (id: string) => ROLES.find((r) => r.id === id)?.label ?? id;
+
+/**
+ * The backgrounds a rule reads against, moved toward the canvas until its text can be fixed: black or white always reads on
+ * the canvas alone, so when no text colour reads on every background it is the backgrounds that give way.
+ */
+function relaxBackgrounds(resolved: RoleValues, subject: RoleId): { roles: RoleOverrides; fix: string } | null {
+  const passes = (roles: RoleValues) => checkRoles(roles).find((r) => r.subject === subject)?.level === "ok";
+  const rule = CONTRAST_RULES.find((r) => r.subject === subject);
+  const canvas = parseColor(resolved.canvas);
+  if (!rule || !canvas) return null;
+  for (const t of [0.25, 0.5, 0.75, 1]) {
+    const roles: RoleOverrides = {};
+    for (const key of rule.against) {
+      const c = parseColor(resolved[key]);
+      if (key !== "canvas" && c) roles[key] = toHex(mix(c, canvas, t));
+    }
+    const moved = { ...resolved, ...roles } as RoleValues;
+    // The text may already read once the backgrounds have come back toward the canvas; else it is moved too.
+    const fix = passes(moved) ? resolved[subject] : fixRole(moved, subject);
+    if (fix) return { roles, fix };
+  }
+  return null;
+}
+
 /**
  * Imports repair, they don't refuse: every colour that fails a rule is moved the least it takes to pass, written into the
- * face as a hand-set colour, and named in the report ("3 made readable: Muted text, Text on accent").
+ * face as a hand-set colour, and named in the report ("3 made readable: Muted text, Text on accent"). The text moves first;
+ * when no text colour reads on all the backgrounds, the backgrounds move toward the canvas too. What comes out never blocks Save.
  */
 export function makeReadable(theme: KinbotTheme): { theme: KinbotTheme; fixed: string[] } {
   const next: KinbotTheme = { ...theme, faces: { ...theme.faces } };
@@ -380,16 +452,22 @@ export function makeReadable(theme: KinbotTheme): { theme: KinbotTheme; fixed: s
     if (!face) continue;
     const roles: RoleOverrides = { ...face.roles };
     let resolved = resolveRoles(baseFace(theme, mode).roles, roles, mode);
-    // Fixing one role can move a pair another rule reads, so two passes.
-    for (let pass = 0; pass < 2; pass += 1) {
+    // Fixing one role can move a pair another rule reads, so a few passes.
+    for (let pass = 0; pass < 4; pass += 1) {
       for (const result of checkRoles(resolved)) {
         if (result.level === "ok") continue;
-        const fix = fixRole(resolved, result.subject);
-        if (!fix) continue;
-        roles[result.subject] = fix;
-        resolved = { ...resolved, [result.subject]: fix };
-        const label = ROLES.find((r) => r.id === result.subject)?.label ?? result.subject;
-        if (!fixed.includes(label)) fixed.push(label);
+        let fix = fixRole(resolved, result.subject);
+        let moved: RoleOverrides = {};
+        if (!fix) {
+          const relaxed = relaxBackgrounds(resolved, result.subject);
+          if (!relaxed) continue;
+          ({ fix, roles: moved } = relaxed);
+        }
+        Object.assign(roles, moved, { [result.subject]: fix });
+        // Read again from the roles, not patched: a colour such as the accent also moves the roles worked out from it.
+        resolved = resolveRoles(baseFace(theme, mode).roles, roles, mode);
+        for (const id of [result.subject, ...Object.keys(moved)])
+          if (!fixed.includes(labelOf(id))) fixed.push(labelOf(id));
       }
     }
     next.faces[mode] = { roles, extra: face.extra };

@@ -53,24 +53,48 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   const accent = composite(parseColor(accentValue) ?? FALLBACK_ACCENT, canvas);
   const c0 = rgbToOklch(canvas);
   const a0 = rgbToOklch(accent);
-  const isDark = isDarkColor(canvas);
   const hue = a0.c < 0.02 ? c0.h : a0.h;
-  const tint = Math.min(0.045, Math.max(0.008, a0.c * 0.22));
-  const sign = isDark ? 1 : -1;
-  const step = (offset: number, chroma = tint): Rgb =>
-    oklchToRgb({ l: clamp(c0.l + sign * offset, 0.05, 0.98), c: chroma, h: hue });
+  // Quieter than T3 Code's tint: the neutrals lean toward the accent without turning into it.
+  const tint = Math.min(0.022, Math.max(0.006, a0.c * 0.08));
 
-  const textSeed = oklchToRgb({ l: isDark ? 0.95 : 0.2, c: Math.min(0.035, a0.c * 0.25), h: hue });
-  const sidebar = step(0.045, tint * 1.4);
-  const surface = step(0.015);
-  const raised = step(0.075);
+  // The text goes light on a dark canvas and dark on a light one, and the surfaces step toward the text, `k` of the way.
+  // A canvas in the middle cannot have both: its surfaces would spread the backgrounds too far apart for any one text colour
+  // to read on all of them. So the steps are shortened (down to none) until the text reads at 4.7:1 on every background.
+  const layout = (side: "light" | "dark", k: number) => {
+    const sign = side === "light" ? 1 : -1;
+    // With no steps at all every background is the canvas itself, so only the canvas has to be read on.
+    const step = (offset: number, chroma = tint): Rgb =>
+      k === 0 ? canvas : oklchToRgb({ l: clamp(c0.l + sign * offset * k, 0.05, 0.98), c: chroma, h: hue });
+    const sidebar = step(0.045, tint * 1.4);
+    const surface = step(0.015);
+    const raised = step(0.075);
+    const reading = [canvas, sidebar, surface, raised];
+    const seed = oklchToRgb({ l: side === "light" ? 0.95 : 0.2, c: Math.min(0.035, a0.c * 0.25), h: hue });
+    const text = mixToContrast(reading, seed, 7);
+    const worst = Math.min(...reading.map((bg) => contrastRatio(text, bg)));
+    return { side, step, sidebar, surface, raised, reading, text, worst };
+  };
+  const natural = isDarkColor(canvas) ? "light" : "dark";
+  const other = natural === "light" ? "dark" : "light";
+  let laid = layout(natural, 0);
+  search: for (const k of [1, 0.75, 0.5, 0.25]) {
+    for (const side of [natural, other] as const) {
+      const candidate = layout(side, k);
+      if (candidate.worst >= 4.7) {
+        laid = candidate;
+        break search;
+      }
+    }
+  }
+  const { step, sidebar, surface, raised, reading } = laid;
+  // A canvas in the very middle has no tinted text that reads on it: plain black or white does, always.
+  const text = laid.worst >= 4.6 ? laid.text : readableOn(canvas);
+  const isDark = laid.worst >= 4.6 ? laid.side === "light" : luminance(text) > 0.5;
   const inset = step(0.05);
-  const reading = [canvas, sidebar, surface, raised];
-  const text = mixToContrast(reading, textSeed, 7);
   const textMuted = mixToContrast(reading, text, 4.8);
   const textSubtle = mixToContrast([canvas], text, 3.6);
   const placeholder = mixToContrast([canvas], text, 3.2);
-  const messageSurface = step(isDark ? 0.16 : 0.1, Math.min(0.13, a0.c * 0.6));
+  const messageSurface = step(isDark ? 0.16 : 0.1, Math.min(0.06, a0.c * 0.3));
   const messageForeground = nearestReadable(text, [messageSurface], 4.6) ?? readableOn(messageSurface);
 
   const base = isDark
@@ -107,14 +131,14 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
     surface: hex(surface),
     surfaceRaised: hex(raised),
     surfaceInset: hex(inset),
-    hover: hex(step(isDark ? 0.08 : 0.06, Math.min(0.08, a0.c * 0.45))),
-    active: hex(step(isDark ? 0.12 : 0.09, Math.min(0.1, a0.c * 0.55))),
+    hover: hex(step(isDark ? 0.08 : 0.06, Math.min(0.03, a0.c * 0.15))),
+    active: hex(step(isDark ? 0.12 : 0.09, Math.min(0.035, a0.c * 0.18))),
     text: hex(text),
     textMuted: hex(textMuted),
     textSubtle: hex(textSubtle),
     placeholder: hex(placeholder),
-    border: hex(step(isDark ? 0.16 : 0.12, Math.min(0.08, a0.c * 0.4))),
-    input: hex(step(isDark ? 0.21 : 0.16, Math.min(0.08, a0.c * 0.4))),
+    border: hex(step(isDark ? 0.16 : 0.12, Math.min(0.03, a0.c * 0.15))),
+    input: hex(step(isDark ? 0.21 : 0.16, Math.min(0.03, a0.c * 0.15))),
     accent: hex(accent),
     messageAction: hex(accent),
     messageActionForeground: hex(readableOn(accent)),
@@ -163,6 +187,7 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
   { subject: "errorForeground", against: ["canvas", "errorSurface"], min: 4.5, level: "warn" },
   { subject: "successForeground", against: ["canvas", "successSurface"], min: 4.5, level: "warn" },
   { subject: "focus", against: ["canvas"], min: 3, level: "warn" },
+  { subject: "accent", against: ["canvas"], min: 3, level: "warn" },
 ];
 
 export type ContrastResult = {

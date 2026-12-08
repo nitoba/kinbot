@@ -1,6 +1,7 @@
-// fork: the gateway's themes (issue #118). Your own themes live as files in `<appDir>/themes/<id>.json`, in T3 Code's theme
-// format with Kinbot's block, so a theme is the same file on disk, on the wire and on export. Every file is read back through
-// the shared validator (shared/fork-theme.mts): the folder is a place a bot can write, so nothing in it is trusted.
+// fork: the gateway's themes (issue #118). Your own themes live as files in `<keys folder>/themes/<id>.json`, in T3 Code's theme
+// format with Kinbot's block, so a theme is the same file on disk, on the wire and on export. The folder is beside the keys
+// (fork-app-keys.mts), which the isolation wrapper hides whole: a bot can neither plant a theme nor read one. Every file is
+// still read back through the shared validator (shared/fork-theme.mts), and a file whose bytes did not change is not read twice.
 //   GET    /api/themes        -> { themes: [{ id, updatedAt, file }] }        your themes, newest first
 //   PUT    /api/themes/:id    <theme file> -> 200 { id, updatedAt, file }     adds or replaces; 400 not a theme, 422 can't be read
 //   DELETE /api/themes/:id    -> 200 { removed }                              and a theme that was in use falls back to its preset
@@ -13,9 +14,11 @@ import {
   exportTheme,
   isThemeId,
   MAX_FILE_BYTES,
+  MAX_THEME_BYTES,
   MAX_THEMES,
   parseTheme,
   saveBlockers,
+  themeBytes,
   type KinbotTheme,
 } from "../shared/fork-theme.mts";
 import { ROLES } from "../shared/fork-theme-roles.mts";
@@ -29,17 +32,25 @@ export type StoredTheme = { id: string; updatedAt: number; file: Record<string, 
 
 const FILE = /^([a-z0-9][a-z0-9-]{0,47})\.json$/;
 
-export function createThemeStore({ dir }: { dir: string }) {
+export function createThemeStore({ dir, beforeWrite }: { dir: string; beforeWrite?: () => void }) {
   const root = path.dirname(dir);
+  // What a file read as, by what it was (changed time, size, inode): `GET /api/themes` is asked often and parses nothing twice.
+  const seen = new Map<string, { stamp: string; stored: StoredTheme | null }>();
   const read = async (id: string): Promise<StoredTheme | null> => {
     const file = path.join(dir, `${id}.json`);
     try {
       const stat = await fs.lstat(file);
       if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null;
+      const stamp = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
+      const known = seen.get(id);
+      if (known?.stamp === stamp) return known.stored;
       const result = parseTheme(await fs.readFile(file, "utf8"));
       // A file that does not read, or that a person broke by hand, is left out; it is never half-used.
-      if (!result.ok) return null;
-      return { id, updatedAt: stat.mtimeMs, file: { id, ...exportTheme({ ...result.theme, id }) } };
+      const stored = result.ok
+        ? { id, updatedAt: stat.mtimeMs, file: { id, ...exportTheme({ ...result.theme, id }) } }
+        : null;
+      seen.set(id, { stamp, stored });
+      return stored;
     } catch {
       return null;
     }
@@ -50,6 +61,7 @@ export function createThemeStore({ dir }: { dir: string }) {
     const names = (await fs.readdir(dir).catch(() => []))
       .map((n) => FILE.exec(n)?.[1])
       .filter((id): id is string => !!id && isThemeId(id));
+    for (const id of seen.keys()) if (!names.includes(id)) seen.delete(id);
     const themes = (await Promise.all(names.slice(0, MAX_THEMES * 2).map(read))).filter((t): t is StoredTheme => !!t);
     return themes.toSorted((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_THEMES);
   };
@@ -60,6 +72,9 @@ export function createThemeStore({ dir }: { dir: string }) {
     },
     async put(theme: KinbotTheme): Promise<StoredTheme> {
       if (!isThemeId(theme.id)) throw Object.assign(new Error("That isn't a theme id."), { status: 400 });
+      if (themeBytes(theme) > MAX_THEME_BYTES)
+        throw Object.assign(new Error("That theme is too big."), { status: 413 });
+      beforeWrite?.();
       const existing = (await read(theme.id)) !== null;
       if (!existing && (await list()).length >= MAX_THEMES)
         throw Object.assign(new Error(`You can keep up to ${MAX_THEMES} themes.`), { status: 409 });
@@ -68,6 +83,8 @@ export function createThemeStore({ dir }: { dir: string }) {
     },
     async remove(id: string): Promise<void> {
       if (!isThemeId(id) || !(await folderInside(root, dir))) return;
+      beforeWrite?.();
+      seen.delete(id);
       await removeInside(root, path.join(dir, `${id}.json`));
     },
   };

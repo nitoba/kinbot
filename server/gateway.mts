@@ -1961,8 +1961,8 @@ const spendGuard = createSpendGuard({
   beforeView: async () => { if (Date.now() - usagePass.lastPassAt > 120_000) await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
   log: (line) => console.log(line),
 });
-// fork: your own themes are files in `<appDir>/themes` (#118); a theme that is removed while in use falls back to its preset
-const themeStore = createThemeStore({ dir: path.join(appDir, "themes") });
+// fork: your own themes are files in the keys' folder, out of a bot's reach (#118); a theme that is removed while in use falls back to its preset
+const themeStore = createThemeStore({ dir: path.join(keysDir, "themes"), beforeWrite: checkKeys });
 const themeRoutes = createThemeRoutes({
   store: themeStore, send, readBody, requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),

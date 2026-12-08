@@ -985,12 +985,20 @@ export function seedNeedsYou({ threads, items, runs, model, rules = false }: {
     const dead = chat('thread-chat-dead', 'gamma', 'Export the inventory');
     ask(dead, 'Export the inventory', 6 * 24 * 60, 'command', { requestKind: 'command', title: 'Write the export', prompt: 'inventory export --all', options: commandOptions });
     requests.get(dead.id)![0].responseCapability = { type: 'not_resumable' };
-    // A helper's question that its own bot answers: waiting on another bot, not on you.
+    // A helper's question that its own bot answers: waiting on another bot, not on you (T3 says `userOnly: false`).
     const helper = { ...byId('thread-alpha'), id: 'thread-helper-alpha', title: 'Compare the two deploy tools', tags: [] as string[], pendingRuntimeRequest: null,
       lineage: { parentThreadId: 'thread-alpha', relationshipToParent: 'subagent', rootThreadId: 'thread-alpha' } };
     threads.push(helper);
     items.set(helper.id, []);
-    ask(helper, 'Compare the two deploy tools', 9, 'user_input', { questions: [{ id: 'tool', question: 'Which deploy tool should I compare first?', options: [{ label: 'deploy' }, { label: 'ship' }], allowCustomAnswer: false }] });
+    ask(helper, 'Compare the two deploy tools', 3, 'user_input', { questions: [{ id: 'tool', question: 'Which deploy tool should I compare first?', options: [{ label: 'deploy' }, { label: 'ship' }], allowCustomAnswer: false }] });
+    Object.assign(helper.pendingRuntimeRequest as unknown as object, { userOnly: false });
+    // The same, 45 minutes old and still unanswered: T3 #26527, a delegated task's question that never reached its parent. It is yours now.
+    const lost = { ...byId('thread-alpha'), id: 'thread-helper-lost', title: 'Pick the staging region', tags: [] as string[], pendingRuntimeRequest: null,
+      lineage: { parentThreadId: 'thread-alpha', relationshipToParent: 'subagent', rootThreadId: 'thread-alpha' } };
+    threads.push(lost);
+    items.set(lost.id, []);
+    ask(lost, 'Pick the staging region', 45, 'user_input', { questions: [{ id: 'region', question: 'Which region should staging use?', options: [{ label: 'eu-west' }, { label: 'us-east' }], allowCustomAnswer: false }] });
+    Object.assign(lost.pendingRuntimeRequest as unknown as object, { userOnly: false });
   }
   const calls: { threadId: string; requestId: string; decision?: unknown }[] = [];
   return {

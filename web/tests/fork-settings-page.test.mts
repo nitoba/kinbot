@@ -363,7 +363,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups, fourteen sections, the open one marked", async () => {
+test("the side navigation: four groups, fifteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -373,7 +373,7 @@ test("the side navigation: four groups, fourteen sections, the open one marked",
     ]),
     [
       ["You", ["General", "Appearance", "Notifications"]],
-      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
       ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
@@ -485,17 +485,17 @@ test("a search keeps its words while another section is picked, and Escape or ×
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     $$("[data-section]", nav).map((b) => b.dataset.section),
-    ["general", "bots", "models"],
+    ["general", "bots", "models", "room-router"],
   );
   await click($("[data-section=models]", nav));
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 14);
+  assert.equal($$("[data-section]", nav).length, 15);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 14);
+  assert.equal($$("[data-section]", nav).length, 15);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -522,9 +522,9 @@ test("a search says politely how much it found, as the words change", async () =
   assert.ok(searchSummary(), "the live region is there before anything is typed");
   assert.equal(searchSummary()!.textContent, "");
   await type(labeled<HTMLInputElement>("Search settings")!, "theme");
-  assert.equal(searchSummary()!.textContent, "1 setting in 1 section");
+  assert.equal(searchSummary()!.textContent, "2 settings in 1 section");
   await type(labeled<HTMLInputElement>("Search settings")!, "model");
-  assert.equal(searchSummary()!.textContent, "5 settings in 3 sections");
+  assert.equal(searchSummary()!.textContent, "6 settings in 4 sections");
   await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
   assert.equal(searchSummary()!.textContent, "", "no results has its own status");
 });
@@ -910,7 +910,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 14);
+  assert.equal($$("[data-section]").length, 15);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("general.name"), "the list shows no settings");
@@ -965,6 +965,15 @@ const CHANGED: Record<string, string> = {
     "the Bots header has From a project",
   "Turn back into a plain project": "it is in the bot's … menu on Bots",
   "Follow System": "the theme tile is called System",
+  Kinbot: "the gallery's cards say the name, then what kind of preset it is",
+  Midnight: "the gallery's cards say the name, then what kind of preset it is",
+  T3: "the gallery's cards say the name, then what kind of preset it is",
+  "T3 Chat": "the gallery's cards say the name, then what kind of preset it is",
+  Grove: "the gallery's cards say the name, then what kind of preset it is",
+  Ocean: "the gallery's cards say the name, then what kind of preset it is",
+  Ember: "the gallery's cards say the name, then what kind of preset it is",
+  Iris: "the gallery's cards say the name, then what kind of preset it is",
+  "Square corners": "Corners (Sharp, Soft, Round) is kept for every device",
   "Dark onlyAMOLED": "the colour chips say the name first, then Dark only",
   "Dark onlyGraphite": "the colour chips say the name first, then Dark only",
   Black: "Accent's choices are Bot colour and Neutral",

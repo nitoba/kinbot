@@ -1946,7 +1946,6 @@
 /* fork (#84, L4): a project Kinbot can't read: listed with why, never picked. */
 .kin-adopt-project[data-blocked] {
   cursor: default;
-  animation: kin-adopt-blocked-in 180ms ease-out both;
 }
 .kin-adopt-project[data-blocked]:hover {
   background: none;
@@ -1966,9 +1965,9 @@
     transform: translateY(2px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
   .kin-adopt-project[data-blocked] {
-    animation: none;
+    animation: kin-adopt-blocked-in 180ms ease-out both;
   }
 }
 .kin-adopt-count {

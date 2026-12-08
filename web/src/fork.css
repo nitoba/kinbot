@@ -16,6 +16,7 @@
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */

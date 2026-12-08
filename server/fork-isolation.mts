@@ -171,6 +171,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "t3-token",
       "executor-cloud-token",
       "transcription.json",
+      "router.json", // fork (#125): a copy left beside the vault key by hand is hidden too (the real one is in the keys' folder, hidden whole)
       "profiles.json",
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),

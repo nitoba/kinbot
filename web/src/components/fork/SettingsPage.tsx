@@ -16,6 +16,7 @@ import {
   type SectionId,
 } from "../../lib/fork/settingsModel";
 import { botTokens } from "../../lib/fork/botTokens";
+import { useRouterView } from "../../lib/fork/routerStore";
 import { useApp } from "../../store";
 import { onOtherProfile } from "../SettingsDialog";
 import { Spinner } from "../ui";
@@ -31,6 +32,7 @@ function useEnv(cloud: CloudTranscription | null): Env {
   const t3 = useApp((state) => state.runtimeFeatures.voiceTranscription);
   // The key and model rows show once the gateway names a provider, so a search offers them only then.
   const provider = !!cloud?.provider;
+  const router = !!useRouterView().view?.provider; // the daily limit row exists once a decision model is set up
   return useMemo(
     () => ({
       fullscreen: fullscreenSupported(),
@@ -38,8 +40,9 @@ function useEnv(cloud: CloudTranscription | null): Env {
       "main-profile": !onOtherProfile(),
       "cloud-provider": provider,
       "cloud-model": provider,
+      router,
     }),
-    [t3, provider],
+    [t3, provider, router],
   );
 }
 

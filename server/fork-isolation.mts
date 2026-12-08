@@ -568,6 +568,8 @@ export async function makeHiddenPaths(p: IsolationPaths) {
   await fs.mkdir(path.join(p.home, ".agents"), { recursive: true });
   // fork (#120): the skills store's cache is read-only in the wrapper only where it exists, so it is made before a bot can make it.
   await fs.mkdir(path.join(p.threebotHome, "skills-cache"), { recursive: true });
+  // Its worker clones into `skills-cache/tmp`, never the shared `/tmp`, where a bot could rewrite a clone mid-install.
+  await fs.mkdir(path.join(p.threebotHome, "skills-cache", "tmp"), { recursive: true, mode: 0o700 });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
     await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
   // fork (#88): read-only, not hidden (see READ_ONLY_PLACEHOLDERS).

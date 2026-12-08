@@ -39,8 +39,38 @@ test("the header gives the description (plain, quoted or folded), the license, a
   ).meta;
   assert.equal(rich.allowedTools, "Bash(git:*), Read");
   assert.equal(rich.hooks, true);
-  assert.deepEqual(parseFrontmatter("no header").meta, { hooks: false });
+  assert.deepEqual(parseFrontmatter("no header").meta, { hooks: false, invalid: false });
   assert.equal(parseFrontmatter("\uFEFF---\r\nname: a\r\ndescription: B\r\n---\r\nbody").meta.description, "B");
+});
+
+const read = (header: string) => parseFrontmatter(`---\nname: x\n${header}\n---\nbody`).meta;
+
+test("allowed-tools and hooks are found in every shape YAML allows, and a header that doesn't parse fails closed", () => {
+  // The round-2 review's shapes (/var/tmp/kinbot-tmp-review120b/fm.mts): a line-by-line reader missed the quoted keys and the space.
+  for (const header of [
+    "allowed-tools: Bash Read",
+    "allowed-tools: [Bash, Read]",
+    "allowed-tools:\n  - Bash\n  - Read",
+    "allowed-tools:\n- Bash",
+    '"allowed-tools": Bash',
+    "'allowed-tools': Bash",
+    "allowed-tools : Bash",
+    "allowed-tools:\tBash",
+  ])
+    assert.match(read(header).allowedTools ?? "", /Bash/, header);
+  for (const header of [
+    '"hooks":\n  PreToolUse: []',
+    "hooks :\n  PreToolUse: []",
+    "hooks: {PreToolUse: [{matcher: Bash}]}",
+  ])
+    assert.equal(read(header).hooks, true, header);
+  // A key given twice (the last one empty) and a broken header are not read as "nothing pre-approved".
+  for (const header of ['allowed-tools: Bash\nallowed-tools: ""', "allowed-tools: [Bash", "a: b: c"]) {
+    const meta = read(header);
+    assert.equal(meta.invalid, true, header);
+  }
+  assert.equal(read("description: fine").invalid, false);
+  assert.equal(parseFrontmatter("---\nname: x\nallowed-tools: Bash\n(never closed)").meta.invalid, true);
 });
 
 test("a folder is read as plain files, links are not followed, and the count is capped", async (t) => {
@@ -67,7 +97,7 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
     "scripts/d.py": "print()",
   });
   const tree = await readTree(dir);
-  const runs = await describeRuns(dir, tree.files, { hooks: true, allowedTools: "Bash" });
+  const runs = await describeRuns(dir, tree.files, { hooks: true, allowedTools: "Bash", invalid: false });
   assert.equal(runs.scripts.count, 4);
   assert.equal(runs.scripts.language, "Python");
   assert.deepEqual(runs.scripts.examples, ["a.py", "b.py", "c.py"]);
@@ -75,9 +105,15 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
   assert.equal(runs.allowedTools, "Bash");
   assert.equal(runs.network, true);
   const quiet = folder(t, { "SKILL.md": "x", "scripts/a.py": "print()" });
-  assert.equal((await describeRuns(quiet, (await readTree(quiet)).files, { hooks: false })).network, false);
+  assert.equal(
+    (await describeRuns(quiet, (await readTree(quiet)).files, { hooks: false, invalid: false })).network,
+    false,
+  );
   const none = folder(t, { "SKILL.md": "x" });
-  assert.equal((await describeRuns(none, (await readTree(none)).files, { hooks: false })).scripts.count, 0);
+  assert.equal(
+    (await describeRuns(none, (await readTree(none)).files, { hooks: false, invalid: false })).scripts.count,
+    0,
+  );
 });
 
 test("line counts: lines added and removed between two texts", () => {

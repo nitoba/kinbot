@@ -2,9 +2,9 @@
 // its own process) and the bots' folders. Everything a skill's page shows comes from a copy of the skill at one commit,
 // fetched from GitHub into Kinbot's own cache (`skills-cache/trees`) and read as plain files; nothing in it runs.
 import path from "node:path";
-import { readdir } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { plainFailure, readLock, type LockEntry } from "./fork-skills-bots.mts";
-import { removePlaced } from "./fork-skills-place.mts";
+import { inProcessPlacer, type SkillsPlacer } from "./fork-skills-placer.mts";
 import type { SkillRecords } from "./fork-skills-records.mts";
 import type { Audit, SkillsCatalog } from "./fork-skills-catalog.mts";
 import type { SkillsRunner } from "./fork-skills-runner.mts";
@@ -47,6 +47,8 @@ export type InstalledSkill = {
   repo: string | null;
   commit: string | null;
   folders: string[];
+  /** The tools its header pre-approves ("unreadable header" when it doesn't parse), read from the bot's own copy. */
+  allowedTools: string | null;
 };
 
 const stageKey = (repo: string) => repo.replace("/", "__");
@@ -56,11 +58,13 @@ export function createSkillsStore({
   runner,
   catalog,
   records,
+  placer = inProcessPlacer,
 }: {
   dataRoot: string;
   runner: SkillsRunner;
   catalog: SkillsCatalog;
   records: SkillRecords;
+  placer?: SkillsPlacer;
 }) {
   const trees = path.join(dataRoot, "skills-cache", "trees");
   const staging = new Map<string, Promise<string>>();
@@ -105,8 +109,47 @@ export function createSkillsStore({
     return (await readLock(base))[skill] ?? null;
   }
 
+  /** The lock entry the package wrote for a staged commit, as it wrote it: it goes into the bot's own lock. */
+  async function stagedEntry(repo: string, skill: string, sha: string): Promise<Record<string, unknown> | null> {
+    const file = path.join(trees, stageKey(repo), sha, "skills-lock.json");
+    try {
+      if (!(await lstat(file)).isFile()) return null;
+      const entry = (JSON.parse(await readFile(file, "utf8")) as { skills?: Record<string, unknown> }).skills?.[skill];
+      return entry && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The copy of a skill at a commit that the store showed (its page, its permissions), checked to be what the package
+   * recorded when it fetched it: an add copies exactly this folder, never a second clone the person didn't see.
+   */
+  async function reviewed(
+    repo: string,
+    skill: string,
+    sha: string,
+  ): Promise<{ dir: string; computedHash: string; entry: Record<string, unknown> }> {
+    const dir = await stage(repo, skill, sha);
+    const [lock, entry, hash] = await Promise.all([
+      stagedLock(repo, skill, sha),
+      stagedEntry(repo, skill, sha),
+      folderHash(dir),
+    ]);
+    if (!lock || !entry || lock.commit !== sha || !lock.computedHash || hash !== lock.computedHash)
+      throw Object.assign(
+        new Error("The copy Kinbot showed you doesn't match what was fetched, so nothing was written."),
+        {
+          status: 409,
+          code: "SKILLS_HASH_MISMATCH",
+        },
+      );
+    return { dir, computedHash: hash, entry };
+  }
+
   return {
     stage,
+    reviewed,
 
     async detail(input: { repo: unknown; skill: unknown; sha?: unknown }): Promise<Detail> {
       const parsed = parseGithubSource(input.repo);
@@ -183,19 +226,22 @@ export function createSkillsStore({
           // A link is not a skill: it could point anywhere, and what it points at is not read.
           if (!entry.isDirectory() || !isSkillName(entry.name)) continue;
           const dir = path.join(base, entry.name);
-          const text = await readText(dir, "SKILL.md", 20_000);
+          const text = await readText(dir, "SKILL.md");
           if (text === null) continue;
           const record = recorded[entry.name];
           const before = found.get(entry.name);
+          const { meta } = parseFrontmatter(text);
+          const tools = meta.invalid ? "unreadable header" : (meta.allowedTools ?? null);
           const hash = record ? await folderHash(dir) : null;
           found.set(entry.name, {
             name: entry.name,
-            description: before?.description || parseFrontmatter(text).meta.description || "",
+            description: before?.description || meta.description || "",
             origin: record ? "store" : "hand",
             modified: Boolean(before?.modified || (record && hash !== null && hash !== record.computedHash)),
             repo: record?.source ?? null,
             commit: record?.commit ?? null,
             folders: [...(before?.folders ?? []), `${folder}/${entry.name}`],
+            allowedTools: before?.allowedTools ?? tools,
           });
         }
       }
@@ -266,13 +312,18 @@ export function createSkillsStore({
     ): Promise<{ hooks: boolean; allowedTools: string | null }> {
       const dir = await stage(repo, skill, sha);
       const { meta } = parseFrontmatter((await readText(dir, "SKILL.md")) ?? "");
+      if (meta.invalid)
+        throw Object.assign(
+          new Error("This skill's header can't be read, so Kinbot can't tell what it may run. It wasn't added."),
+          { status: 422, code: "cant-add" },
+        );
       return { hooks: meta.hooks, allowedTools: meta.allowedTools ?? null };
     },
 
     async remove(slug: string, cwd: string, name: string): Promise<{ removed: boolean }> {
       if (!isSkillName(name))
         throw Object.assign(new Error("That skill's name isn't one Kinbot can use."), { status: 400 });
-      const removed = await removePlaced(cwd, name);
+      const removed = await placer.remove(cwd, name);
       await records.remove(slug, name);
       return { removed };
     },

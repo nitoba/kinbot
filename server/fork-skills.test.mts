@@ -44,7 +44,7 @@ function lab(t: TestContext) {
   });
   const records = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
   const store = createSkillsStore({ dataRoot, runner, catalog, records });
-  const jobs = () => createSkillsJobs({ runner, records, stagingRoot: path.join(dataRoot, "skills-cache", "staging") });
+  const jobs = () => createSkillsJobs({ review: store.reviewed, records });
   const bot = (slug: string) => {
     const dir = path.join(root, "bots", slug);
     mkdirSync(dir, { recursive: true });
@@ -86,7 +86,8 @@ test("the worker's environment holds no GitHub credentials, a HOME of its own an
   assert.equal(env.DISABLE_TELEMETRY, "1");
   assert.equal(env.GIT_TERMINAL_PROMPT, "0");
   assert.equal(env.PATH, "/usr/bin");
-  assert.equal(env.TMPDIR, "/var/tmp");
+  // The clone goes into a temp folder of Kinbot's own (read-only to isolated bots), never the shared one a bot can write.
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) assert.equal(env[name], "/data/skills-cache/tmp", name);
   for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "NODE_OPTIONS"])
     assert.ok(!(name in env), name);
 });
@@ -108,6 +109,8 @@ test("a spawned worker really sees that environment, whatever the gateway has", 
   assert.equal(seen.HOME, path.join(l.dataRoot, "skills-cache", "home"));
   assert.ok(!("GITHUB_TOKEN" in seen) && !("GH_TOKEN" in seen));
   assert.equal(seen.DISABLE_TELEMETRY, "1");
+  assert.equal(seen.TMPDIR, path.join(l.dataRoot, "skills-cache", "tmp"));
+  assert.ok(existsSync(seen.TMPDIR), "made before the worker starts");
 });
 
 test("a skill is installed into both of a bot's folders at the pinned commit, and recorded in its lock", async (t) => {
@@ -186,7 +189,13 @@ test("an unknown skill, a commit that isn't there and a short sha each fail with
   assert.equal(gone.status, "failed");
   assert.match(gone.error ?? "", /Nothing was written/);
   await assert.rejects(
-    l.runner.call({ op: "install", repo: "a/skills", sha: sha.slice(0, 7), skill: "pdf", bots: [alpha] }),
+    l.runner.call({
+      op: "stage",
+      repo: "a/skills",
+      sha: sha.slice(0, 7),
+      skill: "pdf",
+      stageDir: path.join(l.root, "s"),
+    }),
     /full commit/,
   );
   assert.ok(!existsSync(path.join(alpha.cwd, ".claude")));

@@ -20,20 +20,7 @@ export type SkillsRunner = {
 };
 
 /** The variables the worker may see, whatever the gateway has. Nothing here is a credential. */
-const PASS_THROUGH = [
-  "PATH",
-  "Path",
-  "PATHEXT",
-  "SystemRoot",
-  "SYSTEMROOT",
-  "COMSPEC",
-  "TMPDIR",
-  "TMP",
-  "TEMP",
-  "LANG",
-  "LC_ALL",
-  "TERM",
-];
+const PASS_THROUGH = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "COMSPEC", "LANG", "LC_ALL", "TERM"];
 /** Overrides for a mirror of GitHub and of skills.sh: the fixture's and the tests' only (see `fixtureEnv`). */
 const MIRROR = ["KINBOT_SKILLS_GIT_BASE", "SKILLS_API_URL", "SKILLS_DOWNLOAD_URL"];
 
@@ -41,12 +28,14 @@ const MIRROR = ["KINBOT_SKILLS_GIT_BASE", "SKILLS_API_URL", "SKILLS_DOWNLOAD_URL
  * The worker's environment: a HOME of its own under THREEBOT_HOME, so `~/.config/gh`, `~/.gitconfig` and the owner's
  * `~/.claude` and `~/.agents` aren't there; no GITHUB_TOKEN or GH_TOKEN; git neither prompts nor reads a system config;
  * and no telemetry. `binDir`, when given, is the whole PATH: a folder that holds only `git`, so the package's attempt to
- * use the owner's `gh` finds nothing.
+ * use the owner's `gh` finds nothing. Its temp folder (where the package clones) is `tmp`, never the shared `/tmp`: a bot runs
+ * as the same user and could rewrite a clone there between the checks and the copy (round-2 review, H-A).
  */
 export function workerEnv(
   home: string,
   from: NodeJS.ProcessEnv = process.env,
   binDir?: string,
+  tmp: string = path.join(path.dirname(home), "tmp"),
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of PASS_THROUGH) if (from[name]) env[name] = from[name]!;
@@ -58,6 +47,9 @@ export function workerEnv(
   Object.assign(env, {
     HOME: home,
     USERPROFILE: home,
+    TMPDIR: tmp,
+    TMP: tmp,
+    TEMP: tmp,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     DISABLE_TELEMETRY: "1",
     DO_NOT_TRACK: "1",
@@ -98,7 +90,7 @@ export function gitOnlyBin(cache: string, pathEnv: string | undefined): string |
 }
 
 /** Bun reads `bunfig.toml` from the folder it starts in, and runs what its `preload` names: the worker is started with an empty one of Kinbot's own. */
-function emptyBunfig(cache: string): string {
+export function emptyBunfig(cache: string): string {
   const file = path.join(cache, "bunfig.empty.toml");
   if (!existsSync(file) || readFileSync(file, "utf8") !== "") writeFileSync(file, "");
   return file;
@@ -123,6 +115,9 @@ export function createSkillsRunner({
 }): SkillsRunner {
   const cache = path.join(dataRoot, "skills-cache");
   const home = path.join(cache, "home");
+  // The worker's temp folder: inside `skills-cache`, which isolated bots see read-only (fork-isolation.mts), so no bot can
+  // touch a clone while the package checks and copies it.
+  const tmp = path.join(cache, "tmp");
   let running = 0;
   const waiting: (() => void)[] = [];
   const slot = (): Promise<void> => {
@@ -145,12 +140,13 @@ export function createSkillsRunner({
   };
   const run: SkillsRunner["call"] = (request, { signal, onEvent, timeoutMs = 180_000 } = {}) => {
     mkdirSync(home, { recursive: true });
+    mkdirSync(tmp, { recursive: true, mode: 0o700 });
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(Object.assign(new Error("Cancelled."), { code: "CANCELLED" }));
       const bun = runtimeFlags.includes("--no-env-file");
       const child = spawn(runtime, [...runtimeFlags, ...(bun ? [`--config=${emptyBunfig(cache)}`] : []), workerFile], {
         cwd: home,
-        env: workerEnv(home, env, gitOnlyBin(cache, env.PATH ?? env.Path) ?? undefined),
+        env: workerEnv(home, env, gitOnlyBin(cache, env.PATH ?? env.Path) ?? undefined, tmp),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         // Its own process group, so cancelling takes the git it started with it.

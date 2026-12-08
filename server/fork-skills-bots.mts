@@ -3,13 +3,13 @@
 // install jobs that stream their five steps. A skill goes into the bot's `.claude/skills` and `.agents/skills`, never into the
 // owner's `~/.claude` or `~/.agents`.
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, rm } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { folderInside } from "./fork-safe-write.mts";
 import { SKILL_FOLDERS } from "./fork-skills-source.mts";
-import { placeSkill } from "./fork-skills-place.mts";
+import { inProcessPlacer, type SkillsPlacer } from "./fork-skills-placer.mts";
 import type { SkillRecords } from "./fork-skills-records.mts";
-import type { SkillsEvent, SkillsRunner } from "./fork-skills-runner.mts";
+import { readTree } from "./fork-skills-tree.mts";
 
 /** `owner/repo` from what a lock calls the source: that already, or a git URL's last two parts (`https://github.com/o/r.git`). */
 export function repoOfSource(source: string): string {
@@ -98,20 +98,35 @@ const SAFE = /^[a-z0-9][a-z0-9._-]*$/;
 export const stepAt = (job: Pick<Job, "steps">) =>
   Math.min(5, STEPS.findIndex((name) => job.steps[name] !== "done") + 1 || 5);
 
+/** `work`, or a rejection as soon as the job is cancelled (the fetch it waits on is shared, and finishes on its own). */
+const unlessCancelled = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(Object.assign(new Error("Cancelled."), { code: "CANCELLED" }));
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+
 export function createSkillsJobs({
-  runner,
+  review,
+  placer = inProcessPlacer,
   now = Date.now,
   /** Tells T3 to look at the bot's folder again so the next message can use the skill; failing is not failing to install. */
   tellT3 = async () => {},
-  /** What Kinbot recorded for each bot (kept where a bot can't write), and where the package stages an add before the gateway copies it in. */
+  /** What Kinbot recorded for each bot (kept where a bot can't write). */
   records,
-  stagingRoot,
 }: {
-  runner: SkillsRunner;
+  /** The copy of the skill the store showed at that commit, checked against its hash (`SkillsStore.reviewed`). */
+  review: (
+    repo: string,
+    skill: string,
+    sha: string,
+  ) => Promise<{ dir: string; computedHash: string; entry: Record<string, unknown> }>;
+  /** Copies into a bot and removes from it, inside the bot's sandbox when bots are isolated (`fork-skills-placer.mts`). */
+  placer?: SkillsPlacer;
   now?: () => number;
   tellT3?: (slug: string) => Promise<void>;
   records: SkillRecords;
-  stagingRoot: string;
 }) {
   const jobs = new Map<string, { job: Job; controller: AbortController }>();
 
@@ -162,68 +177,30 @@ export function createSkillsJobs({
   };
 
   async function run(job: Job, bots: { slug: string; cwd: string }[], controller: AbortController) {
-    const byCwd = new Map(bots.map((bot) => [bot.slug, bot]));
     const outcome = (slug?: string) => job.bots.find((bot) => bot.slug === slug);
-    const onEvent = (event: SkillsEvent) => {
-      if (event.type !== "progress") return;
-      if (event.step === "fetched" && event.commit) {
-        mark(job, "fetched", "done");
-        mark(job, "checked", "active");
-      } else if (event.step === "checked") {
-        mark(job, "checked", "done");
-        mark(job, "copying", "active");
-        const bot = outcome(event.slug);
-        if (bot) bot.state = "active";
-      } else if (event.step === "copied") {
-        mark(job, "copying", "active");
-      }
-    };
-    // The package installs into a folder of Kinbot's own, away from every bot; only then is the result copied into a bot.
-    const staging = path.join(stagingRoot, job.id);
     try {
       for (const bot of bots) await guardBotFolders(bot.cwd, job.skill);
-      const result = await runner.call<{
-        results: { slug: string; ok: boolean; installed: string[]; failed: { code?: string; message: string }[] }[];
-        commit: string;
-      }>(
-        {
-          op: "install",
-          repo: job.repo,
-          sha: job.sha,
-          skill: job.skill,
-          bots: bots.map((bot) => ({ slug: bot.slug, cwd: path.join(staging, bot.slug) })),
-        },
-        { signal: controller.signal, onEvent, timeoutMs: 300_000 },
-      );
+      // Fetched and checked: the copy the person was shown (its page, its permissions), its hash what the package recorded.
+      // There is no second clone: what lands in the bot is exactly what was reviewed.
+      const reviewed = await unlessCancelled(review(job.repo, job.skill, job.sha), controller.signal);
+      job.files = (await readTree(reviewed.dir)).files.length;
       mark(job, "fetched", "done");
       mark(job, "checked", "done");
-      mark(job, "recording", "waiting");
-      for (const item of result.results) {
-        const bot = outcome(item.slug);
+      mark(job, "copying", "active");
+      for (const { slug, cwd } of bots) {
+        const bot = outcome(slug);
         if (!bot) continue;
-        if (!item.ok) {
-          bot.state = "failed";
-          bot.message = plainFailure(item.failed[0]?.message, item.failed[0]?.code);
-          continue;
-        }
+        bot.state = "active";
         try {
           controller.signal.throwIfAborted();
-          const mine = byCwd.get(item.slug)!;
-          const placed = await placeSkill(path.join(staging, item.slug), mine.cwd, job.skill, controller.signal);
-          const entry = placed.entry as { commit?: unknown; computedHash?: unknown } | null;
-          if (!entry || entry.commit !== job.sha || typeof entry.computedHash !== "string") {
-            bot.state = "failed";
-            bot.message = "It was copied, but Kinbot couldn't record it, so it isn't counted as added.";
-            continue;
-          }
+          const placed = await placer.place(reviewed.dir, cwd, job.skill, reviewed.entry, controller.signal);
           // Recording: Kinbot's own record, where a bot can't write, is what says this came from the store, from where and at which commit.
-          mark(job, "copying", "done");
           mark(job, "recording", "active");
-          await records.set(item.slug, {
+          await records.set(slug, {
             name: job.skill,
             source: job.repo,
             commit: job.sha,
-            computedHash: entry.computedHash,
+            computedHash: reviewed.computedHash,
             installedAt: new Date(now()).toISOString(),
           });
           bot.state = "added";
@@ -256,9 +233,6 @@ export function createSkillsJobs({
         job.error = plainFailure(message, code);
         for (const bot of job.bots) if (bot.state === "failed") bot.message = job.error;
       }
-    } finally {
-      // Whatever the package left half done in staging goes, finished or cancelled.
-      await rm(staging, { recursive: true, force: true }).catch(() => {});
     }
   }
 
@@ -288,6 +262,8 @@ export function plainFailure(message: string | undefined, code?: string): string
   if (/GIT_AUTH|CLONE_FAILED|SOURCE_FETCH|SAML/i.test(text))
     return "GitHub didn't give the skill: the repository may be private, gone, or the connection dropped. Nothing was written.";
   if (/TIMEOUT/i.test(text)) return "GitHub took too long to answer. Nothing was written. Try again.";
+  if (/HASH_MISMATCH/.test(text))
+    return "The copy Kinbot showed you changed since, so nothing was written. Open the skill again.";
   if (/COMMIT_MISMATCH/.test(text))
     return "GitHub gave a different version than the one you looked at, so nothing was written.";
   if (/LOCK/i.test(text)) return "The skill was copied, but its record couldn't be written.";

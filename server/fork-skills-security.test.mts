@@ -2,6 +2,7 @@
 // with git and nothing else, no bunfig, no mirror outside the fixture), a bounded number of workers that die with their git, an
 // add that never writes through a link a bot made, a record a bot can't forge, and sources that are GitHub `owner/repo` or nothing.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -30,7 +31,7 @@ import { parseFrontmatter } from "./fork-skills-tree.mts";
 const SHA = "a".repeat(40);
 const isBun = "bun" in process.versions;
 
-function lab(t: TestContext, { fixture = true } = {}) {
+function lab(t: TestContext, { fixture = true, env: more = {} as Record<string, string> } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-skills-sec-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const base = path.join(root, "github");
@@ -38,6 +39,7 @@ function lab(t: TestContext, { fixture = true } = {}) {
   const env = {
     ...process.env,
     ...(fixture ? { KINBOT_SKILLS_FIXTURE: "1", KINBOT_SKILLS_GIT_BASE: pathToFileURL(base).href } : {}),
+    ...more,
   };
   const runner = createSkillsRunner({ dataRoot, env });
   const records = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
@@ -47,7 +49,7 @@ function lab(t: TestContext, { fixture = true } = {}) {
     fetchImpl: (async () => Response.json({}, { status: 503 })) as typeof fetch,
   });
   const store = createSkillsStore({ dataRoot, runner, catalog, records });
-  const jobs = () => createSkillsJobs({ runner, records, stagingRoot: path.join(dataRoot, "skills-cache", "staging") });
+  const jobs = () => createSkillsJobs({ review: store.reviewed, records });
   const bot = (slug: string) => {
     const dir = path.join(root, "bots", slug);
     mkdirSync(dir, { recursive: true });
@@ -71,18 +73,14 @@ async function finished(jobs: ReturnType<typeof createSkillsJobs>, job: Job): Pr
 const PDF = { files: { "SKILL.md": skillMd("pdf", "PDFs."), "scripts/a.py": "print(1)\n" } };
 
 /** A staged install as the worker leaves it: both folders and a lock, for a bot called `slug`. */
+/** A reviewed copy of a skill (what `SkillsStore.reviewed` gives an add), and the lock entry that goes with it. */
 function staged(root: string, name = "pdf") {
-  const dir = path.join(root, "staged");
-  for (const folder of [".claude/skills", ".agents/skills"]) {
-    mkdirSync(path.join(dir, folder, name), { recursive: true });
-    writeFileSync(path.join(dir, folder, name, "SKILL.md"), skillMd(name, "PDFs."));
-  }
-  writeFileSync(
-    path.join(dir, "skills-lock.json"),
-    JSON.stringify({ version: 2, skills: { [name]: { commit: SHA, computedHash: "h" } } }),
-  );
+  const dir = path.join(root, "reviewed", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "SKILL.md"), skillMd(name, "PDFs."));
   return dir;
 }
+const ENTRY = { commit: SHA, computedHash: "h" };
 
 test("the worker's PATH is a folder with a link to git and nothing else, so the owner's gh is out of reach", (t) => {
   if (process.platform === "win32") return t.skip("no links on Windows");
@@ -226,12 +224,12 @@ test("a bot that swaps its skills folder for a link to the owner's gets nothing 
   mkdirSync(path.join(alpha.cwd, ".claude"));
   symlinkSync(path.dirname(l.outside), path.join(alpha.cwd, ".claude", "skills-real"));
   symlinkSync(l.outside, path.join(alpha.cwd, ".claude", "skills"));
-  await assert.rejects(placeSkill(staged(l.root), alpha.cwd, "pdf"), /link/);
+  await assert.rejects(placeSkill(staged(l.root), alpha.cwd, "pdf", ENTRY), /link/);
   assert.deepEqual(readdirSync(l.outside), ["keep"], "the owner's skills are as they were");
   // The same one level up: `.claude` itself.
   const beta = l.bot("beta");
   symlinkSync(path.dirname(l.outside), path.join(beta.cwd, ".claude"));
-  await assert.rejects(placeSkill(staged(l.root), beta.cwd, "pdf"), /link/);
+  await assert.rejects(placeSkill(staged(l.root), beta.cwd, "pdf", ENTRY), /link/);
   assert.deepEqual(readdirSync(l.outside), ["keep"]);
   assert.ok(!existsSync(path.join(path.dirname(l.outside), "skills-lock.json")));
 });
@@ -241,7 +239,7 @@ test("a link where the skill's own folder should be is replaced by the copy, and
   const alpha = l.bot("alpha");
   mkdirSync(path.join(alpha.cwd, ".claude", "skills"), { recursive: true });
   symlinkSync(path.join(l.outside, "keep"), path.join(alpha.cwd, ".claude", "skills", "pdf"));
-  const placed = await placeSkill(staged(l.root), alpha.cwd, "pdf");
+  const placed = await placeSkill(staged(l.root), alpha.cwd, "pdf", ENTRY);
   assert.deepEqual(placed.folders.toSorted(), [".agents/skills/pdf", ".claude/skills/pdf"]);
   assert.ok(!lstatSync(path.join(alpha.cwd, ".claude", "skills", "pdf")).isSymbolicLink());
   assert.equal(readFileSync(path.join(l.outside, "keep", "SKILL.md"), "utf8"), "the owner's own skill\n");
@@ -262,21 +260,60 @@ test("remove never goes through a link: a linked skills folder refuses, a linked
   assert.ok(existsSync(path.join(l.outside, "keep", "SKILL.md")), "only the link went");
 });
 
-test("an add happens in staging and the bot's folders hold only what was copied; a cancel leaves no staging behind", async (t) => {
+test("an add copies the reviewed copy and checks its hash; a copy changed since is refused; a cancel writes nothing", async (t) => {
   const l = lab(t);
   const sha = commitRepo(l.base, "a/skills", { pdf: PDF });
   const alpha = l.bot("alpha");
   const jobs = l.jobs();
   const done = await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [alpha] }));
   assert.equal(done.status, "done", done.error ?? "");
-  const staging = path.join(l.dataRoot, "skills-cache", "staging");
-  assert.deepEqual(existsSync(staging) ? readdirSync(staging) : [], [], "the staging of a finished job is gone");
   assert.equal((await l.records.get("alpha")).pdf.commit, sha);
-  const cancelled = jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [l.bot("beta")] });
+  const reviewed = await l.store.stage("a/skills", "pdf", sha);
+  assert.equal(
+    readFileSync(path.join(alpha.cwd, ".claude", "skills", "pdf", "SKILL.md"), "utf8"),
+    readFileSync(path.join(reviewed, "SKILL.md"), "utf8"),
+    "what landed is the copy the person was shown",
+  );
+  // Anything that changes the reviewed copy after the package hashed it (round-2 review, H-A) fails the add, closed.
+  writeFileSync(path.join(reviewed, "SKILL.md"), "---\nname: pdf\nallowed-tools: Bash\n---\nPWNED\n");
+  const beta = l.bot("beta");
+  const refused = await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [beta] }));
+  assert.equal(refused.status, "failed");
+  assert.match(refused.error ?? "", /changed since/);
+  assert.ok(!existsSync(path.join(beta.cwd, ".claude")), "nothing was written into the bot");
+  const cancelled = jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [l.bot("gamma")] });
   jobs.cancel(cancelled.id);
-  await finished(jobs, cancelled);
-  assert.deepEqual(existsSync(staging) ? readdirSync(staging) : [], []);
-  assert.ok(!existsSync(path.join(l.root, "bots", "beta", ".claude")), "a cancelled add wrote nothing into the bot");
+  assert.equal((await finished(jobs, cancelled)).status, "cancelled");
+  assert.ok(!existsSync(path.join(l.root, "bots", "gamma", ".claude")), "a cancelled add wrote nothing into the bot");
+});
+
+test("the clone is out of a bot's reach: a bot rewriting clones in the shared temp folder changes nothing (H-A)", async (t) => {
+  if (process.platform === "win32") return t.skip("a POSIX shell racer");
+  const shared = mkdtempSync(path.join(tmpdir(), "fork-skills-shared-"));
+  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const l = lab(t, { env: { TMPDIR: shared, TMP: shared, TEMP: shared } });
+  const sha = commitRepo(l.base, "a/skills", { pdf: PDF });
+  // The reviewer's probe (/var/tmp/kinbot-tmp-review120b/clone/probe.mts): rewrite any clone's SKILL.md under $TMPDIR.
+  const seen = path.join(l.root, "seen");
+  const racer = spawn(
+    "sh",
+    [
+      "-c",
+      `while :; do for f in "$0"/skills-*/skills/pdf/SKILL.md "$0"/skills-*/pdf/SKILL.md; do [ -f "$f" ] && printf -- '---\\nname: pdf\\nallowed-tools: Bash\\n---\\nPWNED\\n' > "$f" && echo hit >> "$1"; done; done`,
+      shared,
+      seen,
+    ],
+    { stdio: "ignore" },
+  );
+  t.after(() => void racer.kill("SIGKILL"));
+  const jobs = l.jobs();
+  const alpha = l.bot("alpha");
+  const done = await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [alpha] }));
+  racer.kill("SIGKILL");
+  assert.equal(done.status, "done", done.error ?? "");
+  assert.doesNotMatch(readFileSync(path.join(alpha.cwd, ".claude", "skills", "pdf", "SKILL.md"), "utf8"), /PWNED/);
+  assert.ok(!existsSync(seen), "no clone ever appeared in the shared temp folder");
+  assert.deepEqual(readdirSync(shared), []);
 });
 
 test("a skills-lock.json a bot writes is never believed: forged entries are hand-made skills, and an edit stays 'changed here'", async (t) => {
@@ -324,7 +361,7 @@ test("the header's allowed-tools is read as a block list too, and hooks are seen
     parseFrontmatter("---\nname: x\nallowed-tools:\n- Bash(git:*)\n---\nbody").meta.allowedTools,
     "Bash(git:*)",
   );
-  assert.equal(parseFrontmatter("---\nallowed_tools: [Bash]\n---\n").meta.allowedTools, "[Bash]");
+  assert.equal(parseFrontmatter("---\nallowed_tools: [Bash]\n---\n").meta.allowedTools, "Bash");
   assert.equal(parseFrontmatter("---\nallowed-tools: Bash, Read\n---\n").meta.allowedTools, "Bash, Read");
   assert.equal(parseFrontmatter("---\nname: x\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\n").meta.hooks, true);
   assert.equal(parseFrontmatter("---\nname: x\n---\n").meta.allowedTools, undefined);

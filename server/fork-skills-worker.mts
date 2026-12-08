@@ -16,8 +16,7 @@ export type WorkerRequest =
   | { op: "search"; query: string; limit?: number; owner?: string }
   | { op: "head"; repo: string }
   | { op: "repo"; repo: string; sha: string }
-  | { op: "stage"; repo: string; sha: string; skill: string; stageDir: string }
-  | { op: "install"; repo: string; sha: string; skill: string; bots: { slug: string; cwd: string }[] };
+  | { op: "stage"; repo: string; sha: string; skill: string; stageDir: string };
 
 export type WorkerEvent =
   | {
@@ -31,8 +30,7 @@ export type WorkerEvent =
   | { type: "result"; value: unknown }
   | { type: "error"; code: string; message: string };
 
-/** What the `skills` package may write to: Claude Code's folder, and the one Codex, Pi and OpenCode read. */
-const AGENTS = ["claude-code", "codex"];
+/** The agents the package may know of; a stage writes only the "universal" folder (`.agents/skills`). */
 const ALLOWED = ["claude-code", "codex", "pi", "opencode", "universal"];
 const emit = (event: WorkerEvent) => process.stdout.write(`${JSON.stringify(event)}\n`);
 
@@ -57,8 +55,6 @@ function check(request: WorkerRequest) {
   if (request.op === "search" && request.owner !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(request.owner))
     throw bad("That owner isn't one Kinbot can use.");
   if (request.op === "stage" && !path.isAbsolute(request.stageDir))
-    throw bad("A skill is staged in a folder of Kinbot's own.");
-  if (request.op === "install" && request.bots.some((bot) => !path.isAbsolute(bot.cwd)))
     throw bad("A skill is staged in a folder of Kinbot's own.");
 }
 
@@ -120,9 +116,9 @@ export async function handle(request: WorkerRequest, signal: AbortSignal): Promi
     return { skills: found.skills.map((hit) => ({ name: hit.name, source: hit.source, installs: hit.installs ?? 0 })) };
   }
   if (request.op === "head") return { sha: await lsRemoteHead(request.repo, signal) };
-  // repo, stage and install fetch the repository at a commit. `ref` is always a full SHA, so the content is GitHub's at that
+  // repo and stage fetch the repository at a commit. `ref` is always a full SHA, so the content is GitHub's at that
   // commit, never the skills.sh snapshot a call without a ref may use.
-  if (request.op !== "repo" && request.op !== "stage" && request.op !== "install")
+  if (request.op !== "repo" && request.op !== "stage")
     throw Object.assign(new Error("Unknown request."), { code: "SKILLS_BAD_REQUEST" });
   if (!/^[0-9a-f]{40}$/.test(request.sha))
     throw Object.assign(new Error("A skill is only fetched at a full commit."), { code: "SKILLS_BAD_REQUEST" });
@@ -151,48 +147,32 @@ export async function handle(request: WorkerRequest, signal: AbortSignal): Promi
         code: "SKILLS_NO_MATCHING_SKILLS",
       });
     emit({ type: "progress", step: "fetched", commit: source.source.commit });
-    const into =
-      request.op === "stage"
-        ? [{ slug: "", cwd: request.stageDir, agents: ["universal"] as string[] }]
-        : request.bots.map((bot) => ({ ...bot, agents: AGENTS as string[] }));
+    // Only into the store's own cache (`skills-cache/trees`): the gateway copies the reviewed result into a bot.
+    signal.throwIfAborted();
+    await mkdir(request.stageDir, { recursive: true });
     const results: unknown[] = [];
-    for (const target of into) {
-      signal.throwIfAborted();
-      await mkdir(target.cwd, { recursive: true });
-      const slug = target.slug || undefined;
-      try {
-        const result = await skills.installSkills(source, {
-          ...STRICT,
-          cwd: target.cwd,
-          skills: [request.skill],
-          agents: target.agents,
-          signal,
-          onWarning,
-          onProgress: (event) => {
-            if (event.type === "install:start") {
-              emit({ type: "progress", step: "checked", slug });
-              emit({ type: "progress", step: "copying", slug });
-            }
-            if (event.type === "install:done") emit({ type: "progress", step: "copied", slug });
-          },
-        });
-        results.push({
-          slug: target.slug,
-          ok: result.failed.length === 0 && result.skipped.length === 0 && result.installed.length > 0,
-          commit: source.source.commit,
-          installed: result.installed.map((item) => item.path),
-          failed: result.failed.map((item) => failure(item)),
-        });
-      } catch (error) {
-        if (signal.aborted) throw error;
-        results.push({
-          slug: target.slug,
-          ok: false,
-          commit: source.source.commit,
-          installed: [],
-          failed: [failure(error)],
-        });
-      }
+    try {
+      const result = await skills.installSkills(source, {
+        ...STRICT,
+        cwd: request.stageDir,
+        skills: [request.skill],
+        agents: ["universal"],
+        signal,
+        onWarning,
+        onProgress: (event) => {
+          if (event.type === "install:start") emit({ type: "progress", step: "checked" });
+          if (event.type === "install:done") emit({ type: "progress", step: "copied" });
+        },
+      });
+      results.push({
+        ok: result.failed.length === 0 && result.skipped.length === 0 && result.installed.length > 0,
+        commit: source.source.commit,
+        installed: result.installed.map((item) => item.path),
+        failed: result.failed.map((item) => failure(item)),
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      results.push({ ok: false, commit: source.source.commit, installed: [], failed: [failure(error)] });
     }
     return {
       commit: source.source.commit,

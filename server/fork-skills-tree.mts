@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { parseDocument } from "yaml";
 import { scriptFiles, scriptLanguage, usesNetwork } from "./fork-skills-source.mts";
 
 export type TreeFile = { path: string; size: number };
@@ -44,40 +45,46 @@ export type Frontmatter = {
   license?: string;
   allowedTools?: string;
   hooks: boolean;
+  /** The header isn't valid YAML (a syntax error, a key given twice): what it pre-approves can't be told, so it isn't added. */
+  invalid: boolean;
 };
 
-/** The few keys of a SKILL.md header the store shows; not a YAML parser. Quotes and folded `>`/`|` text are handled. */
-export function parseFrontmatter(text: string): { meta: Frontmatter; body: string } {
-  const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
-  const meta: Frontmatter = { hooks: false };
-  if (!match) return { meta, body: text };
-  const lines = match[1].split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const found = /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(lines[i]);
-    if (!found) continue;
-    const [, key, rawValue] = found;
-    let value = rawValue.trim();
-    if (/^[>|][+-]?$/.test(value)) {
-      const parts: string[] = [];
-      while (i + 1 < lines.length && /^\s+\S|^\s*$/.test(lines[i + 1])) parts.push(lines[++i].trim());
-      value = parts.filter(Boolean).join(" ");
-    } else if (value === "" && key !== "hooks") {
-      // `key:` with a nested block (a list indented under it, or at its own indent): read the items of `allowed-tools`, skip the rest.
-      const items: string[] = [];
-      while (i + 1 < lines.length && /^\s+\S|^-\s/.test(lines[i + 1])) {
-        const item = /^\s*-\s*(.*\S)\s*$/.exec(lines[++i]);
-        if (item) items.push(item[1].replace(/^(["'])(.*)\1$/, "$2"));
-      }
-      if (/^allowed[-_]tools$/.test(key)) value = items.join(", ");
-    }
-    value = value.replace(/^(["'])(.*)\1$/, "$2");
-    if (key === "name") meta.name = value;
-    else if (key === "description") meta.description = value;
-    else if (key === "license") meta.license = value;
-    else if (/^allowed[-_]tools$/.test(key)) meta.allowedTools = value;
-    else if (key === "hooks") meta.hooks = true;
+const plain = (value: unknown): string | undefined =>
+  typeof value === "string" ? value.replace(/\s+/g, " ").trim() : typeof value === "number" ? String(value) : undefined;
+
+/** `allowed-tools` as one line, whether a string, a list or anything else YAML allows. */
+function toolsOf(value: unknown): string | undefined {
+  if (value === null || value === undefined || value === false) return undefined;
+  if (Array.isArray(value)) return value.map((item) => plain(item) ?? JSON.stringify(item)).join(", ") || undefined;
+  return plain(value) ?? JSON.stringify(value);
+}
+
+/**
+ * The keys of a SKILL.md header the store shows, read with a real YAML parser: a quoted key, a space before the colon, a
+ * flow map and a block list all count, as they do for Claude Code. A header that doesn't parse, or names a key twice, is
+ * `invalid` (fail closed: the store refuses to add it).
+ */
+export function parseFrontmatter(source: string): { meta: Frontmatter; body: string } {
+  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
+  const meta: Frontmatter = { hooks: false, invalid: false };
+  // A header that opens and never closes (or was cut at the read limit) can't be told apart from one hiding a key: fail closed.
+  if (!match) return { meta: { ...meta, invalid: /^\uFEFF?---\r?\n/.test(source) }, body: source };
+  const body = source.slice(match[0].length);
+  const doc = parseDocument(match[1], { uniqueKeys: true, prettyErrors: false });
+  if (doc.errors.length) return { meta: { ...meta, invalid: true }, body };
+  const data: unknown = doc.toJS({ maxAliasCount: 50 });
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { meta, body };
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    const name = key.trim();
+    if (name === "name") meta.name = plain(value);
+    else if (name === "description") meta.description = plain(value);
+    else if (name === "license") meta.license = plain(value);
+    else if (/^allowed[-_]tools$/i.test(name)) {
+      const tools = toolsOf(value);
+      if (tools) meta.allowedTools = meta.allowedTools ? `${meta.allowedTools}, ${tools}` : tools;
+    } else if (/^hooks$/i.test(name) && value !== null && value !== undefined && value !== false) meta.hooks = true;
   }
-  return { meta, body: text.slice(match[0].length) };
+  return { meta, body };
 }
 
 export type Runs = {

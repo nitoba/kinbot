@@ -90,7 +90,7 @@ const tables = (file: string, readOnly: boolean) => {
 };
 
 /** A copy that opens, passes SQLite's own check and has every table the database has: not the empty file a full disk leaves. */
-function assertWhole(copy: string, dbFile: string) {
+export function assertWhole(copy: string, dbFile: string) {
   const had = tables(dbFile, true).schema;
   const got = tables(copy, true);
   if (got.check !== "ok" || got.schema !== had)

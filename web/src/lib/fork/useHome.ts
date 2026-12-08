@@ -4,6 +4,7 @@
 import { useMemo } from "react";
 import { useNeedsItems, useNow } from "../../components/fork/useNeedsYou";
 import { useBudgetNeeds } from "./spendHooks";
+import { useHealthNeeds } from "./health";
 import { useWorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
 import { displayTimezone } from "../routines";
@@ -21,6 +22,7 @@ export function useHomeModel() {
   const userName = useApp((state) => state.settings?.userName);
   const needs = useNeedsItems();
   const budgetNeeds = useBudgetNeeds(); // a bot its cap paused, or one near its limit: waiting on the person too
+  const healthNeeds = useHealthNeeds(); // a size or memory past its limit: no bot, but waiting on the person too
   const work = useWorkRows();
   const now = useNow();
   const viewerZone = displayTimezone(useApp((state) => state.settings?.timezone ?? ""));
@@ -41,8 +43,9 @@ export function useHomeModel() {
     [visible, threads, previews, quiet],
   );
   const budget = useMemo(
-    () =>
-      budgetNeeds.map((need) => ({
+    () => [
+      ...healthNeeds.map(() => ({ bot: null })),
+      ...budgetNeeds.map((need) => ({
         bot:
           need.scope === "bot"
             ? (bots[need.subject] ?? null)
@@ -50,7 +53,8 @@ export function useHomeModel() {
                 (bot) => bot.projectId === tasks.find((task) => task.id === need.subject)?.projectId,
               ) ?? null),
       })),
-    [budgetNeeds, bots, tasks],
+    ],
+    [budgetNeeds, healthNeeds, bots, tasks],
   );
   return useMemo(
     () => ({

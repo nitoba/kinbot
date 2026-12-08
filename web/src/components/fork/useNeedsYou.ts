@@ -1,9 +1,12 @@
 // fork: the Needs you list, read from the same Work overview the sidebar and the Work page share.
-import { useEffect, useMemo, useState } from "react";
+import { HeartPulse } from "lucide-react";
+import { createElement, useEffect, useMemo, useState } from "react";
 import { needsItems } from "../../lib/fork/needsYou";
 import { missedItems } from "../../lib/fork/routineHealth";
 import { useRoutineHealth, watchRoutineHealth } from "../../lib/fork/routineHealthStore";
-import { useApp } from "../../store";
+import { useHealthIssue, useHealthNeeds } from "../../lib/fork/health";
+import { openHealth, useApp } from "../../store";
+import type { MenuItem } from "../ui";
 import { useDismissed } from "../../lib/fork/needsDismissed";
 import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
@@ -19,9 +22,9 @@ export function useNow(everyMs = 30_000) {
   return now;
 }
 
-/** What waits on you: the Needs you page's items, and the bots and routines the budget has paused. */
+/** What waits on you: the Needs you page's items, the bots and routines the budget has paused, and what is past a Health limit. */
 export function useNeedsCount() {
-  return useNeedsItems().length + useBudgetNeeds().length;
+  return useNeedsItems().length + useBudgetNeeds().length + useHealthNeeds().length;
 }
 
 /** fork: the routines' missed runs the gateway found and nobody has answered (#58), as Needs you items. */
@@ -50,4 +53,16 @@ export function useNeedsItems() {
   const missed = useMissedItems(); // fork
   useEffect(() => void loadDismissed(), []); // fork: what was dismissed on the gateway, on this device or another
   return useMemo(() => needsItems(rows, now, dismissed, missed), [rows, now, dismissed, missed]);
+}
+
+/** The account menu's "Health" entry, with how many things need a look (the menu itself is Threebot's, in Sidebar.tsx). */
+export function useHealthMenuItem(): MenuItem {
+  const { count } = useHealthIssue();
+  return {
+    label: "Health",
+    icon: createElement(HeartPulse, { size: 14 }),
+    detail: count ? `${count} to look at` : undefined,
+    chevron: true,
+    onSelect: openHealth,
+  };
 }

@@ -65,6 +65,11 @@ export function openNeeds() {
   set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork: the Health page (issues #69 and #70).
+export function openHealth() {
+  set({ page: "health", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 // fork: the All chats page (delivery 5).
 export function openAllChats() {
   set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });

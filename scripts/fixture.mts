@@ -21,6 +21,7 @@ import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
 import { startSkillsFixture, type SkillsFixture } from './fork-fixture-skills.mts'; // fork (#120)
+import { testBinary } from '../server/fork-memory-testbin.mts'; // fork (#112): the memory scenario runs the real ai-memory
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const serverDir = path.join(repo, 'server');
@@ -78,26 +79,28 @@ if (bunWithoutSandbox && process.platform !== 'win32') console.error(`fixture: $
 
 // An allowlist, never {...process.env}: ignore production URLs, tokens, NODE_OPTIONS,
 // proxy settings, CF Access, executors, T3_CLI, and the user's actual HOME.
-export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, executorEnv, healthLimits }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; executorEnv?: Record<string, string>; healthLimits?: string /* fork */ } = {}) {
+export function gatewayInvocation(root: string, port: number, t3Port: number, executorPort?: number, { git = false, releases = false, allowGlobalConfig = false, executorEnv, healthLimits, memoryBin }: { git?: boolean; releases?: boolean; allowGlobalConfig?: boolean; executorEnv?: Record<string, string>; healthLimits?: string /* fork */; memoryBin?: string /* fork (#112): the memory scenario */ } = {}) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535)) throw new Error('Invalid local Executor fixture port');
   if (FIXTURE_ISOLATION === 'node-permissions' && !process.allowedNodeEnvironmentFlags.has('--permission')) throw new Error('Use Node >= 22.13 with --permission support.'); // fork: only Node needs it
   const osSandbox = FIXTURE_ISOLATION === 'macos-sandbox';
   const gitBinary = git ? findGit() : null;
   // fork: bubblewrap shows the gateway what `--permission` lets it read, the same folders; git is the only subprocess.
   const bwrap = FIXTURE_ISOLATION === 'linux-sandbox'
-    ? bwrapInvocation({ runtime: process.execPath, readOnly: [serverDir, sharedDir, staticDir, ...(gitBinary && !gitBinary.startsWith('/usr/') ? [path.resolve(path.dirname(gitBinary), '..')] : [])], writable: root, subprocesses: gitBinary !== null }) : null;
+    ? bwrapInvocation({ runtime: process.execPath, readOnly: [serverDir, sharedDir, staticDir, ...(gitBinary && !gitBinary.startsWith('/usr/') ? [path.resolve(path.dirname(gitBinary), '..')] : []), ...(memoryBin ? [path.dirname(memoryBin)] : [])], writable: root, subprocesses: gitBinary !== null || Boolean(memoryBin) }) : null; // fork: and the memory scenario's store is a process
   return {
     command: bwrap?.command ?? (osSandbox ? '/usr/bin/sandbox-exec' : process.execPath), // fork
     isolation: FIXTURE_ISOLATION,
     args: [...(bwrap ? bwrap.args : osSandbox ? ['-p', macSandboxProfile(root, gitBinary), process.execPath] : FIXTURE_ISOLATION === 'none' ? [] : // fork
       ['--permission', `--allow-fs-read=${serverDir}`, `--allow-fs-read=${sharedDir}`, `--allow-fs-read=${staticDir}`,
       `--allow-fs-read=${root}`, `--allow-fs-write=${root}`,
-      ...(gitBinary ? ['--allow-child-process'] : []),
+      ...(gitBinary || memoryBin ? ['--allow-child-process'] : []),
+      ...(memoryBin ? [`--allow-fs-read=${path.dirname(memoryBin)}`] : []), // fork (#112)
       ...['--allow-net', '--allow-addons'].filter((flag) => process.allowedNodeEnvironmentFlags.has(flag))]),
       path.join(serverDir, 'gateway.mts')],
     env: {
       PATH: [path.dirname(process.execPath), ...(gitBinary ? [path.dirname(gitBinary)] : [])].join(path.delimiter),
       ...(allowGlobalConfig ? { THREEBOT_ALLOW_GLOBAL_CONFIG: '1' } : {}),
+      ...(memoryBin ? { KINBOT_MEMORY_BIN: memoryBin, KINBOT_MEMORY_INSTALL: 'off' } : { KINBOT_MEMORY: 'off' }), // fork (#112): every scenario but `memory` leaves memory search off (no extra process, no download)
       ...(healthLimits ? { KINBOT_HEALTH_LIMITS: healthLimits } : {}), // fork: the health scenario's limits, small enough that a fixture can be past them
       ...(gitBinary ? { GIT_CONFIG_NOSYSTEM: '1', XDG_CONFIG_HOME: path.join(root, 'home', '.config') } : {}),
       // os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
@@ -186,6 +189,7 @@ async function seed(root: string, scenario = 'basic') {
   if (scenario === 'adopt' || scenario === 'connectors') await seedRepo(root); // fork: connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
   if (scenario === 'health') await seedHealth(root); // fork
+  if (scenario === 'memory') await seedMemory(root); // fork (#112)
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
     from: fixtureReleases(packageVersion).previous, url: `https://github.com/swk-tools/threebot/releases/tag/v${packageVersion}`, at: new Date().toISOString() } }) + '\n');
@@ -217,6 +221,18 @@ async function seedHealth(root: string) {
   await writeFile(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 }
 
+/** fork (#112): the memory scenario's bots have something to find: their own files, and the shared one. All invented. */
+async function seedMemory(root: string) {
+  const write = async (file: string, text: string) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, text); };
+  const bots = path.join(root, 'bots');
+  await write(path.join(bots, 'alpha/memory/MEMORY.md'), '# Alpha memory\n\n- Sam prefers invoices on Tuesdays, paid by bank transfer.\n- The accountant is Maria; she closes the month on the 5th.\n- Never book travel on Fridays.\n');
+  await write(path.join(bots, 'alpha/memory/log.md'), '# Work log\n\n- Sent the March invoices to Sam.\n- Maria asked for the receipts from February.\n');
+  await write(path.join(bots, 'alpha/memory/notes/Invoices.md'), '# Invoices\n\nInvoices go out on Tuesdays. Sam pays by bank transfer within five days.\nThe invoice number follows the year: 2026-014, 2026-015.\n');
+  await write(path.join(bots, 'alpha/memory/notes/Taxes.md'), '# Taxes\n\nThe monthly tax payment is due on the 20th. Maria prepares it on the 15th.\n');
+  await write(path.join(bots, 'beta/memory/MEMORY.md'), '# Beta memory\n\n- The gym membership renews on the 1st.\n- Secret of beta: the vault code word is pelican.\n');
+  await write(path.join(bots, '.botapp/shared-memory.md'), '# Shared facts (all Bots)\n\n- The user is Sam. Time zone: Lisbon.\n- Sam pays rent on the 3rd.\n- Important people: Maria (accountant), Lee (landlord).\n');
+}
+
 async function stopChild(child: ChildProcess | undefined) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, 'exit');
@@ -244,6 +260,8 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
   let closed = false;
   let logs = '';
+  const memoryBin = scenario === 'memory' ? await testBinary() : null; // fork (#112)
+  if (scenario === 'memory' && !memoryBin) throw new Error('The memory scenario needs the pinned ai-memory (fork-memory-testbin.mts).');
   // With no port asked for, the gateway's first start takes any free one (PORT=0) and says which, so no
   // other listener can take it between a choice and the bind. Restarts keep that port, and with it the URL.
   let gatewayPort = port;
@@ -263,7 +281,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {

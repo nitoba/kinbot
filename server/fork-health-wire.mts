@@ -7,6 +7,7 @@ import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
 import { binary } from "./fork-binaries.mts";
 import { createDataWatch } from "./fork-data-watch.mts";
 import {
+  addressChecks,
   createHealth,
   providerChecks,
   pushChecks,
@@ -21,6 +22,8 @@ import {
 } from "./fork-health.mts";
 import { createHealthRoutes } from "./fork-health-routes.mts";
 import { guiDomain } from "./fork-launchd.mts";
+import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./fork-memory-health.mts"; // issue #112
+import type { MemorySearchStatus } from "../shared/fork-memory.mts";
 import { scheduleRestart, systemdEnvironment, type SpawnDetached } from "./fork-health-service.mts";
 import { LAUNCHD_LABEL, serviceFile, serviceInstalled, serviceSpec } from "./service.mts";
 import { describeLaunchd, launchdIfMac } from "./fork-service-status.mts";
@@ -71,6 +74,8 @@ export function createGatewayHealth({
   providers,
   push,
   access,
+  memorySearch,
+  address,
   send,
   readBody,
   requireJson,
@@ -95,6 +100,10 @@ export function createGatewayHealth({
   providers: () => Promise<Provider[]>;
   push: SourceDeps["push"];
   access: () => Promise<AccessReport>;
+  /** Memory search's state (issue #112): whether it runs, which ai-memory, how big the store is. */
+  memorySearch?: () => Promise<MemorySearchStatus>;
+  /** The name https://kinbot.localhost (issue #88). */
+  address?: SourceDeps["address"];
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -158,6 +167,7 @@ export function createGatewayHealth({
     providers,
     push,
     access,
+    address,
   };
 
   const sources: Source[] = [
@@ -169,8 +179,12 @@ export function createGatewayHealth({
       run: () => providerChecks(deps),
       fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
     },
+    fixed("address", "reach", "The address", () => addressChecks(deps)),
     fixed("push", "reach", "Notifications", () => pushChecks(deps)),
     fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
+    ...(memorySearch
+      ? [fixed(MEMORY_SEARCH_CHECK, "data", "Memory search", async () => [memorySearchCheck(await memorySearch())])]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       title: "Space and memory",

@@ -1336,4 +1336,14 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   await sync(false, false);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { model: "mine" });
   assert.equal(existsSync(recordFile), false);
+  // An adopted project with isolation on: the sandbox, and the owner's ai-memory left as it is (their own sessions read this file).
+  await sync(true, false);
+  const adopted = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(adopted.sandbox.enabled, true);
+  assert.equal(adopted.deniedMcpServers, undefined);
+  assert.equal(adopted.disableAllHooks, undefined);
+  assert.ok(
+    !JSON.stringify(adopted.permissions.deny).includes("ai-memory"),
+    "neither the server nor the store is denied",
+  );
 });

@@ -35,24 +35,56 @@ export function codexUserConfig(home: string, env: NodeJS.ProcessEnv = process.e
   return path.join(codexHome && path.isAbsolute(codexHome) ? codexHome : path.join(home, ".codex"), "config.toml");
 }
 
+/** A memory server a bot's Codex config switches off, with the transport its table must have (`url` or `command`). */
+export type CodexTurnOff = { name: string; transport: "url" | "command" };
+
 /**
- * The owner's memory servers that a bot's `.codex/config.toml` must switch off (`enabled = false`). Codex merges the project
- * file over the owner's, so the switch alone turns the owner's server off; but a table with no transport of its own is an
- * error that stops Codex from starting, so a server is named only when the owner's file has it. A file the TOML reader can't
- * read is searched for the table's header instead, so a file Codex reads and this reader doesn't still counts.
+ * The tables a bot's `.codex/config.toml` writes to switch the owner's memory servers off (`enabled = false`): one for every
+ * name, whether the owner's Codex has it or not. Codex merges the project file over the owner's, and each table must be valid
+ * both alone and merged (measured, codex 0.174.0): a table with no transport, or with a transport other than the owner's
+ * (`url` over a `command` or the other way), stops Codex from starting. So the table takes the owner's transport, and `url`
+ * when the owner has none (valid alone, and over an http server the owner adds later). The gateway rewrites the bots' files
+ * when this answer changes (`server/gateway.mts`). A file the TOML reader can't read is searched for the table instead.
  */
-export function codexServersToTurnOff(userConfig: string | null): string[] {
-  if (!userConfig) return [];
+export function codexServersToTurnOff(userConfig: string | null): CodexTurnOff[] {
+  return OWNER_MEMORY_SERVERS.map((name) => ({ name, transport: ownerTransport(userConfig, name) }));
+}
+
+function ownerTransport(userConfig: string | null, name: string): CodexTurnOff["transport"] {
+  if (!userConfig) return "url";
   try {
     const servers = parseToml(userConfig).mcp_servers;
-    if (typeof servers !== "object" || servers === null || Array.isArray(servers)) return [];
-    return OWNER_MEMORY_SERVERS.filter((name) => {
-      const table = (servers as Record<string, unknown>)[name];
-      return typeof table === "object" && table !== null && !Array.isArray(table);
-    });
+    const table =
+      typeof servers === "object" && servers !== null ? (servers as Record<string, unknown>)[name] : undefined;
+    return typeof table === "object" && table !== null && "command" in table ? "command" : "url";
   } catch {
-    return OWNER_MEMORY_SERVERS.filter((name) =>
-      new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*(?:${name}|"${name}"|'${name}')\s*[\].]`, "m").test(userConfig),
-    );
+    const header = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*(?:${name}|"${name}"|'${name}')\s*\]\s*$`, "m");
+    const at = userConfig.search(header);
+    if (at < 0) return "url";
+    const body = userConfig.slice(at).split("\n").slice(1);
+    const end = body.findIndex((line) => /^\s*\[/.test(line));
+    return (end < 0 ? body : body.slice(0, end)).some((line) => /^\s*command\s*=/.test(line)) ? "command" : "url";
   }
 }
+
+/**
+ * What the bots' Codex files were last written with (`wrote`), so the gateway's look at the owner's file every so often
+ * (`changed`) rewrites them only when the tables they need are no longer the ones they hold. Compared with what was written,
+ * not with the owner's file at an earlier look: the gateway writes the bots' files at start, before its first look.
+ */
+export function codexTurnOffTracker() {
+  let written: string | undefined;
+  return {
+    wrote(turnOff: CodexTurnOff[]) {
+      written = JSON.stringify(turnOff);
+    },
+    /** True once per change, and never before a first write (nothing to rewrite yet). */
+    changed(turnOff: CodexTurnOff[]) {
+      const now = JSON.stringify(turnOff);
+      if (written === undefined || now === written) return false;
+      written = now;
+      return true;
+    },
+  };
+}
+export const codexTurnOffs = codexTurnOffTracker();

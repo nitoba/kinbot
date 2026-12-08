@@ -669,6 +669,11 @@ export type HardeningOptions = {
    * own hooks are SDK callbacks, which that setting leaves running.
    */
   privacyOnly?: boolean;
+  /**
+   * fork (#111): whether the owner's ai-memory is kept out (`memoryDenied`, the store denied to Read). False for a bot made from a
+   * project: the owner's own sessions there read the same file, and keep their memory.
+   */
+  privacy?: boolean;
 };
 
 /** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
@@ -731,9 +736,10 @@ const memoryDenied = () => ({
 
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
   if (options.privacyOnly) return { values: { disableAllHooks: true }, lists: memoryDenied() };
-  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true } = options;
+  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
+  const memory = privacy ? memoryDenied() : { deniedMcpServers: [], "permissions.deny": [] };
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
-  const secrets = [...plan.hideFiles, ...plan.hideDirs, ...plan.botHideDirs];
+  const secrets = [...plan.hideFiles, ...plan.hideDirs, ...(privacy ? plan.botHideDirs : [])];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
   // the wrapper, since a deny can't be undone for a subfolder.
@@ -773,9 +779,9 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
         ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
-        ...memoryDenied()["permissions.deny"],
+        ...memory["permissions.deny"],
       ],
-      deniedMcpServers: memoryDenied().deniedMcpServers,
+      deniedMcpServers: memory.deniedMcpServers,
       "hooks.PreToolUse": guard
         ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
         : [],
@@ -899,8 +905,8 @@ export async function syncClaudeHardening({
 }: HardeningOptions & {
   enabled: boolean;
   /**
-   * fork (#111): a bot in the bots' folder keeps the owner's ai-memory out even while isolation is off (`privacyOnly`). False
-   * for a bot made from a project: the owner's own sessions there read the same file, and keep their memory.
+   * fork (#111): `HardeningOptions.privacy`, false here unless asked: with it, a bot keeps the owner's ai-memory out even
+   * while isolation is off (`privacyOnly`); without it, isolation on leaves the owner's ai-memory as it is (an adopted project).
    */
   privacy?: boolean;
   recordFile: string;
@@ -931,7 +937,7 @@ export async function syncClaudeHardening({
     if (next !== text) await writeInside(options.botDir, file, next, 0o600);
   };
   if (wanted) {
-    const { settings, record } = applyClaudeHardening(base, { ...options, privacyOnly: !enabled });
+    const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
     record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });

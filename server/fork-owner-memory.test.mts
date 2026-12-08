@@ -20,7 +20,13 @@ import {
   syncClaudeHardening,
   type IsolationPaths,
 } from "./fork-isolation.mts";
-import { codexServersToTurnOff, codexUserConfig, OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./fork-owner-memory.mts";
+import {
+  codexServersToTurnOff,
+  codexTurnOffTracker,
+  codexUserConfig,
+  OWNER_MEMORY_SERVERS,
+  ownerMemoryDirs,
+} from "./fork-owner-memory.mts";
 
 const claude = findBinary("claude");
 const codex = findBinary("codex");
@@ -45,22 +51,46 @@ test("the owner's ai-memory folders: Linux, XDG, macOS and AI_MEMORY_DATA_DIR", 
   assert.equal(codexUserConfig("/h", { CODEX_HOME: "/c" }), "/c/config.toml");
 });
 
-test("a bot's Codex config names the owner's memory server only when the owner's Codex has one", () => {
-  const owner =
+const off = (transport: "url" | "command") => [{ name: "ai-memory", transport }];
+
+test("a bot's Codex config switches the owner's memory server off with a table of the owner's transport", () => {
+  const http =
     '[mcp_servers.ai-memory]\nurl = "http://127.0.0.1:49374/mcp"\n[mcp_servers.browse]\ncommand = "browse"\n';
-  assert.deepEqual(codexServersToTurnOff(owner), ["ai-memory"]);
-  assert.deepEqual(codexServersToTurnOff('[mcp_servers.browse]\ncommand = "browse"\n'), []);
-  assert.deepEqual(codexServersToTurnOff(null), []);
-  // A file the TOML reader can't read is searched for the table's header instead.
-  assert.deepEqual(codexServersToTurnOff('weird = @@\n[mcp_servers."ai-memory"]\nurl = "x"\n'), ["ai-memory"]);
-  assert.deepEqual(codexServersToTurnOff("weird = @@\n"), []);
-  const toml = renderCodexToml(
-    { bot: { url: "http://127.0.0.1:3780/mcp/bot", headers: {} } },
-    [{ name: "ai-memory", command: "/usr/bin/ai-memory", args: ["serve"], env: {}, envVars: [] }],
-    ["ai-memory"],
+  assert.deepEqual(codexServersToTurnOff(http), off("url"));
+  assert.deepEqual(
+    codexServersToTurnOff('[mcp_servers.ai-memory]\ncommand = "ai-memory"\nargs = ["serve"]\n'),
+    off("command"),
   );
-  assert.match(toml, /\[mcp_servers\.ai-memory\]\nenabled = false\n/);
-  assert.doesNotMatch(toml, /\/usr\/bin\/ai-memory/, "a stdio server by that name is never written for a bot");
+  // No such server (or no file): a table valid alone, and over an http server the owner adds later.
+  assert.deepEqual(codexServersToTurnOff('[mcp_servers.browse]\ncommand = "browse"\n'), off("url"));
+  assert.deepEqual(codexServersToTurnOff(null), off("url"));
+  // A file the TOML reader can't read is searched for the table instead.
+  assert.deepEqual(
+    codexServersToTurnOff('weird = @@\n[mcp_servers."ai-memory"]\ncommand = "x"\n[other]\nurl = "y"\n'),
+    off("command"),
+  );
+  assert.deepEqual(codexServersToTurnOff('weird = @@\n[mcp_servers.ai-memory]\nurl = "x"\n'), off("url"));
+  const toml = (transport: "url" | "command") =>
+    renderCodexToml(
+      { bot: { url: "http://127.0.0.1:3780/mcp/bot", headers: {} } },
+      [{ name: "ai-memory", command: "/usr/bin/ai-memory", args: ["serve"], env: {}, envVars: [] }],
+      off(transport),
+    );
+  assert.match(toml("url"), /\[mcp_servers\.ai-memory\]\nurl = "http:\/\/127\.0\.0\.1:9\/off"\nenabled = false\n/);
+  assert.match(toml("command"), /\[mcp_servers\.ai-memory\]\ncommand = "\/bin\/false"\nenabled = false\n/);
+  assert.doesNotMatch(toml("url"), /\/usr\/bin\/ai-memory/, "a stdio server by that name is never written for a bot");
+});
+
+test("the bots' Codex files are rewritten when the tables they need change, not before they were written", () => {
+  const tracker = codexTurnOffTracker();
+  const url = codexServersToTurnOff(null);
+  const command = codexServersToTurnOff('[mcp_servers.ai-memory]\ncommand = "ai-memory"\n');
+  assert.equal(tracker.changed(command), false, "nothing written yet");
+  tracker.wrote(url);
+  assert.equal(tracker.changed(url), false);
+  assert.equal(tracker.changed(command), true, "the owner's server changed kind after the bots' files were written");
+  assert.equal(tracker.changed(command), false, "once per change");
+  assert.equal(tracker.changed(url), true, "the owner removed it");
 });
 
 /** A temp HOME holding an owner's Claude config: the ai-memory hooks and server, and a server bots rely on (`browse`). */
@@ -176,11 +206,19 @@ test(
       t3Userdata: userdata,
     };
     const plan = isolationPlan(paths);
-    // A hook of the bot's own, standing for the T3 tool guard isolation puts there, and the server denied as the gateway does.
-    writeFileSync(
-      path.join(bot, ".claude", "settings.local.json"),
-      JSON.stringify({ hooks: { SessionStart: hook("bot") }, deniedMcpServers: [{ serverName: "ai-memory" }] }),
-    );
+    // The file the gateway writes with isolation on (its T3 tool guard a hook), plus a SessionStart hook of the bot's own, so
+    // the test can see a bot's hooks still run.
+    const local = path.join(bot, ".claude", "settings.local.json");
+    writeFileSync(local, JSON.stringify({ hooks: { SessionStart: hook("bot") } }));
+    await syncClaudeHardening({
+      enabled: true,
+      privacy: true,
+      plan,
+      botDir: bot,
+      recordFile: hardeningRecordFile(threebotHome, bot),
+      guard: "true",
+    });
+    assert.ok(JSON.parse(readFileSync(local, "utf8")).hooks.PreToolUse.length, "the guard hook is in the file");
     const wrapper = installWrapper({
       binDir: path.join(threebotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: claude!, plan }),
@@ -194,7 +232,7 @@ test(
 );
 
 test(
-  "a bot's Codex config switches the owner's ai-memory server off, and Codex still starts when the owner has none",
+  "a bot's Codex config switches the owner's ai-memory server off, and Codex still starts after the owner removes it",
   { skip: !codex && "codex is not installed", timeout: 120_000 },
   (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "fork-owner-codex-"));
@@ -205,9 +243,14 @@ test(
     mkdirSync(path.join(bot, ".codex"), { recursive: true });
     spawnSync("git", ["init", "-q", bot]);
     const trust = `[projects.${JSON.stringify(bot)}]\ntrust_level = "trusted"\n`;
-    const list = (owner: string) => {
-      writeFileSync(path.join(codexHome, "config.toml"), owner + trust);
-      const toml = renderCodexToml({ bot: { url: `${DEAD}/mcp/bot`, headers: {} } }, [], codexServersToTurnOff(owner));
+    /** `codex mcp list` with the bot's file written for `written`, after the owner's file became `now`. */
+    const list = (written: string, now = written) => {
+      writeFileSync(path.join(codexHome, "config.toml"), now + trust);
+      const toml = renderCodexToml(
+        { bot: { url: `${DEAD}/mcp/bot`, headers: {} } },
+        [],
+        codexServersToTurnOff(written),
+      );
       writeFileSync(path.join(bot, ".codex", "config.toml"), toml);
       const result = spawnSync(codex!, ["mcp", "list", "--json"], {
         cwd: bot,
@@ -215,20 +258,21 @@ test(
         timeout: 60_000,
         env: { PATH: process.env.PATH, HOME: root, CODEX_HOME: codexHome },
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.status, 0, `${written} then ${now}: ${result.stderr}`);
       return JSON.parse(result.stdout) as { name: string; enabled: boolean }[];
     };
+    const browse = '[mcp_servers.browse]\ncommand = "/bin/true"\n';
     const http = `[mcp_servers.ai-memory]\nurl = "${DEAD}/mcp"\n[mcp_servers.ai-memory.http_headers]\nAuthorization = "Bearer aim_root"\n`;
-    const stdio = '[mcp_servers.ai-memory]\ncommand = "/bin/true"\n';
-    for (const owner of [http, stdio]) {
-      const servers = list(owner + '[mcp_servers.browse]\ncommand = "/bin/true"\n');
+    const stdio = '[mcp_servers.ai-memory]\ncommand = "/bin/true"\nargs = ["serve"]\n';
+    for (const owner of [http, stdio, ""]) {
+      const servers = list(owner + browse);
       assert.equal(servers.find((server) => server.name === "ai-memory")?.enabled, false);
       assert.equal(servers.find((server) => server.name === "browse")?.enabled, true);
       assert.equal(servers.find((server) => server.name === "bot")?.enabled, true);
+      // The owner removes the server after the bot's file was written: Codex still starts, until the gateway rewrites it.
+      assert.equal(list(owner + browse, browse).find((server) => server.name === "ai-memory")?.enabled, false);
     }
-    assert.equal(
-      list("").find((server) => server.name === "ai-memory"),
-      undefined,
-    );
+    // The owner adds an http server after: the table written for none holds it off.
+    assert.equal(list(browse, http + browse).find((server) => server.name === "ai-memory")?.enabled, false);
   },
 );

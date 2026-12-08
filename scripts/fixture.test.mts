@@ -223,24 +223,30 @@ test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s setti
   } finally { await fixture.close(); }
 });
 
-// fork (#111): the owner's Codex config holds their ai-memory server; a Codex bot's own config switches it off, and says
-// nothing of it when the owner has none (a table with no transport stops Codex from starting).
-test("a Bot's Codex config switches off the owner's ai-memory server, only when the owner's Codex has one", { timeout: 30000 }, async () => {
-  const fixture = await createFixture();
+// fork (#111): the owner's Codex config may hold their ai-memory server; a Codex bot's own config switches it off with a table of
+// the owner's transport (another stops Codex from starting), and the gateway rewrites it when the owner's file changes. The
+// connectors scenario looks at the MCP servers every half second instead of every 45.
+test("a Bot's Codex config switches off the owner's ai-memory server, and follows the owner's Codex config", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: 'connectors' });
   try {
     const bot = path.join(fixture.root, 'bots', 'alpha', '.codex', 'config.toml');
-    const until = async (done: () => Promise<boolean>) => { for (let tries = 0; tries < 50 && !(await done()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); };
-    await until(async () => existsSync(bot));
-    assert.doesNotMatch(await readFile(bot, 'utf8'), /ai-memory/);
+    const text = () => readFile(bot, 'utf8').catch(() => '');
+    const until = async (done: (toml: string) => boolean) => { for (let tries = 0; tries < 100 && !done(await text()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); return text(); };
+    const urlOff = /\[mcp_servers\.ai-memory\]\nurl = "http:\/\/127\.0\.0\.1:9\/off"\nenabled = false\n/;
+    const commandOff = /\[mcp_servers\.ai-memory\]\ncommand = "\/bin\/false"\nenabled = false\n/;
+    // The owner has no such server: a table valid alone.
+    assert.match(await until((toml) => urlOff.test(toml)), urlOff);
     const owner = path.join(fixture.root, 'codex', 'config.toml');
     await mkdir(path.dirname(owner), { recursive: true });
     const had = await readFile(owner, 'utf8').catch(() => '');
-    await writeFile(owner, `${had}\n[mcp_servers.ai-memory]\nurl = "http://127.0.0.1:9/mcp"\n[mcp_servers.ai-memory.http_headers]\nAuthorization = "Bearer owner-token"\n`);
-    await fixture.restart();
-    await until(async () => /ai-memory/.test(await readFile(bot, 'utf8')));
-    const text = await readFile(bot, 'utf8');
-    assert.match(text, /\[mcp_servers\.ai-memory\]\nenabled = false\n/);
-    assert.doesNotMatch(text, /owner-token/, "the owner's token is never copied into a bot's file");
+    // The owner's server runs a command: the bot's table follows without a restart.
+    await writeFile(owner, `${had}\n[mcp_servers.ai-memory]\ncommand = "ai-memory"\nargs = ["serve"]\n[mcp_servers.ai-memory.env]\nAI_MEMORY_AUTH_TOKEN = "owner-token"\n`);
+    const stdio = await until((toml) => commandOff.test(toml));
+    assert.match(stdio, commandOff);
+    assert.doesNotMatch(stdio, /owner-token|"serve"/, "nothing of the owner's server is copied into a bot's file");
+    // The owner removes it: back to the table that is valid alone.
+    await writeFile(owner, had);
+    assert.match(await until((toml) => urlOff.test(toml)), urlOff);
   } finally { await fixture.close(); }
 });
 

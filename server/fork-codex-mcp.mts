@@ -18,7 +18,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isForbidden, looksCredential, own, scanArgs } from "../shared/fork-mcp-import.mts";
-import { OWNER_MEMORY_SERVERS } from "./fork-owner-memory.mts";
+import { OWNER_MEMORY_SERVERS, type CodexTurnOff } from "./fork-owner-memory.mts";
 import { parseToml } from "./fork-toml-lite.mts";
 
 type View = {
@@ -150,7 +150,7 @@ const bareKey = (key: string) => (/^[A-Za-z0-9_-]+$/.test(key) ? key : tomlStrin
 export function renderCodexToml(
   urlServers: Record<string, { url?: string; headers: Record<string, string> }>,
   stdio: CodexStdio[],
-  turnOff: string[] = [],
+  turnOff: CodexTurnOff[] = [],
 ): string {
   let toml =
     "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps; the rest are your command servers.\n";
@@ -181,9 +181,11 @@ export function renderCodexToml(
     }
     toml += block;
   }
-  for (const name of turnOff) {
+  for (const { name, transport } of turnOff) {
     if (Object.hasOwn(urlServers, name) || isForbidden(name)) continue;
-    toml += `[mcp_servers.${bareKey(name)}]\nenabled = false\n`;
+    // Never started: the transport only keeps the table valid alone and over the owner's (`codexServersToTurnOff`).
+    const stand = transport === "command" ? 'command = "/bin/false"' : 'url = "http://127.0.0.1:9/off"';
+    toml += `[mcp_servers.${bareKey(name)}]\n${stand}\nenabled = false\n`;
   }
   return toml;
 }

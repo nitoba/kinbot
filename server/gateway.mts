@@ -156,7 +156,7 @@ import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
 import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { codexServersToTurnOff, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
+import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
@@ -1124,7 +1124,11 @@ function scheduleCodexRefresh() {
   codexRefresh.unref?.();
 }
 // fork: the fixture asks for a short interval (KINBOT_MCP_POLL_MS) so a test needn't wait 45 s.
-setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000)).unref();
+const mcpPollMs = Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000);
+setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
+// fork (#111): and the owner's own Codex config: the bots' files switch its ai-memory server off with a table of the same transport,
+// and one that no longer matches (the owner removed the server, or changed its kind) would stop a Codex bot from starting.
+setInterval(() => void fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null).then((text) => codexTurnOffs.changed(codexServersToTurnOff(text)) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
 
 const botMcpFingerprints = new Map<string, string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
@@ -1173,8 +1177,9 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
   // fork (#111): and the owner's ai-memory server switched off, when their own Codex config has it.
-  const ownerCodex = await fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null);
-  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir), codexServersToTurnOff(ownerCodex)), 0o600); // fork: stdio servers too
+  const turnOff = codexServersToTurnOff(await fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null));
+  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir), turnOff), 0o600); // fork: stdio servers too
+  codexTurnOffs.wrote(turnOff); // fork (#111)
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};

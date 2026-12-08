@@ -10,6 +10,7 @@
 // next turn has not reported yet, and the meter should already show the drop).
 //
 // A model whose window T3 doesn't know has no `maxTokens`: the reading is tokens only, never a guessed percentage.
+import { fromPerson } from "../../../../shared/fork-turn.mts";
 import type { TurnItem } from "../types.ts";
 
 /** What one reading of T3's usage says: tokens held, the window (null when unknown) and when T3 wrote it. */
@@ -110,6 +111,17 @@ export const isCompactMessage = (item: { type?: unknown; text?: unknown; attachm
   item.text.trim().toLowerCase() === "/compact" &&
   !(Array.isArray(item.attachments) && item.attachments.length > 0);
 
+/**
+ * T3's own idle compaction: the server posts `/compact` as an agent when a chat sat idle (T3's `idleCompaction` setting).
+ * Nobody asked for it on screen, so it draws only its divider.
+ */
+export const isIdleCompaction = (item: Record<string, unknown>) =>
+  isCompactMessage(item) &&
+  item.createdBy === "agent" &&
+  item.creationSource === "server" &&
+  !item.senderThreadId &&
+  !item.scheduledTaskId;
+
 const DONE = new Set(["completed", "failed", "interrupted", "cancelled"]);
 
 /** The reading for one chat: its usage facts, its turn items (a compaction can be newer) and its runs. */
@@ -119,6 +131,8 @@ export function readContext(
   runs: readonly RunLike[],
 ): ContextReading {
   const usage = facts?.turn ?? facts?.thread ?? null;
+  // The window is the model's, whichever snapshot carries it: a turn may report tokens without it.
+  const windowSize = usage?.max ?? facts?.turn?.max ?? facts?.thread?.max ?? null;
   let compaction: { used: number; at: string } | null = null;
   for (const item of items) {
     if (item.type !== "compaction" || item.status !== "completed") continue;
@@ -131,10 +145,10 @@ export function readContext(
   let max: number | null = null;
   if (compaction && (!usage || time(compaction.at) > time(usage.at))) {
     used = compaction.used;
-    max = usage?.max ?? null;
+    max = windowSize;
   } else if (usage) {
     used = usage.used;
-    max = usage.max;
+    max = windowSize;
   }
   if (used === null) {
     const answered = runs.some((run) => DONE.has(run.status) && run.status !== "cancelled");
@@ -145,8 +159,12 @@ export function readContext(
   return { kind: "ok", used, max, pct, band: bandOf(pct) };
 }
 
-/** What summarizing is doing in this chat, from the `/compact` turn T3 ran for it. */
-export type Summarizing = { state: "idle" } | { state: "running" } | { state: "failed"; runId: string };
+/**
+ * What summarizing is doing in this chat, from the `/compact` turn T3 ran for it. `automatic`: the person didn't ask for
+ * it (T3's idle compaction, another bot, a routine), so a failure is not theirs to retry and says nothing.
+ */
+export type Summarizing =
+  { state: "idle" } | { state: "running"; automatic?: true } | { state: "failed"; runId: string };
 
 export function summarizingOf(items: readonly ItemLike[], runs: readonly RunLike[]): Summarizing {
   let last: ItemLike | null = null;
@@ -158,13 +176,15 @@ export function summarizingOf(items: readonly ItemLike[], runs: readonly RunLike
     } else if (last && item.type === "user_message") after = true;
   }
   if (!last || typeof last.runId !== "string") return { state: "idle" };
+  const automatic = !fromPerson(last);
   const run = runs.find((entry) => entry.id === last!.runId);
   const compaction = items.find((item) => item.type === "compaction" && item.runId === last!.runId);
   if (compaction?.status === "completed") return { state: "idle" };
-  if (compaction?.status === "failed") return after ? { state: "idle" } : { state: "failed", runId: last.runId };
+  if (compaction?.status === "failed")
+    return after || automatic ? { state: "idle" } : { state: "failed", runId: last.runId };
   if (!run || run.status === "completed") return { state: "idle" };
-  if (DONE.has(run.status)) return after ? { state: "idle" } : { state: "failed", runId: run.id };
-  return { state: "running" };
+  if (DONE.has(run.status)) return after || automatic ? { state: "idle" } : { state: "failed", runId: run.id };
+  return automatic ? { state: "running", automatic: true } : { state: "running" };
 }
 
 /** What the strip above the composer says, or null when it stays hidden. `dismissedAt` is the percentage at Dismiss. */

@@ -20,6 +20,7 @@ import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // fork: a bot's
 import { waitingBody } from "../../../shared/waiting-words.mts"; // fork
 import type { Bot, Machine, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { factsFromProjection, factsWithEvent, parseFacts, summarizingOf } from "../lib/fork/contextUsage"; // fork: the context meter's usage (#65)
+import { isActiveRun } from "../lib/transcript"; // fork (#65)
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botMainThreadKey, botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
 import { linkedOnly } from "./authSlice";
@@ -739,13 +740,32 @@ function summarizing(threadId: string) {
  */
 export async function compactThread(threadId: string) {
   liveOnly(threadId);
-  if (summarizing(threadId)) return;
+  if (summarizing(threadId) || compactSent(threadId)) return;
+  // A routine or another bot can start a turn between the render and the click: the UI's "busy" is not enough.
+  const data = get().threadData[threadId];
+  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run))) throw new Error("Summarizing is available once this turn finishes.");
   const messageId = uuid();
-  await ensureAccessBeforeSend(threadId, { replay: false });
-  await threadClient(threadId).dispatch({
-    commandId: messageId, type: "message.dispatch", threadId: threadTarget(threadId).threadId, messageId,
-    text: "/compact", attachments: [], createdBy: "user", creationSource: "web", deliveryIntent: "auto", dispatchMode: { type: "start_immediately" },
-  }, { timeoutMs: 30_000 });
+  compacts.set(threadId, { messageId, at: Date.now() });
+  try {
+    await ensureAccessBeforeSend(threadId, { replay: false });
+    await threadClient(threadId).dispatch({
+      commandId: messageId, type: "message.dispatch", threadId: threadTarget(threadId).threadId, messageId,
+      text: "/compact", attachments: [], createdBy: "user", creationSource: "web", deliveryIntent: "auto", dispatchMode: { type: "start_immediately" },
+    }, { timeoutMs: 30_000 });
+  } catch (error) {
+    compacts.delete(threadId);
+    throw error;
+  }
+}
+
+/** fork: the `/compact` this device sent per chat, until the stream brings it back (or a minute passes). */
+const compacts = new Map<string, { messageId: string; at: number }>();
+function compactSent(threadId: string) {
+  const sent = compacts.get(threadId);
+  if (!sent) return false;
+  const echoed = Object.values(get().threadData[threadId]?.items ?? {}).some((item) => item.messageId === sent.messageId);
+  if (echoed || Date.now() - sent.at > 60_000) compacts.delete(threadId);
+  return compacts.has(threadId);
 }
 
 // fork: one pass at a time, and the pass that ran says what it held; a caller that joins it must not reset that.

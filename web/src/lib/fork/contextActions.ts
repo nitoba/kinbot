@@ -3,52 +3,67 @@
 import { create } from "zustand";
 import { compactThread, selectThread, sendMessage, toast, useApp } from "../../store";
 import { renameChat, makeChat } from "./chatActions";
-import { parseChatRefs } from "./chatRefs";
 import { linkChats } from "./chatLinks";
-import { continuedMessage, digestOf, nextChatTitle } from "./continuation";
+import { continuedMessage, digestOf, digestTurns, nextChatTitle } from "./continuation";
 import { NEW_CHAT_TITLE } from "./chats";
-import { isCompactMessage } from "./contextUsage";
 import type { Bot } from "../types";
 
-/** Asks T3 to summarize: the usual path. Says so when it can't, and the chat stays as it was. */
-export async function summarizeChat(threadId: string): Promise<boolean> {
+/**
+ * What the meter's actions are doing per chat, shared by the popover and the strip: a second click while one runs does
+ * nothing, so one click is one `/compact` and one new chat.
+ */
+export const useContextInFlight = create<{ summarize: Record<string, true>; fresh: Record<string, true> }>(() => ({
+  summarize: {},
+  fresh: {},
+}));
+
+async function once<T>(kind: "summarize" | "fresh", threadId: string, busy: T, job: () => Promise<T>): Promise<T> {
+  if (useContextInFlight.getState()[kind][threadId]) return busy;
+  useContextInFlight.setState((state) => ({ [kind]: { ...state[kind], [threadId]: true } }));
   try {
-    await compactThread(threadId);
-    return true;
-  } catch (error) {
-    toast(error instanceof Error && error.message ? error.message : "Couldn't summarize. Nothing was lost.");
-    return false;
+    return await job();
+  } finally {
+    useContextInFlight.setState((state) => {
+      const { [threadId]: _done, ...rest } = state[kind];
+      return { [kind]: rest };
+    });
   }
+}
+
+/** Asks T3 to summarize: the usual path. Says so when it can't, and the chat stays as it was. */
+export function summarizeChat(threadId: string): Promise<boolean> {
+  return once("summarize", threadId, false, async () => {
+    try {
+      await compactThread(threadId);
+      return true;
+    } catch (error) {
+      toast(error instanceof Error && error.message ? error.message : "Couldn't summarize. Nothing was lost.");
+      return false;
+    }
+  });
 }
 
 /**
  * A new chat that opens with a short digest of the old one and a link back, with the old chat marked "Continued in …".
  * The new chat is made first: a chat that can't be made leaves the old one untouched.
  */
-export async function startFreshFrom(bot: Bot, threadId: string): Promise<string | null> {
-  try {
-    const state = useApp.getState();
-    const title = threadId === bot.mainThreadId ? "Main" : state.threads[threadId]?.title || NEW_CHAT_TITLE;
-    const data = state.threadData[threadId];
-    const turns = Object.values(data?.items ?? {})
-      .toSorted((a, b) => a.ordinal - b.ordinal)
-      .flatMap((item): { role: "user" | "bot"; text: string }[] => {
-        const text = typeof item.text === "string" ? item.text : "";
-        if (item.type === "assistant_message") return [{ role: "bot", text }];
-        if (item.type === "user_message" && !isCompactMessage(item))
-          return [{ role: "user", text: parseChatRefs(text).text }];
-        return [];
-      });
-    const fresh = await makeChat(bot);
-    await renameChat(fresh, nextChatTitle(title)).catch(() => {}); // a name that doesn't arrive leaves "New chat": the first message names it
-    selectThread(bot, fresh);
-    void linkChats(threadId, fresh);
-    await sendMessage(bot.slug, continuedMessage({ threadId, title }, digestOf(turns)), [], fresh);
-    return fresh;
-  } catch (error) {
-    toast(error instanceof Error && error.message ? error.message : "Couldn't start a new chat.");
-    return null;
-  }
+export function startFreshFrom(bot: Bot, threadId: string): Promise<string | null> {
+  return once("fresh", threadId, null, async () => {
+    try {
+      const state = useApp.getState();
+      const title = threadId === bot.mainThreadId ? "Main" : state.threads[threadId]?.title || NEW_CHAT_TITLE;
+      const turns = digestTurns(Object.values(state.threadData[threadId]?.items ?? {}));
+      const fresh = await makeChat(bot);
+      await renameChat(fresh, nextChatTitle(title)).catch(() => {}); // a name that doesn't arrive leaves "New chat": the first message names it
+      selectThread(bot, fresh);
+      void linkChats(threadId, fresh);
+      await sendMessage(bot.slug, continuedMessage({ threadId, title }, digestOf(turns)), [], fresh);
+      return fresh;
+    } catch (error) {
+      toast(error instanceof Error && error.message ? error.message : "Couldn't start a new chat.");
+      return null;
+    }
+  });
 }
 
 // ---------- the strip's Dismiss ----------

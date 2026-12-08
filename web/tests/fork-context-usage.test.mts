@@ -189,3 +189,28 @@ test("what a cached copy holds is trusted only in the shape this file writes", (
   assert.deepEqual(parseFacts("junk"), NO_FACTS);
   assert.deepEqual(parseFacts({ turn: { used: -1 } }), NO_FACTS);
 });
+
+test("T3's own idle compaction and another bot's /compact are automatic: running says so, a failure is no strip", () => {
+  const idle = {
+    type: "user_message",
+    text: "/compact",
+    createdBy: "agent",
+    creationSource: "server",
+    runId: "rc",
+    ordinal: 5,
+  };
+  assert.deepEqual(summarizingOf([idle], [{ id: "rc", status: "running" }]), { state: "running", automatic: true });
+  assert.deepEqual(summarizingOf([idle, compactionItem("failed")], [{ id: "rc", status: "failed" }]), {
+    state: "idle",
+  });
+  const peer = { ...idle, creationSource: "web", senderThreadId: "bm" };
+  assert.deepEqual(summarizingOf([peer], [{ id: "rc", status: "interrupted" }]), { state: "idle" });
+});
+
+test("the window comes from whichever snapshot knows it: a turn without maxTokens still reads as a percentage", () => {
+  const mixed: UsageFacts = {
+    turn: { used: 50_000, max: null, at: at(6) },
+    thread: { used: 40_000, max: 200_000, at: at(5) },
+  };
+  assert.deepEqual(readContext(mixed, [], [done]), { kind: "ok", used: 50_000, max: 200_000, pct: 25, band: "calm" });
+});

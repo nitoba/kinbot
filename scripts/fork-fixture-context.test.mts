@@ -43,6 +43,7 @@ test("every chat is in the state it is named for, as the web reads it", () => {
   assert.deepEqual(read("thread-ctx-unknown"), { kind: "tokens", used: 58_000 });
   assert.deepEqual(read("thread-ctx-missing"), { kind: "unreadable" });
   assert.equal((read("thread-ctx-done") as { pct: number }).pct, 6);
+  assert.equal((read("thread-ctx-peer") as { pct: number }).pct, 5);
 });
 
 test("/compact runs as a turn of its own and leaves a compaction item with the counts", async () => {

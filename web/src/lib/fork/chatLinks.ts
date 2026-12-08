@@ -40,3 +40,18 @@ export async function linkChats(from: string, to: string): Promise<void> {
     // The link is a courtesy: the new chat's own first message still says where it came from.
   }
 }
+
+/** A deleted chat links nowhere: its pairs go, here and on the gateway, so no "Continued in" points at nothing. */
+export async function forgetChatLinks(threadId: string): Promise<void> {
+  useChatLinks.setState((s) => ({
+    links: Object.fromEntries(Object.entries(s.links).filter(([from, to]) => from !== threadId && to !== threadId)),
+  }));
+  try {
+    const { links } = await apiRequest<{ links: unknown }>(`/api/chat-links?thread=${encodeURIComponent(threadId)}`, {
+      method: "DELETE",
+    });
+    useChatLinks.setState({ links: clean(links), loaded: true });
+  } catch {
+    // Gone here already; the gateway drops it on the next delete or keeps a link that only this device hides.
+  }
+}

@@ -3,7 +3,7 @@
 // room and breaks it down per bot. Both are always there once a chat is open (an empty grey ring before the first reply), so
 // the header never jumps when the first number arrives.
 import { useRef, useState } from "react";
-import { summarizeChat, startFreshFrom } from "../../lib/fork/contextActions";
+import { summarizeChat, startFreshFrom, useContextInFlight } from "../../lib/fork/contextActions";
 import { fullest, tokensLabel, type ContextReading } from "../../lib/fork/contextUsage";
 import { modelChip } from "../../lib/fork/chatStatus";
 import { useChatContext } from "../../lib/fork/useChatContext";
@@ -62,6 +62,9 @@ function MeterButton({
   );
 }
 
+/** The panel's usual height, for Popup's flip above the button (its width is the CSS's, `.kin-ctx-pop`). */
+const POP_HEIGHT = 360;
+
 /** Where the panel opens: a popover under the button, or a sheet on a phone. */
 function Surface({
   open,
@@ -85,7 +88,7 @@ function Surface({
       </Modal>
     );
   return (
-    <Popup anchor={anchor} onClose={onClose} role="dialog" label={label} want={330} className="kin-ctx-pop">
+    <Popup anchor={anchor} onClose={onClose} role="dialog" label={label} want={POP_HEIGHT} className="kin-ctx-pop">
       {children}
     </Popup>
   );
@@ -97,7 +100,8 @@ export function ChatContextMeter({ bot, threadId }: { bot: Bot; threadId: string
   const providers = useApp((state) => state.providers);
   const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
   const [open, setOpen] = useState(false);
-  const [fresh, setFresh] = useState(false);
+  const asking = useContextInFlight((state) => (threadId ? !!state.summarize[threadId] : false));
+  const fresh = useContextInFlight((state) => (threadId ? !!state.fresh[threadId] : false));
   const button = useRef<HTMLButtonElement>(null);
   if (!threadId) return null;
   const label = titleOf(reading, bot.name);
@@ -116,7 +120,7 @@ export function ChatContextMeter({ bot, threadId }: { bot: Bot; threadId: string
           reading={reading}
           model={modelChip(shell?.modelSelection, providers)}
           busy={busy}
-          summarizing={summarizing.state === "running"}
+          summarizing={summarizing.state === "running" || asking}
           offline={offline}
           freshBusy={fresh}
           onSummarize={() => {
@@ -124,9 +128,7 @@ export function ChatContextMeter({ bot, threadId }: { bot: Bot; threadId: string
             void summarizeChat(threadId);
           }}
           onFresh={() => {
-            setFresh(true);
             void startFreshFrom(bot, threadId).then((made) => {
-              setFresh(false);
               if (made) setOpen(false);
             });
           }}

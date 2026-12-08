@@ -4,6 +4,7 @@
 // writer at a time. A pair is two thread ids; titles are read from T3 when the row is drawn, so a rename follows.
 //   GET  /api/chat-links  -> { links: { [fromThreadId]: toThreadId } }
 //   POST /api/chat-links  { from, to } -> { links }; 400 for anything else
+//   DELETE /api/chat-links?thread=<id> -> { links }: a deleted chat takes every pair it is in with it
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -71,6 +72,19 @@ export function createChatLinksStore({
         onChange(next);
         return next;
       }),
+    /** Drops every pair `threadId` is in, as the old chat or the new one: a deleted chat links nowhere. */
+    forget: (threadId: string) =>
+      queued(async () => {
+        const before = await read();
+        const next = parseLinks(
+          Object.fromEntries(Object.entries(before).filter(([from, to]) => from !== threadId && to !== threadId)),
+        );
+        if (Object.keys(next).length === Object.keys(before).length) return before;
+        await replaceFile(file, JSON.stringify(next, null, 2) + "\n");
+        state = next;
+        onChange(next);
+        return next;
+      }),
   };
 }
 
@@ -94,8 +108,14 @@ export function createChatLinksRoutes({
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname !== ROUTE) return false;
       if (req.method === "GET") return (send(res, 200, { links: await store.get() }, noStore), true);
-      if (req.method !== "POST") return false;
+      if (req.method !== "POST" && req.method !== "DELETE") return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+      if (req.method === "DELETE") {
+        const thread = url.searchParams.get("thread") ?? "";
+        if (!ID.test(thread))
+          return (send(res, 400, { error: "thread must be a chat id", code: "bad-chat-link" }, noStore), true);
+        return (send(res, 200, { links: await store.forget(thread) }, noStore), true);
+      }
       requireJson(req);
       const pair = parsePair(await readBody(req, 2 << 10));
       if ("error" in pair) return (send(res, 400, { error: pair.error, code: "bad-chat-link" }, noStore), true);

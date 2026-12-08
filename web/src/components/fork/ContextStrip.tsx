@@ -9,6 +9,7 @@ import {
   forgetStripDismissal,
   startFreshFrom,
   summarizeChat,
+  useContextInFlight,
   useStripDismissed,
 } from "../../lib/fork/contextActions";
 import { RED_AFTER, stripOf } from "../../lib/fork/contextUsage";
@@ -21,6 +22,8 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
   const offline = useApp((state) => state.offline) || stale;
   const dismissedAt = useStripDismissed((state) => (threadId ? (state.at[threadId] ?? null) : null));
   const pct = reading.kind === "ok" ? reading.pct : null;
+  const asking = useContextInFlight((state) => (threadId ? !!state.summarize[threadId] : false));
+  const making = useContextInFlight((state) => (threadId ? !!state.fresh[threadId] : false));
   useEffect(() => {
     // Back under the line (it was summarized): the next time it passes 80 % the strip is new again.
     if (threadId && pct !== null && pct <= RED_AFTER) forgetStripDismissal(threadId);
@@ -40,7 +43,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
         <button
           type="button"
           className="kin-ctx-strip-btn"
-          disabled={busy || offline}
+          disabled={busy || offline || asking}
           onClick={() => void summarizeChat(threadId)}
         >
           <RotateCw size={13} aria-hidden="true" /> Try again
@@ -53,7 +56,11 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
     body = (
       <>
         <Hourglass size={14} aria-hidden="true" />
-        <span className="kin-ctx-strip-text">Your next message waits until the summary is done.</span>
+        <span className="kin-ctx-strip-text">
+          {summarizing.automatic
+            ? "Tidying up this chat's memory. Your next message waits a moment."
+            : "Your next message waits until the summary is done."}
+        </span>
       </>
     );
   } else if (strip) {
@@ -69,7 +76,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
         <button
           type="button"
           className="kin-ctx-strip-btn"
-          disabled={busy || offline}
+          disabled={busy || offline || asking}
           onClick={() => void summarizeChat(threadId)}
         >
           Summarize
@@ -78,7 +85,8 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
           <button
             type="button"
             className="kin-ctx-strip-btn"
-            disabled={offline}
+            disabled={offline || making}
+            aria-busy={making || undefined}
             onClick={() => void startFreshFrom(bot, threadId)}
           >
             New chat

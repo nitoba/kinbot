@@ -8,8 +8,9 @@ import { parseChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
 import { isBrowserItem } from "./fork/browserActions"; // fork
-import { isCompactMessage } from "./fork/contextUsage"; // fork
+import { isCompactMessage, isIdleCompaction } from "./fork/contextUsage"; // fork
 import { parseContinued } from "./fork/continuation"; // fork
+import { fromPerson } from "../../../shared/fork-turn.mts"; // fork
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.
@@ -182,9 +183,19 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       }
       case "user_message": {
         if (answeredMessages.has(i.messageId)) break;
-        if (isCompactMessage(i)) break; // fork: what the person asked for is the divider, not a "/compact" bubble
-        const continued = parseContinued(i.text ?? ""); // fork: the first message of "Start fresh with a link back" is a row, not a bubble
-        if (continued) {
+        // fork (#65): the person's own `/compact` and T3's idle compaction are the divider, not a bubble. Anyone else's
+        // (another bot, a routine) compacts the chat too, so it says who asked.
+        if (isCompactMessage(i)) {
+          if (fromPerson(i) || isIdleCompaction(i)) break;
+          const task = i.scheduledTaskId ? ctx.tasks.find((t) => t.id === i.scheduledTaskId) : undefined;
+          const asker = i.senderThreadId ? ctx.botsByThread.get(i.senderThreadId) ?? null : null;
+          out.push({ kind: "event", id: i.id, at: i.startedAt ?? i.updatedAt, text: "Summary requested by", strong: asker?.name ?? task?.title ?? (i.scheduledTaskId ? "a routine" : "another sender"), bot: asker });
+          break;
+        }
+        // fork (#65): the first message of "Start fresh with a link back" is a row, not a bubble. Only the person's own
+        // message, and only the block alone: anyone else's, or words after it, show as they are, never hidden behind a row.
+        const continued = fromPerson(i) && !automatedMessage(i) ? parseContinued(i.text ?? "") : null;
+        if (continued && !continued.rest.trim()) {
           out.push({ kind: "continuation", id: i.id, at: i.startedAt ?? i.updatedAt, threadId: continued.threadId, title: continued.title });
           break;
         }

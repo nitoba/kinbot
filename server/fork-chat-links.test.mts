@@ -112,3 +112,19 @@ test("POST refuses what is not a pair, a foreign origin and a body that is not J
   assert.equal((await foreign.post({ from: "a", to: "b" })).status, 403);
   assert.deepEqual(await foreign.store.get(), {});
 });
+
+test("a deleted chat takes its links with it, as the old chat and as the new one", async (t) => {
+  const { base, post, store } = await serve(t);
+  await post({ from: "a", to: "b" });
+  await post({ from: "b", to: "c" });
+  await post({ from: "x", to: "y" });
+  const gone = await fetch(`${base}/api/chat-links?thread=b`, { method: "DELETE" });
+  assert.equal(gone.status, 200);
+  assert.deepEqual(await gone.json(), { links: { x: "y" } });
+  assert.deepEqual(await store.get(), { x: "y" });
+  assert.equal((await fetch(`${base}/api/chat-links?thread=bad%20id`, { method: "DELETE" })).status, 400);
+  const foreign = await serve(t, false);
+  await foreign.store.link({ from: "a", to: "b" });
+  assert.equal((await fetch(`${foreign.base}/api/chat-links?thread=a`, { method: "DELETE" })).status, 403);
+  assert.deepEqual(await foreign.store.get(), { a: "b" });
+});

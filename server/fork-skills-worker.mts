@@ -48,9 +48,10 @@ function sourceFor(repo: string): string {
   return base ? `${base.replace(/\/$/, "")}/${id}` : id;
 }
 
+const bad = (message: string) => Object.assign(new Error(message), { code: "SKILLS_BAD_REQUEST" });
+
 /** Checks a request before anything runs: its repository, its skill's name and where it writes. */
 function check(request: WorkerRequest) {
-  const bad = (message: string) => Object.assign(new Error(message), { code: "SKILLS_BAD_REQUEST" });
   if ("repo" in request) sourceFor(request.repo);
   if ("skill" in request && !isSkillName(request.skill)) throw bad("That skill's name isn't one Kinbot can use.");
   if (request.op === "search" && request.owner !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(request.owner))

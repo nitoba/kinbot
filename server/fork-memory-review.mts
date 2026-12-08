@@ -25,7 +25,13 @@ import { createMemoryLedger, type LedgerBot, type LedgerResult } from "./fork-me
 import { replaceFile } from "./fork-safe-write.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
 
-export function createMemorySettingsStore({ file, beforeWrite = () => {} }: { file: string; beforeWrite?: () => void }) {
+export function createMemorySettingsStore({
+  file,
+  beforeWrite = () => {},
+}: {
+  file: string;
+  beforeWrite?: () => void;
+}) {
   let chain: Promise<unknown> = Promise.resolve();
   const exclusive = <T,>(job: () => Promise<T>): Promise<T> => {
     const next = chain.then(job);
@@ -39,7 +45,10 @@ export function createMemorySettingsStore({ file, beforeWrite = () => {} }: { fi
       parsed = JSON.parse(await fs.readFile(file, "utf8"));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map();
-      throw new Error(`Kinbot couldn't read ${file}, so it won't guess a bot's memory settings. Fix or remove that file.`, { cause: error });
+      throw new Error(
+        `Kinbot couldn't read ${file}, so it won't guess a bot's memory settings. Fix or remove that file.`,
+        { cause: error },
+      );
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
     return new Map(Object.entries(parsed).map(([slug, value]) => [slug, parseMemorySettings(value)]));
@@ -50,7 +59,8 @@ export function createMemorySettingsStore({ file, beforeWrite = () => {} }: { fi
       exclusive(async () => {
         const all = await read();
         const next = parseMemorySettings({ ...(all.get(slug) ?? DEFAULT_MEMORY_SETTINGS), ...patch });
-        if (next.mode === DEFAULT_MEMORY_SETTINGS.mode && next.showInChat === DEFAULT_MEMORY_SETTINGS.showInChat) all.delete(slug);
+        if (next.mode === DEFAULT_MEMORY_SETTINGS.mode && next.showInChat === DEFAULT_MEMORY_SETTINGS.showInChat)
+          all.delete(slug);
         else all.set(slug, next);
         beforeWrite();
         await fs.mkdir(path.dirname(file), { recursive: true });
@@ -81,7 +91,10 @@ export const MEMORY_REMEMBER_TOOL = {
     type: "object",
     properties: {
       text: { type: "string", description: "The fact, one sentence, at most 300 characters." },
-      label: { type: "string", description: "Optional: a short name for the fact, such as \"Time zone\" or \"Databases\"." },
+      label: {
+        type: "string",
+        description: 'Optional: a short name for the fact, such as "Time zone" or "Databases".',
+      },
       group: { type: "string", enum: ["you", "work", "people"], description: "Optional: whom or what it is about." },
     },
     required: ["text"],
@@ -134,14 +147,23 @@ export function createMemoryReview({
     async call(name, args = {}, context: { auth: McpAuth }) {
       if (name !== MEMORY_REMEMBER_TOOL.name) return toolError(`Unknown tool ${name}`);
       const auth = context?.auth;
-      if (!auth?.botSlug || auth.legacy) return toolError("memory_remember needs your own workspace credentials; the shared one can't say which bot you are.");
+      if (!auth?.botSlug || auth.legacy)
+        return toolError(
+          "memory_remember needs your own workspace credentials; the shared one can't say which bot you are.",
+        );
       const extra = Object.keys(args).filter((key) => !ALLOWED.includes(key));
-      if (extra.length) return toolError(`memory_remember doesn't take ${extra.join(", ")}. Where a memory came from is worked out by the gateway, never said by you.`);
+      if (extra.length)
+        return toolError(
+          `memory_remember doesn't take ${extra.join(", ")}. Where a memory came from is worked out by the gateway, never said by you.`,
+        );
       try {
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
         const current = await settings.get(bot.slug);
-        const result = await ledger.remember(bot, args as { text: unknown; label?: unknown; group?: unknown }, { settings: current, evidence: () => evidence(bot.slug) });
+        const result = await ledger.remember(bot, args as { text: unknown; label?: unknown; group?: unknown }, {
+          settings: current,
+          evidence: () => evidence(bot.slug),
+        });
         log(`memory: ${bot.slug} remembered (${result.result})`);
         return toolJson({ result: result.result, message: result.message });
       } catch (error) {
@@ -152,21 +174,36 @@ export function createMemoryReview({
   };
 
   const slugOf = (match: RegExpExecArray | null) => decodeURIComponent(match![1]!);
-  const BASE = /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
+  const BASE =
+    /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
 
   const answer = (res: ServerResponse, result: LedgerResult, status = 200) => {
     if (result.ok) return send(res, status, { entry: result.entry }, noStore);
     const http = result.code === "not-found" ? 404 : result.code === "invalid" ? 400 : 409;
-    return send(res, http, { error: result.message, code: result.code, ...(result.entry ? { entry: result.entry } : {}) }, noStore);
+    return send(
+      res,
+      http,
+      { error: result.message, code: result.code, ...(result.entry ? { entry: result.entry } : {}) },
+      noStore,
+    );
   };
 
-  async function turn(bot: LedgerBot, thread: string, run: string | null): Promise<MemoryTurnSummary & { showInChat: boolean }> {
+  async function turn(
+    bot: LedgerBot,
+    thread: string,
+    run: string | null,
+  ): Promise<MemoryTurnSummary & { showInChat: boolean }> {
     const entries = await ledger.forRun(bot, thread, run);
     const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
     return {
       showInChat: (await settings.get(bot.slug)).showInChat,
       saved: entries.filter((entry) => entry.status === "active").map(pick),
-      pending: entries.filter((entry) => entry.status === "pending").map((entry) => ({ ...pick(entry), outside: entry.source.kind === "outside" ? (entry.source.outside ?? "other") : null })),
+      pending: entries
+        .filter((entry) => entry.status === "pending")
+        .map((entry) => ({
+          ...pick(entry),
+          outside: entry.source.kind === "outside" ? (entry.source.outside ?? "other") : null,
+        })),
     };
   }
 
@@ -187,11 +224,18 @@ export function createMemoryReview({
 
     /** A save from the Memory tab's own editor: its new lines are the person's. */
     async adoptOwnerSave(bot: LedgerBot) {
-      await ledger.reconcile(bot, await settings.get(bot.slug), async () => ({ readable: true, origin: null, outside: [], runId: null }) as Evidence, "owner");
+      await ledger.reconcile(
+        bot,
+        await settings.get(bot.slug),
+        async () => ({ readable: true, origin: null, outside: [], runId: null }) as Evidence,
+        "owner",
+      );
     },
 
     async forget(slug: string) {
-      await Promise.all([ledger.forgetBot(slug), settings.forget(slug)]).catch((error) => log(`memory: couldn't forget ${slug}'s ledger: ${(error as Error).message}`));
+      await Promise.all([ledger.forgetBot(slug), settings.forget(slug)]).catch((error) =>
+        log(`memory: couldn't forget ${slug}'s ledger: ${(error as Error).message}`),
+      );
     },
 
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -201,7 +245,9 @@ export function createMemoryReview({
       const method = req.method ?? "GET";
       const slug = slugOf(match);
       const reads = method === "GET" && (part === "review" || part === "turn") && !id;
-      const writes = (method === "PUT" && part === "settings" && !id) || (part === "entries" && ((method === "POST" && (!id || !!action)) || (method === "PATCH" && !!id && !action)));
+      const writes =
+        (method === "PUT" && part === "settings" && !id) ||
+        (part === "entries" && ((method === "POST" && (!id || !!action)) || (method === "PATCH" && !!id && !action)));
       if (!reads && !writes) return false;
       if (writes && !checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       const bot = await botOf(slug);
@@ -211,18 +257,36 @@ export function createMemoryReview({
           const current = await settings.get(slug);
           return (send(res, 200, await ledger.review(bot, current, () => evidence(slug)), noStore), true);
         }
-        if (reads) return (send(res, 200, await turn(bot, url.searchParams.get("thread") ?? "", url.searchParams.get("run") || null), noStore), true);
+        if (reads)
+          return (
+            send(
+              res,
+              200,
+              await turn(bot, url.searchParams.get("thread") ?? "", url.searchParams.get("run") || null),
+              noStore,
+            ),
+            true
+          );
         requireJson(req);
         const body = (await readBody(req, 16 << 10)) ?? {};
         if (part === "settings") {
-          if (body.mode !== undefined && !MEMORY_MODES.includes(body.mode)) return (send(res, 400, { error: "mode is auto, ask-all or off." }, noStore), true);
-          if (body.showInChat !== undefined && typeof body.showInChat !== "boolean") return (send(res, 400, { error: "showInChat is true or false." }, noStore), true);
-          const next = await settings.set(slug, { ...(body.mode !== undefined ? { mode: body.mode } : {}), ...(body.showInChat !== undefined ? { showInChat: body.showInChat } : {}) });
+          if (body.mode !== undefined && !MEMORY_MODES.includes(body.mode))
+            return (send(res, 400, { error: "mode is auto, ask-all or off." }, noStore), true);
+          if (body.showInChat !== undefined && typeof body.showInChat !== "boolean")
+            return (send(res, 400, { error: "showInChat is true or false." }, noStore), true);
+          const next = await settings.set(slug, {
+            ...(body.mode !== undefined ? { mode: body.mode } : {}),
+            ...(body.showInChat !== undefined ? { showInChat: body.showInChat } : {}),
+          });
           emit({ slug, action: "settings" });
           return (send(res, 200, { settings: next }, noStore), true);
         }
         if (!id) return (answer(res, await ledger.add(bot, body), 201), true);
-        if (action) return (answer(res, await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id))), true);
+        if (action)
+          return (
+            answer(res, await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id))),
+            true
+          );
         return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body)), true);
       } catch (error) {
         const failed = error as { status?: number; message?: string };

@@ -56,7 +56,11 @@ export type MemoryAuthor = "owner" | "bot" | "earlier";
 export type MemoryStatus = "active" | "pending" | "forgotten" | "declined" | "removed";
 export type MemoryGroup = "you" | "work" | "people";
 export const MEMORY_GROUPS: readonly MemoryGroup[] = ["you", "work", "people"];
-export const MEMORY_GROUP_LABELS: Readonly<Record<MemoryGroup, string>> = { you: "You", work: "Work", people: "People" };
+export const MEMORY_GROUP_LABELS: Readonly<Record<MemoryGroup, string>> = {
+  you: "You",
+  work: "Work",
+  people: "People",
+};
 
 export type MemoryEntry = {
   id: string;
@@ -82,7 +86,7 @@ export const isLocked = (entry: Pick<MemoryEntry, "author" | "status">) => entry
 export const MEMORY_TEXT_MAX = 300;
 export const MEMORY_LABEL_MAX = 40;
 /** How long the Undo toast lasts. */
-export const UNDO_MS = 8_000;
+export const MEMORY_UNDO_MS = 8_000;
 /** More than this waiting and a bot is told to stop asking until the person has answered. */
 export const MAX_PENDING = 25;
 
@@ -103,7 +107,12 @@ export const entryLine = (entry: Pick<MemoryEntry, "text" | "author">) =>
 
 /** Collapse whatever a bot or a person typed into one line a file can hold. */
 export function cleanMemoryText(value: unknown): string {
-  return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().replace(/^[-*+]\s+/u, "") : "";
+  return typeof value === "string"
+    ? value
+        .replace(/\s+/gu, " ")
+        .trim()
+        .replace(/^[-*+]\s+/u, "")
+    : "";
 }
 
 export type MemoryStats = {
@@ -119,7 +128,10 @@ export type MemoryStats = {
 
 export function memoryStats(entries: readonly MemoryEntry[]): MemoryStats {
   const active = entries.filter((entry) => entry.status === "active");
-  const last = active.reduce<string | null>((best, entry) => (!best || entry.createdAt > best ? entry.createdAt : best), null);
+  const last = active.reduce<string | null>(
+    (best, entry) => (!best || entry.createdAt > best ? entry.createdAt : best),
+    null,
+  );
   return {
     remembered: active.length,
     writtenByYou: active.filter(isLocked).length,
@@ -141,7 +153,8 @@ export type MemoryReview = {
 export type MemoryReviewEvent = {
   slug: string;
   /** What happened, for the Undo toast and the chat chip. */
-  action: "saved" | "pending" | "kept" | "declined" | "forgotten" | "restored" | "edited" | "added" | "settings" | "synced";
+  action:
+    "saved" | "pending" | "kept" | "declined" | "forgotten" | "restored" | "edited" | "added" | "settings" | "synced";
   id?: string | null;
   text?: string | null;
 };
@@ -187,11 +200,19 @@ export function dayLabel(iso: string, now: Date = new Date(), locale?: string): 
   if (gap <= 0) return "Today";
   if (gap === 1) return "Yesterday";
   if (gap < 7) return at.toLocaleDateString(locale, { weekday: "long" });
-  return at.toLocaleDateString(locale, { month: "short", day: "numeric", ...(at.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  return at.toLocaleDateString(locale, {
+    month: "short",
+    day: "numeric",
+    ...(at.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
 }
 
 /** Entries grouped under their day, keeping the order they came in. */
-export function groupByDay<T extends { createdAt: string }>(items: readonly T[], now: Date = new Date(), locale?: string): { day: string; items: T[] }[] {
+export function groupByDay<T extends { createdAt: string }>(
+  items: readonly T[],
+  now: Date = new Date(),
+  locale?: string,
+): { day: string; items: T[] }[] {
   const groups: { day: string; items: T[] }[] = [];
   for (const item of items) {
     const day = dayLabel(item.createdAt, now, locale);
@@ -208,5 +229,52 @@ export const foldText = (value: string) => value.normalize("NFD").replace(/\p{M}
 export function matchesQuery(entry: Pick<MemoryEntry, "text" | "label" | "source">, query: string): boolean {
   const needle = foldText(query.trim());
   if (!needle) return true;
-  return foldText([entry.text, entry.label ?? "", entry.source.label, entry.source.quote ?? ""].join(" \n ")).includes(needle);
+  return foldText([entry.text, entry.label ?? "", entry.source.label, entry.source.quote ?? ""].join(" \n ")).includes(
+    needle,
+  );
+}
+
+/** "now", "2 min", "3 h", "4 days": how long ago, in the short words the hero uses ("2 min since the last one"). */
+export function agoWords(iso: string | null | undefined, now: number = Date.now()): string {
+  const then = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.max(0, Math.round((now - then) / 60_000));
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  const days = Math.round(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** The part of a source's address a person reads: "hetzner.com/cloud/…/dedicated-vcpu-limits". */
+export function shortUrl(url: string, max = 44): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.host.replace(/^www\./u, "");
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const tail = parts.length > 2 ? `${parts[0]}/…/${parts.at(-1)}` : parts.join("/");
+    const whole = tail ? `${host}/${tail}` : host;
+    return whole.length > max ? `${whole.slice(0, max - 1)}…` : whole;
+  } catch {
+    return url.length > max ? `${url.slice(0, max - 1)}…` : url;
+  }
+}
+
+/** The one line under a memory: "Chat · Production server", "Routine · Weekly finance check", "hetzner.com", "You". */
+export function sourceLine(source: MemorySource): string {
+  switch (source.kind) {
+    case "chat":
+      return `Chat · ${source.label}`;
+    case "routine":
+      return `Routine · ${source.label}`;
+    case "outside":
+      return `${source.outside === "email" ? "Email" : source.outside === "file" ? "File" : "Web"} · ${source.label}`;
+    case "owner":
+      return "You wrote this";
+    case "earlier":
+      return "Earlier notes";
+    default:
+      return source.label || "A conversation";
+  }
 }

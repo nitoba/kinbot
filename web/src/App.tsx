@@ -27,6 +27,8 @@ import { HealthPage } from "./components/fork/HealthPage"; // fork: the Health p
 import { useWatchHealth } from "./lib/fork/health"; // fork
 import { AllChatsPage } from "./components/fork/AllChats"; // fork
 import { RoutinesPage } from "./components/fork/Routines"; // fork
+import { MemoryPage } from "./components/fork/MemoryPage"; // fork (#66): What a bot knows about you
+import { MemoryToaster } from "./components/fork/MemoryToast"; // fork (#66): the Undo toast
 import { HomePage } from "./components/fork/Home"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
@@ -218,6 +220,8 @@ function Shell() {
           <ErrorBoundary key="settings"><SettingsPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "routines" ? ( // fork: the Routines page
           <ErrorBoundary key="routines"><RoutinesPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
+        ) : page === "memory" ? ( // fork (#66): What a bot knows about you
+          <ErrorBoundary key="memory"><MemoryPage narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} /></ErrorBoundary>
         ) : page === "room" && selectedRoom ? (
           <ErrorBoundary key={`room:${selectedRoom}`}><RoomWorkspace roomId={selectedRoom} onBack={narrow ? () => history.back() : undefined} /></ErrorBoundary> // fork: the room beside its discussions
         ) : bot ? (
@@ -238,6 +242,7 @@ function Shell() {
         </Suspense>
       </main>
       <Dialogs />
+      <MemoryToaster />{/* fork (#66): "Remembered … Undo ⌘Z" for what the bot you are looking at saves */}
     </div>
   );
   return <WorkScope open={page === "work" || page === "needs" || page === "home"}>{content}</WorkScope>;

@@ -43,6 +43,7 @@ import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { parseThreadLink } from "../lib/botMessages";
 import { useLocalCalendar } from "../lib/messageTime";
+import { MemoryChips } from "./fork/MemoryChips"; // fork (#66)
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
@@ -208,6 +209,12 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
 
   const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
+  // fork (#66): the chips sit under the last answer of each of the last few runs, so a long chat doesn't ask once for every turn it has had.
+  const memoryChipRuns = useMemo(() => {
+    const last = new Map<string, string>();
+    for (const entry of entries) if (entry.kind === "bot" && entry.runId) last.set(entry.runId, entry.id);
+    return new Set([...last.values()].slice(-4));
+  }, [entries]);
   const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
   const [olderLoading, setOlderLoading] = useState(false);
@@ -346,6 +353,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
               <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
               <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
+              {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />}{/* fork (#66): "Remembered 1 thing · See" under the turn's last answer */}
             </div>
           ))}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}

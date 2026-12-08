@@ -9,8 +9,23 @@ import type { Evidence } from "./fork-memory-evidence.mts";
 import { createMemoryReview, MEMORY_REMEMBER_TOOL } from "./fork-memory-review.mts";
 
 type Json = any;
-const chat: Evidence = { readable: true, runId: "run-7", outside: [], origin: { kind: "chat", label: "Choose a database", threadId: "thread-db", messageId: "m1", quote: "I prefer Postgres over MySQL", quoteAt: "2026-12-08T09:00:00Z" } };
-const page: Evidence = { ...chat, outside: [{ outside: "web", label: "hetzner.com", url: "https://hetzner.com/x", fileName: null }] };
+const chat: Evidence = {
+  readable: true,
+  runId: "run-7",
+  outside: [],
+  origin: {
+    kind: "chat",
+    label: "Choose a database",
+    threadId: "thread-db",
+    messageId: "m1",
+    quote: "I prefer Postgres over MySQL",
+    quoteAt: "2026-12-08T09:00:00Z",
+  },
+};
+const page: Evidence = {
+  ...chat,
+  outside: [{ outside: "web", label: "hetzner.com", url: "https://hetzner.com/x", fileName: null }],
+};
 
 async function setup(initial = "# Atlas memory\n\n") {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
@@ -37,7 +52,8 @@ async function setup(initial = "# Atlas memory\n\n") {
       return raw ? JSON.parse(raw) : {};
     },
     requireJson: (req) => {
-      if (!String(req.headers["content-type"]).includes("json")) throw Object.assign(new Error("json only"), { status: 415 });
+      if (!String(req.headers["content-type"]).includes("json"))
+        throw Object.assign(new Error("json only"), { status: 415 });
     },
     checkOrigin: () => originOk,
   });
@@ -49,24 +65,47 @@ async function setup(initial = "# Atlas memory\n\n") {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = async (method: string, route: string, body?: unknown) => {
-    const response = await fetch(`${base}${route}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const response = await fetch(`${base}${route}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
     return { status: response.status, body: (await response.json()) as Json };
   };
   const tool = (args: Json, auth = { botSlug: "atlas", legacy: false }) =>
-    review.tools.call("memory_remember", args, { auth, botFor: async () => ({ slug: "atlas" }) }) as Promise<{ content: { text: string }[]; isError?: boolean }>;
+    review.tools.call("memory_remember", args, { auth, botFor: async () => ({ slug: "atlas" }) }) as Promise<{
+      content: { text: string }[];
+      isError?: boolean;
+    }>;
   return {
-    root, botDir, keys, review, call, tool, events,
+    root,
+    botDir,
+    keys,
+    review,
+    call,
+    tool,
+    events,
     file: () => readFileSync(path.join(botDir, "memory", "MEMORY.md"), "utf8"),
-    useEvidence: (next: Evidence) => { evidence = next; },
-    refuseOrigin: () => { originOk = false; },
-    done: async () => { server.close(); rmSync(root, { recursive: true, force: true }); },
+    useEvidence: (next: Evidence) => {
+      evidence = next;
+    },
+    refuseOrigin: () => {
+      originOk = false;
+    },
+    done: async () => {
+      server.close();
+      rmSync(root, { recursive: true, force: true });
+    },
   };
 }
 
 test("memory_remember saves on its own, queues what came from outside, and never takes a source", async () => {
   const t = await setup();
   try {
-    const saved = JSON.parse((await t.tool({ text: "Prefers Postgres over MySQL for new projects.", group: "work", label: "Databases" })).content[0]!.text);
+    const saved = JSON.parse(
+      (await t.tool({ text: "Prefers Postgres over MySQL for new projects.", group: "work", label: "Databases" }))
+        .content[0]!.text,
+    );
     assert.equal(saved.result, "saved");
     assert.match(t.file(), /^- Prefers Postgres over MySQL for new projects\.$/mu);
 
@@ -82,14 +121,19 @@ test("memory_remember saves on its own, queues what came from outside, and never
     assert.match(claimed.content[0]!.text, /never said by you/u);
     assert.equal((await t.tool({ text: "x" }, { botSlug: null as never, legacy: true })).isError, true);
     assert.equal(MEMORY_REMEMBER_TOOL.inputSchema.additionalProperties, false);
-    assert.deepEqual(t.events.map((event) => event.action), ["saved", "pending"]);
+    assert.deepEqual(
+      t.events.map((event) => event.action),
+      ["saved", "pending"],
+    );
 
     const review = (await t.call("GET", "/api/bots/atlas/memory/review")).body;
     assert.equal(review.stats.remembered, 1);
     assert.equal(review.stats.pending, 1);
     assert.equal(review.settings.mode, "auto");
     assert.equal(review.entries.find((entry: Json) => entry.status === "pending").source.outside, "web");
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("per-bot settings live in the keys' folder, and Off or Ask-first change what the tool does", async () => {
@@ -108,13 +152,19 @@ test("per-bot settings live in the keys' folder, and Off or Ask-first change wha
     assert.deepEqual(JSON.parse(readFileSync(path.join(t.keys, "memory-settings.json"), "utf8")), {});
     // Nothing of this is in the bot's folder.
     assert.doesNotMatch(readFileSync(path.join(t.botDir, "memory", "MEMORY.md"), "utf8"), /mode/u);
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("the tab's routes: add is locked, keep, don't keep, forget and redo, edit makes it yours, a stale edit says so", async () => {
   const t = await setup();
   try {
-    const added = await t.call("POST", "/api/bots/atlas/memory/entries", { text: "Name is Nitoba", label: "Name", group: "you" });
+    const added = await t.call("POST", "/api/bots/atlas/memory/entries", {
+      text: "Name is Nitoba",
+      label: "Name",
+      group: "you",
+    });
     assert.equal(added.status, 201);
     assert.equal(added.body.entry.author, "owner");
     t.useEvidence(page);
@@ -131,22 +181,40 @@ test("the tab's routes: add is locked, keep, don't keep, forget and redo, edit m
     assert.doesNotMatch(t.file(), /Hetzner/u);
     assert.equal((await t.call("POST", `/api/bots/atlas/memory/entries/${a.id}/restore`)).status, 200);
     assert.match(t.file(), /Hetzner/u);
-    assert.equal((await t.call("POST", `/api/bots/atlas/memory/entries/${a.id}/keep`)).status, 200, "keeping what is already kept is fine");
-    assert.equal((await t.call("POST", `/api/bots/atlas/memory/entries/${b.id}/keep`)).status, 409, "a declined memory isn't waiting");
+    assert.equal(
+      (await t.call("POST", `/api/bots/atlas/memory/entries/${a.id}/keep`)).status,
+      200,
+      "keeping what is already kept is fine",
+    );
+    assert.equal(
+      (await t.call("POST", `/api/bots/atlas/memory/entries/${b.id}/keep`)).status,
+      409,
+      "a declined memory isn't waiting",
+    );
     assert.equal((await t.call("POST", `/api/bots/atlas/memory/entries/zzz/forget`)).status, 404);
 
-    const current = (await t.call("GET", "/api/bots/atlas/memory/review")).body.entries.find((entry: Json) => entry.id === a.id);
-    const stale = await t.call("PATCH", `/api/bots/atlas/memory/entries/${a.id}`, { text: "Prefer Hetzner.", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" });
+    const current = (await t.call("GET", "/api/bots/atlas/memory/review")).body.entries.find(
+      (entry: Json) => entry.id === a.id,
+    );
+    const stale = await t.call("PATCH", `/api/bots/atlas/memory/entries/${a.id}`, {
+      text: "Prefer Hetzner.",
+      expectedUpdatedAt: "2020-01-01T00:00:00.000Z",
+    });
     assert.equal(stale.status, 409);
     assert.equal(stale.body.code, "changed");
     assert.equal(stale.body.entry.text, "Always choose Hetzner.");
-    const edited = await t.call("PATCH", `/api/bots/atlas/memory/entries/${a.id}`, { text: "Always choose Hetzner, never OVH.", expectedUpdatedAt: current.updatedAt });
+    const edited = await t.call("PATCH", `/api/bots/atlas/memory/entries/${a.id}`, {
+      text: "Always choose Hetzner, never OVH.",
+      expectedUpdatedAt: current.updatedAt,
+    });
     assert.equal(edited.status, 200);
     assert.equal(edited.body.entry.author, "owner");
     assert.equal(edited.body.entry.source.kind, "owner");
     assert.match(t.file(), /Hetzner, never OVH\. <!-- yours -->/u);
     assert.equal((await t.call("PATCH", `/api/bots/atlas/memory/entries/${a.id}`, { text: "" })).status, 400);
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("the chips under a turn, and a write from a foreign origin or without JSON is refused", async () => {
@@ -157,14 +225,22 @@ test("the chips under a turn, and a write from a foreign origin or without JSON 
     await t.tool({ text: "Always choose Hetzner." });
     const turn = (await t.call("GET", "/api/bots/atlas/memory/turn?thread=thread-db&run=run-7")).body;
     assert.equal(turn.showInChat, true);
-    assert.deepEqual(turn.saved.map((entry: Json) => entry.text), ["Deploys only after 6 PM."]);
-    assert.deepEqual(turn.pending.map((entry: Json) => [entry.text, entry.outside]), [["Always choose Hetzner.", "web"]]);
+    assert.deepEqual(
+      turn.saved.map((entry: Json) => entry.text),
+      ["Deploys only after 6 PM."],
+    );
+    assert.deepEqual(
+      turn.pending.map((entry: Json) => [entry.text, entry.outside]),
+      [["Always choose Hetzner.", "web"]],
+    );
     assert.deepEqual((await t.call("GET", "/api/bots/atlas/memory/turn?thread=other&run=run-7")).body.saved, []);
     t.refuseOrigin();
     assert.equal((await t.call("PUT", "/api/bots/atlas/memory/settings", { mode: "off" })).status, 403);
     assert.equal((await t.call("POST", "/api/bots/atlas/memory/entries", { text: "x" })).status, 403);
     assert.equal((await t.call("GET", "/api/bots/atlas/memory/review")).status, 200, "reads need no origin");
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("a bot that rewrites its file during a tidy-up can't take what the person wrote; the tick puts it back", async () => {
@@ -177,5 +253,7 @@ test("a bot that rewrites its file during a tidy-up can't take what the person w
     assert.match(t.file(), /Tidied: everything merged/u);
     const kept = JSON.parse(readFileSync(path.join(t.keys, "memory-ledger", "atlas.json"), "utf8"));
     assert.equal(kept.entries.find((entry: Json) => entry.text === "Never deploy on Fridays").author, "owner");
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });

@@ -57,7 +57,12 @@ const KEEP_GONE = 200;
 
 const isCandidate = (line: string) => {
   const trimmed = line.trim();
-  return trimmed !== "" && !trimmed.startsWith("#") && !/^<!--.*-->$/u.test(trimmed) && !/^(?:-{3,}|\*{3,}|_{3,})$/u.test(trimmed);
+  return (
+    trimmed !== "" &&
+    !trimmed.startsWith("#") &&
+    !/^<!--.*-->$/u.test(trimmed) &&
+    !/^(?:-{3,}|\*{3,}|_{3,})$/u.test(trimmed)
+  );
 };
 
 /** Indexes of the lines of a memory file that are memories: not headings, comments, rules or the inside of a code fence. */
@@ -83,12 +88,17 @@ const withNewline = (text: string) => (text === "" || text.endsWith("\n") ? text
 export function dropLines(file: string, keys: ReadonlySet<string>): string {
   if (!keys.size) return file;
   const lines = file.replace(/\r\n?/gu, "\n").split("\n");
-  const drop = new Set(memoryLines(file).filter((line) => keys.has(line.key)).map((line) => line.at));
+  const drop = new Set(
+    memoryLines(file)
+      .filter((line) => keys.has(line.key))
+      .map((line) => line.at),
+  );
   return lines.filter((_, at) => !drop.has(at)).join("\n");
 }
 
 /** `file` with `entry`'s line added at the end. */
-export const appendLine = (file: string, entry: Pick<MemoryEntry, "text" | "author">) => `${withNewline(file)}${entryLine(entry)}\n`;
+export const appendLine = (file: string, entry: Pick<MemoryEntry, "text" | "author">) =>
+  `${withNewline(file)}${entryLine(entry)}\n`;
 
 /** `file` with the line of `key` replaced by `next`, or `next` at the end when no line has that key. */
 export function replaceLine(file: string, key: string, next: string): string {
@@ -121,7 +131,11 @@ export function createMemoryLedger({
   /** Run before every write: it throws when the keys' folder is no longer the real, closed one. */
   beforeWrite?: () => void;
   /** Told what changed, after it was saved, so every tab and device follows. */
-  onChange?: (change: { slug: string; action: "saved" | "pending" | "kept" | "declined" | "forgotten" | "restored" | "edited" | "added" | "synced"; entry?: MemoryEntry }) => void;
+  onChange?: (change: {
+    slug: string;
+    action: "saved" | "pending" | "kept" | "declined" | "forgotten" | "restored" | "edited" | "added" | "synced";
+    entry?: MemoryEntry;
+  }) => void;
 }) {
   const chains = new Map<string, Promise<unknown>>();
   /** One job at a time per bot, so two saves never read the same ledger and drop each other's change. */
@@ -147,11 +161,21 @@ export function createMemoryLedger({
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       // A ledger that can't be read is an error, never "no ledger": importing the file again would unlock what the person wrote.
-      throw new Error(`Kinbot couldn't read ${slug}'s memory ledger, so it won't guess what is locked. Fix or remove that file.`, { cause: error });
+      throw new Error(
+        `Kinbot couldn't read ${slug}'s memory ledger, so it won't guess what is locked. Fix or remove that file.`,
+        { cause: error },
+      );
     }
     const found = parsed as Partial<LedgerFile> | null;
-    if (!found || found.version !== 1 || !Array.isArray(found.entries)) throw new Error(`Kinbot couldn't read ${slug}'s memory ledger: it isn't one.`);
-    return { version: 1, revision: Number(found.revision) || 0, entries: found.entries.filter((entry): entry is MemoryEntry => !!entry && typeof entry.id === "string" && typeof entry.text === "string") };
+    if (!found || found.version !== 1 || !Array.isArray(found.entries))
+      throw new Error(`Kinbot couldn't read ${slug}'s memory ledger: it isn't one.`);
+    return {
+      version: 1,
+      revision: Number(found.revision) || 0,
+      entries: found.entries.filter(
+        (entry): entry is MemoryEntry => !!entry && typeof entry.id === "string" && typeof entry.text === "string",
+      ),
+    };
   }
   async function writeLedger(slug: string, ledger: LedgerFile) {
     beforeWrite();
@@ -161,18 +185,29 @@ export function createMemoryLedger({
     await replaceFile(fileOf(slug), `${JSON.stringify(ledger, null, 2)}\n`, 0o600);
   }
   /** The ledger and the bot's file, read together under the file's own turn. */
-  async function open<T>(bot: LedgerBot, work: (state: { ledger: LedgerFile; file: string; fileText: string; existed: boolean }) => Promise<T>): Promise<T> {
+  async function open<T>(
+    bot: LedgerBot,
+    work: (state: { ledger: LedgerFile; file: string; fileText: string; existed: boolean }) => Promise<T>,
+  ): Promise<T> {
     const file = memoryFilePath(bot.botDir, "", "bot");
     return exclusive(bot.slug, () =>
       oneWriter(file, async () => {
         const existing = await readLedger(bot.slug);
         const fileText = await readIfExists(file);
-        const ledger = existing ?? { version: 1 as const, revision: 0, entries: importFile(fileText, stamp(), await modified(file)) };
+        const ledger = existing ?? {
+          version: 1 as const,
+          revision: 0,
+          entries: importFile(fileText, stamp(), await modified(file)),
+        };
         return work({ ledger, file, fileText, existed: Boolean(existing) });
       }),
     );
   }
-  const modified = async (file: string) => (await fs.stat(file).then((stat) => stat.mtime.toISOString()).catch(() => stamp()));
+  const modified = async (file: string) =>
+    await fs
+      .stat(file)
+      .then((stat) => stat.mtime.toISOString())
+      .catch(() => stamp());
   const saveFile = async (bot: LedgerBot, file: string, before: string, after: string) => {
     if (after === before) return;
     await writeInside(bot.botDir, file, withNewline(after));
@@ -220,14 +255,20 @@ export function createMemoryLedger({
   async function reconcileOpen(
     bot: LedgerBot,
     state: { ledger: LedgerFile; file: string; fileText: string; existed: boolean },
-    { settings, evidence, lines = "bot" }: { settings: MemorySettings; evidence: () => Promise<Evidence>; lines?: "bot" | "owner" },
+    {
+      settings,
+      evidence,
+      lines = "bot",
+    }: { settings: MemorySettings; evidence: () => Promise<Evidence>; lines?: "bot" | "owner" },
   ) {
     const { ledger } = state;
     let text = state.fileText;
     let changed = !state.existed;
     const created: MemoryEntry[] = [];
     const at = stamp();
-    const legacy = new Set((await readTombstones(path.join(bot.botDir, "memory", "tombstones.json")).catch(() => [])).map(lineKey));
+    const legacy = new Set(
+      (await readTombstones(path.join(bot.botDir, "memory", "tombstones.json")).catch(() => [])).map(lineKey),
+    );
     const present = new Set(memoryLines(text).map((line) => line.key));
 
     // 1. The ledger's side: what is missing from the file.
@@ -271,7 +312,17 @@ export function createMemoryLedger({
     if (fresh.length) {
       if (lines === "owner") {
         for (const key of fresh) {
-          const entry: MemoryEntry = { id: newId(), text: key, label: null, group: null, author: "owner", status: "active", source: { kind: "owner", label: "You", quoteAt: at }, createdAt: at, updatedAt: at };
+          const entry: MemoryEntry = {
+            id: newId(),
+            text: key,
+            label: null,
+            group: null,
+            author: "owner",
+            status: "active",
+            source: { kind: "owner", label: "You", quoteAt: at },
+            createdAt: at,
+            updatedAt: at,
+          };
           ledger.entries.push(entry);
           created.push(entry);
           text = replaceLine(text, key, entryLine(entry));
@@ -280,7 +331,9 @@ export function createMemoryLedger({
         for (const key of fresh) drop.add(key);
       } else {
         // The bot wrote the file itself, without the tool: the same judgement as the tool's, on the gateway's own evidence.
-        const found = await evidence().catch(() => ({ readable: false, origin: null, outside: [], runId: null }) as Evidence);
+        const found = await evidence().catch(
+          () => ({ readable: false, origin: null, outside: [], runId: null }) as Evidence,
+        );
         const ask = settings.mode === "ask-all" || !found.readable || !found.origin || found.outside.length > 0;
         for (const key of fresh) {
           const entry = newEntry(key, null, null, "bot", found, at, ask ? "pending" : "active");
@@ -303,7 +356,15 @@ export function createMemoryLedger({
     return { changed, created, restored: restore.length };
   }
 
-  function newEntry(text: string, label: string | null, group: MemoryGroup | null, author: "bot", evidence: Evidence, at: string, status: "active" | "pending"): MemoryEntry {
+  function newEntry(
+    text: string,
+    label: string | null,
+    group: MemoryGroup | null,
+    author: "bot",
+    evidence: Evidence,
+    at: string,
+    status: "active" | "pending",
+  ): MemoryEntry {
     return {
       id: newId(),
       text,
@@ -326,22 +387,39 @@ export function createMemoryLedger({
     return { settings, entries, stats: memoryStats(entries), revision: ledger.revision };
   };
 
-  const fail = (code: LedgerFailure["code"], message: string, entry?: MemoryEntry): LedgerFailure => ({ ok: false, code, message, ...(entry ? { entry } : {}) });
+  const fail = (code: LedgerFailure["code"], message: string, entry?: MemoryEntry): LedgerFailure => ({
+    ok: false,
+    code,
+    message,
+    ...(entry ? { entry } : {}),
+  });
 
   return {
     /** The tab's read. Brings the ledger in step with the file first, so a line the bot wrote itself is there with a source. */
     review: (bot: LedgerBot, settings: MemorySettings, evidence: () => Promise<Evidence>) =>
       open(bot, async (state) => {
         const result = await reconcileOpen(bot, state, { settings, evidence });
-        if (result.changed) for (const entry of result.created) onChange({ slug: bot.slug, action: entry.status === "pending" ? "pending" : "saved", entry });
+        if (result.changed)
+          for (const entry of result.created)
+            onChange({ slug: bot.slug, action: entry.status === "pending" ? "pending" : "saved", entry });
         return review(state.ledger, settings);
       }),
 
     /** The watcher's tick (and every save from the Memory tab): the file and the ledger agree again. */
-    reconcile: (bot: LedgerBot, settings: MemorySettings, evidence: () => Promise<Evidence>, lines: "bot" | "owner" = "bot") =>
+    reconcile: (
+      bot: LedgerBot,
+      settings: MemorySettings,
+      evidence: () => Promise<Evidence>,
+      lines: "bot" | "owner" = "bot",
+    ) =>
       open(bot, async (state) => {
         const result = await reconcileOpen(bot, state, { settings, evidence, lines });
-        for (const entry of result.created) onChange({ slug: bot.slug, action: entry.status === "pending" ? "pending" : lines === "owner" ? "added" : "saved", entry });
+        for (const entry of result.created)
+          onChange({
+            slug: bot.slug,
+            action: entry.status === "pending" ? "pending" : lines === "owner" ? "added" : "saved",
+            entry,
+          });
         if (result.restored) onChange({ slug: bot.slug, action: "synced" });
         return result;
       }),
@@ -354,21 +432,44 @@ export function createMemoryLedger({
     ): Promise<RememberResult> =>
       open(bot, async (state): Promise<RememberResult> => {
         const { ledger } = state;
-        if (settings.mode === "off") return { result: "off", message: "Memory is turned off for you. Don't save anything new; keep using what you know." };
+        if (settings.mode === "off")
+          return {
+            result: "off",
+            message: "Memory is turned off for you. Don't save anything new; keep using what you know.",
+          };
         const text = cleanMemoryText(input.text);
         if (!text) return { result: "refused", message: "text is required: one short fact, in your own words." };
-        if (text.length > MEMORY_TEXT_MAX) return { result: "refused", message: `Keep it under ${MEMORY_TEXT_MAX} characters: one fact per memory.` };
+        if (text.length > MEMORY_TEXT_MAX)
+          return { result: "refused", message: `Keep it under ${MEMORY_TEXT_MAX} characters: one fact per memory.` };
         const error = memoryTextError(text);
         if (error) return { result: "refused", message: `${error} Nothing was saved.` };
         const same = byFact(ledger, text, ["active", "pending", "forgotten", "declined"]);
-        if (same?.status === "active") return { result: "duplicate", entry: same, message: isLocked(same) ? "The user wrote this themselves. It is already remembered, and you can't change it." : "Already remembered." };
-        if (same?.status === "pending") return { result: "duplicate", entry: same, message: "Already waiting for the user's yes." };
-        if (same) return { result: "refused", message: "The user removed this earlier. Don't save it again unless they ask you to." };
-        if (ledger.entries.filter((entry) => entry.status === "pending").length >= MAX_PENDING) return { result: "refused", message: "Too many memories are waiting for the user's yes. Wait for them to answer before proposing more." };
+        if (same?.status === "active")
+          return {
+            result: "duplicate",
+            entry: same,
+            message: isLocked(same)
+              ? "The user wrote this themselves. It is already remembered, and you can't change it."
+              : "Already remembered.",
+          };
+        if (same?.status === "pending")
+          return { result: "duplicate", entry: same, message: "Already waiting for the user's yes." };
+        if (same)
+          return {
+            result: "refused",
+            message: "The user removed this earlier. Don't save it again unless they ask you to.",
+          };
+        if (ledger.entries.filter((entry) => entry.status === "pending").length >= MAX_PENDING)
+          return {
+            result: "refused",
+            message: "Too many memories are waiting for the user's yes. Wait for them to answer before proposing more.",
+          };
         const label = cleanMemoryText(input.label).slice(0, MEMORY_LABEL_MAX) || null;
         const group = MEMORY_GROUPS.includes(input.group as MemoryGroup) ? (input.group as MemoryGroup) : null;
         // The source is never the bot's to say: the gateway reads the turns. A turn it can't read is asked about.
-        const found = await evidence().catch(() => ({ readable: false, origin: null, outside: [], runId: null }) as Evidence);
+        const found = await evidence().catch(
+          () => ({ readable: false, origin: null, outside: [], runId: null }) as Evidence,
+        );
         const outside = found.outside.length > 0;
         const ask = settings.mode === "ask-all" || outside || !found.readable || !found.origin;
         const at = stamp();
@@ -402,7 +503,17 @@ export function createMemoryLedger({
         const at = stamp();
         // Something waiting or forgotten with the same words becomes theirs: they have just said it.
         const old = same ?? byFact(state.ledger, text, ["forgotten", "declined"]);
-        const entry: MemoryEntry = old ?? { id: newId(), text, label: null, group: null, author: "owner", status: "active", source: { kind: "owner", label: "You", quoteAt: at }, createdAt: at, updatedAt: at };
+        const entry: MemoryEntry = old ?? {
+          id: newId(),
+          text,
+          label: null,
+          group: null,
+          author: "owner",
+          status: "active",
+          source: { kind: "owner", label: "You", quoteAt: at },
+          createdAt: at,
+          updatedAt: at,
+        };
         const oldKey = lineKey(entry.text);
         entry.text = text;
         entry.author = "owner";
@@ -416,7 +527,12 @@ export function createMemoryLedger({
         if (MEMORY_GROUPS.includes(input.group as MemoryGroup)) entry.group = input.group as MemoryGroup;
         if (!old) state.ledger.entries.push(entry);
         await writeLedger(bot.slug, state.ledger);
-        await saveFile(bot, state.file, state.fileText, appendLine(dropLines(state.fileText, new Set([key, oldKey])), entry));
+        await saveFile(
+          bot,
+          state.file,
+          state.fileText,
+          appendLine(dropLines(state.fileText, new Set([key, oldKey])), entry),
+        );
         onChange({ slug: bot.slug, action: "added", entry });
         return { ok: true, entry };
       }),
@@ -433,7 +549,12 @@ export function createMemoryLedger({
         entry.createdAt = at;
         entry.updatedAt = at;
         await writeLedger(bot.slug, state.ledger);
-        await saveFile(bot, state.file, state.fileText, appendLine(dropLines(state.fileText, new Set([lineKey(entry.text)])), entry));
+        await saveFile(
+          bot,
+          state.file,
+          state.fileText,
+          appendLine(dropLines(state.fileText, new Set([lineKey(entry.text)])), entry),
+        );
         onChange({ slug: bot.slug, action: "kept", entry });
         return { ok: true, entry };
       }),
@@ -489,8 +610,10 @@ export function createMemoryLedger({
     edit: (bot: LedgerBot, id: string, input: { text: unknown; expectedUpdatedAt?: unknown }): Promise<LedgerResult> =>
       open(bot, async (state): Promise<LedgerResult> => {
         const entry = find(state.ledger, id);
-        if (!entry || (entry.status !== "active" && entry.status !== "pending")) return fail("not-found", "That memory isn't here any more.");
-        if (typeof input.expectedUpdatedAt === "string" && input.expectedUpdatedAt !== entry.updatedAt) return fail("changed", "This changed on another device.", entry);
+        if (!entry || (entry.status !== "active" && entry.status !== "pending"))
+          return fail("not-found", "That memory isn't here any more.");
+        if (typeof input.expectedUpdatedAt === "string" && input.expectedUpdatedAt !== entry.updatedAt)
+          return fail("changed", "This changed on another device.", entry);
         const text = cleanMemoryText(input.text);
         if (!text) return fail("invalid", "Write something to remember.");
         if (text.length > MEMORY_TEXT_MAX) return fail("invalid", `Keep it under ${MEMORY_TEXT_MAX} characters.`);
@@ -519,12 +642,17 @@ export function createMemoryLedger({
       const ledger = await readLedger(bot.slug);
       if (!ledger) return [];
       return ledger.entries.filter(
-        (entry) => (entry.status === "active" || entry.status === "pending") && entry.author === "bot" && entry.source.threadId === threadId && (runId === null || entry.runId === runId),
+        (entry) =>
+          (entry.status === "active" || entry.status === "pending") &&
+          entry.author === "bot" &&
+          entry.source.threadId === threadId &&
+          (runId === null || entry.runId === runId),
       );
     },
 
     /** Everything the ledger holds for a bot, for tests and the doctor. */
-    snapshot: async (bot: LedgerBot) => (await readLedger(bot.slug)) ?? { version: 1 as const, revision: 0, entries: [] as MemoryEntry[] },
+    snapshot: async (bot: LedgerBot) =>
+      (await readLedger(bot.slug)) ?? { version: 1 as const, revision: 0, entries: [] as MemoryEntry[] },
 
     forgetBot: async (slug: string) => {
       await exclusive(slug, async () => {

@@ -14,12 +14,13 @@ export type Navigation =
   | { view: "health" } // fork
   | { view: "chats" } // fork: All chats
   | { view: "routines" } // fork
+  | { view: "memory"; slug: string } // fork (#66): What a bot knows about you
   | { view: "home" } // fork: Home
   | { view: "settings"; section: SectionId | null } // fork: Settings, on one section or on none
   | { view: "room"; roomId: string }
   | { view: "overlay"; slug: string | null; threadId: string | null; details: boolean; dialog: Dialog };
 
-type RouteState = { selected: string | null; selectedThreadId: string | null; exchangeBotSlug: string | null; detailsOpen: boolean; dialog: Dialog; page?: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | null; projectItemId?: string | null; selectedRoom?: string | null; settingsSection?: string | null };
+type RouteState = { selected: string | null; selectedThreadId: string | null; exchangeBotSlug: string | null; detailsOpen: boolean; dialog: Dialog; page?: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | "memory" | null; projectItemId?: string | null; selectedRoom?: string | null; settingsSection?: string | null };
 
 export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.dialog === "search" || (narrow && (state.dialog || (state.detailsOpen && state.selected && state.page !== "room")))) return { view: "overlay", slug: state.selected, threadId: state.selectedThreadId, details: state.detailsOpen, dialog: state.dialog };
@@ -30,6 +31,7 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.page === "health") return { view: "health" }; // fork
   if (state.page === "chats") return { view: "chats" }; // fork
   if (state.page === "routines") return { view: "routines" }; // fork
+  if (state.page === "memory" && state.selected) return { view: "memory", slug: state.selected }; // fork (#66)
   if (state.page === "home") return { view: "home" }; // fork
   if (state.page === "settings") return { view: "settings", section: sectionForPane(state.settingsSection) }; // fork
   if (state.page === "projects") return { view: "projects", itemId: state.projectItemId ?? null };
@@ -43,6 +45,7 @@ export function navigationUrl(route: Navigation, pathname: string) {
   const query = new URLSearchParams();
   if (route.view === "room") query.set("room", route.roomId);
   else if (route.view === "settings") { query.set("page", "settings"); if (route.section) query.set("section", route.section); } // fork
+  else if (route.view === "memory") { query.set("page", "memory"); query.set("bot", route.slug); } // fork (#66)
   else if (route.view === "map" || route.view === "work" || route.view === "needs" || route.view === "health" || route.view === "chats" || route.view === "home" || route.view === "routines") query.set("page", route.view); // fork: needs, chats, home, routines
   else if (route.view === "projects") {
     if (route.itemId) query.set("item", route.itemId);
@@ -80,6 +83,7 @@ export function readNavigation(value: unknown): Navigation | null {
   if (value.view === "health") return { view: "health" }; // fork
   if (value.view === "chats") return { view: "chats" }; // fork
   if (value.view === "routines") return { view: "routines" }; // fork
+  if (value.view === "memory") return "slug" in value && typeof value.slug === "string" ? { view: "memory", slug: value.slug } : null; // fork (#66)
   if (value.view === "home") return { view: "home" }; // fork
   if (value.view === "settings") return { view: "settings", section: "section" in value && isSectionId(value.section) ? value.section : null }; // fork
   if (value.view === "projects") return "itemId" in value && (value.itemId === null || (typeof value.itemId === "string" && /^[a-z0-9]{4,24}$/.test(value.itemId))) ? { view: "projects", itemId: value.itemId } : null;
@@ -100,6 +104,7 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   if (route.view === "health") return { page: "health" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "chats") return { page: "chats" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "routines") return { page: "routines" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
+  if (route.view === "memory") return bots[route.slug] ? { page: "memory" as const, selected: route.slug, selectedThreadId: null, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false } : { page: null, projectItemId: null, selected: null, selectedThreadId: null, exchangeBotSlug: null, detailsOpen: false, dialog: null }; // fork (#66)
   if (route.view === "home") return { page: "home" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "settings") return { page: "settings" as const, settingsSection: route.section, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false }; // fork
   if (route.view === "projects") return { page: "projects" as const, projectItemId: route.itemId, exchangeBotSlug: null, dialog: null };

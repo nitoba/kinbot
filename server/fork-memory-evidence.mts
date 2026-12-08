@@ -41,14 +41,34 @@ export function splitToolName(full: string): { server: string; tool: string } {
 /** Kinbot's own tools (the Vault, rooms, memory): they read what is already the bot's. */
 const INWARD_SERVERS = new Set(["bot", "kinbot"]);
 /** T3's own tools that drive a browser or open a page. */
-const BROWSER_TOOL = /preview_(?:navigate|open|snapshot|evaluate|act|wait|dialog)|device_(?:open|screenshot)|html_preview|browser/iu;
+const BROWSER_TOOL =
+  /preview_(?:navigate|open|snapshot|evaluate|act|wait|dialog)|device_(?:open|screenshot)|html_preview|browser/iu;
 const EMAIL = /(?:gmail|e-?mail|imap|smtp|outlook|inbox|mailbox|mail_)/iu;
 const WEB =
   /(?:web[_-]?(?:fetch|search)|fetch[_-]?url|open[_-]?url|browse|browser|playwright|puppeteer|chrome|firefox|navigate|scrape|crawl|http[_-]?(?:get|request)|search_web|google|bing|duckduckgo|tavily|exa|firecrawl|slack|discord|telegram|whatsapp|sms)/iu;
 /** Native tools that read nothing from outside on their own: a Read or a Bash is judged by what it opens or runs. */
 const NATIVE = new Set([
-  "read", "edit", "write", "multiedit", "glob", "grep", "ls", "notebookedit", "todowrite", "bash", "bashoutput", "killshell",
-  "exitplanmode", "askuserquestion", "skill", "slashcommand", "read_file", "write_file", "edit_file", "list_directory", "apply_patch",
+  "read",
+  "edit",
+  "write",
+  "multiedit",
+  "glob",
+  "grep",
+  "ls",
+  "notebookedit",
+  "todowrite",
+  "bash",
+  "bashoutput",
+  "killshell",
+  "exitplanmode",
+  "askuserquestion",
+  "skill",
+  "slashcommand",
+  "read_file",
+  "write_file",
+  "edit_file",
+  "list_directory",
+  "apply_patch",
 ]);
 const FETCH_COMMAND =
   /(?:^|[\s;&|(`$])(?:curl|wget|http|https|xh|lynx|w3m|links|aria2c|yt-dlp|youtube-dl|gallery-dl|scp|sftp|rsync|ssh|nc|ncat|telnet|ftp|gh\s+(?:api|issue|pr|release|repo)|git\s+(?:clone|fetch|pull)|npm\s+(?:view|info|pack)|pip3?\s+download|docker\s+pull|gcloud|aws|az|mutt|mail|mailx|fetchmail|offlineimap|mbsync|notmuch)(?=$|[\s;&|)`])|\bfetch\s*\(|\brequests\.(?:get|post)|\burllib\.|Invoke-WebRequest|\biwr\b/iu;
@@ -64,7 +84,12 @@ const hostOf = (value: string): string => {
 };
 const baseName = (value: string) => value.split(/[/\\]/u).filter(Boolean).at(-1) ?? value;
 const pathOf = (input: Loose | null, item: Loose): string =>
-  text(input?.file_path) || text(input?.filePath) || text(input?.path) || text(input?.filename) || text(item.fileName) || text(item.path);
+  text(input?.file_path) ||
+  text(input?.filePath) ||
+  text(input?.path) ||
+  text(input?.filename) ||
+  text(item.fileName) ||
+  text(item.path);
 
 function toolInput(item: Loose): Loose | null {
   const input = item.input ?? item.arguments;
@@ -129,15 +154,21 @@ export function outsideOfItem(item: Loose): OutsideSource | null {
         const opened = command.split(/\s+/u).find((part) => DOWNLOADS.test(part));
         return opened ? { outside: "file", label: baseName(opened), url: null, fileName: baseName(opened) } : null;
       }
-      return target && DOWNLOADS.test(target) ? { outside: "file", label: baseName(target), url: null, fileName: baseName(target) } : null;
+      return target && DOWNLOADS.test(target)
+        ? { outside: "file", label: baseName(target), url: null, fileName: baseName(target) }
+        : null;
     }
-    if (/^(?:web_?fetch|web_?search|fetch|open_url|fetch_url)$/iu.test(lowered) && !server) return web(url, lowered.includes("search") ? "a web search" : "a web page");
+    if (/^(?:web_?fetch|web_?search|fetch|open_url|fetch_url)$/iu.test(lowered) && !server)
+      return web(url, lowered.includes("search") ? "a web search" : "a web page");
     if (INWARD_SERVERS.has(server.toLowerCase())) return null;
     if (server.toLowerCase() === "t3-code" && !BROWSER_TOOL.test(tool)) return null;
-    if (EMAIL.test(server) || EMAIL.test(tool)) return { outside: "email", label: "an email", url: null, fileName: null };
-    if (BROWSER_TOOL.test(tool) || BROWSER_TOOL.test(server) || WEB.test(server) || WEB.test(tool)) return web(url, "a web page");
+    if (EMAIL.test(server) || EMAIL.test(tool))
+      return { outside: "email", label: "an email", url: null, fileName: null };
+    if (BROWSER_TOOL.test(tool) || BROWSER_TOOL.test(server) || WEB.test(server) || WEB.test(tool))
+      return web(url, "a web page");
     const target = pathOf(input, item);
-    if (target && DOWNLOADS.test(target)) return { outside: "file", label: baseName(target), url: null, fileName: baseName(target) };
+    if (target && DOWNLOADS.test(target))
+      return { outside: "file", label: baseName(target), url: null, fileName: baseName(target) };
     // A server this code doesn't know: it may read anything, and nothing in the record says what.
     return { outside: "other", label: server || tool || "a tool", url: null, fileName: null };
   }
@@ -171,21 +202,25 @@ const LIVE = new Set(["running", "starting", "waiting", "preparing", "queued", "
 /** One thread's evidence: the latest run (and the one before it), or null when it has none inside the window. */
 export function readThreadEvidence(
   projection: Projection | null | undefined,
-  { now = Date.now(), threadTitle = null, routineTitle = (_: string) => null }: { now?: number; threadTitle?: string | null; routineTitle?: (taskId: string) => string | null } = {},
+  {
+    now = Date.now(),
+    threadTitle = null,
+    routineTitle,
+  }: { now?: number; threadTitle?: string | null; routineTitle?: (taskId: string) => string | null } = {},
 ): (Evidence & { live: boolean; at: number }) | null {
   if (!projection || typeof projection !== "object") return null;
   const runs = (Array.isArray(projection.runs) ? projection.runs : [])
     .filter((run) => run && typeof run.id === "string")
-    .sort((a, b) => when(a.requestedAt ?? a.startedAt) - when(b.requestedAt ?? b.startedAt));
+    .toSorted((a, b) => when(a.requestedAt ?? a.startedAt) - when(b.requestedAt ?? b.startedAt));
   const latest = runs.at(-1);
   if (!latest) return null;
   const live = LIVE.has(text(latest.status));
   const lastAt = when(latest.completedAt) || when(latest.startedAt) || when(latest.requestedAt);
   if (!live && now - lastAt > EVIDENCE_WINDOW_MS) return null;
   const considered = new Set([latest.id as string, ...(runs.length > 1 ? [runs.at(-2)!.id as string] : [])]);
-  const items = (Array.isArray(projection.turnItems) ? projection.turnItems : (projection.visibleTurnItems ?? [])).filter(
-    (item): item is Loose => !!item && typeof item === "object",
-  );
+  const items = (
+    Array.isArray(projection.turnItems) ? projection.turnItems : (projection.visibleTurnItems ?? [])
+  ).filter((item): item is Loose => !!item && typeof item === "object");
   const outside: OutsideSource[] = [];
   let userMessage: Loose | null = null;
   for (const item of items) {
@@ -213,11 +248,12 @@ export function readThreadEvidence(
     outside: dedupe(outside),
     origin: {
       kind: taskId ? "routine" : "chat",
-      label: taskId ? (routineTitle(taskId) ?? "Routine") : (threadTitle ?? text(projection.thread?.title) ?? "Chat"),
+      label: taskId ? (routineTitle?.(taskId) ?? "Routine") : (threadTitle ?? text(projection.thread?.title) ?? "Chat"),
       threadId,
       messageId: text(source?.messageId) || text(source?.id) || null,
       quote: quote ? clip(quote) : null,
-      quoteAt: text(source?.startedAt) || text(source?.createdAt) || text(source?.at) || text(latest.requestedAt) || null,
+      quoteAt:
+        text(source?.startedAt) || text(source?.createdAt) || text(source?.at) || text(latest.requestedAt) || null,
     },
   };
 }
@@ -241,8 +277,13 @@ function dedupe(items: OutsideSource[]): OutsideSource[] {
 export function combineEvidence(threads: readonly ((Evidence & { live: boolean; at: number }) | null)[]): Evidence {
   const read = threads.filter((entry): entry is Evidence & { live: boolean; at: number } => !!entry);
   if (!read.length) return { readable: true, origin: null, outside: [], runId: null };
-  const primary = [...read].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)[0]!;
-  return { readable: true, origin: primary.origin, runId: primary.runId, outside: dedupe(read.flatMap((entry) => entry.outside)) };
+  const primary = read.toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)[0]!;
+  return {
+    readable: true,
+    origin: primary.origin,
+    runId: primary.runId,
+    outside: dedupe(read.flatMap((entry) => entry.outside)),
+  };
 }
 
 /** The `source` a saved memory records, from the evidence. Outside content wins over the chat it happened in. */

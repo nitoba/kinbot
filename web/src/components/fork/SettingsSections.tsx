@@ -3,6 +3,7 @@ import type { SectionId } from "../../lib/fork/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection } from "./SettingsBotsPage";
 import { ModelsSection, PermissionsSection } from "./SettingsBots";
+import { RouterSection } from "./RouterSection";
 import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection } from "./SettingsAccess";
 import { MachinesSection } from "./SettingsMachines";
@@ -26,6 +27,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <PermissionsSection settings={settings} narrow={narrow} />;
     case "models":
       return <ModelsSection settings={settings} />;
+    case "room-router":
+      return <RouterSection />;
     case "connectors":
       return <ConnectorsSection />;
     case "vault":

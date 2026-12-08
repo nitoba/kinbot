@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./fork-access.mts"; // fork
+import type { RoomRouter, Routed } from "./fork-room-router.mts"; // fork (#125)
 import { discussionHint } from "./fork-room-discussions.mts"; // fork
 import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_ADDRESS, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
 import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
@@ -33,6 +34,8 @@ export type EngineDeps = {
   withAccess?: WithThreadAccess;
   /** fork: how the person is named in a room (their name in Settings), so a reply that @mentions them is theirs even when bots wrote it to each other. */
   userName?: () => string | undefined | Promise<string | undefined>;
+  /** fork (#125): picks who answers a message that names nobody, when the room is set to "The router picks". */
+  router?: Pick<RoomRouter, "route">;
 };
 
 type Projection = {
@@ -52,11 +55,10 @@ export const roomWaitingTag = (roomId: string, slug: string) => `waiting:room:${
 class StoppedError extends Error {}
 
 /**
- * The members a message addresses. An explicit `mentions` list from the composer wins; otherwise
- * the text is parsed with the same rules the composer uses. Nobody named falls back to
- * `settings.defaultResponder`: the lead, everyone, or nobody at all.
+ * The members a message names: an explicit `mentions` list from the composer wins, then `@all`, then the text parsed
+ * with the same rules the composer uses. Null when nobody is named (fork: the one place the router may decide).
  */
-export function speakersFor(room: Room, message: RoomMessage, nameOf: (slug: string) => string = nameOfSlug): RoomMember[] {
+export function namedSpeakers(room: Room, message: RoomMessage, nameOf: (slug: string) => string = nameOfSlug): RoomMember[] | null {
   const available = room.members.filter((member) => member.status !== "unavailable");
   const bySlug = new Map(available.map((member) => [member.slug, member]));
   const named = (message.mentions ?? []).map((slug) => slug.toLowerCase());
@@ -68,8 +70,26 @@ export function speakersFor(room: Room, message: RoomMessage, nameOf: (slug: str
     const matched = parsed.slugs.flatMap((slug) => (bySlug.has(slug) ? [bySlug.get(slug)!] : []));
     if (matched.length > 0) return matched;
   }
+  return null;
+}
+
+/**
+ * The members a message addresses. Whoever it names wins. Nobody named falls back to `settings.defaultResponder`: the
+ * lead, everyone, nobody at all, or (fork, #125) the member the room router `routed` the message to, "nobody" when it
+ * said so, and the lead when it didn't decide.
+ */
+export function speakersFor(room: Room, message: RoomMessage, nameOf: (slug: string) => string = nameOfSlug, routed: Routed = null): RoomMember[] {
+  const named = namedSpeakers(room, message, nameOf);
+  if (named) return named;
+  const available = room.members.filter((member) => member.status !== "unavailable");
+  const bySlug = new Map(available.map((member) => [member.slug, member]));
   if (room.settings.defaultResponder === "everyone") return available;
   if (room.settings.defaultResponder === "mentions") return [];
+  if (room.settings.defaultResponder === "router" && routed) {
+    if (routed === "nobody") return [];
+    const picked = bySlug.get(routed.slug);
+    if (picked) return [picked];
+  }
   const lead = bySlug.get(room.settings.lead);
   return lead ? [lead] : available.slice(0, 1);
 }
@@ -151,7 +171,7 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess, userName }: EngineDeps) {
+export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess, userName, router }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -447,7 +467,11 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     };
 
     try {
-      let speakers = speakersFor(room, message, nameOf);
+      // fork (#125): only a person's message that names nobody, in a room set to the router, is its to decide; a mention wins before it is asked.
+      const routed: Routed = room.settings.defaultResponder === "router" && router && !namedSpeakers(room, message, nameOf)
+        ? await router.route({ room, text: message.text, history, before: turn.at, nameOf, fromPerson: true })
+        : null;
+      let speakers = speakersFor(room, message, nameOf, routed);
       if (roundtable) {
         const turnIndex = Math.max(0, room.turns.findIndex((candidate) => candidate.id === turn.id));
         speakers = rotateSpeakers(speakers, turnIndex);

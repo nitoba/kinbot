@@ -23,6 +23,7 @@ web/src/fork-screens.css text eol=lf
 web/src/fork-browser.css text eol=lf
 web/src/fork-spend.css text eol=lf
 web/src/fork-memory.css text eol=lf
+web/src/fork-router.css text eol=lf
 web/src/fork-theme.css text eol=lf
 web/src/fork-controls.css text eol=lf
 web/src/fork-logo.css text eol=lf

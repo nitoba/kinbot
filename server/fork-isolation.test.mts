@@ -963,7 +963,11 @@ test("hardening starts only the gateway's MCP servers and keeps every bot's .mcp
   // A stdio server in .mcp.json runs outside Claude's sandbox, so one a bot slipped in must not start.
   assert.equal(settings.enableAllProjectMcpServers, false);
   assert.deepEqual(settings.enabledMcpjsonServers, ["mine", "bot", "executor"]);
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ["/h/.kb/bots/alpha/.mcp.json", "/h/.claude.json"]);
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, [
+    "/h/.kb/bots/alpha/.mcp.json",
+    "/h/.claude.json",
+    "/h/.cursor/mcp.json",
+  ]);
   for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
     assert.ok(settings.permissions.deny.includes(rule), rule);
 });
@@ -975,6 +979,11 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
     assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
   assert.ok(!settings.permissions.deny.includes("Read(//h/.claude.json)"), "Claude reads it, and so may the bot");
+  // Cursor's user-wide MCP file is the same kind of place (#102): a server a bot wrote there would start in the user's own Cursor.
+  assert.ok(settings.permissions.deny.includes("Edit(//h/.cursor/mcp.json)"));
+  assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.cursor/mcp.json"));
+  const codex = isolationPlan(PATHS);
+  assert.ok(codex.readOnlyDirs.includes("/h/.codex"), "Codex's config is a read-only folder already");
   // A bot made from a project keeps its `.claude` in that project, outside the bots' folder.
   const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
   const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };

@@ -46,6 +46,10 @@ export const COPY: Record<StepId, StepCopy> = {
     title: "Meet your first bot",
     lede: "A bot is an assistant that remembers you and works on its own. Pick a face, a name and what it should help with.",
   },
+  connect: {
+    title: "Connect your apps",
+    lede: "Give your bots the tools you already use. You can change this anytime in Settings › Connectors.",
+  },
   app: {
     title: "Install the app",
     lede: "Kinbot opens in its own window with its own icon, like any other app on your computer. No browser tab to lose.",
@@ -65,6 +69,7 @@ export const RAIL_TITLE: Record<StepId, string> = {
   t3: "Connect to T3 Code",
   providers: "Connect an AI account",
   bot: "Meet your first bot",
+  connect: "Connect your apps",
   app: "Install the app",
   notify: "Turn on notifications",
   ready: "You're ready",
@@ -91,6 +96,7 @@ export function lockedBy(step: StepId, live: Live): string | null {
 const SKIPPED: Partial<Record<StepId, string>> = {
   providers: "Skipped · come back anytime",
   bot: "Skipped · come back anytime",
+  connect: "Skipped · connect anytime",
   app: "Skipped · install anytime",
   notify: "Skipped · turn on anytime",
 };
@@ -112,6 +118,8 @@ function subOf(step: StepId, status: RailStatus, state: OnboardingState, live: L
     case "bot":
       if (status === "current" && lock) return lock;
       return status === "done" && live.botName ? `${live.botName} is ready` : null;
+    case "connect":
+      return status === "done" ? "Tools added" : null;
     case "app":
       return status === "done" || live.installed ? "Installed" : null;
     case "notify":
@@ -178,6 +186,8 @@ export function nextLine(state: OnboardingState, live: Live): string {
       return live.connected.length > 0
         ? "Next: meet your first bot."
         : "Next: connect an AI account, so your first bot can think.";
+    case "connect":
+      return "Next: connect your tools (optional).";
     case "app":
       return "Next: install the app.";
     case "notify":
@@ -262,6 +272,12 @@ export function summaryOf(
           "Ready"
         : "Skipped. Make one from New bot.",
       status: live.botName ? "done" : "skipped",
+    },
+    {
+      id: "connect",
+      name: "Connectors",
+      text: done("connect") ? "Tools added from your other apps" : "Skipped. Add them in Settings › Connectors.",
+      status: done("connect") ? "done" : "skipped",
     },
     {
       id: "app",

@@ -10,6 +10,7 @@ import { loadMachines, toast, useApp } from "../store";
 import type { Bot, Machine, TurnItem } from "../lib/types";
 import { asInput, botsOnMachine, gatewaySignIn, markSignedIn, mcpApi, notifyMcpChange, onMcpChange, serverSummary, signedInSince, signInNotices, withoutSecrets, type McpEffective, type McpList, type McpServer, type McpServerInput, type McpSignInNotice, type McpValueInput } from "../lib/mcp";
 import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
+import { OAuthConnect } from "./fork/OAuthConnect"; // fork: Connect, for a server that asks for a sign-in (#82)
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
@@ -298,6 +299,8 @@ export function ServerEditor({ name: existing, initialName, server, taken, list,
   const storedClientSecret = typeof server?.oauth?.clientSecret === "object" && server.oauth.clientSecret.stored;
   const [clientSecret, setClientSecret] = useState<Variable>({ id: 0, name: "clientSecret", value: "", secret: true, stored: storedClientSecret });
   const [enabled, setEnabled] = useState(server?.enabled ?? true);
+  const [connectedAs, setConnectedAs] = useState(""); // fork: a Connect added the server already (#82)
+  const [started, setStarted] = useState(false); // fork: and the server is saved, so the fields stop changing
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -375,7 +378,7 @@ export function ServerEditor({ name: existing, initialName, server, taken, list,
   // While a check or save runs, the dialog stays open and its fields stay as they were sent.
   return <Modal onClose={() => { if (!busy && !checking) onClose(); }} title={existing ? (machine ? `${existing} on ${machine}` : existing) : projectId ? `Add a server for ${botName}` : machine ? `Add an MCP server on ${machine}` : "Add an MCP server"} className="w-[min(560px,94vw)]">
     <form className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (ready && !busy && !checking) void save(); }}>
-      <fieldset disabled={busy || checking} className="contents">
+      <fieldset disabled={busy || checking || started} className="contents">
       {!existing && <Field label="Name" hint={nameError || "Agents see its tools as mcp__name__tool."} error={Boolean(nameError)}>
         <input autoFocus value={name} onChange={(e) => setName(e.target.value.trim())} placeholder="work-docs" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="settings-input w-full" />
       </Field>}
@@ -405,6 +408,10 @@ export function ServerEditor({ name: existing, initialName, server, taken, list,
       </div> : <button type="button" onClick={() => setOauth(true)} className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"><KeyRound size={14} /> Use my own OAuth client</button>)}
       <label className="flex items-center gap-3 text-[13.5px]"><span className="flex-1">On</span><Switch checked={enabled} onChange={setEnabled} label="On" /></label>
       </fieldset>
+      {/* fork: a URL that asks for a sign-in gets Connect here, before any bot needs it (#82). */}
+      {!existing && !projectId && !machine && kind === "http" && (started || (name && !nameError && ready)) && <OAuthConnect address={url} name={name} environmentId={environmentId}
+        build={(client) => ({ ...input(), enabled: true, ...(client ? { oauth: { clientId: client.clientId, ...(client.clientSecret ? { clientSecret: { secret: client.clientSecret } } : {}) } } : {}) })}
+        choice={{ mode: "all" }} targets={[]} onAdded={() => setStarted(true)} onDone={setConnectedAs} />}
       {existing && list && reload && server && targets && <WhichBots name={existing} server={server} list={list} reload={reload} targets={targets} environmentId={environmentId} unsaved={enabled !== server.enabled} />}
       <div className={status ? "flex items-center gap-2 text-[13px] text-muted" : "sr-only"}>
         {(busy || checking) && <Spinner />}
@@ -422,7 +429,7 @@ export function ServerEditor({ name: existing, initialName, server, taken, list,
             disabled={!ready || busy || checking} className="min-h-11 flex-1 justify-center sm:flex-none">Test</Pill>
           <Pill variant="soft" onClick={onClose} disabled={busy || checking} className="min-h-11 flex-1 justify-center sm:flex-none">Cancel</Pill>
         </div>
-        <Pill type="submit" disabled={!ready || busy || checking} className="min-h-11 w-full justify-center sm:w-auto">{busy ? "Saving…" : enabled ? "Verify & save" : "Save"}</Pill>
+        {connectedAs ? <Pill onClick={onSaved} className="min-h-11 w-full justify-center sm:w-auto">Done</Pill> : <Pill type="submit" disabled={!ready || busy || checking || started} className="min-h-11 w-full justify-center sm:w-auto">{busy ? "Saving…" : enabled ? "Verify & save" : "Save"}</Pill>}
       </div>
       <p className="text-[12px] leading-5 text-muted"><Lock size={12} className="mr-1 inline align-[-1px]" />Secrets go to T3 Code's secret store{machine ? ` on ${machine}` : ""}. Threebot never shows them again.</p>
     </form>

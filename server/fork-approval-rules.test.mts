@@ -935,7 +935,11 @@ test("what T3 asks the person even in Full access goes to the person: network, p
     "a file change is the person's while a Never rule on commands is there (see the two-step tests)",
   );
   assert.equal(unmatchedAnswer("full-access", [rule("never", { type: "app", name: "Gmail" })], change), "accept");
-  assert.equal(unmatchedAnswer("full-access", rules, app), null, "an MCP tool call is the person's under a Never on commands");
+  assert.equal(
+    unmatchedAnswer("full-access", rules, app),
+    null,
+    "an MCP tool call is the person's under a Never on commands",
+  );
   assert.equal(unmatchedAnswer("full-access", [rule("never", { type: "app", name: "Gmail" })], app), "accept");
   // Without a Never rule on commands, a command is accepted as T3 would, chained or piped.
   for (const line of ["cd web && npm test", "npm test 2>&1 | tail -20", "git log --oneline | head"])

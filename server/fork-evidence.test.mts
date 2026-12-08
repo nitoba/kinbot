@@ -1,10 +1,11 @@
 // fork: the file check behind "What I did" (issue #64): present, missing or outside, and never past a link out of the folder.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { checkFiles, MAX_EVIDENCE_PATHS } from "./fork-evidence.mts";
+import { checkFile, checkFiles, MAX_EVIDENCE_PATHS, readRegular } from "./fork-evidence.mts";
 
 const base = mkdtempSync(path.join(tmpdir(), "kinbot-evidence-"));
 const root = path.join(base, "bot");
@@ -74,4 +75,80 @@ test("repeats are answered once and the list is capped", async () => {
   assert.equal((await checkFiles(root, ["docs/plan.md", "docs/plan.md"])).length, 1);
   const many = Array.from({ length: MAX_EVIDENCE_PATHS + 50 }, (_, at) => `f${at}.txt`);
   assert.equal((await checkFiles(root, many)).length, MAX_EVIDENCE_PATHS);
+});
+
+test("a link to /dev/zero is never read: the read is one descriptor, no link followed, capped", async () => {
+  // The review's race: the bot swaps its file for a link to /dev/zero between the stat and the read. Replayed here as the
+  // read step alone on that link, then as a live swap.
+  symlinkSync("/dev/zero", path.join(root, "zero.txt"));
+  assert.equal(await readRegular(path.join(root, "zero.txt")), null);
+  assert.equal((await one("zero.txt")).state, "outside");
+  const race = path.join(base, "race");
+  mkdirSync(race);
+  const file = path.join(race, "x.txt");
+  writeFileSync(file, "hi\n");
+  symlinkSync("/dev/zero", path.join(race, "zero"));
+  const before = process.memoryUsage().rss;
+  let swapping = true;
+  const swap = () => {
+    if (!swapping) return;
+    try {
+      renameSync(path.join(race, "zero"), path.join(race, "x.tmp"));
+      renameSync(file, path.join(race, "zero"));
+      renameSync(path.join(race, "x.tmp"), file);
+    } catch {
+      /* a check holds nothing open across a rename */
+    }
+    setImmediate(swap);
+  };
+  swap();
+  const end = Date.now() + 1500;
+  try {
+    while (Date.now() < end) {
+      await Promise.all(Array.from({ length: 20 }, () => checkFile(race, race, "x.txt")));
+      assert.ok(process.memoryUsage().rss - before < 256 * 1024 * 1024, "the check never reads a device into memory");
+    }
+  } finally {
+    swapping = false;
+  }
+});
+
+test("a FIFO does not hang the check and is not a file", async () => {
+  execFileSync("mkfifo", [path.join(root, "pipe.txt")]);
+  assert.equal((await one("pipe.txt")).state, "missing");
+  unlinkSync(path.join(root, "pipe.txt"));
+});
+
+test("a file over 512 KB has a size and no line count", async () => {
+  writeFileSync(path.join(root, "big.txt"), "x\n".repeat(300 * 1024));
+  const big = await one("big.txt");
+  assert.equal(big.state === "present" && big.lines, null);
+  assert.equal(big.state === "present" && big.size, 600 * 1024);
+});
+
+test("under a link that leaves the folder, a deep missing path is outside, the same as one that exists", async () => {
+  // Else "missing" vs "outside" tells what exists in /etc.
+  assert.equal((await one("out-link/nosuchdir/x.txt")).state, "outside");
+  assert.equal((await one("out-link/secret.txt/x")).state, "outside");
+  assert.equal((await one("docs/nosuchdir/deeper/x.md")).state, "missing", "inside the folder it is still missing");
+});
+
+test("~ paths are outside, never <root>/~/…", async () => {
+  mkdirSync(path.join(root, "~"), { recursive: true });
+  writeFileSync(path.join(root, "~", "report.pdf"), "x");
+  assert.equal((await one("~/report.pdf")).state, "outside");
+});
+
+test("a relative path is also looked for in the folders the turn worked in", async () => {
+  mkdirSync(path.join(root, "clone", "src"), { recursive: true });
+  writeFileSync(path.join(root, "clone", "src", "app.ts"), "export {};\n");
+  const [found] = await checkFiles(root, ["src/app.ts"], ["clone"]);
+  assert.equal(found!.state, "present");
+  assert.equal(found!.path, "src/app.ts", "answered under the path it was asked about");
+  assert.equal((await checkFiles(root, ["src/app.ts"]))[0]!.state, "missing");
+  assert.equal(
+    (await checkFiles(root, ["secret.txt"], ["../elsewhere"]))[0]!.state,
+    "missing",
+    "a base outside is dropped",
+  );
 });

@@ -31,8 +31,8 @@ import { RedoOf, turnAnchor } from "./WhatIDidParts";
 import { ShimmerText } from "./Shimmer";
 import { ApprovalCards, StepTimeline } from "./ToolCalls";
 import { useNow } from "../../lib/fork/useNow";
-import { redosByRun, parseRedo } from "../../lib/fork/redo";
-import { blockAnchors, evidenceByRun, itemsByRun, type TurnEvidence } from "../../lib/fork/whatIDidPlace";
+import { personRedo, redosByRun } from "../../lib/fork/redo";
+import { blockAnchors, evidenceByRun, itemsByRun, latestTurn, type TurnEvidence } from "../../lib/fork/whatIDidPlace";
 import { useApp } from "../../store";
 
 /** What a redo's turn says about the turn it redoes, for its head ("redo of 10:43"). */
@@ -54,6 +54,8 @@ type WorkLog = {
   redone: Map<string, { runId: string | null; itemId: string; at: string }>;
   /** A redo's own run: which turn it redoes and the note. */
   redoOf: Map<string, RedoLink>;
+  /** The turn that ended last: the only block that may open by itself. */
+  latest: string | null;
 };
 const WorkLogContext = createContext<WorkLog | null>(null);
 
@@ -115,15 +117,17 @@ export function WorkLogProvider({
   const redoOf = useMemo(() => {
     const out = new Map<string, RedoLink>();
     for (const item of items) {
-      if (item.type !== "user_message" || !item.runId || typeof item.text !== "string") continue;
-      const { redo, note } = parseRedo(item.text);
-      if (redo) out.set(item.runId, { ofRunId: redo.runId, ofAt: redo.at, note: note.trim() });
+      // Only the person's own redo: another bot's message that starts with the block is not one.
+      const asked = item.runId ? personRedo(item) : null;
+      if (item.runId && asked?.redo)
+        out.set(item.runId, { ofRunId: asked.redo.runId, ofAt: asked.redo.at, note: asked.note.trim() });
     }
     return out;
   }, [items]);
+  const latest = useMemo(() => latestTurn(turns, grouped), [turns, grouped]);
   const value = useMemo(
-    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf }),
-    [steps, heads, places, byId, items, turns, blocks, redone, redoOf],
+    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf, latest }),
+    [steps, heads, places, byId, items, turns, blocks, redone, redoOf, latest],
   );
   return (
     <WorkLogContext value={value}>

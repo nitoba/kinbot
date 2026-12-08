@@ -96,7 +96,8 @@ button.kin-did-head:focus-visible {
 }
 .kin-did-badge[data-tone="look"],
 .kin-did-badge[data-tone="unchecked"],
-.kin-did-badge[data-tone="offline"] {
+.kin-did-badge[data-tone="offline"],
+.kin-did-badge[data-tone="error"] {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
@@ -244,7 +245,8 @@ button.kin-did-head:focus-visible {
   background: var(--fg-faint);
   animation: kin-did-pulse 1.2s ease-in-out infinite;
 }
-.kin-did-row[data-status="unchecked"] .kin-did-meta {
+.kin-did-row[data-status="unchecked"] .kin-did-meta,
+.kin-did-row[data-status="quiet"] .kin-did-meta {
   color: var(--text-subtle);
 }
 .kin-did-row[data-status="fail"] {

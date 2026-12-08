@@ -17,17 +17,19 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { checkFiles, lastChecks, type FileChecks } from "../../lib/fork/evidenceApi";
+import { checkFiles, lastChecks, unreachable, type FileChecks } from "../../lib/fork/evidenceApi";
 import { botTokens } from "../../lib/fork/botTokens";
 import { isBotChat } from "../../lib/fork/chats";
 import { sendRedo } from "../../lib/fork/redoSend";
 import { parseRedo, taskOf } from "../../lib/fork/redo";
+import { fromPerson } from "../../../../shared/fork-turn.mts";
 import { usePhone } from "../../lib/fork/usePhone";
 import { buildBlock, pathsToCheck, type EvidenceRow, type Tone, type WhatIDidBlock } from "../../lib/fork/whatIDid";
 import { queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
 import { sendMessage, threadClient, threadTarget, toast, useApp } from "../../store";
 import type { Bot, Run, TurnItem } from "../../lib/types";
-import { evidenceByRun, itemsByRun, type TurnEvidence } from "../../lib/fork/whatIDidPlace";
+import { evidenceByRun, itemsByRun, latestTurn, type TurnEvidence } from "../../lib/fork/whatIDidPlace";
+import { markOpened, openedBefore } from "../../lib/fork/whatIDidOpened";
 import { Modal } from "../ui";
 import { EvidenceRowView, RedoForm, clock, redoAnchor, scrollToTurn, turnAnchor } from "./WhatIDidParts";
 import { ShimmerText } from "./Shimmer";
@@ -43,6 +45,7 @@ const BADGE_ICON: Record<Exclude<Tone, "checking">, typeof CircleCheck> = {
   unchecked: ClockAlert,
   stopped: OctagonX,
   offline: WifiOff,
+  error: ClockAlert,
 };
 
 /** The block after the entry `entryId`, when that is where a turn's block goes. */
@@ -69,6 +72,7 @@ export function WhatIDid({
       run={log.runs[runId]}
       items={log.items}
       redone={log.redone.get(runId)}
+      latest={log.latest === runId}
       bot={bot}
       identity={identity}
       threadId={threadId}
@@ -107,9 +111,15 @@ export function RoomWhatIDid({
   runs: readonly Run[];
 }) {
   const run = runs.find((entry) => entry.id === runId);
+  const grouped = useMemo(() => itemsByRun(items), [items]);
   const turn = useMemo(
-    () => (run ? evidenceByRun([run], itemsByRun(items), { workspaceRoot: bot.workspaceRoot }).get(runId) : undefined),
-    [run, items, runId, bot.workspaceRoot],
+    () => (run ? evidenceByRun([run], grouped, { workspaceRoot: bot.workspaceRoot }).get(runId) : undefined),
+    [run, grouped, runId, bot.workspaceRoot],
+  );
+  // The latest of this member's turns that did something: older replies in the room never open by themselves.
+  const latest = useMemo(
+    () => latestTurn(evidenceByRun(runs, grouped, { workspaceRoot: bot.workspaceRoot }), grouped) === runId,
+    [runs, grouped, bot.workspaceRoot, runId],
   );
   if (!turn) return null;
   return (
@@ -119,6 +129,7 @@ export function RoomWhatIDid({
       run={run}
       items={items}
       redone={undefined}
+      latest={latest}
       bot={bot}
       identity={bot}
       threadId={threadId}
@@ -128,21 +139,24 @@ export function RoomWhatIDid({
 }
 
 /** The disk check for one turn: asked once the turn has ended, again when the block is opened and the answer is old. */
-function useFileChecks(slug: string, paths: readonly string[], skip: boolean, open: boolean) {
-  const [state, setState] = useState<{ checks: FileChecks | null; failed: boolean }>(() => ({
-    checks: lastChecks(slug, paths),
-    failed: false,
+function useFileChecks(slug: string, paths: readonly string[], bases: readonly string[], skip: boolean, open: boolean) {
+  const [state, setState] = useState<{ checks: FileChecks | null; failed: "offline" | "error" | null }>(() => ({
+    checks: lastChecks(slug, paths, bases),
+    failed: null,
   }));
   const refresh = useCallback(() => {
     if (skip || paths.length === 0) return undefined;
     let live = true;
-    checkFiles(slug, paths)
-      .then((checks) => live && setState({ checks, failed: false }))
-      .catch(() => live && setState((now) => ({ checks: now.checks, failed: true })));
+    checkFiles(slug, paths, bases)
+      .then((checks) => live && setState({ checks, failed: null }))
+      .catch(
+        (reason: unknown) =>
+          live && setState((now) => ({ checks: now.checks, failed: unreachable(reason) ? "offline" : "error" })),
+      );
     return () => {
       live = false;
     };
-  }, [slug, paths, skip]);
+  }, [slug, paths, bases, skip]);
   useEffect(() => refresh(), [refresh]);
   // A block opened a minute later is checked again (the answer is reused only while it is fresh).
   useEffect(() => (open ? refresh() : undefined), [open, refresh]);
@@ -155,6 +169,7 @@ function TurnBlock({
   run,
   items,
   redone,
+  latest,
   bot,
   identity,
   threadId,
@@ -165,6 +180,8 @@ function TurnBlock({
   run: Run | undefined;
   items: readonly TurnItem[];
   redone: { runId: string | null; itemId: string; at: string } | undefined;
+  /** The conversation's last turn that did something: only its block may open by itself. */
+  latest: boolean;
   bot: Bot;
   identity: Pick<Bot, "name" | "color">;
   threadId: string;
@@ -180,7 +197,7 @@ function TurnBlock({
   );
   const paths = useMemo(() => pathsToCheck(turn.evidence, turn.answer), [turn]);
   const [open, setOpen] = useState(false);
-  const { checks, failed } = useFileChecks(bot.slug, paths, !!machine || offlineStore, open);
+  const { checks, failed } = useFileChecks(bot.slug, paths, turn.evidence.bases, !!machine || offlineStore, open);
   const block = useMemo(
     () =>
       buildBlock({
@@ -190,20 +207,21 @@ function TurnBlock({
         botName: name,
         checks: paths.length === 0 ? new Map() : (checks?.files ?? null),
         machine,
-        offline: offlineStore || failed,
+        offline: offlineStore || failed === "offline",
+        checkFailed: failed === "error",
       }),
     [turn, run, name, paths, checks, machine, offlineStore, failed],
   );
-  // It opens by itself once, when the check finds something; the person's own opening or closing is never undone.
+  // It opens by itself once per run on this device, and only for the latest turn, when the check finds something; the
+  // person's own opening or closing is never undone. An old turn never opens again on a visit or a reload.
   const touched = useRef(false);
-  const opened = useRef(false);
   useEffect(() => {
     // On a phone the sheet would cover the chat: the badge says it, and the person opens it.
-    if (block?.opensItself && !phone && !opened.current && !touched.current) {
-      opened.current = true;
+    if (block?.opensItself && latest && !phone && !touched.current && !openedBefore(runId)) {
+      markOpened(runId);
       setOpen(true);
     }
-  }, [block?.opensItself, phone]);
+  }, [block?.opensItself, latest, phone, runId]);
   const [form, setForm] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -236,13 +254,22 @@ function TurnBlock({
       setSending(null);
     }
   };
+  // One question per row: a second press (a double click) sends nothing, and the first goes with an id of its own.
+  const asked = useRef(new Map<string, string>());
   const ask = (row: EvidenceRow) => {
+    if (asked.current.has(row.id)) return;
+    const id = crypto.randomUUID();
+    asked.current.set(row.id, id);
     void sendMessage(
       bot.slug,
       `Where is ${row.label}? You said you created it, but it isn't there. Can you check, and make it if it is missing?`,
       [],
       threadId,
-    ).catch((reason: unknown) => toast(reason instanceof Error ? reason.message : "Couldn't send that"));
+      id,
+    ).catch((reason: unknown) => {
+      asked.current.delete(row.id); // nothing went: the next press is a fresh try
+      toast(reason instanceof Error ? reason.message : "Couldn't send that");
+    });
   };
   // "Redone below ↓" brings the new turn into view the first time it exists after this press.
   const scrolled = useRef(false);
@@ -287,6 +314,7 @@ function TurnBlock({
           open={open}
           onToggle={() => {
             touched.current = true;
+            markOpened(runId);
             setOpen((value) => !value);
           }}
         />
@@ -469,9 +497,11 @@ function BlockBody({
         <span className="kin-did-checked">
           {block.tone === "offline"
             ? "Checks run again when the connection is back."
-            : checkedAt
-              ? `Checked against the files and the run log at ${clock(new Date(checkedAt).toISOString())}`
-              : "Checked against the run log"}
+            : block.tone === "error"
+              ? "The files couldn't be checked just now. Opening this again tries again."
+              : checkedAt
+                ? `Checked against the files and the run log at ${clock(new Date(checkedAt).toISOString())}`
+                : "Checked against the run log"}
         </span>
         {redone && (
           <button
@@ -506,7 +536,9 @@ function QueuedRedo({ bot, name, threadId, runId }: { bot: Bot; name: string; th
   const work = useRuntimeWork(threadId);
   const threads = useApp((state) => state.threads);
   // Found by what the queued message carries, so a reload or another device shows it too.
-  const queued = queuedWork(work).find((entry) => parseRedo(entry.message?.text ?? "").redo?.runId === runId);
+  const queued = queuedWork(work).find(
+    (entry) => entry.message && fromPerson(entry.message) && parseRedo(entry.message.text ?? "").redo?.runId === runId,
+  );
   const busy = useMemo(
     () =>
       Object.entries(threads).find(

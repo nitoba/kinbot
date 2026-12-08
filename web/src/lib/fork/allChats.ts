@@ -5,6 +5,7 @@ import { botChats, chatActivity, type ChatPreviews, type ChatRow, type ChatThrea
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
 import { parseRedo } from "./redo.ts";
+import { fromPerson } from "../../../../shared/fork-turn.mts";
 import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
 import type { KeyLike } from "./needsYou.ts";
 import { hasOpenOverlay } from "./overlayExit.ts";
@@ -380,7 +381,9 @@ export function previewMessages(
         {
           id: item.id,
           role,
-          text: (role === "user" ? redoWords(parseChatRefs(said).text) : parseChatRefs(said).text).trim().slice(0, 600),
+          text: (role === "user" && fromPerson(item) ? redoWords(parseChatRefs(said).text) : parseChatRefs(said).text)
+            .trim()
+            .slice(0, 600),
           ordinal: item.ordinal,
         },
       ];

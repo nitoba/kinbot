@@ -215,8 +215,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           .replace(/^Ultrathink:\s*/i, "")
           .trim());
         const asked = parseRedo(afterRefs); // fork (#64): a redo's block is hidden; the transcript draws the line "You marked this as not right"
-        const { quote, text } = parseReply(asked.redo ? asked.note : afterRefs);
-        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, chatRefs, runId: i.runId, ...(asked.redo ? { redo: true } : {}) });
+        const { quote, text } = parseReply(asked.redo ? asked.note : afterRefs); // fork (#64)
+        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, chatRefs, runId: i.runId, ...(asked.redo ? { redo: true } : {}) }); // fork (#64)
         break;
       }
       case "assistant_message": {

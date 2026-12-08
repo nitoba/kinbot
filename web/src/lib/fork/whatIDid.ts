@@ -56,6 +56,11 @@ export type ToolEvent = {
 export type MessageEvent = { id: string; label: string; quote: string | null; failed: boolean; ordinal: number };
 
 export type Evidence = {
+  /** The bot's folder the paths were read against. */
+  root: string;
+  /** Folders inside the bot's folder the turn worked in (a command's `cd clone`, a file's own folder), relative to it: a
+   *  claimed relative path is looked for there too. */
+  bases: string[];
   files: FileEvent[];
   commands: CommandEvent[];
   pages: PageEvent[];
@@ -63,7 +68,7 @@ export type Evidence = {
   messages: MessageEvent[];
 };
 
-const NONE: Evidence = { files: [], commands: [], pages: [], tools: [], messages: [] };
+const NONE: Evidence = { root: "", bases: [], files: [], commands: [], pages: [], tools: [], messages: [] };
 export const hasEvidence = (evidence: Evidence) =>
   evidence.files.length +
     evidence.commands.length +
@@ -98,6 +103,21 @@ export function insidePath(path: string, workspaceRoot: string): string | null {
   if (!path.startsWith("/")) return path.includes("..") ? null : path.replace(/^\.\//, "");
   const root = workspaceRoot.replace(/\/+$/, "");
   return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+}
+
+/** At most this many folders are sent with a check: the gateway looks for each claimed path in each. */
+const MAX_BASES = 8;
+const CD = /(?:^|[\s;&|'"(])cd\s+(["']?)([^\s"'&;|()]{1,300})\1\s*(?:&&|;|\|\|)/g;
+
+/** The folders a command worked in: its own working directory when T3 records one, and each `cd X &&` in it. */
+function commandFolders(item: TurnItem, command: string): string[] {
+  const input = inputOf(item);
+  const loose = item as unknown as Record<string, unknown>;
+  const given = [loose.cwd, loose.workingDirectory, input.cwd, input.workdir, input.workingDirectory].filter(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
+  for (const match of command.slice(0, 4000).matchAll(CD)) given.push(match[2]!);
+  return given;
 }
 
 /** Tools that are the bot's housekeeping or that only look: they are not "something it did". */
@@ -157,8 +177,9 @@ export function collectEvidence(
     nameOfThread = () => undefined,
   }: { workspaceRoot: string; nameOfThread?: (threadId: string) => string | undefined },
 ): Evidence {
-  const out: Evidence = { files: [], commands: [], pages: [], tools: [], messages: [] };
+  const out: Evidence = { root: workspaceRoot, bases: [], files: [], commands: [], pages: [], tools: [], messages: [] };
   const files = new Map<string, FileEvent>();
+  const folders: string[] = [];
   const pages = new Map<string, PageEvent>();
   const mine = items
     .filter((item) => item.runId === runId && !item.parentItemId)
@@ -206,6 +227,7 @@ export function collectEvidence(
         break;
       }
       case "command":
+        folders.push(...commandFolders(item, call.target ?? ""));
         out.commands.push({
           id: item.id,
           command: call.target ?? "",
@@ -252,12 +274,24 @@ export function collectEvidence(
   }
   out.files = [...files.values()];
   out.pages = [...pages.values()];
+  for (const file of out.files)
+    if (file.inside?.includes("/")) folders.push(file.inside.slice(0, file.inside.lastIndexOf("/")));
+  out.bases = [
+    ...new Set(
+      folders.flatMap((folder) => {
+        if (folder.startsWith("~")) return [];
+        const inside = insidePath(folder.replace(/\/+$/, ""), workspaceRoot);
+        return inside && inside !== "." ? [inside] : [];
+      }),
+    ),
+  ].slice(0, MAX_BASES);
   return hasEvidence(out) ? out : NONE;
 }
 
 // ---- the block ----
 
-export type RowStatus = "ok" | "warn" | "fail" | "unchecked" | "pending";
+/** `quiet`: a claim that couldn't be confirmed but isn't sure enough to warn about ("not confirmed"); it counts for nothing. */
+export type RowStatus = "ok" | "warn" | "fail" | "unchecked" | "pending" | "quiet";
 export type RowKind = "file" | "command" | "page" | "tool" | "message";
 export type FileKind = "edited" | "created" | "deleted" | "claimed";
 export type EvidenceRow = {
@@ -279,7 +313,7 @@ export type EvidenceRow = {
   /** Where the file opens in the Library; null for anything that is not a file in the bot's folder. */
   openPath: string | null;
 };
-export type Tone = "checked" | "look" | "unchecked" | "stopped" | "offline" | "checking";
+export type Tone = "checked" | "look" | "unchecked" | "stopped" | "offline" | "error" | "checking";
 export type WhatIDidBlock = {
   rows: EvidenceRow[];
   groups: { key: EvidenceRow["group"]; title: string; rows: EvidenceRow[] }[];
@@ -289,7 +323,8 @@ export type WhatIDidBlock = {
   /** The same without the count: "3 files, 2 commands" (a room's block says "Atlas did 3 things" before it). */
   parts: string;
   tone: Tone;
-  /** The badge's words: "Checked", "1 to look at", "1 not checked", "Stopped", "Can't check offline". */
+  /** The badge's words: "Checked", "1 to look at", "1 not checked", "Stopped", "Can't check offline",
+   *  "Couldn't check" (the gateway answered with an error). */
   badge: string | null;
   looks: number;
   /** Whether it opens by itself: something needs a look. */
@@ -318,11 +353,21 @@ function bytes(size: number): string {
   return `${(size / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
 }
 
+/** Where a claimed path is in the bot's folder, as the gateway is asked about it; null for `~/…` and paths outside it. */
+export const claimTarget = (claimed: string, root: string): string | null =>
+  claimed.startsWith("~") ? null : insidePath(claimed, root);
+
+/** The claims the turn's own file events don't already name. */
+const openClaims = (evidence: Evidence, answer: string) =>
+  claimedFiles(answer).filter((claim) => !evidence.files.some((file) => sameFile(claim.path, file.path)));
+
 /** The files to ask the gateway about: the turn's own that are in the bot's folder, and the claimed ones the turn did not make. */
 export function pathsToCheck(evidence: Evidence, answer: string): string[] {
   const paths = evidence.files.flatMap((file) => (file.inside ? [file.inside] : []));
-  for (const claim of claimedFiles(answer))
-    if (!evidence.files.some((file) => sameFile(claim.path, file.path))) paths.push(claim.path);
+  for (const claim of openClaims(evidence, answer)) {
+    const target = claimTarget(claim.path, evidence.root);
+    if (target) paths.push(target);
+  }
   return [...new Set(paths)];
 }
 
@@ -338,15 +383,18 @@ export type BuildInput = {
   machine: string | null;
   /** This page can't reach the gateway: what was loaded is shown and nothing is checked. */
   offline: boolean;
+  /** The gateway was reached but the check failed (a 404, a 500): nothing is checked, and it isn't called "offline". */
+  checkFailed?: boolean;
 };
 
 const FAILED = new Set(["failed", "interrupted", "cancelled", "canceled", "stopped", "aborted"]);
 
 export function buildBlock(input: BuildInput): WhatIDidBlock | null {
-  const { evidence, answer, run, botName, checks, machine, offline } = input;
-  const claims = claimedFiles(answer).filter(
-    (claim) => !evidence.files.some((file) => sameFile(claim.path, file.path)),
-  );
+  const { evidence, answer, run, botName, checks, machine } = input;
+  const checkFailed = !input.offline && input.checkFailed === true;
+  // An error is drawn like offline (nothing checked); only the words differ.
+  const offline = input.offline || checkFailed;
+  const claims = openClaims(evidence, answer);
   const turnFailed = !!run && FAILED.has(String(run.status));
   const checking =
     !offline && !machine && checks === null && (evidence.files.some((f) => f.inside) || claims.length > 0);
@@ -409,7 +457,8 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
   for (const file of evidence.files) rows.push(fileRow(file));
 
   for (const claim of claims) {
-    const check = checks?.get(claim.path);
+    const target = claimTarget(claim.path, evidence.root);
+    const check = target ? checks?.get(target) : { path: claim.path, state: "outside" as const };
     const base = {
       id: `claim:${claim.path}`,
       group: "files" as const,
@@ -417,7 +466,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       fileKind: "claimed" as const,
       label: claim.path,
       detail: null,
-      openPath: claim.path,
+      openPath: target,
     };
     if (machine)
       rows.push({
@@ -449,6 +498,9 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
         look: false,
         openPath: null,
       });
+    else if (!claim.sure)
+      // "I added notes.md" is not sure enough to say it lied: a quiet row, never the amber one.
+      rows.push({ ...base, meta: "not confirmed", status: "quiet", note: null, look: false, openPath: null });
     else {
       rows.push({
         ...base,
@@ -467,8 +519,9 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     const took = command.ms !== null && command.ms >= 1000 ? ` · ${callTime(command.ms, elapsed)}` : "";
     const failed = command.failed && !command.stopped;
     // A failed command in a turn that went on is not a problem by itself (a grep that finds nothing exits 1): it is red, and
-    // asks for a look only when it was the last thing the bot ran, since then the answer rests on it.
-    const look = failed && !turnFailed && command === lastCommand;
+    // asks for a look only when it was the last thing the bot ran, since then the answer rests on it. In a failed turn too:
+    // that command is usually why it stopped, and Redo should start from it.
+    const look = failed && command === lastCommand;
     rows.push({
       id: command.id,
       group: "commands",
@@ -553,6 +606,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
   if (turnFailed) tone = "stopped";
   else if (checking && rows.some((row) => row.status === "pending")) tone = "checking";
   else if (looks > 0) tone = "look";
+  else if (checkFailed) tone = "error";
   else if (offline) tone = "offline";
   else if (notChecked > 0) tone = "unchecked";
   else tone = "checked";
@@ -563,6 +617,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     unchecked: `${notChecked} not checked`,
     stopped: "Stopped",
     offline: "Can't check offline",
+    error: "Couldn't check",
     checking: null,
   };
   const summary = turnFailed

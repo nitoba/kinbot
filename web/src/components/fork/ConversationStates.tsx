@@ -203,8 +203,8 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
           message?.text ||
           (message?.attachments.length ? message.attachments.map((a) => a.name).join(", ") : "Message unavailable");
         // A redo's block is for the bot: the person sees their note, under "Redo".
-        const redo = parseRedo(text);
-        const shownText = redo.redo ? redo.note.trim() || "Marked this as not right" : text;
+        const redo = sender ? null : parseRedo(text); // only the person's own message is a redo
+        const shownText = redo?.redo ? redo.note.trim() || "Marked this as not right" : text;
         const from = sender ? `${sender.kind === "routine" ? "Routine" : "From"} · ${sender.label} · ` : "";
         return (
           <WaitingBubble

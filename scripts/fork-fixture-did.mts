@@ -211,7 +211,7 @@ export function seedDid({
   });
   c.step("command_execution", { input: "ls notes", exitCode: 0, output: "week.md cleanup.md" });
   c.step("command_execution", { input: "wc -l notes/*.md", exitCode: 0, output: "2 total" });
-  c.say("Done. Your notes are tidy and the cleanup log is in notes/cleanup.md.");
+  c.say("Done. Your notes are tidy and the cleanup log is in notes/cleanup.md. I added notes/follow-ups.md for later.");
   c.finish();
 
   // One action.

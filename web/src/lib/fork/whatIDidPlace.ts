@@ -55,6 +55,22 @@ export function evidenceByRun(
   return out;
 }
 
+/** The turn that ended last (its last item is the latest): the only one whose block may open by itself. */
+export function latestTurn(
+  turns: ReadonlyMap<string, TurnEvidence>,
+  grouped: ReadonlyMap<string, readonly TurnItem[]>,
+): string | null {
+  let latest: string | null = null;
+  let end = -Infinity;
+  for (const runId of turns.keys())
+    for (const item of grouped.get(runId) ?? [])
+      if (item.ordinal > end) {
+        end = item.ordinal;
+        latest = runId;
+      }
+  return latest;
+}
+
 /**
  * The entry each block goes after: the last entry on screen recorded at or before the turn's last item, and only when that
  * entry belongs to the turn (a turn with nothing of its own on screen has no place, and no block).

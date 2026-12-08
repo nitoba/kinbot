@@ -11,13 +11,27 @@ export const FRESH_MS = 20_000;
 const cache = new Map<string, FileChecks>();
 const pending = new Map<string, Promise<FileChecks>>();
 
-const keyOf = (slug: string, paths: readonly string[]) => `${slug}\n${paths.join("\n")}`;
+const keyOf = (slug: string, paths: readonly string[], bases: readonly string[]) =>
+  `${slug}\n${paths.join("\n")}\n\n${bases.join("\n")}`;
 
 /** What was last learned for these paths, whatever its age (shown when the gateway can't be reached). */
-export const lastChecks = (slug: string, paths: readonly string[]) => cache.get(keyOf(slug, paths)) ?? null;
+export const lastChecks = (slug: string, paths: readonly string[], bases: readonly string[] = []) =>
+  cache.get(keyOf(slug, paths, bases)) ?? null;
 
-export async function checkFiles(slug: string, paths: readonly string[], { force = false } = {}): Promise<FileChecks> {
-  const key = keyOf(slug, paths);
+/** Whether a failed check means the gateway can't be reached (no answer, or the proxy's), not that it answered an error. */
+export function unreachable(reason: unknown): boolean {
+  const status = (reason as { status?: unknown } | null)?.status;
+  return typeof status !== "number" || status === 502 || status === 503 || status === 504;
+}
+
+/** `bases`: the folders the turn worked in, where a relative claimed path is looked for too (`Evidence.bases`). */
+export async function checkFiles(
+  slug: string,
+  paths: readonly string[],
+  bases: readonly string[] = [],
+  { force = false } = {},
+): Promise<FileChecks> {
+  const key = keyOf(slug, paths, bases);
   const held = cache.get(key);
   if (!force && held && Date.now() - held.checkedAt < FRESH_MS) return held;
   const going = pending.get(key);
@@ -26,7 +40,7 @@ export async function checkFiles(slug: string, paths: readonly string[], { force
     `/api/bots/${encodeURIComponent(slug)}/evidence/files`,
     {
       method: "POST",
-      body: JSON.stringify({ paths }),
+      body: JSON.stringify(bases.length ? { paths, bases } : { paths }),
     },
   )
     .then((body) => {

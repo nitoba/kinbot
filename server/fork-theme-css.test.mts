@@ -150,6 +150,15 @@ test("every property that can change layout, size, visibility, motion or hit-tes
     assert.notEqual(clean(`.a { ${property}: red }`), "", property);
 });
 
+test("box-shadow is dropped: an opaque shadow can paint over a trusted label even where clicks still land", () => {
+  const result = sanitizeCss(
+    ".a { color: red; box-shadow: 0 0 0 999px #000 } .b { box-shadow: 0 0 40px 40px red, 0 0 0 1px #fff inset }",
+  );
+  assert.equal(cssToText(result.rules, true), wrap(".a { color: red; }"));
+  assert.ok(result.removed.some((r) => r.detail === "box-shadow"));
+  assert.doesNotMatch(clean(".a { box-shadow: 0 0 0 1px red }"), /shadow/);
+});
+
 test("custom properties are not CSS: only role colours on the root come back as variables, never as rules", () => {
   const result = sanitizeCss(
     ":root { --bg-app: #000; --fg: #fff; --anything: red; --x: url(x) } html { --bg-chat: #111 } body { --accent: #f00 } .a { --fg: #fff; color: red } .a, :root { --fg: #fff }",

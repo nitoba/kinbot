@@ -34,7 +34,7 @@ const SCOPE_OPEN = `@scope (${CSS_SCOPE}) to ([${TRUSTED_ATTR}])`;
 const PROPERTIES = new Set(
   (
     "color background-color background-image border-color outline-color text-decoration-color fill stroke accent-color " +
-    "caret-color scrollbar-color box-shadow"
+    "caret-color scrollbar-color"
   ).split(" "),
 );
 const BORDER_COLOR =

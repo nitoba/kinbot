@@ -63,6 +63,15 @@ async function mcpAs(base: string, token: string, name: string, args: Record<str
 const loopback = (address: string) =>
   /^(0100007F|00000000000000000000000001000000):/.test(address) || /^0+:0000$/.test(address);
 
+/** Polls until `check` is true: what the store does after a restart isn't finished when the store answers. */
+const eventually = async (check: () => Promise<boolean> | boolean, what: string) => {
+  for (let i = 0; i < 150; i += 1) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`never became true: ${what}`);
+};
+
 describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-memory-"));
   const home = path.join(root, "home");
@@ -108,7 +117,10 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
         AI_MEMORY_DATA_DIR: "/owners/store",
       },
       store: { retryBaseMs: 100 },
+      sync: { now: () => clock },
     });
+  // The copy's trust window is measured on this clock, which a test moves: it never waits for it.
+  let clock = Date.now();
   const portOf = () =>
     Number(
       /^bind = "127\.0\.0\.1:(\d+)"/m.exec(
@@ -121,6 +133,14 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
   const maybeKey = (slug: string) =>
     JSON.parse(readFileSync(path.join(keysDir, "memory-keys.json"), "utf8")).bots[slug]?.token as string | undefined;
   const rootToken = () => readFileSync(path.join(home, "memory", "ai-memory", "auth-tokens", "default"), "utf8").trim();
+  const projectGone = async (project: string) => {
+    const read = await mcpAs(base(), rootToken(), "memory_read_page", {
+      workspace: "kinbot",
+      project,
+      path: "memory/main.md",
+    });
+    return Boolean(read.error) || !/\S/.test(read.text.replace(/null/g, ""));
+  };
   const waitReady = async () => {
     for (let i = 0; i < 150 && !wire.store.ready(); i += 1) await new Promise((r) => setTimeout(r, 100));
     assert.ok(wire.store.ready(), "the store came back");
@@ -561,41 +581,18 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
     await wire.forget("dave");
     assert.ok(maybeKey("dave"), "while it was down nothing could be revoked");
     await waitReady();
-    for (let i = 0; i < 60 && maybeKey("dave"); i += 1) await new Promise((r) => setTimeout(r, 100));
-    assert.equal(maybeKey("dave"), undefined, "the key entry is gone once the store is back");
+    await eventually(() => !maybeKey("dave"), "the key entry is gone once the store is back");
     assert.equal(
       (await fetch(`${base()}/api/v1/search?q=dave`, { headers: { authorization: `Bearer ${key}` } })).status,
       401,
       "and the key doesn't work",
     );
-    assert.match(
-      String(
-        (
-          await mcpAs(base(), rootToken(), "memory_read_page", {
-            workspace: "kinbot",
-            project: "bot-dave",
-            path: "memory/main.md",
-          })
-        ).error,
-      ),
-      /not found|no such|404/i,
-    );
+    await eventually(() => projectGone("bot-dave"), "bot-dave is purged");
     // A pass that began with a bot that is gone since leaves nothing: no user, no key, no project.
     const eve = makeBot("eve", "# Eve\n\n- eve-fato\n");
     await wire.sync([alice, carolDir(), eve]);
     assert.equal(maybeKey("eve"), undefined);
-    assert.match(
-      String(
-        (
-          await mcpAs(base(), rootToken(), "memory_read_page", {
-            workspace: "kinbot",
-            project: "bot-eve",
-            path: "memory/main.md",
-          })
-        ).error,
-      ),
-      /not found|no such|404/i,
-    );
+    await eventually(() => projectGone("bot-eve"), "bot-eve is purged");
     // A project of a slug that isn't a bot (left by anything) goes on the next pass; `shared` and live bots' projects stay.
     await mcpAs(base(), rootToken(), "memory_write_page", {
       workspace: "kinbot",
@@ -604,23 +601,15 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
       body: "# orphan\n",
     });
     await wire.sync(bots);
-    assert.match(
-      String(
-        (
-          await mcpAs(base(), rootToken(), "memory_read_page", {
-            workspace: "kinbot",
-            project: "bot-orphan",
-            path: "memory/main.md",
-          })
-        ).error,
-      ),
-      /not found|no such|404/i,
-    );
+    await eventually(() => projectGone("bot-orphan"), "bot-orphan is purged");
     assert.equal((await wire.search.search("alice", "reais")).hits.length, 1, "shared is still there");
     assert.equal((await wire.search.search("carol", "carol-segredo-xyz")).hits.length, 1);
   });
 
   test("a page changed in the store by anything but a copy is put back on the next comparison (#112 review)", async () => {
+    // The restart of the test before started a pass of its own: both run to the end first, so what follows is on a warm copy.
+    await wire.sync(bots);
+    await wire.sync(bots);
     await mcpAs(base(), rootToken(), "memory_write_page", {
       workspace: "kinbot",
       project: "shared",
@@ -639,7 +628,7 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
       1,
       "within the trust window it isn't looked at",
     );
-    wire.recheck();
+    clock += 6 * 60_000; // past the window, on the copy's own clock
     await wire.sync(bots);
     assert.equal(
       (await wire.search.search("alice", "texto-trocado-no-store")).hits.length,

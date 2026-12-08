@@ -12,7 +12,7 @@ Os bots deixam de depender só dos arquivos `.md`: o Kinbot instala um release *
 
 | Decisão | Por quê |
 |---|---|
-| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/`. O `install.sh` e `kinbot memory install` baixam; **o gateway também baixa o release fixado na subida quando o binário não está lá** (uma tentativa por início; `KINBOT_MEMORY_INSTALL=off` desliga isso, `KINBOT_MEMORY=off` desliga a busca) | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) **não** é travado por `isolationPlan()`. O gateway só inicia o binário se `mayRun()` aceitar |
+| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/`. O `install.sh` e `kinbot memory install` baixam; **o gateway também baixa o release fixado na subida quando o binário não está lá** (uma tentativa por início; `KINBOT_MEMORY_INSTALL=off` desliga isso, `KINBOT_MEMORY=off` desliga a busca). A busca roda com o **serviço em segundo plano** (`THREEBOT_SERVICE=1`) ou com `KINBOT_MEMORY=on`; um gateway iniciado de outro jeito (teste, `kinbot serve` num terminal) não baixa nem inicia nada | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) só passou a ser travado na #114, para o programa do serviço do proxy. O gateway só inicia o binário se `mayRun()` aceitar |
 | Uma instância, porta de loopback sorteada a cada início, dados em `THREEBOT_HOME/memory/ai-memory` (`hideDirs`) | um processo e ~50 MB; os bots não alcançam a pasta nem o token root |
 | Sem rede, sem LLM, sem hooks: `embedding_provider = "none"`, sem provedor, `[auto_improve.scheduler] enabled = false` | busca FTS/entidades/grafo já serve; sem baixar modelo na subida |
 | `new_projects_restricted = true`, um projeto por bot (`bot-<slug>`) e `shared`, nunca `_global` | `_global` é legível por qualquer chave |
@@ -55,4 +55,4 @@ Laboratório descartável e testes (`server/fork-memory-store.test.mts`, que rod
 - A história git do wiki do ai-memory e os bytes livres do SQLite mantêm texto apagado (`purge-project` é um apagamento lógico). Os `.md` continuam sendo o que o usuário apaga e edita.
 - No macOS o binário e o instalador existem (digests fixados) mas **não rodaram num Mac**; Windows não tem arquivo e os bots seguem com os `.md`.
 - Bots em outra máquina (remotos) não têm chave: a busca diz que não está disponível.
-- O Kinbot não tem um `kinbot doctor`: a página Health e `kinbot memory status` são o que existe.
+- `kinbot doctor` diz, numa linha "Memory search", se o ai-memory está instalado, desligado ou ausente (só pelos arquivos): é uma dica, nunca um problema, e não muda o código de saída. As ferramentas `memory_search` e `memory_read` só aparecem para os bots enquanto a busca faz parte da máquina (não quando está desligada ou sem o programa).

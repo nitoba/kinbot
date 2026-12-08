@@ -118,11 +118,21 @@ export function createMemoryStore(deps: StoreDeps) {
   const keyFile = path.join(deps.keysDir, KEYS_FILE);
   const allowed = deps.mayRun ?? mayRun;
 
-  let state: MemorySearchStatus = {
-    state: "starting",
-    message: "Memory search is starting.",
-    version: AI_MEMORY_VERSION,
+  /**
+   * Whether this gateway runs memory search at all: the background service (`THREEBOT_SERVICE=1`, what `kinbot up` installs) does,
+   * and so does a gateway told to (`KINBOT_MEMORY=on`, or a binary named with `KINBOT_MEMORY_BIN`); `KINBOT_MEMORY=off` never does.
+   * A gateway started any other way (a test's, a terminal's `kinbot serve`) downloads nothing and starts nothing.
+   */
+  const offReason = (): string | null => {
+    if (env.KINBOT_MEMORY === "off") return "Memory search is switched off.";
+    if (env.KINBOT_MEMORY === "on" || env.KINBOT_MEMORY_BIN || env.THREEBOT_SERVICE === "1") return null;
+    return "Memory search runs with Kinbot's background service. Set KINBOT_MEMORY=on to run it from a terminal.";
   };
+  // Known from the first moment, so nothing is offered to a bot before `start()` has run.
+  const firstOff = offReason();
+  let state: MemorySearchStatus = firstOff
+    ? { state: "off", message: firstOff, version: AI_MEMORY_VERSION }
+    : { state: "starting", message: "Memory search is starting.", version: AI_MEMORY_VERSION };
   let child: ChildProcess | null = null;
   let port = 0;
   let root = "";
@@ -379,8 +389,9 @@ export function createMemoryStore(deps: StoreDeps) {
     if (starting) return starting;
     starting = (async () => {
       try {
-        if (env.KINBOT_MEMORY === "off") {
-          set({ state: "off", message: "Memory search is switched off." });
+        const off = offReason();
+        if (off) {
+          set({ state: "off", message: off });
           return;
         }
         if (!platformOf(platform, deps.arch ?? process.arch) && !env.KINBOT_MEMORY_BIN) {
@@ -635,6 +646,12 @@ export function createMemoryStore(deps: StoreDeps) {
     /** The root token. Only the gateway's own sync and provisioning use it; it never leaves this process. */
     rootToken: () => (state.state === "ready" ? root : null),
     ready: () => state.state === "ready",
+    /**
+     * Whether memory search is part of this machine: false when it is switched off or its program isn't there, so the bots'
+     * tools aren't offered (a session lists its tools once, and a tool that can only answer "unavailable" is noise). While it
+     * starts, installs or has stopped for a while, they are: it comes back.
+     */
+    enabled: () => state.state !== "off" && state.state !== "not-installed",
     provisionBot,
     reconcile,
     alive,

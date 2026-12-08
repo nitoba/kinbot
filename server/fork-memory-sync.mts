@@ -95,6 +95,7 @@ export function createMemorySync({
   sharedFile,
   roster,
   recheckMs = RECHECK_MS,
+  now = Date.now,
   log = () => {},
 }: {
   store: MemoryStore;
@@ -102,11 +103,13 @@ export function createMemorySync({
   /** The bots that exist now (not the list a pass began with): asked again before a bot's user, key and project are made. */
   roster: () => Promise<SyncBot[]>;
   recheckMs?: number;
+  /** The clock the trust window is measured on (a test moves it instead of waiting). */
+  now?: () => number;
   log?: (line: string) => void;
 }) {
   const pushed = new Map<string, string>();
   const pruned = new Map<string, string>();
-  let verifiedAt = 0;
+  let verifiedAt = Number.NEGATIVE_INFINITY;
   let running: Promise<SyncResult> | null = null;
   let queued: SyncBot[] | null = null;
   let last: SyncResult | null = null;
@@ -202,10 +205,10 @@ export function createMemorySync({
     if (!root) return result;
     // What was written is trusted for a while, then every page is compared with the store again: writing the text a page
     // already has changes nothing there, and a page someone else changed (or added under `memory/` or `notes/`) is put right.
-    if (Date.now() - verifiedAt >= recheckMs) {
+    if (now() - verifiedAt >= recheckMs) {
       pushed.clear();
       pruned.clear();
-      verifiedAt = Date.now();
+      verifiedAt = now();
     }
     // A bot that was deleted while the store was down, or during a pass, leaves nothing behind: its key is revoked and its
     // project purged, and it is not copied again.
@@ -286,10 +289,6 @@ export function createMemorySync({
 
   return {
     run,
-    /** The next pass compares every page with the store, whatever was written before. */
-    recheck() {
-      verifiedAt = 0;
-    },
     /** The store started again: nothing is known to be in it. */
     reset() {
       pushed.clear();

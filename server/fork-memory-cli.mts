@@ -70,3 +70,25 @@ export async function memoryCommand(
   }
   fail(`Unknown memory action: ${action}. Use \`${cli} memory install\` or \`${cli} memory status\`.`);
 }
+
+/**
+ * What `kinbot doctor` says of memory search: from the files only, since the gateway's own state needs the app's login. A missing
+ * program is a hint, not a problem (the exit code stays as it was): the bots keep reading their memory files and Health says so.
+ */
+export async function memoryDoctor(home: string, env: NodeJS.ProcessEnv = process.env) {
+  const supported = platformOf() !== null;
+  const binary = await installedBinary(home);
+  const off = env.KINBOT_MEMORY === "off";
+  const line = off
+    ? "switched off (KINBOT_MEMORY=off)"
+    : !supported
+      ? "not available on this system yet; the bots keep reading their memory files"
+      : binary
+        ? `ai-memory ${AI_MEMORY_VERSION}, installed`
+        : "not installed; the bots keep reading their memory files";
+  const problem =
+    !off && supported && !binary
+      ? "Memory search isn't installed, so the bots read their memory files only. `kinbot memory install` downloads it (checksum verified)."
+      : null;
+  return { pinned: AI_MEMORY_VERSION, supported, installed: Boolean(binary), off, line, problem };
+}

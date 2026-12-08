@@ -194,6 +194,12 @@ test("every other scenario leaves memory search off, and Health says so", { time
   try {
     const { body } = await fixture.request("/api/memory/status");
     assert.equal(body.state, "off");
+    // A gateway with memory search off offers the bots no tool that can only say "unavailable".
+    const tools = (await rpc(fixture.url, tokenForBot("fixture-only", "alpha"), "tools/list")).result.tools.map(
+      (tool: Json) => tool.name,
+    );
+    assert.ok(tools.includes("vault_list"));
+    assert.ok(!tools.some((name: string) => name.startsWith("memory_")), tools.join(","));
     const search = await fixture.request("/api/bots/alpha/memory/search?q=anything");
     assert.equal(search.body.available, false);
     assert.match(search.body.status.message, /switched off/);

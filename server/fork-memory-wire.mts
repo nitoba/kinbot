@@ -34,7 +34,7 @@ export function createMemoryWire({
   env?: NodeJS.ProcessEnv;
   store?: Partial<StoreDeps>;
   /** For a test: how soon a copy is compared with the store again. */
-  sync?: { recheckMs?: number };
+  sync?: { recheckMs?: number; now?: () => number };
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -70,9 +70,9 @@ export function createMemoryWire({
       sync?.forget(slug);
       await store.forgetBot(slug).catch((error) => log(`memory: couldn't forget ${slug}: ${(error as Error).message}`));
     },
-    /** The next copy writes every page again (a page changed in the store by anything else is put back). */
-    recheck: () => sync?.recheck(),
+    /** The bot tools, or null while memory search isn't on this machine (off, or not installed). */
     tools: createMemoryMcpTools({ search, log }),
+    enabled: () => store.enabled(),
     routes: createMemoryRoutes({ search, botExists, send }),
     status: () => store.status(),
   };

@@ -2,118 +2,87 @@
 // the run; Threebot showed none of them. This turns a run's items into steps (an icon kind, a label, a code chip, how
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
-import { shortToolName } from "../botMessages.ts";
 import type { Run, TurnItem } from "../types.ts";
+import {
+  describeCall,
+  elideMiddle,
+  chipOf,
+  stateOf,
+  waitingCalls,
+  wordsFor,
+  type CallDescription,
+  type StepBody,
+  type StepKind,
+  type StepState,
+} from "./toolCall.ts";
 
-export type StepKind = "command" | "edit" | "search" | "web" | "tool" | "agent";
-export type StepState = "running" | "done" | "failed";
+export type { StepBody, StepKind, StepState };
 export type WorkStep = {
   id: string;
   kind: StepKind;
+  /** The label once the call is done; `words` has the others (running, waiting, stopped). */
   label: string;
+  words: CallDescription["words"];
   /** The command, path or query the step worked on, short enough for a chip. */
   chip: string | null;
+  /** The same, whole: the opened row and the copy button use it. */
+  target: string | null;
   state: StepState;
   /** How long the step took, once it finished. */
   ms: number | null;
+  /** When it started and ended, for the live counter and for a group's total. */
+  startMs: number | null;
+  endMs: number | null;
   /** Where T3 recorded it in the conversation: the steps and the bot's messages of a run interleave by it. */
   ordinal: number;
   runId: string;
+  changes: CallDescription["changes"];
+  exitCode: number | null;
+  error: string | null;
+  found: string | null;
+  body: StepBody | null;
 };
-
-const CHIP_MAX = 44;
 
 const time = (value: string | null | undefined) => {
   const ms = value ? Date.parse(value) : NaN;
   return Number.isFinite(ms) ? ms : null;
 };
 
-const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-
-function chipOf(value: string): string | null {
-  const line = value.split("\n")[0]!.trim();
-  if (!line) return null;
-  return line.length > CHIP_MAX ? `${line.slice(0, CHIP_MAX - 1).trimEnd()}…` : line;
-}
-
-/** "p95_probe_run" → "P95 probe run": a tool name with no title of its own, in words. */
-export function humanize(name: string): string {
-  const words = shortToolName(name).replace(/[_-]+/g, " ").trim();
-  return words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : "Used a tool";
-}
-
-function toolInput(item: TurnItem): Record<string, unknown> | null {
-  const raw = item.input;
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  if (typeof raw === "string") {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-const tail = (path: string) => path.split("/").filter(Boolean).slice(-2).join("/");
-
-function stateOf(item: TurnItem): StepState {
-  if (item.status === "failed") return "failed";
-  return item.status === "completed" ? "done" : "running";
-}
-
-function stepOf(item: TurnItem): Omit<WorkStep, "id" | "state" | "ms" | "ordinal" | "runId"> | null {
-  switch (item.type) {
-    case "command_execution": {
-      const title = text(item.title);
-      if (title === "Workspace ready") return null;
-      const command = text(item.input);
-      return { kind: "command", label: title && title !== command ? title : "Ran a command", chip: chipOf(command) };
-    }
-    case "file_change":
-      return { kind: "edit", label: "Changed a file", chip: chipOf(tail(text(item.fileName))) };
-    case "file_search":
-      return {
-        kind: "search",
-        label: "Searched the files",
-        chip: chipOf(text(item.query) || text(item.pattern) || text(item.input)),
-      };
-    case "web_search":
-      return { kind: "web", label: "Searched the web", chip: chipOf(text(item.query) || text(item.input)) };
-    case "subagent":
-      return { kind: "agent", label: text(item.title) || "Started a subagent", chip: null };
-    case "dynamic_tool":
-    case "mcp_tool_call": {
-      const name = text(item.toolName) || text(item.tool) || text(item.name);
-      const input = toolInput(item);
-      const query = text(input?.query) || text(input?.command) || text(input?.path) || text(input?.url);
-      return { kind: "tool", label: text(item.title) || humanize(name), chip: chipOf(query) };
-    }
-    default:
-      return null;
-  }
+/** A call's chip: a path is elided in its middle, anything else cut at the end. */
+function chipFor(call: CallDescription): string | null {
+  if (!call.target) return null;
+  return call.kind === "edit" || call.kind === "read" ? chipOf(elideMiddle(call.target)) : chipOf(call.target);
 }
 
 // An item object is replaced when it changes, so its step is worked out once per version of it.
 const stepCache = new WeakMap<TurnItem, WorkStep | null>();
 function cachedStep(item: TurnItem): WorkStep | null {
   if (stepCache.has(item)) return stepCache.get(item)!;
-  const base = item.runId && !item.parentItemId ? stepOf(item) : null;
+  const call = item.runId && !item.parentItemId ? describeCall(item) : null;
   let step: WorkStep | null = null;
-  if (base) {
+  if (call) {
     const start = time(item.startedAt);
     const end = time(item.completedAt);
     const state = stateOf(item);
+    const ended = state !== "running" && state !== "waiting" ? end : null;
     step = {
-      ...base,
       id: item.id,
+      kind: call.kind,
+      label: wordsFor(call.words, "done"),
+      words: call.words,
+      chip: chipFor(call),
+      target: call.target,
       state,
-      ms: state !== "running" && start !== null && end !== null ? Math.max(0, end - start) : null,
+      ms: ended !== null && start !== null ? Math.max(0, ended - start) : null,
+      startMs: start,
+      endMs: ended,
       ordinal: item.ordinal,
       runId: item.runId!,
+      changes: call.changes,
+      exitCode: call.exitCode,
+      error: call.error,
+      found: call.found,
+      body: call.body,
     };
   }
   stepCache.set(item, step);
@@ -123,9 +92,11 @@ function cachedStep(item: TurnItem): WorkStep | null {
 /** Every run's steps, in the order T3 recorded them. Only the step items are sorted, not the whole conversation. */
 export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> {
   const found: WorkStep[] = [];
+  // A call held on an approval is "waiting", which only the approval knows: the item itself still says it runs.
+  const waiting = waitingCalls(items);
   for (const item of items) {
     const step = cachedStep(item);
-    if (step) found.push(step);
+    if (step) found.push(waiting.has(item.id) ? { ...step, state: "waiting" } : step);
   }
   found.sort((a, b) => a.ordinal - b.ordinal);
   const out = new Map<string, WorkStep[]>();

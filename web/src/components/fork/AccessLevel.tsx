@@ -23,6 +23,7 @@ import { Avatar } from "../Avatar";
 import { Modal, Pill } from "../ui";
 import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
 import { useRuleActions } from "./ApprovalRuleLine";
+import { BotRulesSection } from "./ApprovalRulesList";
 import { describeScope, rulesOf, useApprovalRules } from "../../lib/fork/approvalRules";
 import { ModalFooter } from "./ModalFooter";
 
@@ -130,6 +131,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
           <span>Following the default ({ACCESS_LABEL[access.globalLevel]}).</span>
         )}
       </div>
+      <BotRulesSection bot={bot} />
       {access.dialog}
     </div>
   );

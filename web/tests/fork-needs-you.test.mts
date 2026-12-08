@@ -118,7 +118,11 @@ test("a request on another machine is classified by the shell that produced the 
       ["remote-ask", "question"],
     ],
   );
-  assert.deepEqual(workFacts(shell("command") as never), { requestKind: "approval", archived: false, waitsOnBot: false });
+  assert.deepEqual(workFacts(shell("command") as never), {
+    requestKind: "approval",
+    archived: false,
+    waitsOnBot: false,
+  });
   assert.deepEqual(workFacts(undefined), { requestKind: "question", archived: false, waitsOnBot: false });
 });
 

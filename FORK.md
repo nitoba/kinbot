@@ -107,6 +107,33 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+## Always allow, Never allow and requests that don't dead-end (issues #62 and #63)
+
+**What T3 can and can't enforce** (read from the installed T3's server bundle, 0.1.x; nothing was changed in T3):
+
+- A thread's runtime policy is a mode (`approval-required`, `auto`, `auto-accept-edits`, `full-access`) plus an optional approval and sandbox policy per turn. There is **no per-tool, per-command or per-app rule list** to set, and the client commands can't set the approval policy of a thread.
+- In `full-access` T3 answers "yes" itself and **never asks**, so nothing can be declined there; in `auto` its reviewer lets safe actions through unseen. T3 does have a session allowance (`acceptForSession`), but it covers a whole kind (every command of the session), never one command.
+- A pending approval has **no deadline**: T3's runtime request has `createdAt` and `resolvedAt`, no `expiresAt`. The card's "expires in" and the push before expiry work as soon as T3 sends one (`pendingRuntimeRequest.expiresAt`, or the item's `expiresAt`), and are silent until then.
+- A helper's (subagent's or delegated task's) plain question is answered by the bot that started it; only an approval or a `userOnly` question (a secret, a sign-in) is the person's (T3's `subagentAwaitsUser`).
+
+**So the gateway enforces the rules** (`server/fork-approval-enforcer.mts`), answering T3's own approval request through the same `runtime-request.respond` command a button sends:
+
+- The rules are operator state, `<appDir>/approval-rules.json` (`server/fork-approval-rules.mts`; the model, with what a scope covers, is `shared/fork-approval-rules.mts`). A bot is told to edit its own folder, so a rule kept there could be removed by the bot it limits; a damaged file is an error, never "no rules".
+- "Never allow" declines a request it covers, **whatever the level**; "Never" wins over every "Always allow". It also looks inside a chained line (`cd x && rm -rf y`). "Always allow" covers one plain command only (`git status; rm -rf ~` is not `git status`). A scope is a command prefix (word by word), a tool, an app or every request of a kind.
+- Because T3 asks nothing in Full access, **a bot with a Never rule runs at T3's `approval-required` mode** (`modeUnderRules`, applied by `createAccessReconciler`'s `rules` and by the web's `runtimeMode`). The gateway then answers for the level: Full access accepts what no rule covers (it still never asks the person), Ask first and Auto-review leave it to the person. Auto-review asks more often with a Never rule, because T3's reviewer doesn't tell Kinbot what it lets through; Settings says so.
+- Only what the rule judged is answered: the request is read again right before the answer, and if what it would do changed in between it is judged again. A rule saved while a request waits judges that request too. A bot on another machine gets no rules (409 `remote-rules`), like an access level.
+- The Always ask and Allow without asking lists are still **only instructions** in a bot's prompt; Settings › Permissions says so beside the enforced "Rules per bot".
+- The gateway keeps what it answered (`approval-decisions.json`, the last 300) so the card says "Blocked by your Never rule: …" after a restart.
+
+**Requests that stale or dead-end** (`web/src/lib/fork/staleRequests.ts`, `needsYou.ts`):
+
+- A request waiting more than a day says so and offers **Dismiss**; so does one T3 says can't be answered any more (`not_resumable`), which Needs you used to list with no card at all. Dismiss uses the same gateway store as a dismissed failure (`needs-dismissed.json`): gone on every device, back when the thread has news.
+- A helper's plain question its own bot answers is **not Needs you**; the page lists it under "Waiting on other bots".
+- An approval card always has buttons: empty or unreadable options fall back to "Allow once" and "Deny". A push opens the chat that holds the card; it has no action buttons of its own on purpose (an approval answered from a notification would be answered unseen).
+- A button answers the request it was drawn for: if T3 changed what the request asks since, nothing is sent and the person is told.
+
+The fixture scenario `approval-rules` has every one of these states; `scripts/fork-fixture-approval-rules.test.mts` is the end-to-end proof against the real gateway.
+
 ## Providers API
 
 The app's one view of every provider, and how it installs or signs in to one without a terminal (`docs/design/ROUND-APP.md`, R2). `server/fork-providers.mts` builds the `Provider` model from T3's `server.getConfig` (`installed`, `enabled`, `auth`, and T3's own `setup.canInstall` / `setup.canAuthenticate`) and adds the gateway's `task`: the install or sign-in running, or finished in the last minute. `server/fork-providers-routes.mts` serves it; `gateway.mts` only wires it (`// fork:`).

@@ -21,6 +21,7 @@ type Mod = {
   NeedsYouPage: unknown;
   ApprovalCard: unknown;
   ApprovalRulesPerBot: unknown;
+  AccessSection: unknown;
   WorkRows: { Provider: unknown };
   useApp: { setState: (patch: object) => void; getState: () => { toast?: unknown } };
   useDismissed: { setState: (patch: object) => void };
@@ -37,6 +38,7 @@ const env = await forkEnv<Mod>(
   "approval-rules-ui",
   (path) => `export { NeedsYouPage } from ${path("components/fork/NeedsYou.tsx")};
              export { ApprovalCard } from ${path("components/Cards.tsx")};
+             export { AccessSection } from ${path("components/fork/AccessLevel.tsx")};
              export { ApprovalRulesPerBot } from ${path("components/fork/ApprovalRulesList.tsx")};
              export { workFacts, needsItems } from ${path("lib/fork/needsYou.ts")};
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
@@ -395,6 +397,21 @@ test("a bot with a Never rule runs where T3 asks, at every level, and a bot with
     "full-access",
     "another bot's rules don't count",
   );
+});
+
+test("the bot's own panel lists its rules under its access level, and a rule can be removed there", async () => {
+  await ruleStore.add("atlas", "never", { type: "app", name: "Gmail" });
+  setApp({}, {});
+  await env.mount(h(mod.AccessSection, { bot: atlas }));
+  await settle();
+  const panel = document.querySelector("[data-setting='bot-rules']")!;
+  assert.ok(panel, "the panel has a Rules block");
+  assert.equal(panel.querySelectorAll("[data-rule]").length, 1);
+  assert.equal(panel.querySelector("input")!.value, "Gmail", "the scope is in its field, ready to edit");
+  await env.click(panel.querySelector('button[aria-label^="Remove rule"]'));
+  await settle();
+  assert.deepEqual(await ruleStore.get("atlas"), []);
+  assert.equal(panel.querySelectorAll("[data-rule]").length, 0);
 });
 
 // ---------- #63 ----------

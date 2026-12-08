@@ -5,7 +5,7 @@
 import { clsx } from "clsx";
 import { Ban, Plus, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ACCESS_LABEL, effectiveAccessLevel, globalRuntimeMode } from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode } from "../../../../shared/access-level.mts";
 import { APPROVAL_KINDS, hasNever, type ApprovalKind } from "../../../../shared/fork-approval-rules.mts";
 import {
   addApprovalRule,
@@ -61,25 +61,40 @@ export function ApprovalRulesPerBot() {
   );
 }
 
-function BotRules({ bot }: { bot: Bot }) {
+/** The bot's Details panel: the same list, under its access level, without the bot's own header. */
+export function BotRulesSection({ bot }: { bot: Bot }) {
+  useEffect(() => void loadApprovalRules(), []);
+  return (
+    <div className="kin-bot-rules mt-3 rounded-2xl bg-card" data-setting="bot-rules">
+      <div className="px-3 pt-2.5 text-[12.5px] text-muted">Rules</div>
+      <BotRules bot={bot} compact />
+    </div>
+  );
+}
+
+function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
   const rules = useApprovalRules((state) => rulesOf(state, bot.slug));
   const settings = useApp((state) => state.settings);
   const level = effectiveAccessLevel(bot.accessLevel ?? null, globalRuntimeMode(settings));
   return (
     <div className="px-4 py-3" data-bot={bot.slug}>
-      <div className="flex min-h-9 items-center gap-3">
-        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
-        <span className="min-w-0 flex-1 truncate text-[13.5px]">{bot.name}</span>
-        <span className="shrink-0 text-[12.5px] text-muted">
-          {rules.length ? `${rules.length} rule${rules.length === 1 ? "" : "s"}` : "No rules"}
-        </span>
-      </div>
+      {!compact && (
+        <div className="flex min-h-9 items-center gap-3">
+          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
+          <span className="min-w-0 flex-1 truncate text-[13.5px]">{bot.name}</span>
+          <span className="shrink-0 text-[12.5px] text-muted">
+            {rules.length ? `${rules.length} rule${rules.length === 1 ? "" : "s"}` : "No rules"}
+          </span>
+        </div>
+      )}
       {hasNever(rules) && (
         <p className="mt-1.5 text-[12.5px] leading-[18px] text-muted" data-rule-mode="">
           With a Never rule Kinbot has T3 ask about every action of {bot.name}.{" "}
           {level === "full-access"
             ? "Whatever no rule blocks still goes through without asking you."
-            : `At ${ACCESS_LABEL[level]}, what no rule covers asks you, more often than before.`}
+            : level === "ask-first"
+              ? "Whatever no rule covers still asks you, as before."
+              : "Whatever no rule covers asks you, because T3's reviewer doesn't tell Kinbot what it lets through."}
         </p>
       )}
       {rules.length > 0 && (

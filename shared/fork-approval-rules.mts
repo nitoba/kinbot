@@ -207,6 +207,38 @@ const INTERPRETER = /^(?:python|pypy|perl|ruby|php|tclsh|wish)[0-9.]*$/u;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 /** Flags that make a program run something else, or write where it was told. */
 const RISKY_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "--output", "--exec"]);
+/**
+ * Long options that make a program run another one or write where it was told. A program that parses options (git, and most GNU ones)
+ * accepts any unambiguous start of a long option, so `--rece=` is `--receive-pack=`, `--exe=` is `--exec=` and `--upl=` is
+ * `--upload-pack=`: a word is one of these when its name (the part before `=`) is a start of any of them. Reading it as the option
+ * only blocks more.
+ */
+const PROGRAM_OPTIONS = [
+  "receive-pack",
+  "upload-pack",
+  "exec",
+  "exec-path",
+  "output",
+  "ext-diff",
+  "textconv",
+  "show-signature",
+  "config",
+  "config-env",
+  "pre",
+  "pre-glob",
+  "hostname-bin",
+  "search-zip",
+  "to-command",
+  "checkpoint-action",
+  "compress-program",
+];
+export function runsProgramOption(word: string): boolean {
+  const named = /^--([a-z][a-z-]*)(?:=.*)?$/u.exec(word);
+  return !!named && PROGRAM_OPTIONS.some((option) => option.startsWith(named[1]));
+}
+/** A glob character anywhere on the line: the shell expands it into names the words don't show (`/usr/bin/r?` is `rm`). */
+export const hasGlob = (command: string) => /[*?[]/u.test(command);
+
 /** What makes `git` run another program: `-c`, `-x`, `--exec`, an `alias`, a `!` command, `submodule foreach`, `bisect run`, a difftool. */
 const GIT_RISKY_WORDS = new Set([
   "-c",
@@ -224,13 +256,7 @@ const GIT_RISKY_WORDS = new Set([
 ]);
 const gitRuns = (words: string[]) =>
   words.some(
-    (word) =>
-      GIT_RISKY_WORDS.has(word) ||
-      word.startsWith("--exec") ||
-      word.startsWith("--output") ||
-      word.startsWith("--config") ||
-      word.startsWith("!") ||
-      word.startsWith("alias."),
+    (word) => GIT_RISKY_WORDS.has(word) || word.startsWith("-O") || word.startsWith("!") || word.startsWith("alias."),
   ) ||
   (words.includes("bisect") && words.includes("run"));
 
@@ -251,9 +277,13 @@ export function isPlainCommand(command: string): boolean {
   const words = wordsOf(command);
   if (!words.length || isWrapperWord(words[0]) || /[*?[\]]/u.test(words[0])) return false;
   const git = base(words[0]) === "git";
+  // `make -f x` runs the recipes of a file the line names, `--eval` runs what it is given.
+  if (base(words[0]) === "make" && words.some((word) => word === "-f" || /^--(?:file|makefile|eval)/u.test(word)))
+    return false;
   return (
     !words.some(
       (word) =>
+        runsProgramOption(word) ||
         RISKY_FLAGS.has(word) ||
         word.startsWith("--output=") ||
         word.startsWith("--upload-pack") ||
@@ -286,18 +316,27 @@ const GIT_BRANCH_LISTING = new Set([
   "--verbose",
   "--show-current",
 ]);
-const RG_RUNS = (word: string) =>
-  word.startsWith("--pre") || word.startsWith("--hostname") || word === "-z" || word === "--search-zip";
+const RG_RUNS = (word: string) => /^-[A-Za-z]*z[A-Za-z]*$/u.test(word) || runsProgramOption(word);
+/** `tail -f` and `-F` (also in a cluster, `-fn5`) never end, and would hang a turn. */
+const TAIL_FOLLOWS = (word: string) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$/u.test(word) || word.startsWith("--f");
 
 export function isSafeCommand(command: string): boolean {
-  if (!isPlainCommand(command)) return false;
+  if (!isPlainCommand(command) || hasGlob(command)) return false;
   const words = wordsOf(command);
   const program = words[0];
   if (!SAFE_PROGRAMS.has(program)) return false;
+  // A device (`/dev/zero`, `/dev/stdin`) can block or never end: not read on its own.
+  if (words.some((word) => word.startsWith("/dev/"))) return false;
+  if (program === "tail") return !words.some(TAIL_FOLLOWS);
   if (program === "rg") return !words.some(RG_RUNS);
   if (program !== "git") return true;
   if (!SAFE_GIT.has(words[1] ?? "")) return false;
-  return words[1] !== "branch" || words.slice(2).every((word) => !word.startsWith("-") || GIT_BRANCH_LISTING.has(word));
+  if (words[1] !== "branch") return true;
+  // `git branch` lists with no arguments or with listing flags; a bare name creates a ref, and only `--list` makes it a pattern.
+  const rest = words.slice(2);
+  const flags = rest.filter((word) => word.startsWith("-"));
+  if (!flags.every((word) => GIT_BRANCH_LISTING.has(word))) return false;
+  return rest.every((word) => word.startsWith("-")) || flags.includes("--list");
 }
 
 /** Programs that run others by subcommand: an Always allow of the bare name covers only the safe ones (`git` covers `git status`, not `git rebase -x`). */
@@ -417,6 +456,8 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
       if (effect === "allow") {
         if (facts.network || !isPlainCommand(facts.command) || !startsWithWords(facts.command, scope.prefix))
           return false;
+        // Beside a Never rule on commands a glob anywhere on the line hides names the words don't show (`/usr/bin/r?` is `rm`).
+        if (strict && hasGlob(facts.command)) return false;
         // The bare name of a program that runs others by subcommand covers the safe ones only.
         const named = wordsOf(scope.prefix);
         return named.length !== 1 || !MULTIPLEXERS.has(named[0]) || isSafeCommand(facts.command);
@@ -586,6 +627,19 @@ export function modeUnderRules(mode: string, rules: readonly ApprovalRule[] | nu
 }
 
 /**
+ * THE one switch for a file change while a bot has a Never rule on commands: it goes to the person, even in Full access (the owner's call).
+ * Why: a bot could write `.git/config` (`core.fsmonitor`, `diff.external`), `~/.bashrc` or `~/.local/bin/ls` through an accepted file
+ * change and then run an allowlisted `git status` or `ls` that runs what it wrote. With the file change asked about, the two-step
+ * attack stops at the first step. The price is a question for every file change of a bot under such a rule. Pinned by tests.
+ */
+export function fileChangeUnderCommandNever(
+  _facts: RequestFacts,
+  _rules: readonly ApprovalRule[],
+): "accept" | "person" {
+  return "person";
+}
+
+/**
  * What a request no rule covers gets while a bot runs under "Never" rules. Only Full access answers, and only "yes", and only
  * for what T3 would itself have accepted in Full access *and* what this model can be sure of. The rest goes to the person,
  * never to an automatic accept:
@@ -610,6 +664,7 @@ export function unmatchedAnswer(
         ? "accept"
         : null;
     case "file-change":
+      return onCommands && fileChangeUnderCommandNever(facts, rules) !== "accept" ? null : "accept";
     case "file-read":
     case "mcp-elicitation":
       return "accept";

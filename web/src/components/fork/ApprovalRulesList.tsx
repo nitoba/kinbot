@@ -6,7 +6,12 @@ import { clsx } from "clsx";
 import { Ban, Plus, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode } from "../../../../shared/access-level.mts";
-import { APPROVAL_KINDS, hasNever, type ApprovalKind } from "../../../../shared/fork-approval-rules.mts";
+import {
+  APPROVAL_KINDS,
+  hasNever,
+  hasNeverOnCommands,
+  type ApprovalKind,
+} from "../../../../shared/fork-approval-rules.mts";
 import {
   addApprovalRule,
   describeScope,
@@ -96,6 +101,11 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
             : level === "ask-first"
               ? "Whatever no rule covers still asks you, as before."
               : "Whatever no rule covers asks you, because T3's reviewer doesn't tell Kinbot what it lets through."}
+        </p>
+      )}
+      {hasNeverOnCommands(rules) && (
+        <p className="mt-1 text-[12.5px] leading-[18px] text-muted" data-rule-files="">
+          File changes ask first too: a file a bot changes could make a later command run something else.
         </p>
       )}
       {hasNever(rules) && bot.accessPending && (
@@ -268,6 +278,13 @@ function AddRule({ bot }: { bot: Bot }) {
           placeholder={pick === "command" ? "git push" : pick === "tool" ? "Run mcp_t3-code_launch" : "Gmail"}
           className={clsx(INPUT, "flex-1 basis-40 font-mono")}
         />
+      )}
+      {(pick === "file-change" || pick === "file-read") && (
+        <p className="basis-full text-[12.5px] leading-[18px] text-muted" data-rule-hint="">
+          Covers {pick === "file-change" ? "file edits" : "file reads"} the bot asks to make, not commands that{" "}
+          {pick === "file-change" ? "change files (rm, sed -i, cp)" : "read files (cat, grep)"}. Add a command rule for
+          those.
+        </p>
       )}
       <button
         type="submit"

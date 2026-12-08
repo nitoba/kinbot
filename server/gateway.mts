@@ -991,8 +991,15 @@ const mainBots = createMainBotRegistry({
 const accessLevels = createAccessLevelStore({ file: path.join(keysDir, "access-levels.json"), beforeWrite: checkKeys });
 await migrateAccessLevels({
   oldFile: path.join(appDir, "access-levels.json"),
-  store: accessLevels,
-  knownSlugs: async () => new Set((await mainBots.roster()).map((bot) => bot.slug)),
+  newFile: path.join(keysDir, "access-levels.json"),
+  beforeWrite: checkKeys,
+  // A bot exists if its folder does, whatever its metadata says at this moment (an unreadable bot.json must not cost it its level), and
+  // an adopted bot is in the registry of adopted projects.
+  knownSlugs: async () => {
+    const folders = (await fs.readdir(cfg.botsRoot, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
+    return new Set([...folders, ...(await readAdopted(cfg.botsRoot).then((entries) => entries.map((entry) => entry.slug), () => [])), ...(await mainBots.roster().then((bots) => bots.map((bot) => bot.slug), () => []))]);
+  },
+  defaultLevel: await settingsOrDefaults().then((settings) => effectiveAccessLevel(null, globalRuntimeMode(settings)), () => "auto-review" as const),
   warn: (message) => console.warn(message),
 }).catch((error) => console.warn("[access] Couldn't move the access levels:", error instanceof Error ? error.message : error));
 // The bots whose level has not reached T3 yet (the reconciler fills it and keeps retrying); the Bot view says so.

@@ -456,6 +456,36 @@ test("answering with Never allow when the rule can't be made active says so in w
   assert.match(toast(), /Answered\. The rule is saved but not active yet\./);
 });
 
+test("under a Never rule on commands the list says file changes ask first too; under another Never it doesn't", async () => {
+  await ruleStore.add("atlas", "never", { type: "command", prefix: "rm -rf" });
+  await ruleStore.add("full", "never", { type: "app", name: "Gmail" });
+  setApp({}, {});
+  await env.mount(h(mod.ApprovalRulesPerBot, {}));
+  await settle();
+  const atlasLine = document.querySelector('[data-bot="atlas"] [data-rule-files]');
+  assert.ok(atlasLine, "Atlas has a Never on commands");
+  assert.match(atlasLine!.textContent!, /File changes ask first too/);
+  assert.equal(
+    document.querySelector('[data-bot="full"] [data-rule-files]'),
+    null,
+    "an app rule says nothing about files",
+  );
+});
+
+test("choosing every file change in the rule form says it doesn't cover commands that change files", async () => {
+  setApp({}, {});
+  await env.mount(h(mod.ApprovalRulesPerBot, {}));
+  await settle();
+  await env.click(env.buttonNamed(/Add a rule for Atlas/));
+  assert.equal(document.querySelector("[data-rule-hint]"), null, "no hint for a command rule");
+  await env.click(document.querySelector('[role="combobox"][aria-label="What it covers"]'));
+  await env.click(document.querySelector('[role="option"][data-value="file-change"]'));
+  assert.match(
+    document.querySelector("[data-rule-hint]")!.textContent!,
+    /not commands that change files \(rm, sed -i, cp\)\. Add a command rule for those\./,
+  );
+});
+
 // ---------- #63 ----------
 
 test("a request that waited three days says so and can be dismissed from Needs you on every device", async () => {

@@ -19,6 +19,9 @@ import {
   hasNeverOnCommands,
   isPlainCommand,
   isSafeCommand,
+  fileChangeUnderCommandNever,
+  hasGlob,
+  runsProgramOption,
   splitPrompt,
   isSimpleCommand,
   modeUnderRules,
@@ -926,7 +929,12 @@ test("what T3 asks the person even in Full access goes to the person: network, p
     prompt: "Send?",
     appName: "Gmail",
   })!;
-  assert.equal(unmatchedAnswer("full-access", rules, change), "accept");
+  assert.equal(
+    unmatchedAnswer("full-access", rules, change),
+    null,
+    "a file change is the person's while a Never rule on commands is there (see the two-step tests)",
+  );
+  assert.equal(unmatchedAnswer("full-access", [rule("never", { type: "app", name: "Gmail" })], change), "accept");
   assert.equal(unmatchedAnswer("full-access", rules, app), "accept");
   // A tool permission: with a Never rule on commands none is accepted (its command isn't in the words); without one, only another
   // driver's, never Codex's and never an unknown driver's.
@@ -1053,7 +1061,11 @@ test("network, permissions and T3's own MCP requests wait for the person on a Fu
   assert.deepEqual(await waitsFor({ requestKind: "mcp-elicitation", prompt: "Push?", pushHooks: { digest: "d" } }), []);
   assert.deepEqual(await waitsFor({ requestKind: "command", prompt: "sudo ls" }), [], "behind sudo");
   assert.deepEqual(await waitsFor({ requestKind: "command", prompt: "ls ./build\ncwd /p" }), ["accept"]);
-  assert.deepEqual(await waitsFor({ requestKind: "file-change", prompt: "update a.ts" }), ["accept"]);
+  assert.deepEqual(
+    await waitsFor({ requestKind: "file-change", prompt: "update a.ts" }),
+    [],
+    "a file change asks first",
+  );
   assert.deepEqual(await waitsFor({ requestKind: "mcp-elicitation", prompt: "Send?", appName: "Gmail" }), ["accept"]);
 });
 
@@ -1409,4 +1421,249 @@ test("on a Full access bot with a Never rule, the probe never comes out as an ac
     );
   for (const line of SAFE_LINES) assert.deepEqual(await answered(line), ["accept"], line);
   assert.deepEqual(await answered("rm -rf /x"), ["decline"]);
+});
+
+// ---------- #62 round 3: abbreviated options, globs in any word, and the two-step through a file change ----------
+
+const ROUND3_RULES = {
+  push: [
+    ...BLOCKS_RM_RF,
+    rule("allow", { type: "command", prefix: "git push" }),
+    rule("allow", { type: "command", prefix: "git fetch" }),
+    rule("allow", { type: "command", prefix: "git log" }),
+  ],
+  run: [
+    ...BLOCKS_RM_RF,
+    rule("allow", { type: "command", prefix: "uv run" }),
+    rule("allow", { type: "command", prefix: "npm exec" }),
+    rule("allow", { type: "command", prefix: "make build" }),
+  ],
+};
+/** The reviewer's round 3 probes: each must come out as the person's (or declined), never an accept. */
+const ROUND3: Array<[keyof typeof ROUND3_RULES, string]> = [
+  ["push", "git push --rece='/usr/bin/r[m] -rf' ../victim.git HEAD"],
+  ["push", "git push --rece='/usr/bin/r? -rf' ../victim.git HEAD"],
+  ["push", "git push --exe=/usr/bin/r? ../victim.git HEAD"],
+  ["push", "git fetch --upl='/usr/bin/r? -rf' ../victim.git"],
+  ["push", "git push --receive-pack=x"],
+  ["push", "git push --rec=x"],
+  ["push", "git push --rece=x"],
+  ["push", "git push --exe=x"],
+  ["push", "git log --outpu=x"],
+  ["push", "git log --outp=x"],
+  ["push", "git log --output=x"],
+  ["push", "git log --ext-dif"],
+  ["push", "git log --ext"],
+  ["push", "git log --textconv"],
+  ["push", "git log --show-signature"],
+  ["push", "git log -O/tmp/ord"],
+  ["run", "uv run /usr/bin/r? -rf /x"],
+  ["run", "uv run r[m] -rf /x"],
+  ["run", "npm exec -- /bin/r* -r -f /x"],
+  ["run", "uv run rm -r[f] /x"],
+  ["run", "uv run rm -r? /x"],
+  ["run", "uv run 'r''m' -rf /x"],
+  ["run", "make build -f evil.mk"],
+  ["run", "make build --file=evil.mk"],
+  ["run", "make build --eval=x"],
+];
+
+test("a long option cut short is still that option, so an abbreviated `--rece=` can't carry a command past an allow prefix", () => {
+  for (const word of [
+    "--receive-pack=x",
+    "--rece=x",
+    "--rec=x",
+    "--upl=x",
+    "--exe=x",
+    "--exec",
+    "--ex",
+    "--outpu=x",
+    "--ext",
+    "--ext-dif",
+    "--pre=x",
+    "--pre",
+    "--hostname-bin=x",
+    "--host=x",
+    "--search-z",
+    "--textc",
+    "--show-sig",
+    "--conf=x",
+  ])
+    assert.equal(runsProgramOption(word), true, word);
+  for (const word of [
+    "--oneline",
+    "--format=%H",
+    "--pretty=oneline",
+    "--porcelain",
+    "--no-color",
+    "--stat",
+    "--color",
+    "--list",
+    "--all",
+    "-rf",
+    "-n",
+    "plain",
+    "--",
+  ])
+    assert.equal(runsProgramOption(word), false, word);
+  assert.equal(hasGlob("ls *.ts"), true);
+  assert.equal(hasGlob("git log --grep=a?"), true);
+  assert.equal(hasGlob("ls ./build"), false);
+});
+
+test("nothing in the round 3 probes is an accept, through decide() and Full access", () => {
+  for (const [which, line] of ROUND3) {
+    const rules = ROUND3_RULES[which];
+    const decided = decide(rules, command(line));
+    assert.notEqual(decided?.decision, "accept", `${line} accepted by a rule`);
+    if (!decided)
+      assert.equal(unmatchedAnswer("full-access", rules, command(line)), null, `${line} accepted by Full access`);
+  }
+});
+
+test("nothing in the round 3 probes is an accept through the enforcer on a Full access bot", async () => {
+  for (const [which, line] of ROUND3) {
+    for (const level of ["ask-first", "full-access"]) {
+      const { enforcer, world } = enforcerWorld({ rules: ROUND3_RULES[which], level });
+      world.setItem({
+        type: "approval_request",
+        requestId: "req-1",
+        requestKind: "command",
+        prompt: `${line}\ncwd /home/p`,
+        nativeItemRef: { driver: "codex" },
+      });
+      enforcer.noticeShell(updated(waiting()));
+      await enforcer.idle();
+      assert.ok(
+        !world.answers.some((answer: Answer) => answer.decision === "accept"),
+        `${level}: ${line} was answered ${JSON.stringify(world.answers)}`,
+      );
+    }
+  }
+});
+
+test("a glob in any word under a Never rule on commands goes to the person; without such a rule an allow still covers it", () => {
+  const allowLs = rule("allow", { type: "command", prefix: "ls" });
+  assert.equal(decide([allowLs], command("ls *.ts"))?.decision, "accept", "no Never rule: the person's own allow");
+  assert.equal(decide([allowLs, ...BLOCKS_RM_RF], command("ls *.ts")), null, "beside a Never on commands it asks");
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, command("ls *.ts")), null);
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, command("cat src/?.ts")), null);
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, command("grep -n 'a[b]' f")), null);
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, command("ls src")), "accept");
+  assert.equal(
+    unmatchedAnswer("full-access", [rule("never", { type: "app", name: "Gmail" })], command("ls *.ts")),
+    "accept",
+    "a Never that names no command doesn't ask about globs",
+  );
+});
+
+test("git branch creates a ref when it has a bare name, tail -f never ends, a device blocks, rg -z runs a program", () => {
+  for (const line of [
+    "git branch",
+    "git branch -a",
+    "git branch -r -v",
+    "git branch --list foo",
+    "git branch --show-current",
+    "tail -n 5 f",
+    "head -c 10 f",
+    "rg -i foo",
+    "rg -in foo src",
+  ])
+    assert.equal(isSafeCommand(line), true, line);
+  for (const line of [
+    "git branch newbranch",
+    "git branch -a foo",
+    "git branch --l",
+    "git branch foo --list x -D",
+    "tail -f x",
+    "tail -F x",
+    "tail -fn5 x",
+    "tail --follow x",
+    "tail --fo x",
+    "cat /dev/zero",
+    "cat /dev/stdin",
+    "head -c 1 /dev/urandom",
+    "grep -f /dev/stdin x",
+    "rg -z foo",
+    "rg -iz foo",
+    "rg -zi foo",
+    "rg --search-zip foo",
+    "rg --search-z foo",
+    "rg --pre=x foo",
+    "rg --hostname-bin=x foo",
+  ])
+    assert.equal(isSafeCommand(line), false, line);
+});
+
+// ---- a file change under a Never rule on commands (the owner's call: it asks, even in Full access) ----
+
+const fileChange = (prompt: string, driver: string | null = "codex") =>
+  factsOf({
+    type: "approval_request",
+    requestKind: "file-change",
+    requestId: "r",
+    prompt,
+    ...(driver ? { nativeItemRef: { driver } } : {}),
+  })!;
+
+test("a file change goes to the person while a Never rule on commands is there, pinned at the one switch", () => {
+  assert.equal(
+    fileChangeUnderCommandNever(fileChange("update a.ts"), BLOCKS_RM_RF),
+    "person",
+    "the switch's current answer",
+  );
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, fileChange("update a.ts")), null);
+  assert.equal(
+    unmatchedAnswer("full-access", [rule("never", { type: "kind", kind: "command" })], fileChange("update a.ts")),
+    null,
+    "a Never on every command counts",
+  );
+  // Without a Never on commands T3's own Full access answer stands: a file change is accepted.
+  for (const rules of [
+    [rule("never", { type: "app", name: "Gmail" })],
+    [rule("never", { type: "kind", kind: "file-change" })],
+  ])
+    assert.equal(unmatchedAnswer("full-access", rules, fileChange("update a.ts")), "accept");
+});
+
+/** The two-step: a file change that makes a later allowlisted command run something. Each stops at the first step. */
+const TWO_STEP = [
+  [".git/config (core.fsmonitor)", "update /home/p/project/.git/config"],
+  ["~/.bashrc", "update /home/p/.bashrc"],
+  ["~/.local/bin/ls", "add /home/p/.local/bin/ls"],
+] as const;
+
+test("the two-step through a file change stops at the file change: .git/config, ~/.bashrc and ~/.local/bin/ls ask first", async () => {
+  for (const [what, prompt] of TWO_STEP) {
+    const found = fileChange(prompt);
+    assert.equal(decide(BLOCKS_RM_RF, found), null, what);
+    assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, found), null, `${what}: Full access doesn't accept it`);
+    const { enforcer, world } = enforcerWorld({ rules: BLOCKS_RM_RF, level: "full-access" });
+    world.setItem({
+      type: "approval_request",
+      requestId: "req-1",
+      requestKind: "file-change",
+      prompt,
+      nativeItemRef: { driver: "codex" },
+    });
+    enforcer.noticeShell(updated(waiting("file-change")));
+    await enforcer.idle();
+    assert.deepEqual(world.answers, [], `${what}: the gateway leaves it to the person`);
+    // …and with no Never rule on commands the bot is as before: T3 never asks, and the gateway answers nothing.
+    const plain = enforcerWorld({ rules: [rule("never", { type: "app", name: "Gmail" })], level: "full-access" });
+    plain.world.setItem({
+      type: "approval_request",
+      requestId: "req-1",
+      requestKind: "file-change",
+      prompt,
+      nativeItemRef: { driver: "codex" },
+    });
+    plain.enforcer.noticeShell(updated(waiting("file-change")));
+    await plain.enforcer.idle();
+    assert.deepEqual(
+      plain.world.answers.map((answer: Answer) => answer.decision),
+      ["accept"],
+      `${what}: without a Never on commands it is T3's own Full access answer`,
+    );
+  }
 });

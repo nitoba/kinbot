@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import {
+  ACCESS_LEVELS,
   effectiveRuntimeMode,
   globalRuntimeMode,
   parseAccessLevel,
@@ -96,28 +97,48 @@ const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
  * Moves the access levels from `.botapp` (under the bots' folder, where a bot in the sandbox can write) to the keys' folder, where it
  * can't: a bot that could write `full-access` for itself would unlock everything. It never loses a person's levels:
  *  1. the new file exists: it is the truth, and the old copy is taken away without being read (a bot may have put it there);
- *  2. else the old file is read (the file itself, never a link at its name), and only known bots and known levels are taken;
- *  3. the new file is written, read back and compared, and only then is the old one removed;
+ *  2. else the old file is read (the file itself, never a link at its name). A level is taken for a known bot, and also for any
+ *     other slug when it is stricter than the default: a bot whose metadata is unreadable at this moment still has its directory, and
+ *     a strict level must never be dropped;
+ *  3. the levels are written to a temporary name beside the new file, read back and compared, then renamed into place; only after
+ *     that is the old file removed. A write that doesn't read back leaves no new file at all and keeps the old, so the next start
+ *     tries again;
  *  4. a file that can't be read or parsed is left where it is, the levels stay at the defaults, and a warning says so. Nothing is
  *     written, and the old file is read again at the next start.
  * Resolves what happened, for the log and the tests.
  */
 export async function migrateAccessLevels({
   oldFile,
-  store,
+  newFile,
+  beforeWrite = () => {},
   knownSlugs,
+  defaultLevel = "auto-review",
   warn = () => {},
+  beforeVerify = async () => {},
 }: {
   oldFile: string;
-  store: AccessLevelStore;
-  /** The bots that exist; a level for any other slug isn't taken. Rejects when it can't be known (nothing is moved then). */
+  newFile: string;
+  /** Run before every write: it throws when the keys' folder is no longer the real, closed one (`assertAppKeys`). */
+  beforeWrite?: () => void;
+  /** The bots that exist (their folders count, whatever their metadata): rejects when it can't be known (nothing is moved then). */
   knownSlugs: () => Promise<ReadonlySet<string>>;
+  /** What a bot with no level of its own gets: a level stricter than this is never dropped, known bot or not. */
+  defaultLevel?: AccessLevel;
   warn?: (message: string) => void;
+  /** Runs between the write and the read back (the tests damage the file there). */
+  beforeVerify?: (temporary: string) => Promise<void>;
 }): Promise<"none" | "moved" | "already-moved" | "unreadable" | "unknown-bots"> {
+  const temporary = `${newFile}.migrating`;
   const old = await fs.lstat(oldFile).catch(() => null);
   if (!old) return "none";
-  if (await store.exists()) {
+  if (
+    await fs.lstat(newFile).then(
+      () => true,
+      () => false,
+    )
+  ) {
     await fs.rm(oldFile, { force: true });
+    await fs.rm(temporary, { force: true });
     return "already-moved";
   }
   let parsed: unknown;
@@ -150,18 +171,30 @@ export async function migrateAccessLevels({
   let skipped = 0;
   for (const [slug, value] of Object.entries(parsed as Record<string, unknown>)) {
     const level = parseAccessLevel(value);
-    if (known.has(slug) && level) levels.set(slug, level);
+    const stricter = !!level && ACCESS_LEVELS.indexOf(level) < ACCESS_LEVELS.indexOf(defaultLevel);
+    if (level && (known.has(slug) || stricter)) levels.set(slug, level);
     else skipped += 1;
   }
-  await store.setAll(levels);
-  const written = await store.all();
-  if (written.size !== levels.size || [...levels].some(([slug, level]) => written.get(slug) !== level))
+  const staging = createAccessLevelStore({ file: temporary, beforeWrite });
+  try {
+    await fs.rm(temporary, { force: true });
+    await staging.setAll(levels);
+    await beforeVerify(temporary);
+    const written = await staging.all();
+    if (written.size !== levels.size || [...levels].some(([slug, level]) => written.get(slug) !== level))
+      throw new Error("they don't read back the same");
+    beforeWrite();
+    await fs.rename(temporary, newFile);
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => {});
     throw new Error(
-      "The access levels were written to the keys' folder but don't read back the same; the old file was kept.",
+      `The access levels couldn't be written to the keys' folder (${(error as Error)?.message ?? error}); ${oldFile} was kept and nothing was put in its place.`,
+      { cause: error },
     );
+  }
   await fs.rm(oldFile, { force: true });
   warn(
-    `[access] Moved ${levels.size} access level${levels.size === 1 ? "" : "s"} from ${oldFile} to the keys' folder${skipped ? ` (${skipped} entr${skipped === 1 ? "y" : "ies"} for no known bot or level left out)` : ""}.`,
+    `[access] Moved ${levels.size} access level${levels.size === 1 ? "" : "s"} from ${oldFile} to the keys' folder${skipped ? ` (${skipped} entr${skipped === 1 ? "y" : "ies"} for no known bot, or a level that isn't one, left out)` : ""}.`,
   );
   return "moved";
 }

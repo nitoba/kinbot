@@ -2094,15 +2094,22 @@ async function migrationWorld(t: TestContext, old: string | null) {
   }
   const warnings: string[] = [];
   const store = createAccessLevelStore({ file: newFile });
-  const run = (known: string[] | Error = ["alpha", "beta"]) =>
+  const run = (
+    known: string[] | Error = ["alpha", "beta"],
+    more: {
+      defaultLevel?: "ask-first" | "auto-review" | "full-access";
+      beforeVerify?: (temporary: string) => Promise<void>;
+    } = {},
+  ) =>
     migrateAccessLevels({
       oldFile,
-      store,
+      newFile,
       knownSlugs: async () => {
         if (known instanceof Error) throw known;
         return new Set(known);
       },
       warn: (message) => void warnings.push(message),
+      ...more,
     });
   return { oldFile, newFile, store, run, warnings, gone: fileGone };
 }
@@ -2130,7 +2137,7 @@ test("the levels move to the keys' folder: validated, written, read back, and on
   assert.deepEqual(JSON.parse(await readFile(w.newFile, "utf8")), { alpha: "full-access", beta: "ask-first" });
   assert.equal(await w.gone(w.oldFile), true, "the old file is removed after the new one read back");
   assert.match(w.warnings.join("\n"), /Moved 2 access levels/);
-  assert.match(w.warnings.join("\n"), /3 entries for no known bot or level left out/);
+  assert.match(w.warnings.join("\n"), /3 entries for no known bot, or a level that isn't one, left out/);
 });
 
 test("a file that can't be read is left where it is, nothing is written, and a warning says so", async (t) => {
@@ -2191,4 +2198,60 @@ test("the store runs its guard before every write, so a keys' folder that became
   await assert.rejects(store.set("alpha", "full-access"), /can't be trusted/);
   await assert.rejects(store.setAll(new Map([["alpha", "full-access" as const]])), /can't be trusted/);
   assert.deepEqual([...(await store.all())], [["alpha", "ask-first"]]);
+});
+
+test("a level stricter than the default is kept even for a bot that can't be listed at this moment; a looser one is not", async (t) => {
+  // A bot whose bot.json is unreadable right now still has its folder: the gateway lists folders too. But if the list misses it,
+  // its strict level must not be the price.
+  const w = await migrationWorld(
+    t,
+    JSON.stringify({ alpha: "ask-first", beta: "full-access", gamma: "auto-review", delta: "ask-first" }),
+  );
+  assert.equal(await w.run(["beta"], { defaultLevel: "full-access" }), "moved");
+  assert.deepEqual(
+    [...(await w.store.all())].toSorted(),
+    [
+      ["alpha", "ask-first"],
+      ["beta", "full-access"],
+      ["delta", "ask-first"],
+      ["gamma", "auto-review"],
+    ],
+    "with a looser default every level of an unlisted bot is stricter, so none is dropped",
+  );
+  const other = await migrationWorld(
+    t,
+    JSON.stringify({ alpha: "ask-first", beta: "full-access", gamma: "auto-review", delta: "auto-review" }),
+  );
+  assert.equal(await other.run(["delta"], { defaultLevel: "auto-review" }), "moved");
+  assert.deepEqual(
+    [...(await other.store.all())].toSorted(),
+    [
+      ["alpha", "ask-first"],
+      ["delta", "auto-review"],
+    ],
+    "with the usual default only a strict level of an unlisted bot is kept: an unlisted bot's full-access is left out",
+  );
+});
+
+test("a write that doesn't read back leaves no new file and keeps the old, so the next start tries again", async (t) => {
+  const w = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  await assert.rejects(
+    w.run(["alpha"], { beforeVerify: (temporary) => writeFile(temporary, "{ damaged") }),
+    /couldn't be written to the keys' folder .*was kept and nothing was put in its place/s,
+  );
+  assert.equal(await w.gone(w.newFile), true, "no new file: it would have won at the next start");
+  assert.equal(await w.gone(`${w.newFile}.migrating`), true, "and no half-written leftover");
+  assert.equal(await readFile(w.oldFile, "utf8"), JSON.stringify({ alpha: "ask-first" }), "the old file is untouched");
+  assert.equal(await w.run(["alpha"]), "moved", "the next start moves it");
+  assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]]);
+  assert.equal(await w.gone(w.oldFile), true);
+});
+
+test("a stale temporary file from a crash is replaced, never trusted", async (t) => {
+  const w = await migrationWorld(t, JSON.stringify({ alpha: "ask-first" }));
+  await mkdir(path.dirname(w.newFile), { recursive: true });
+  await writeFile(`${w.newFile}.migrating`, JSON.stringify({ alpha: "full-access" }));
+  assert.equal(await w.run(["alpha"]), "moved");
+  assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]]);
+  assert.equal(await w.gone(`${w.newFile}.migrating`), true);
 });

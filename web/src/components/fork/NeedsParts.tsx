@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronUp,
   CircleHelp,
+  CalendarX,
   Hand,
   Hourglass,
   MessageSquare,
@@ -24,14 +25,27 @@ import { respondRequest, sendMessage, toast, useApp } from "../../store";
 import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
 
-export const KIND_LABEL = { approval: "Approval", question: "Question", failed: "Failed", stuck: "Stuck" } as const;
+export const KIND_LABEL = {
+  approval: "Approval",
+  question: "Question",
+  failed: "Failed",
+  stuck: "Stuck",
+  missed: "Missed",
+} as const;
 export const DEFAULT_TITLE = {
   approval: "Wants your approval",
   question: "Has a question",
   failed: "Run failed",
   stuck: "May be stuck",
+  missed: "Run missed",
 } as const;
-const KIND_ICON = { approval: Shield, question: CircleHelp, failed: TriangleAlert, stuck: Hourglass } as const;
+const KIND_ICON = {
+  approval: Shield,
+  question: CircleHelp,
+  failed: TriangleAlert,
+  stuck: Hourglass,
+  missed: CalendarX,
+} as const;
 
 export const domId = (id: string) => `needs-${id}`;
 
@@ -92,9 +106,18 @@ export function KindBadge({ kind, size = 16 }: { kind: NeedsKind; size?: number 
 export function KindFace({ item, size }: { item: Pick<NeedsItem, "bot" | "kind">; size: number }) {
   return (
     <span className="relative shrink-0" style={{ width: size, height: size }}>
+      {/* A failed run is a bot that failed; a missed one slept through its time. */}
       <StatusFace
         bot={item.bot}
-        status={item.kind === "failed" ? "failed" : item.kind === "stuck" ? "stuck" : "waiting"}
+        status={
+          item.kind === "failed"
+            ? "failed"
+            : item.kind === "stuck"
+              ? "stuck"
+              : item.kind === "missed"
+                ? "sleeping"
+                : "waiting"
+        }
         size={size}
         badge={false}
       />
@@ -127,8 +150,9 @@ export function NeedsRow({
         onClick={onPick}
         className={clsx(
           "kin-needs-row flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-focus",
-          // A failed run is red, apart from the amber of approvals and questions.
+          // A failed run is red, apart from the amber of approvals and questions; a missed one is amber, dashed.
           item.kind === "failed" && "border border-danger/60",
+          item.kind === "missed" && "border border-dashed border-warn/60",
           selected ? "bg-active" : "hover:bg-hover",
         )}
       >
@@ -200,6 +224,7 @@ export function DetailBar({
   onBack,
   onStep,
   onOpen,
+  openLabel = "Open chat",
 }: {
   narrow: boolean;
   position: number;
@@ -207,6 +232,8 @@ export function DetailBar({
   onBack: () => void;
   onStep: (key: "next" | "previous") => void;
   onOpen: () => void;
+  /** "Open routine" for a missed run, which has no chat. */
+  openLabel?: string;
 }) {
   const arrows = (
     <>
@@ -263,7 +290,7 @@ export function DetailBar({
         onClick={onOpen}
         className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-hover"
       >
-        <ArrowUpRight size={14} aria-hidden="true" /> Open chat
+        <ArrowUpRight size={14} aria-hidden="true" /> {openLabel}
       </button>
     </header>
   );
@@ -286,7 +313,14 @@ export function ContextBar({
     <>
       <span className="min-w-0 flex-1 truncate">
         <span className="font-display font-semibold text-bot-text">{item.bot.name}</span> · {item.thread} ·{" "}
-        {item.kind === "failed" ? "failed" : item.kind === "stuck" ? "started" : "asked"} {timeAgo(item.at, now)}
+        {item.kind === "failed"
+          ? "failed"
+          : item.kind === "stuck"
+            ? "started"
+            : item.kind === "missed"
+              ? "was due"
+              : "asked"}{" "}
+        {timeAgo(item.at, now)}
       </span>
       {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">Earlier messages hidden</span>}
       {onOpen && <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />}
@@ -294,7 +328,12 @@ export function ContextBar({
   );
   const className = "flex min-h-9 w-full items-center gap-2 rounded-lg bg-fill-1 px-3 text-[12.5px] text-muted";
   return onOpen ? (
-    <button type="button" onClick={onOpen} aria-label={`Open chat: ${item.thread}`} className={className}>
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${item.kind === "missed" ? "Open routine" : "Open chat"}: ${item.thread}`}
+      className={className}
+    >
       {content}
     </button>
   ) : (

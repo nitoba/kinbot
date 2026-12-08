@@ -15,6 +15,8 @@ export type GatewayEventHandlers = {
   onOnboarding?: (state: unknown) => void;
   /** fork: a failure was dismissed from Needs you on this device or another: the whole list. */
   onNeedsDismissed?: (dismissed: unknown) => void;
+  /** fork: a routine's runs changed on the gateway (a run finished, a missed one was found): read the health dots again. */
+  onRoutineHealth?: () => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -41,6 +43,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("needs-dismissed", (event) => { // fork
       try { handlers.onNeedsDismissed?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
     });
+    es.addEventListener("routine-health", () => handlers.onRoutineHealth?.()); // fork
     es.onerror = () => {
       if (source !== es) return;
       es.close();

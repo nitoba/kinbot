@@ -10,6 +10,7 @@ import {
   type RoutineRecord,
   type RoutineRunRef,
 } from "../routineAlerts.ts";
+import { markerOf } from "../../../../shared/fork-routine-run-state.mts";
 import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
@@ -20,13 +21,17 @@ const DAY = 24 * HOUR;
 
 // ---- Status ----
 
-/** Where a routine stands. `blocked` is T3 refusing to run it at all (an administrator's policy). */
-export type RoutineStatus = "needs-you" | "running" | "failed" | "blocked" | "paused" | "on-schedule";
+/**
+ * Where a routine stands. `blocked` is T3 refusing to run it at all (an administrator's policy); `missed` is its time having
+ * passed with nothing run, which the gateway found from T3's timestamps (#58).
+ */
+export type RoutineStatus = "needs-you" | "running" | "failed" | "missed" | "blocked" | "paused" | "on-schedule";
 
 export const STATUS_LABEL: Record<RoutineStatus, string> = {
   "on-schedule": "On schedule",
   running: "Running now",
   failed: "Failed",
+  missed: "Missed",
   "needs-you": "Needs you",
   paused: "Paused",
   blocked: "Blocked",
@@ -328,6 +333,8 @@ export type RoutineInputs = {
   now: number;
   /** The zone the person reads clocks in. */
   zone: string;
+  /** Task id → the time of its missed run that nobody has answered (routineHealth.ts); absent when none. */
+  missed?: Readonly<Record<string, { at: string; count: number } | null | undefined>>;
 };
 
 /**
@@ -378,7 +385,8 @@ type Standing = Pick<RoutineView, "status" | "next" | "threadId" | "reason" | "a
  * Waiting and failed are `needsItems()`' own meaning: the Needs you page, the Work board's column and the sidebar
  * counts read that one function, so this page cannot say Failed for something they don't. Only the routine's newest
  * run counts for a failure: a later run that finished undoes it. A run T3 couldn't start has no conversation, so
- * the task's own record of it stands in, for as long as a failure stays recent.
+ * the task's own record of it stands in, for as long as a failure stays recent. A time that passed with nothing run
+ * (`missed`) is next: an enabled routine says so instead of "On schedule" with a time already gone.
  */
 export function statusOf(
   task: ScheduledTask,
@@ -386,6 +394,7 @@ export function statusOf(
   threadId: string | null,
   now: number,
   zone: string,
+  missed: { at: string; count: number } | null = null,
 ): Standing {
   const items = needsItems(mine, now);
   const waiting = items.find((item) => item.kind !== "failed");
@@ -395,8 +404,11 @@ export function statusOf(
       ? items.find((item) => item.id === newest.id && item.kind === "failed")
       : undefined;
   const lastRunAt = task.lastRunAt ? Date.parse(task.lastRunAt) : NaN;
+  // T3 writes "failed" on a task when it passes a slot over (missed, or the previous run held): that is the Missed state
+  // below, not a run that couldn't start.
   const notStarted =
     task.lastRunStatus === "failed" &&
+    !markerOf(task) &&
     lastRunAt >= now - FAILED_WINDOW &&
     (!newest || (newest.at ?? "") <= (task.lastRunAt ?? ""));
   const run = mine.find((row) => row.group === "working");
@@ -434,6 +446,14 @@ export function statusOf(
       ask: null,
     };
   }
+  if (missed && task.enabled)
+    return {
+      status: "missed",
+      next: `${missed.count > 1 ? `Missed ${missed.count} runs` : "Missed"} · ${pastText(missed.at, now, zone)}`,
+      threadId,
+      reason: null,
+      ask: null,
+    };
   if (!task.enabled) {
     return {
       status: "paused",
@@ -478,7 +498,7 @@ const byNext = (a: RoutineView, b: RoutineView) => {
 };
 
 /** One view per routine a bot owns. A routine in a shared project that no link resolves has no bot: it is counted, not drawn. */
-export function routineViews({ tasks, bots, records, rows, runThreads, now, zone }: RoutineInputs) {
+export function routineViews({ tasks, bots, records, rows, runThreads, now, zone, missed = {} }: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
   for (const task of tasks) {
@@ -489,7 +509,7 @@ export function routineViews({ tasks, bots, records, rows, runThreads, now, zone
     }
     const place = routinePlace(task, owner.bot);
     const threadId = runThreads[task.id] ?? null;
-    const standing = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone);
+    const standing = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
     views.push({
       id: task.id,
       task,

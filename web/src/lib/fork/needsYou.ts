@@ -8,7 +8,7 @@ import type { WorkRow } from "../workOverview.ts";
 import { isDismissed, useDismissed, type Dismissed } from "./needsDismissed.ts";
 import { isStuckSignal, type StuckMap } from "./watchdog.ts";
 
-export type NeedsKind = "approval" | "question" | "failed" | "stuck";
+export type NeedsKind = "approval" | "question" | "failed" | "stuck" | "missed"; // missed: a routine's time passed and T3 did not run it (routineHealth.ts)
 export type NeedsFilter = "all" | NeedsKind;
 export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -16,14 +16,19 @@ export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
   { id: "question", label: "Questions" },
   { id: "failed", label: "Failed" },
   { id: "stuck", label: "Stuck" },
+  { id: "missed", label: "Missed" },
 ];
+
+/** The filters worth a tab: "Stuck" and "Missed" only while something is (or is chosen), so a quiet week keeps the four it always had. */
+export const visibleFilters = (counts: Record<NeedsFilter, number>, chosen: NeedsFilter) =>
+  NEEDS_FILTERS.filter(({ id }) => (id !== "missed" && id !== "stuck") || counts[id] > 0 || chosen === id);
 
 const DAY = 86_400_000;
 /** A failure older than this is history, not something waiting on you. */
 export const FAILED_WINDOW = 7 * DAY;
 
 export type NeedsItem = {
-  /** The thread the item belongs to (its id in the store). */
+  /** The thread the item belongs to (its id in the store); for a missed run, `missed:<routine id>`: it has no thread. */
   id: string;
   bot: Bot;
   kind: NeedsKind;
@@ -34,8 +39,10 @@ export type NeedsItem = {
   requestId: string | null;
   /** Opens in the app; false for work that only exists on another machine. */
   inApp: boolean;
-  /** The routine a failed run came from, so "Try again" can run it again; null for anything else. */
+  /** The routine a failed or missed run came from, so "Try again" / "Run now" can run it; null for anything else. */
   taskId: string | null;
+  /** For a missed run: how many slots that one event passed over (a routine whose server was off for days). */
+  count?: number;
   /** What the watchdog saw ("No progress for over an hour"), for a stuck item; null for anything else. */
   detail?: string | null;
   /** The run a stuck item is about: Try again and Stop act on that run and no other (#57). */
@@ -111,6 +118,8 @@ export function needsItems(
   now: number,
   dismissed: Dismissed = useDismissed.getState().dismissed,
   stuck: StuckMap = NO_STUCK,
+  /** Items that are not a thread's: the routines' missed runs (routineHealth.ts), which count and sort with the rest. */
+  more: readonly NeedsItem[] = [],
 ): NeedsItem[] {
   const items = rows.flatMap<NeedsItem>((row) => {
     const kind = needsKindOf(row, now, dismissed, stuck);
@@ -125,7 +134,7 @@ export function needsItems(
       { id: row.id, bot: row.bot, kind, thread: row.title, at, requestId, inApp: row.inApp, taskId, detail, runId },
     ];
   });
-  return items.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return [...items, ...more].toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, number> {
@@ -136,6 +145,7 @@ export function needsCounts(items: readonly NeedsItem[]): Record<NeedsFilter, nu
     question: count("question"),
     failed: count("failed"),
     stuck: count("stuck"),
+    missed: count("missed"),
   };
 }
 

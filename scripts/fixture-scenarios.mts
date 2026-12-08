@@ -4,6 +4,7 @@
 // SecretRequestAnswerInput contracts.
 import { RICH_MESSAGES } from './fixture-rich-content.mts';
 import type { FixtureLink } from './fixture-t3.mts'; // fork: the Work board's linked machines
+import { T3_MISSED_ERROR } from '../shared/fork-routine-run-state.mts'; // fork: T3's own words for a slot it passed over (#58)
 
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
@@ -1234,8 +1235,10 @@ const nextRunFor = (schedule: FixtureTask): string | null => schedule.type === '
   : schedule.type === 'interval' ? new Date(Date.now() + schedule.everyMs).toISOString()
   : schedule.type === 'once' ? (Date.parse(schedule.runAt) > Date.now() ? schedule.runAt : null) : null;
 
-export function seedRoutines({ threads, items, runs, model }: {
+export function seedRoutines({ threads, items, runs, model, withDigest = false }: {
   threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+  /** fork: a seventh routine whose history has every one of the five run states (#58); only the `routines` scenario has it. */
+  withDigest?: boolean;
 }) {
   const byId = (id: string) => threads.find((thread) => thread.id === id)!;
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -1305,6 +1308,33 @@ export function seedRoutines({ threads, items, runs, model }: {
     lastRunStatus: 'succeeded', prompt: 'Summarize the paper this request is about in five lines.', webhook: { path: 'hooks/r_7f3a', url: 'https://bot.local/hooks/r_7f3a', hasSecret: true } });
 
   const tasks: FixtureTask[] = [brief, sweep, backups, health, bills, papers];
+  if (withDigest) {
+    // fork (#58): "Morning digest" has been ok, quiet, failed and run twice for one slot, and its time just passed with nothing
+    // run: T3 still says its next run was 3 hours ago, and the gateway reads that as missed when it starts.
+    const digestThread = conversation('thread-routine-digest', atlas, 'Morning digest');
+    const digestPrompt = 'Read the overnight email and send a short digest. If nothing needs me, reply (pass).';
+    const DAY_MS = 24 * HOUR_MS;
+    const slot = (days: number, extraMs = 0) => ago(days * DAY_MS + 3 * HOUR_MS - extraMs);
+    const finish = (startedAt: string) => new Date(Date.parse(startedAt) + 90_000).toISOString();
+    const digestRun = (days: number, status: string, over: { extraMs?: number; reply?: string; lastError?: string | null } = {}) => {
+      const startedAt = slot(days, over.extraMs ?? 0);
+      const id = run(digestThread, 'routine-digest', digestPrompt, status, startedAt, finish(startedAt), { lastError: over.lastError ?? null });
+      if (over.reply) items.get(digestThread.id)!.push({ id: `${id}-reply`, threadId: digestThread.id, runId: id, ordinal: items.get(digestThread.id)!.length + 1, type: 'assistant_message', status: 'completed',
+        startedAt, completedAt: finish(startedAt), updatedAt: finish(startedAt), text: over.reply } as FixtureItem);
+      return id;
+    };
+    digestRun(7, 'completed', { reply: 'Three emails need an answer today.' });
+    digestRun(6, 'completed', { reply: 'Nothing new overnight. (pass)' });
+    digestRun(5, 'failed', { lastError: 'rate limited' });
+    digestRun(4, 'completed', { reply: 'Two emails need an answer.' });
+    digestRun(3, 'completed', { reply: 'One email needs an answer.' });
+    digestRun(3, 'completed', { extraMs: 70_000, reply: 'One email needs an answer.' }); // the same slot, run again a minute later
+    digestRun(1, 'completed', { reply: 'Four emails need an answer.' });
+    // T3 was off at 06:30, came back late and passed the slot over, as it does: the next run moves on, the last run stays, and it
+    // writes its own words on the task (the gateway, away at the time, reads them as a miss when it starts).
+    tasks.push(task('routine-digest', 'Morning digest', atlas, { type: 'fixed_time', timeOfDay: '06:30' }, { threadId: null, threadMode: 'new_thread', runCount: 7, prompt: digestPrompt,
+      lastRunAt: slot(1), lastRunStatus: 'failed', lastRunError: T3_MISSED_ERROR, updatedAt: ago(3 * HOUR_MS), nextRunAt: new Date(Date.now() + 21 * HOUR_MS).toISOString() }));
+  }
   let created = 0;
   const known = (id: string) => tasks.find((candidate) => candidate.id === id);
   return {

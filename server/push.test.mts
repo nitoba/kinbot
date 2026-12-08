@@ -7,6 +7,7 @@ import { generateVAPIDKeys, WebPushError } from "web-push";
 import { createPushNotifier, createPushStore, pushTopic, usableSubject, type PushPreview } from "./push.mts";
 import { waitingBody } from "../shared/waiting-words.mts";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { T3_HELD_ERROR, T3_MISSED_ERROR } from "../shared/fork-routine-run-state.mts";
 
 const keys = generateVAPIDKeys();
 /** Pushes render their Bot's embedded icon first, so wait for them rather than for one tick. */
@@ -784,6 +785,49 @@ test("an opted-in dispatch failure comes from the task snapshot, without inventi
   assert.deepEqual(seeded.sent, []);
   seeded.notifier.stop();
   notifier.stop();
+});
+
+test("a missed run pushes as a failure of its routine, with no conversation to link (#58)", async () => {
+  const task = routineTasks.find((entry) => entry.id === "task-new")!;
+  const { notifier, sent } = await routineNotifier({ tasks: [task], records: {} });
+  await (notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.equal(sent.length, 1);
+  const push = sent[0];
+  assert.deepEqual([push.title, push.body, push.tag, push.kind], ["Alpha · New check", "Missed its scheduled run.", "routine:task-new", "failed"]);
+  assert.equal(push.thread, undefined, "a run that never started has no thread");
+  assert.equal(push.timestamp, Date.parse("2026-11-10T03:00:00.000Z"), "it says when the run was due");
+  notifier.stop();
+});
+
+test("T3 writing its missed or held words on a task is no failed dispatch: no 'could not be dispatched' push (#58)", async () => {
+  const base = { ...routineTasks.find((task) => task.id === "task-new")!, lastRunAt: "2026-11-10T08:00:00.000Z", lastRunStatus: "succeeded", lastRunError: null };
+  const { notifier, updateTasks, sent } = await routineNotifier({ tasks: [base], records: {} });
+  // T3 is back 40 minutes late: it moves the slot on and writes "failed" with its own words, keeping the last run.
+  await updateTasks([{ ...base, lastRunStatus: "failed", lastRunError: T3_MISSED_ERROR }]);
+  assert.deepEqual(sent, [], "the missed notice comes once, from the history, not from here");
+  await updateTasks([{ ...base, lastRunAt: "2026-11-10T09:00:00.000Z", lastRunStatus: "failed", lastRunError: T3_HELD_ERROR }]);
+  assert.deepEqual(sent, [], "a slot skipped because the last run is held is not a failed dispatch either");
+  // A dispatch that really failed still speaks.
+  await updateTasks([{ ...base, lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed", lastRunError: "boom" }]);
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { body: string }).body, "The run could not be dispatched.");
+  notifier.stop();
+});
+
+test("a missed run follows the routine's failure alert and stays quiet without an owner or for a silenced bot", async () => {
+  const task = routineTasks.find((entry) => entry.id === "task-new")!;
+  const off = await routineNotifier({ tasks: [task], records: { "task-new": { alerts: { failed: false } } } });
+  await (off.notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(off.sent, []);
+  off.notifier.stop();
+  const silent = await routineNotifier({ tasks: [task], bot: { slug: "alpha", name: "Alpha", projectId: "project", mainThreadId: "main", notifications: false, hidden: false } });
+  await (silent.notifier as any).missed(task, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(silent.sent, []);
+  silent.notifier.stop();
+  const stranger = await routineNotifier({ tasks: [task] });
+  await (stranger.notifier as any).missed({ ...task, projectId: "elsewhere" }, "2026-11-10T03:00:00.000Z");
+  assert.deepEqual(stranger.sent, []);
+  stranger.notifier.stop();
 });
 
 test("a dispatch failure speaks unless the routine opted out, and stays quiet without an owner", async () => {

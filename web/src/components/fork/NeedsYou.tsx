@@ -4,14 +4,15 @@
 // thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
 import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRight, CircleAlert, Hourglass } from "lucide-react";
-import { selectThread, useApp } from "../../store";
+import { ArrowUpRight, CalendarX, CircleAlert, Hourglass } from "lucide-react";
+import { openRoutines, refreshRoutineAlerts, selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
   filterNeeds,
   groupNeeds,
   keepSelection,
   NEEDS_FILTERS,
+  visibleFilters,
   needsCounts,
   needsKey,
   needsOrder,
@@ -68,12 +69,16 @@ function threadLink(id: string, handoff = false) {
 
 /** Opens the item's thread in the app, or in T3 Code when it only lives on another machine. */
 function openThread(item: NeedsItem) {
-  if (item.inApp) selectThread(item.bot, item.id);
+  // A missed run has no chat: "Open" is the routine, in the Routines page.
+  if (item.kind === "missed") openRoutines(item.taskId);
+  else if (item.inApp) selectThread(item.bot, item.id);
   else window.open(threadLink(item.id), "_blank", "noopener,noreferrer");
 }
 
 export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const items = useNeedsItems();
+  // A missed run is found by its routine's owner: the links that settle a shared project are read here too.
+  useEffect(() => void refreshRoutineAlerts(), []);
   const budget = useBudgetNeeds().length + useHealthNeeds().length; // fork: paused bots and routines, and a size past its limit, count here too
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
@@ -200,10 +205,12 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           label="Filter"
           value={filter}
           onChange={setFilter}
-          // "Stuck" is there while something is stuck: four chips fit the list, and a fifth that is always zero is noise.
-          items={NEEDS_FILTERS.filter(({ id }) => id !== "stuck" || counts.stuck > 0 || filter === "stuck").map(
-            ({ id, label }) => ({ id, label, count: counts[id] + (id === "all" ? budget : 0) }),
-          )}
+          // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.
+          items={visibleFilters(counts, filter).map(({ id, label }) => ({
+            id,
+            label,
+            count: counts[id] + (id === "all" ? budget : 0),
+          }))}
         />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -352,7 +359,7 @@ function ItemDetail({
   const room = useApp((state) => roomThreadsOf(state.rooms).has(item.id));
   const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
   // A question is answered in its card; a thread on another machine can't take a message from here.
-  const replyable = item.inApp && item.kind !== "question" && item.kind !== "stuck";
+  const replyable = item.inApp && item.kind !== "question" && item.kind !== "stuck" && item.kind !== "missed";
   // On a phone an approval's decisions sit in a bar at the bottom (frame PVCls), under the thumb.
   const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
@@ -364,6 +371,7 @@ function ItemDetail({
         onBack={onBack}
         onStep={onStep}
         onOpen={() => openThread(item)}
+        openLabel={item.kind === "missed" ? "Open routine" : "Open chat"}
       />
       <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
@@ -427,6 +435,37 @@ function ItemBody({ item }: { item: NeedsItem }) {
           </button>
           {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
           <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
+        </div>
+      </div>
+    );
+  }
+  if (item.kind === "missed") {
+    return (
+      <div className="rounded-2xl border border-dashed border-warn bg-warn-bg px-4 py-3.5">
+        <div className="flex items-start gap-3">
+          <CalendarX size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
+          <div className="min-w-0 text-[13.5px] leading-5">
+            <p className="font-medium">
+              {item.bot.name} missed {item.thread}
+              {item.count && item.count > 1 ? ` (${item.count} runs)` : ""}
+            </p>
+            <p className="text-muted">
+              Its time passed and nothing ran, maybe because the service was stopped. Run it now, or open the routine.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
+          {item.taskId && (
+            <RetryRoutine missed taskId={item.taskId} botName={item.bot.name} className="h-8 px-3 text-[13px]" />
+          )}
+          <button
+            type="button"
+            onClick={() => openThread(item)}
+            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
+          >
+            Open <ArrowUpRight size={13} aria-hidden="true" />
+          </button>
+          <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
       </div>
     );

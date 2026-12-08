@@ -270,7 +270,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   if (scenario === 'bot-map') seedBotMap({ threads, items }); // fork: Bot-to-Bot messages the gateway counts for the Bot map
   const home = scenario === 'home' ? seedHome({ threads, items, runs, model: MODEL }) : null; // fork: the Home page
   const work = scenario === 'work' ? seedWork({ threads, items, runs, model: MODEL, routineDelegated: links?.some((link) => link.tasks?.some((task) => task.parentThreadId === 'thread-work-routine')) }) : null;
-  const routinesBase = scenario === 'routines' || scenario === 'spend' ? seedRoutines({ threads, items, runs, model: MODEL }) : null; // fork: the Routines page
+  const routinesBase = scenario === 'routines' || scenario === 'spend' ? seedRoutines({ threads, items, runs, model: MODEL, withDigest: scenario === 'routines' }) : null; // fork: the Routines page
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen

@@ -510,7 +510,13 @@ const roomMcpTools = createRoomMcpTools({
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
-const routineHistoryRoutes = createRoutineHistoryRoutes({ rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db });
+// fork: a run whose time passed without T3 running it is found from T3's timestamps when the gateway starts, and pushed (#58)
+let notifyMissed: ((task: Parameters<ReturnType<typeof createPushNotifier>["missed"]>[0], slot: string) => Promise<void>) | null = null;
+const routineHistoryRoutes = createRoutineHistoryRoutes({
+  rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db,
+  onMissed: (row, task) => void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) => console.error("push: missed run", error.message)),
+  onChange: () => events.emit("routine-health"),
+});
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
 const routineAlertRoutes = createRoutineAlertRoutes({
   store: routinePrefs,
@@ -2825,7 +2831,8 @@ const pushNotifier = createPushNotifier({
   answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
   onShell: (event) => { accessReconciler.noticeShell(event); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
-if (!remoteOnly) pushNotifier.start();
+notifyMissed = (task, slot) => pushNotifier.missed(task, slot); // fork
+if (!remoteOnly) { pushNotifier.start(); routineHistoryRoutes.start(); } // fork: the history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // fork: what a stopped gateway left held is sent when no desktop is active
 
 if (envTailnet) {
@@ -2843,6 +2850,7 @@ function stopGateway() {
   environmentPool.closeAll();
   events.closeAll();
   remoteAccess.stop();
+  routineHistoryRoutes.close(); // fork: the history's own link to T3 and its watch
   try { db.close(); } catch {}
   // Only our own PID: a newer gateway may already have written its own.
   if (!secondaryProfile) { try { if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) unlinkSync(pidFile); } catch {} }

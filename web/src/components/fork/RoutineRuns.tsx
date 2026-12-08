@@ -1,12 +1,14 @@
 // fork: the editor's History tab: what the gateway has seen of the routine's runs (`GET /api/routine-history`), newest
 // first, each one a way into the conversation it ran in.
-import { BellOff } from "lucide-react";
+import { BellOff, CalendarX, CircleCheck, Copy, SkipForward, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { STATE_LABEL, STATE_NOTE } from "../../lib/fork/routineHealth";
 import { pastText } from "../../lib/fork/routines";
 import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
 import { spendLine } from "../../lib/fork/spend";
 import { useSpend, useWatchSpend } from "../../lib/fork/spendStore";
+import { ShimmerText } from "./Shimmer";
 
 const TRIGGER: Record<RoutineHistoryRow["trigger"], string> = {
   scheduled: "On schedule",
@@ -16,6 +18,40 @@ const TRIGGER: Record<RoutineHistoryRow["trigger"], string> = {
 };
 
 type Loaded = Awaited<ReturnType<typeof routineHistory>>;
+
+/** The line a run says about itself: its state, in one of the five ways (or still running), with what that means. */
+function RunState({ row }: { row: RoutineHistoryRow }) {
+  const state = row.state;
+  if (!state) return <span className="block text-[13px] capitalize">{row.status.replaceAll("_", " ")}</span>;
+  const note = STATE_NOTE[state];
+  const tone =
+    state === "failed"
+      ? "text-danger-text"
+      : state === "missed"
+        ? "text-warn-text"
+        : state === "ok"
+          ? "text-success-text"
+          : "text-muted";
+  const Icon = {
+    ok: CircleCheck,
+    quiet: BellOff,
+    failed: TriangleAlert,
+    missed: CalendarX,
+    duplicated: Copy,
+    running: CircleCheck,
+    skipped: SkipForward,
+  }[state];
+  return (
+    // A run that ended with "(pass)" is quiet: nothing to report, so no notice and no unread dot.
+    <span className={state === "quiet" ? "kin-quiet-run block" : "block"}>
+      <span className="flex items-center gap-1.5 text-[13px]">
+        <Icon size={13} aria-hidden="true" className={`shrink-0 ${tone}`} />
+        {state === "running" ? <ShimmerText>{STATE_LABEL[state]}</ShimmerText> : STATE_LABEL[state]}
+      </span>
+      {note && <span className="block pl-[19px] text-[12px] text-muted">{note}</span>}
+    </span>
+  );
+}
 
 export function RoutineRuns({
   task,
@@ -82,18 +118,11 @@ export function RoutineRuns({
               <li
                 key={row.id}
                 data-run={row.id}
+                data-state={row.state ?? undefined}
                 className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
               >
                 <span className="min-w-0 flex-1">
-                  {row.status === "passed" ? (
-                    // A run that ended with "(pass)": nothing to report, so no notice and no unread dot.
-                    <span className="kin-quiet-run flex items-center gap-1.5 text-[13px]">
-                      <BellOff size={13} aria-hidden="true" className="shrink-0 text-muted" />
-                      Quiet · nothing to report
-                    </span>
-                  ) : (
-                    <span className="block text-[13px] capitalize">{row.status.replaceAll("_", " ")}</span>
-                  )}
+                  <RunState row={row} />
                   <span className="block text-[12px] text-muted">
                     {pastText(row.at, now, zone)}
                     {TRIGGER[row.trigger] ? ` · ${TRIGGER[row.trigger]}` : ""}

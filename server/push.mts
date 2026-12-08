@@ -8,6 +8,8 @@ import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push";
 import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
+import { markerOf } from "../shared/fork-routine-run-state.mts"; // fork: T3's own words for a slot it passed over
+import { createMissedNotice } from "./fork-routine-missed-notice.mts"; // fork: a routine's missed run (#58)
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
@@ -523,7 +525,7 @@ type ShellThread = {
 export type PushPreview = { role: string; text: string; at: string | null; /** fork: what the preview is (text, attachment, question, sent). */ kind?: string; /** fork (#57): the newest run: whose message it answered, and whether the bot did anything. */ turn?: { fromPerson: boolean; worked: boolean }; routine?: { taskId: string; runId: string }; pass?: true };
 
 /** What the gateway's task subscription says about a routine, as far as alerts read it. */
-type RoutineTask = { id: string; title: string; projectId?: string | null; threadId?: string | null; threadMode?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null };
+type RoutineTask = { id: string; title: string; projectId?: string | null; threadId?: string | null; threadMode?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null; lastRunError?: string | null };
 type RoutineMatch = { task: RoutineTask; bot: Bot; place: "chat" | "own" | "new"; alerts: ReturnType<typeof effectiveAlerts> };
 type TaskEvent = { tasks?: RoutineTask[] };
 
@@ -749,6 +751,9 @@ export function createPushNotifier({
   /** A task update that says the dispatch itself failed; only an explicit per-routine opt-in speaks. */
   async function notifyDispatchFailed(task: RoutineTask) {
     if (!routines || task.lastRunStatus !== "failed") return;
+    // fork: T3 writes "failed" on a task when it passes a slot over (missed, or the previous run held in the queue). That is
+    // no failed dispatch: a missed run has its own notice (fork-routine-missed-notice.mts, once, from the history), and a held one none.
+    if (markerOf(task)) return;
     const record = await routines.alerts(task.id).catch(() => null);
     const owner = routineOwner(task, await bots(), record);
     if (!owner || owner === "ambiguous" || owner.hidden || owner.notifications === false) return;
@@ -989,6 +994,7 @@ export function createPushNotifier({
 
   return {
     stuck: notices.stuck, // fork: the watchdog's word, from the gateway's scan (#57)
+    missed: createMissedNotice({ send: (payload) => send(payload as PushPayload), bots, alerts: routines?.alerts, identity: (owner) => botIdentity(owner as Bot), log }), // fork: a routine's missed run, from the history (#58)
     start() {
       if (!started) started = run();
       return started;

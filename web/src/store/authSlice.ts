@@ -13,6 +13,7 @@ import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
 import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
+import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/fork/routineHealthStore"; // fork: how each routine has been doing
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -270,6 +271,7 @@ function startRuntime() {
     onMcp: notifyMcpChange,
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
     onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
+    onRoutineHealth: () => receiveRoutineHealth(), // fork: a run finished, or the gateway found a missed one
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork
       resyncRooms();
@@ -277,6 +279,7 @@ function startRuntime() {
       notifyMcpChange();
       void loadOnboarding(); // fork: a change while the stream was out
       void loadDismissed(); // fork
+      void refreshRoutineHealth(); // fork: runs the gateway saw while the stream was out
     },
   });
   runtimeStarted = true;

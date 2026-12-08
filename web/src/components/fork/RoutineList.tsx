@@ -6,6 +6,7 @@ import { botTokens } from "../../lib/fork/botTokens";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/fork/routines";
 import { Avatar } from "../Avatar";
 import { BotSwitch } from "./BotSwitch";
+import { RoutineHealth } from "./RoutineHealth";
 import { ShimmerText } from "./Shimmer";
 
 /** The chip's look by state. "Needs you" is amber on every bot; "Running now" is the bot's own colour. */
@@ -13,6 +14,7 @@ const CHIP: Record<RoutineStatus, string> = {
   "on-schedule": "bg-success-bg text-success-text",
   running: "bg-bot-bg text-bot-text",
   failed: "bg-danger-bg text-danger-text",
+  missed: "bg-warn-bg text-warn-text",
   "needs-you": "bg-warn-bg text-warn-text",
   paused: "bg-fill-2 text-muted",
   blocked: "bg-warn-bg text-warn-text",
@@ -36,6 +38,7 @@ export function StatusChip({ status }: { status: RoutineStatus }) {
 
 const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
   failed: "text-danger-text",
+  missed: "text-warn-text",
   "needs-you": "text-warn-text",
   blocked: "text-warn-text",
 };
@@ -47,10 +50,12 @@ const WHEN_ICON: Record<string, { icon: LucideIcon; label: string }> = {
 };
 const REPEAT = { icon: Repeat, label: "Repeats" };
 
-const FACE = { running: "working", "needs-you": "waiting", failed: "failed" } as const;
+const FACE = { running: "working", "needs-you": "waiting", failed: "failed", missed: "sleeping" } as const;
 
 function Row({
   view,
+  now,
+  zone,
   selected,
   narrow,
   offline,
@@ -59,6 +64,8 @@ function Row({
   onToggle,
 }: {
   view: RoutineView;
+  now: number;
+  zone: string;
   selected: boolean;
   narrow: boolean;
   offline: boolean;
@@ -77,7 +84,13 @@ function Row({
       className={clsx(
         "kin-routine-row flex items-center gap-3 rounded-xl border px-3.5 py-3",
         // A failure stays red; the routine open in the editor is marked in its bot's colour.
-        status === "failed" ? "border-danger" : selected ? "border-bot" : "border-line",
+        status === "failed"
+          ? "border-danger"
+          : status === "missed"
+            ? "border-dashed border-warn"
+            : selected
+              ? "border-bot"
+              : "border-line",
         selected ? "bg-fill-2" : "bg-fill-1",
       )}
     >
@@ -115,14 +128,18 @@ function Row({
           {narrow && (
             <span className="mt-1.5 flex min-w-0 items-center gap-2">
               <StatusChip status={status} />
-              <span className={clsx("min-w-0 truncate text-[12px]", NEXT_TONE[status] ?? "text-muted")}>
+              <span className={clsx("min-w-0 flex-1 truncate text-[12px]", NEXT_TONE[status] ?? "text-muted")}>
                 {view.next}
               </span>
+              <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} className="shrink-0" />
             </span>
           )}
         </span>
         {!narrow && (
           <>
+            <span className="flex w-[104px] shrink-0 items-center justify-end">
+              <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} />
+            </span>
             <span className="flex w-[120px] shrink-0 items-center">
               <StatusChip status={status} />
             </span>
@@ -145,6 +162,8 @@ function Row({
 
 export function RoutineList({
   groups,
+  now,
+  zone,
   selectedId,
   narrow,
   offline,
@@ -153,6 +172,8 @@ export function RoutineList({
   onToggle,
 }: {
   groups: RoutineGroup[];
+  now: number;
+  zone: string;
   selectedId: string | null;
   narrow: boolean;
   offline: boolean;
@@ -171,6 +192,8 @@ export function RoutineList({
             <Row
               key={view.id}
               view={view}
+              now={now}
+              zone={zone}
               selected={view.id === selectedId}
               narrow={narrow}
               offline={offline}

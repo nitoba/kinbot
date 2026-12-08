@@ -174,7 +174,7 @@ async function seed(root: string, scenario = 'basic') {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'bot.json'), JSON.stringify({ ...sample,
       label: landing ? '' : 'Disposable local sample', projectId: `project-${sample.slug}`, mainThreadId: `thread-${sample.slug}`,
-      createdAt: STAMP, model: MODEL, notifications: false,
+      createdAt: STAMP, model: MODEL, notifications: scenario === 'routines', // fork: the routines scenario has them on, so a missed run's push is observable (#58)
     }, null, 2) + '\n');
   }
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
@@ -498,7 +498,7 @@ async function main() {
   if (scenario === 'never-silent') console.log('Scenario: never-silent. Alpha has three chats: "Inbox summary" ended its turn with nothing written, "Quarterly report" has been quiet for three hours (the watchdog flags it: Needs you, stuck face, Try again and Stop) and "Weekly plan" is an ordinary finished chat. KINBOT_STUCK_MINUTES sets how long a run may be silent.');
   if (scenario === 'interactions') console.log('Scenario: interactions. Synthetic paired messages and runtime responses only; no live delivery or credential storage.');
   if (scenario === 'spend') console.log('Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.');
-  if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with six routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused. The editor changes them like T3 does; no run does any work.');
+  if (scenario === 'routines') console.log('Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with seven routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused; and one whose history has every run state (ran, quiet, failed, ran twice, and a run T3 missed, which waits in Needs you). The editor changes them like T3 does; no run does any work.');
   if (scenario === 'executor') console.log(`Scenario: executor. Fake Executor: ${fixture.executorUrl}. Synthetic account links only; not Cloud OAuth or MCP authentication.`);
   if (check) {
     try { await smokeFixture(fixture); console.log('PASS: built HTML, real gateway selection/settings persistence, restart, reset, local proxy.'); }

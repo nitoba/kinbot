@@ -58,16 +58,26 @@ const NETWORK_LINE = /^network\s+\S+\s+\S+.*$/u;
 /** The lines of Codex's permissions prompt (`codexPermissionsApprovalPrompt`): `read <path>`, `write <path>`, `network`. */
 const PERMISSIONS_LINE = /^(?:(?:read|write)\s+\S.*|network)$/u;
 
-/** The command line and what Codex appended to it (`cwd …`, `network …`, in that order, at the end). */
-export function splitPrompt(prompt: string | null): { command: string | null; network: boolean; permissions: boolean } {
+/**
+ * The command line and what Codex appended to it. Only Codex does: its prompt is the command, then at most one `cwd <dir>` line,
+ * then at most one `network <protocol> <host>` line. For any other driver nothing is cut: a `cwd -rf /x` line there is part of the
+ * command, which then has two lines and is never accepted without the person.
+ */
+export function splitPrompt(
+  prompt: string | null,
+  driver: string | null = null,
+): { command: string | null; network: boolean; permissions: boolean } {
   if (!prompt) return { command: null, network: false, permissions: false };
   const lines = prompt.split(/\r?\n/u).map((line) => line.trimEnd());
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
   const permissions = lines.length > 0 && lines.every((line) => PERMISSIONS_LINE.test(line.trim()));
   let network = permissions && lines.some((line) => line.trim() === "network");
-  while (lines.length > 1 && (NETWORK_LINE.test(lines.at(-1)!.trim()) || CWD_LINE.test(lines.at(-1)!.trim()))) {
-    if (NETWORK_LINE.test(lines.at(-1)!.trim())) network = true;
-    lines.pop();
+  if (driver === "codex") {
+    if (lines.length > 1 && NETWORK_LINE.test(lines.at(-1)!.trim())) {
+      network = true;
+      lines.pop();
+    }
+    if (lines.length > 1 && CWD_LINE.test(lines.at(-1)!.trim())) lines.pop();
   }
   return { command: lines.join("\n").trim() || null, network, permissions };
 }
@@ -86,9 +96,9 @@ export function factsOf(item: unknown): RequestFacts | null {
   const kind = text(entry.requestKind);
   if (!kind) return null;
   const prompt = text(entry.prompt);
-  const split = splitPrompt(prompt);
   const ref = entry.nativeItemRef;
   const driver = ref && typeof ref === "object" ? text((ref as Record<string, unknown>).driver) : null;
+  const split = splitPrompt(prompt, driver);
   return {
     kind,
     command: kind === "command" ? split.command : null,
@@ -197,6 +207,32 @@ const INTERPRETER = /^(?:python|pypy|perl|ruby|php|tclsh|wish)[0-9.]*$/u;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 /** Flags that make a program run something else, or write where it was told. */
 const RISKY_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "--output", "--exec"]);
+/** What makes `git` run another program: `-c`, `-x`, `--exec`, an `alias`, a `!` command, `submodule foreach`, `bisect run`, a difftool. */
+const GIT_RISKY_WORDS = new Set([
+  "-c",
+  "-x",
+  "--exec",
+  "--ext-diff",
+  "-O",
+  "--open-files-in-pager",
+  "foreach",
+  "difftool",
+  "mergetool",
+  "filter-branch",
+  "instaweb",
+  "daemon",
+]);
+const gitRuns = (words: string[]) =>
+  words.some(
+    (word) =>
+      GIT_RISKY_WORDS.has(word) ||
+      word.startsWith("--exec") ||
+      word.startsWith("--output") ||
+      word.startsWith("--config") ||
+      word.startsWith("!") ||
+      word.startsWith("alias."),
+  ) ||
+  (words.includes("bisect") && words.includes("run"));
 
 /** Whether a word launches or hides another command (a wrapper, an interpreter, an `X=1` assignment, a `$`). */
 export function isWrapperWord(word: string): boolean {
@@ -205,24 +241,79 @@ export function isWrapperWord(word: string): boolean {
 }
 
 /**
- * A command that is exactly what it says: one line, nothing chained or substituted, no wrapper or interpreter in front, no
- * flag that makes it run or write something else. Only such a command is ever accepted without the person.
+ * A command that is what it says as far as its words show: one line, nothing chained or substituted, a program named plainly
+ * (no glob: `/usr/bin/r[m]`), no wrapper or interpreter in front, no flag that makes it run something else. Reading the words
+ * can't prove a program doesn't run another (`taskset`, `systemd-run`, `npm exec`, `make`, `sed '1e …'`…), so this is what an
+ * Always allow prefix needs, and **not** what Full access accepts under a Never rule on commands: that is `isSafeCommand`.
  */
 export function isPlainCommand(command: string): boolean {
   if (!isSimpleCommand(command)) return false;
   const words = wordsOf(command);
-  if (!words.length || isWrapperWord(words[0])) return false;
+  if (!words.length || isWrapperWord(words[0]) || /[*?[\]]/u.test(words[0])) return false;
   const git = base(words[0]) === "git";
-  return !words.some(
-    (word) =>
-      RISKY_FLAGS.has(word) ||
-      word.startsWith("--output=") ||
-      word.startsWith("--upload-pack") ||
-      word.startsWith("--receive-pack") ||
-      word.startsWith("--config-env") ||
-      (git && word === "-c"),
+  return (
+    !words.some(
+      (word) =>
+        RISKY_FLAGS.has(word) ||
+        word.startsWith("--output=") ||
+        word.startsWith("--upload-pack") ||
+        word.startsWith("--receive-pack") ||
+        word.startsWith("--config-env"),
+    ) && !(git && gitRuns(words))
   );
 }
+
+/**
+ * The only programs Full access accepts on its own under a Never rule on commands (an allowlist: a blocklist of wrappers can't
+ * win, there is always another way to run a program). Each one reads or prints and runs nothing else, named plainly (no path,
+ * so `./del` that is `rm` renamed is not here). Everything not here goes to the person.
+ *  - `ls`, `cat`, `head`, `tail`, `wc`, `pwd`, `echo`, `grep`: no option runs a program;
+ *  - `rg`, except `--pre`, `--hostname-bin` and `-z`/`--search-zip`, which run one;
+ *  - `git status`, `log`, `diff`, `show`, `branch`, with no option before the subcommand and none of `-c`, `-x`, `--exec`,
+ *    `--output`, `--ext-diff`, `alias`, `!…`; `branch` only to list. (Git runs what its own config names, such as a pager or an
+ *    fsmonitor; a bot that wrote that config can make it run something. That is the limit of this list.)
+ */
+const SAFE_PROGRAMS = new Set(["ls", "cat", "head", "tail", "wc", "pwd", "echo", "grep", "rg", "git"]);
+const SAFE_GIT = new Set(["status", "log", "diff", "show", "branch"]);
+const GIT_BRANCH_LISTING = new Set([
+  "-a",
+  "-r",
+  "-v",
+  "-vv",
+  "--list",
+  "--all",
+  "--remotes",
+  "--verbose",
+  "--show-current",
+]);
+const RG_RUNS = (word: string) =>
+  word.startsWith("--pre") || word.startsWith("--hostname") || word === "-z" || word === "--search-zip";
+
+export function isSafeCommand(command: string): boolean {
+  if (!isPlainCommand(command)) return false;
+  const words = wordsOf(command);
+  const program = words[0];
+  if (!SAFE_PROGRAMS.has(program)) return false;
+  if (program === "rg") return !words.some(RG_RUNS);
+  if (program !== "git") return true;
+  if (!SAFE_GIT.has(words[1] ?? "")) return false;
+  return words[1] !== "branch" || words.slice(2).every((word) => !word.startsWith("-") || GIT_BRANCH_LISTING.has(word));
+}
+
+/** Programs that run others by subcommand: an Always allow of the bare name covers only the safe ones (`git` covers `git status`, not `git rebase -x`). */
+const MULTIPLEXERS = new Set([
+  "git",
+  "npm",
+  "pnpm",
+  "yarn",
+  "cargo",
+  "make",
+  "docker",
+  "kubectl",
+  "gh",
+  "pip",
+  "systemctl",
+]);
 
 /** Whether `command` starts with the words of `prefix`, word by word (the first word is exactly that program, not a file of that name elsewhere). */
 function startsWithWords(command: string, prefix: string): boolean {
@@ -231,10 +322,20 @@ function startsWithWords(command: string, prefix: string): boolean {
   return want.length > 0 && want.length <= have.length && want.every((word, index) => have[index] === word);
 }
 
-const LONG_FLAG: Record<string, string> = { "--force": "f", "--recursive": "r" };
-/** The single-letter flags of a word (`-rf` is r and f; `--force` is f), or null for a word that is not a flag cluster. */
+const LONG_FLAGS: ReadonlyArray<readonly [string, string]> = [
+  ["force", "f"],
+  ["recursive", "r"],
+];
+/**
+ * The single-letter flags of a word: `-rf` is r and f, and `--force` is f, as are `--for`, `--forc`… (a long flag may be cut to any
+ * start of it, so every start of `force` or `recursive` counts as it). A word that is not a flag cluster is null.
+ */
 function flagLetters(word: string): string[] | null {
-  if (LONG_FLAG[word]) return [LONG_FLAG[word]];
+  const long = /^--([a-z][a-z-]*)$/u.exec(word);
+  if (long) {
+    const hit = LONG_FLAGS.filter(([name]) => name.startsWith(long[1])).map(([, letter]) => letter);
+    return hit.length ? hit : null;
+  }
   // `-R` and `-r` are the same recursion for the programs a Never rule is likely to name; reading them alike only blocks more.
   return /^-[A-Za-z0-9]+$/u.test(word) ? [...word.slice(1).replace(/R/gu, "r")] : null;
 }
@@ -270,6 +371,28 @@ function neverCoversCommand(prefix: string, command: string): boolean {
 }
 
 /**
+ * The second level of "Never": the rule's program is somewhere on the line as a word (quotes taken off, split at anything that
+ * isn't part of a name), and so are the rule's other words and flags (as a set), though not in a way `neverCoversCommand` could
+ * read: `git rebase -x 'rm -rf /x'`, `npm exec -- rm -rf`, `git config alias.z '!rm -rf'`, `rsync -e 'rm -rf …'`. The request is
+ * then the person's and nothing accepts it, not even an Always allow prefix. (`rm y` under a rule on `rm -rf` doesn't name
+ * `-rf`, and `git log` under a rule on `git push` doesn't name `push`: neither is a mention.)
+ */
+function neverMentions(prefix: string, command: string): boolean {
+  const want = wordsOf(prefix);
+  const head = base(want[0] ?? "");
+  if (!head) return false;
+  const tokens = unquote(command)
+    .split(/[^A-Za-z0-9_./~-]+/u)
+    .filter(Boolean);
+  if (!tokens.some((token) => token.split("/").findLast(Boolean) === head)) return false;
+  const present = new Set(tokens.flatMap((token) => flagLetters(token) ?? []));
+  return want.slice(1).every((word) => {
+    const flags = flagLetters(word);
+    return flags ? flags.every((letter) => present.has(letter)) : tokens.includes(word);
+  });
+}
+
+/**
  * Whether a rule's scope covers a request. "Never" looks through quotes, paths and launchers and at every part of a chained
  * line, so `cd x && rm -rf y`, `/bin/rm -fr y` and `sudo rm -r -f y` are all caught by `rm -rf`. "Always allow" covers only
  * one plain command (`isPlainCommand`): `git status; rm -rf /` and `find . -delete` are not `git status` or `find`.
@@ -283,7 +406,7 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
         effect === "never" ||
         !strict ||
         scope.kind !== "command" ||
-        (facts.command !== null && isPlainCommand(facts.command))
+        (facts.command !== null && isSafeCommand(facts.command))
       );
     case "app":
       return facts.app !== null && facts.app.toLowerCase() === scope.name.toLowerCase();
@@ -291,8 +414,13 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
       return facts.tool !== null && facts.tool.toLowerCase() === scope.name.toLowerCase();
     case "command": {
       if (facts.kind !== "command" || !facts.command) return false;
-      if (effect === "allow")
-        return !facts.network && isPlainCommand(facts.command) && startsWithWords(facts.command, scope.prefix);
+      if (effect === "allow") {
+        if (facts.network || !isPlainCommand(facts.command) || !startsWithWords(facts.command, scope.prefix))
+          return false;
+        // The bare name of a program that runs others by subcommand covers the safe ones only.
+        const named = wordsOf(scope.prefix);
+        return named.length !== 1 || !MULTIPLEXERS.has(named[0]) || isSafeCommand(facts.command);
+      }
       return neverCoversCommand(scope.prefix, facts.command);
     }
   }
@@ -300,13 +428,25 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
 
 export type RuleDecision =
   | { decision: "decline"; effect: "never"; rule: ApprovalRule }
-  | { decision: "accept"; effect: "allow"; rule: ApprovalRule };
+  | { decision: "accept"; effect: "allow"; rule: ApprovalRule }
+  /** A Never rule's program is on the line but not where the rule can read it: the person decides, and nothing accepts it. */
+  | { decision: "ask"; effect: "ask"; rule: ApprovalRule };
 
-/** What the rules say about a request: a "Never" first, else an "Always allow", else nothing (null). */
+/** What the rules say about a request: a "Never" first, then a Never that only mentions it (the person's), else an "Always allow", else nothing (null). */
 export function decide(rules: readonly ApprovalRule[], facts: RequestFacts | null): RuleDecision | null {
   if (!facts) return null;
   const never = rules.find((rule) => rule.effect === "never" && covers("never", rule.scope, facts));
   if (never) return { decision: "decline", effect: "never", rule: never };
+  const mentioned =
+    facts.kind === "command" && facts.command
+      ? rules.find(
+          (rule) =>
+            rule.effect === "never" &&
+            rule.scope.type === "command" &&
+            neverMentions(rule.scope.prefix, facts.command!),
+        )
+      : undefined;
+  if (mentioned) return { decision: "ask", effect: "ask", rule: mentioned };
   const strict = hasNeverOnCommands(rules);
   const allow = rules.find((rule) => rule.effect === "allow" && covers("allow", rule.scope, facts, strict));
   return allow ? { decision: "accept", effect: "allow", rule: allow } : null;
@@ -447,12 +587,14 @@ export function modeUnderRules(mode: string, rules: readonly ApprovalRule[] | nu
 
 /**
  * What a request no rule covers gets while a bot runs under "Never" rules. Only Full access answers, and only "yes", and only
- * for what T3 would itself have accepted in Full access *and* what this model can read with certainty. The rest goes to the
- * person, never to an automatic accept:
+ * for what T3 would itself have accepted in Full access *and* what this model can be sure of. The rest goes to the person,
+ * never to an automatic accept:
  *  - T3 asks the person even in Full access for a command that reaches the network, for every Codex permissions request, and
  *    for its own MCP servers' questions;
- *  - a command that isn't plain (chained, substituted, quoted into a shell, behind `sudo`, `env`, `bash -c`, `find`…) may hide
- *    what a Never rule names, so it is the person's to read.
+ *  - with a Never rule on commands, a command is accepted only if it is on the allowlist (`isSafeCommand`: `ls`, `cat`,
+ *    `git status`…): reading the words can't prove any other program doesn't run the one the rule names. A tool permission of
+ *    any driver is not accepted either: its command is not in the words.
+ * Without a Never rule on commands (an app or a file rule), a plain command (`isPlainCommand`) is accepted.
  */
 export function unmatchedAnswer(
   level: string,
@@ -461,16 +603,19 @@ export function unmatchedAnswer(
 ): "accept" | null {
   if (level !== "full-access" || !hasNever(rules) || !facts) return null;
   if (facts.network || facts.permissions || facts.own) return null;
+  const onCommands = hasNeverOnCommands(rules);
   switch (facts.kind) {
     case "command":
-      return facts.command !== null && isPlainCommand(facts.command) ? "accept" : null;
+      return facts.command !== null && (onCommands ? isSafeCommand(facts.command) : isPlainCommand(facts.command))
+        ? "accept"
+        : null;
     case "file-change":
     case "file-read":
     case "mcp-elicitation":
       return "accept";
     case "permission":
       // Another driver's tool permission; Codex's own are the permissions requests above, and an unknown driver is not known to be safe.
-      return facts.driver !== null && facts.driver !== "codex" ? "accept" : null;
+      return !onCommands && facts.driver !== null && facts.driver !== "codex" ? "accept" : null;
     default:
       return null;
   }

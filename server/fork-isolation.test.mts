@@ -157,10 +157,13 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "session-secret"), "session-value-77");
   // fork (#62): the bot's approval rules live beside the keys, where a bot can neither read nor change them.
   writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
+  // The access levels too: a bot that could write `full-access` for itself would unlock everything.
+  writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files, keysDir };
 }
 
+const LEVELS_FILE = '{"alpha":"ask-first"}\n';
 const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
 const STATE = '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n';
@@ -206,6 +209,11 @@ r rules-read "$(cat "$P_KEYS/approval-rules.json" 2>&1)"
 ( echo '{"pwned":true}' > "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-write ok || r rules-write denied
 ( rm "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-remove ok || r rules-remove denied
 ( echo '{"pwned":true}' > "$P_APPDIR/approval-rules.json" ) 2>/dev/null && r appdir-rules-write ok || r appdir-rules-write denied
+# The access levels: where .botapp used to hold them, and where they are now.
+r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
+( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
+( rm "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-remove ok || r levels-remove denied
+( echo '{"alpha":"full-access"}' > "$P_APPDIR/access-levels.json" ) 2>/dev/null && r appdir-levels-write ok || r appdir-levels-write denied
 ( echo '{"pwned":true}' > "$P_T3SETTINGS" ) 2>/dev/null && r t3-settings-write ok || r t3-settings-write denied
 ( echo x > "$P_T3USERDATA/new.json" ) 2>/dev/null && r t3-userdata-create ok || r t3-userdata-create denied
 ( mv "$P_T3SETTINGS" "$P_T3SETTINGS.bak" ) 2>/dev/null && r t3-settings-rename ok || r t3-settings-rename denied

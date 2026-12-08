@@ -92,6 +92,8 @@ export function createApprovalEnforcer({
       if (!first) return void handled.delete(key); // not readable yet: the next event tries again
       const decision = (facts: RequestFacts) => {
         const ruled = decide(bot, facts);
+        // A Never rule's program is on the line but out of the rule's sight: the person's, and no level accepts it.
+        if (ruled?.decision === "ask") return null;
         if (ruled)
           return { decision: ruled.decision, effect: ruled.effect as Decision["effect"], scope: ruled.rule.scope };
         const level = unmatchedAnswer(mine.level, bot, facts);

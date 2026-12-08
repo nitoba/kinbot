@@ -1,8 +1,7 @@
 // fork: a bot's "Always allow" and "Never allow" rules (issue #62) and what the gateway answered with them. The files are
 // kept in the keys' folder (`~/.config/kinbot/keys/<install>/`, fork-app-keys.mts), which the isolation wrapper hides whole and
 // no bot-writable folder holds: a bot is told to edit its own folder, and `.botapp` under the bots' folder is writable from
-// inside its sandbox, so a rule kept there could be removed by the bot it limits. (The access levels still are in `.botapp`:
-// the same move, with a migration, is a follow-up.) The model (scopes, matching, "Never" wins) is shared/fork-approval-rules.mts;
+// inside its sandbox, so a rule kept there could be removed by the bot it limits. The access levels are kept there too (fork-access.mts). The model (scopes, matching, "Never" wins) is shared/fork-approval-rules.mts;
 // answering T3's requests with them is fork-approval-enforcer.mts.
 //   GET    /api/approval-rules                 -> { rules: { [slug]: ApprovalRule[] } }
 //   POST   /api/bots/:slug/approval-rules      { effect, scope }          -> 201 { rules }  (the same rule twice is one rule)

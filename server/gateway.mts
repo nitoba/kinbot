@@ -135,7 +135,7 @@ import { sandboxConfig } from "./sandbox.mts";
 import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
-import { createAccessLevelStore, createAccessReconciler, ownsThread, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
+import { createAccessLevelStore, createAccessReconciler, migrateAccessLevels, ownsThread, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
@@ -986,7 +986,15 @@ const mainBots = createMainBotRegistry({
   },
 });
 // fork: a bot's access level comes from operator state (access-levels.json), never from its own bot.json.
-const accessLevels = createAccessLevelStore({ file: path.join(appDir, "access-levels.json") });
+// fork: in the keys' folder, outside every folder a bot can write (a bot that could write `full-access` for itself would unlock everything); the
+// copy an older version kept in `.botapp` is moved there once, never read again after that (`migrateAccessLevels`).
+const accessLevels = createAccessLevelStore({ file: path.join(keysDir, "access-levels.json"), beforeWrite: checkKeys });
+await migrateAccessLevels({
+  oldFile: path.join(appDir, "access-levels.json"),
+  store: accessLevels,
+  knownSlugs: async () => new Set((await mainBots.roster()).map((bot) => bot.slug)),
+  warn: (message) => console.warn(message),
+}).catch((error) => console.warn("[access] Couldn't move the access levels:", error instanceof Error ? error.message : error));
 // The bots whose level has not reached T3 yet (the reconciler fills it and keeps retrying); the Bot view says so.
 const accessPending = new Set<string>();
 // fork: "Always allow" and "Never allow" rules (#62): operator state like the level. A change moves the bot to or from T3's

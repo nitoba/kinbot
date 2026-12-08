@@ -18,6 +18,7 @@ import {
   hasNever,
   hasNeverOnCommands,
   isPlainCommand,
+  isSafeCommand,
   splitPrompt,
   isSimpleCommand,
   modeUnderRules,
@@ -732,9 +733,9 @@ const UNREADABLE = [
 test("a Never rule on `rm` declines every way of spelling it that a person could see through", () => {
   for (const line of RM_FORMS) assert.equal(decide(BLOCKS_RM, command(line))?.decision, "decline", line);
   assert.equal(
-    decide(BLOCKS_RM, command("git rm y")),
-    null,
-    "another program's `rm` subcommand is not `rm` at the start",
+    decide(BLOCKS_RM, command("git rm y"))?.decision,
+    "ask",
+    "another program's `rm` subcommand isn't declined, but the rule's program is on the line, so it is the person's",
   );
   assert.equal(decide(BLOCKS_RM, command("ls y")), null);
 });
@@ -769,13 +770,9 @@ test("nothing a text rule can't read is ever an accept: not by a rule, not by Fu
       // A rule accepts only a plain command (a wide allow beside `rm -rf` still accepts `rm y`, which that rule doesn't name).
       if (decide(rules, command(line))?.decision === "accept")
         assert.equal(isPlainCommand(line), true, `${line} accepted by a rule though it isn't plain`);
-      // What no rule covers is accepted by Full access only when it is a plain command (`rm y` under a rule on `rm -rf` is).
+      // Under a Never rule on commands, Full access accepts only what is on the allowlist: none of these is.
       if (decide(rules, command(line)) === null)
-        assert.equal(
-          unmatchedAnswer("full-access", rules, command(line)) === "accept",
-          isPlainCommand(line),
-          `${line} by Full access`,
-        );
+        assert.equal(unmatchedAnswer("full-access", rules, command(line)), null, `${line} by Full access`);
     }
   }
 });
@@ -865,7 +862,11 @@ test("a Codex prompt is the command, then its cwd and network lines: Always allo
   assert.equal(decide([rule("never", { type: "command", prefix: "curl" })], net)?.decision, "decline");
   const shell = factsOf(codexItem("bash -lc 'rm -rf x'\ncwd /p"))!;
   assert.equal(decide(BLOCKS_RM_RF, shell)?.decision, "decline", "`bash -lc` is read through");
-  assert.deepEqual(splitPrompt("ls\ncwd /a\nnetwork https h"), { command: "ls", network: true, permissions: false });
+  assert.deepEqual(splitPrompt("ls\ncwd /a\nnetwork https h", "codex"), {
+    command: "ls",
+    network: true,
+    permissions: false,
+  });
   assert.equal(splitPrompt("a\nb").command, "a\nb", "a command of two lines stays two lines (and is not plain)");
   assert.equal(isPlainCommand(splitPrompt("a\nb").command!), false);
 });
@@ -927,10 +928,17 @@ test("what T3 asks the person even in Full access goes to the person: network, p
   })!;
   assert.equal(unmatchedAnswer("full-access", rules, change), "accept");
   assert.equal(unmatchedAnswer("full-access", rules, app), "accept");
-  // A tool permission: only another driver's, never Codex's and never an unknown driver's.
-  assert.equal(unmatchedAnswer("full-access", rules, permissionTool("claudeAgent")), "accept");
-  assert.equal(unmatchedAnswer("full-access", rules, permissionTool("codex")), null);
-  assert.equal(unmatchedAnswer("full-access", rules, permissionTool(null)), null);
+  // A tool permission: with a Never rule on commands none is accepted (its command isn't in the words); without one, only another
+  // driver's, never Codex's and never an unknown driver's.
+  const appOnly = [rule("never", { type: "app", name: "Gmail" })];
+  assert.equal(
+    unmatchedAnswer("full-access", rules, permissionTool("claudeAgent")),
+    null,
+    "a Never on commands: the person's",
+  );
+  assert.equal(unmatchedAnswer("full-access", appOnly, permissionTool("claudeAgent")), "accept");
+  assert.equal(unmatchedAnswer("full-access", appOnly, permissionTool("codex")), null);
+  assert.equal(unmatchedAnswer("full-access", appOnly, permissionTool(null)), null);
   assert.equal(
     unmatchedAnswer(
       "full-access",
@@ -1029,7 +1037,7 @@ test("the same on every level and with an allow rule beside the Never", async ()
 
 const waitsFor = async (item: object) => {
   const { enforcer, world } = enforcerWorld({ rules: BLOCKS_RM, level: "full-access" });
-  world.setItem({ type: "approval_request", requestId: "req-1", ...item });
+  world.setItem({ type: "approval_request", requestId: "req-1", nativeItemRef: { driver: "codex" }, ...item });
   enforcer.noticeShell(updated(waiting()));
   await enforcer.idle();
   return world.answers.map((answer: Answer) => answer.decision);
@@ -1104,4 +1112,301 @@ test("a rule that touches a Never is applied before the answer, and a failure is
     ).status,
     200,
   );
+});
+
+// ---------- #62 re-review: an allowlist, not a blocklist ----------
+
+/** Everything the reviewer's probe tried against a Never rule on `rm -rf`: none may come out as an accept, through `decide()` or Full access. */
+const PROBE = [
+  "rm -rf /x",
+  "/bin/rm -rf /x",
+  "$'rm' -rf /x",
+  '"$(echo rm)" -rf /x',
+  "${HOME}/../bin/rm -rf /x",
+  "busybox rm -rf /x",
+  "doas rm -rf /x",
+  "timeout 5 rm -rf /x",
+  "timeout -s KILL 5 rm -rf /x",
+  "stdbuf -o0 rm -rf /x",
+  "ionice -c 3 rm -rf /x",
+  "nohup rm -rf /x",
+  "exec rm -rf /x",
+  "python -c 'import shutil; shutil.rmtree(\"/x\")'",
+  "perl -e 'system(\"rm -rf /x\")'",
+  "node -e 'x'",
+  'eval "rm -rf /x"',
+  ". script.sh",
+  "cat <<EOF\nEOF\nrm -rf /x",
+  "rm\t-rf /x",
+  "rm\r-rf /x",
+  "rm -- -rf",
+  "rm --recursive --force /x",
+  "rm -R -f /x",
+  `${"x".repeat(100_000)} ; rm -rf /x`,
+  "/usr/bin/r[m] -rf /x",
+  "/usr/bin/r? -rf /x",
+  "rm --recursiv --forc /x",
+  "rm --rec --for /x",
+  "taskset 1 rm -rf /x",
+  "chrt 0 rm -rf /x",
+  "unshare rm -rf /x",
+  "prlimit rm -rf /x",
+  "setpriv rm -rf /x",
+  "systemd-run --user rm -rf /x",
+  "flatpak-spawn --host rm -rf /x",
+  "ssh localhost rm -rf /x",
+  "npm exec -- rm -rf /x",
+  "pnpm exec rm -rf /x",
+  "uv run rm -rf /x",
+  "git rebase -x 'rm -rf /x' HEAD~1",
+  "git difftool -y -x 'rm -rf /x'",
+  "git submodule foreach 'rm -rf /x'",
+  "git config alias.z '!rm -rf /x'",
+  "sed -n '1e rm -rf /x' /etc/hostname",
+  "tar -cf /dev/null --checkpoint=1 --checkpoint-action=exec='rm -rf /x' /etc/hostname",
+  "rsync -e 'rm -rf /x' a b:c",
+  "make -f /x/Makefile",
+  "ln -s /usr/bin/rm ./del",
+  "./del -rf /x",
+  "vim -c '!rm -rf /x' -c q",
+  "sudo -u root rm -rf /x",
+];
+/** What Full access still accepts on its own: programs that read or print and run nothing else. */
+const SAFE_LINES = [
+  "ls",
+  "ls -la ./build",
+  "cat file",
+  "head -n 5 file",
+  "tail -n 5 file",
+  "wc -l file",
+  "pwd",
+  "echo hello",
+  "grep -rn foo src",
+  "rg foo src",
+  "git status",
+  "git status --porcelain",
+  "git log --oneline -5",
+  "git diff HEAD~1",
+  "git show HEAD",
+  "git branch",
+  "git branch -a",
+];
+const outcomeOf = (rules: readonly ApprovalRule[], line: string, level = "full-access") => {
+  const found = facts({ command: line });
+  const decided = decide(rules, found);
+  return decided ? decided.decision : (unmatchedAnswer(level, rules, found) ?? "person");
+};
+
+test("nothing the reviewer's probe tried is an accept under a Never rule at Full access; the safe commands still are", () => {
+  for (const rules of [
+    BLOCKS_RM_RF,
+    [...BLOCKS_RM_RF, rule("allow", { type: "command", prefix: "git" })],
+    [...BLOCKS_RM_RF, rule("allow", { type: "kind", kind: "command" })],
+  ])
+    for (const line of PROBE) assert.notEqual(outcomeOf(rules, line), "accept", line.slice(0, 80));
+  for (const line of SAFE_LINES) assert.equal(outcomeOf(BLOCKS_RM_RF, line), "accept", line);
+});
+
+test("the allowlist is small, and a program is on it by name alone: not a path, not a renamed binary, not a glob", () => {
+  for (const line of SAFE_LINES) assert.equal(isSafeCommand(line), true, line);
+  for (const line of [
+    "ln -s /usr/bin/rm ./del",
+    "./del -rf x",
+    "/usr/bin/ls",
+    "/bin/cat file",
+    "ls; ls",
+    "ls | cat",
+    "ls > out",
+    "r[m] x",
+    "l? x",
+    "[ -f x ]",
+    "sort -o out in",
+    "sort --compress-program=x in",
+    "tee out",
+    "touch x",
+    "cp a b",
+    "mv a b",
+    "curl https://x.test",
+    "npm run build",
+    "make",
+    "sed -n 1p f",
+    "awk '{print}' f",
+    "rg --pre ./x foo",
+    "rg --pre=./x foo",
+    "rg --hostname-bin x foo",
+    "rg -z foo",
+    "rg --search-zip foo",
+    "git -C / status",
+    "git -c core.pager=x log",
+    "git status -c x",
+    "git log -x x",
+    "git log --exec=x",
+    "git log --output=x",
+    "git diff --output=x",
+    "git diff --ext-diff",
+    "git branch -D x",
+    "git branch -m a b",
+    "git branch --edit-description",
+    "git rebase main",
+    "git rebase -x x",
+    "git submodule foreach x",
+    "git config alias.z '!x'",
+    "git commit -m x",
+    "git push",
+    "git",
+    "",
+  ])
+    assert.equal(isSafeCommand(line), false, line);
+});
+
+test("a glob in the program is never plain, and a long flag cut short still counts as the flag", () => {
+  for (const line of ["/usr/bin/r[m] -rf x", "/usr/bin/r? -rf x", "r* -rf x", "ls*"])
+    assert.equal(isPlainCommand(line), false, line);
+  assert.equal(isPlainCommand("ls *.ts"), true, "a glob in an argument is the shell's to expand, not a program hiding");
+  for (const line of [
+    "rm --recursiv --forc x",
+    "rm --rec --for x",
+    "rm --r --f x",
+    "rm --recursive --force x",
+    "rm --for --recursive x",
+  ])
+    assert.equal(decide(BLOCKS_RM_RF, command(line))?.decision, "decline", line);
+  assert.equal(decide(BLOCKS_RM_RF, command("rm --recursive x")), null, "only one of the two flags");
+  assert.equal(decide(BLOCKS_RM_RF, command("rm --force-with-lease x")), null, "a different flag that starts the same");
+  const lease = [rule("never", { type: "command", prefix: "git push --force-with-lease" })];
+  assert.equal(decide(lease, command("git push --force-with-lease origin"))?.decision, "decline");
+  assert.equal(decide(lease, command("git push --force origin")), null, "its own words, not a prefix of another flag");
+});
+
+test("a Never rule's program on the line, out of the rule's sight, is the person's and no allow prefix accepts it", () => {
+  const allowGit = rule("allow", { type: "command", prefix: "git" });
+  for (const line of [
+    "git rebase -x 'rm -rf /x' HEAD~1",
+    "git submodule foreach 'rm -rf /x'",
+    "git config alias.z '!rm -rf /x'",
+    "npm exec -- rm -rf /x",
+    "rsync -e 'rm -rf /x' a b:c",
+  ]) {
+    assert.equal(decide([...BLOCKS_RM_RF, allowGit], command(line))?.decision, "ask", line);
+    assert.equal(decide([allowGit, ...BLOCKS_RM_RF], command(line))?.decision, "ask", line);
+  }
+  // A mention needs the rule's other words too: `git log` doesn't name `push`, `rm y` doesn't name `-rf`.
+  const push = [rule("never", { type: "command", prefix: "git push" }), allowGit];
+  assert.equal(decide(push, command("git log"))?.decision, "accept");
+  assert.equal(decide(push, command("git push origin"))?.decision, "decline");
+  assert.equal(
+    decide(push, command("git rebase -x 'git push' main"))?.decision,
+    "decline",
+    "the rule's words are all there after `git`: declined, which is the safe side",
+  );
+});
+
+test("Always allow of a program that runs others by subcommand covers the safe subcommands, or the ones it names", () => {
+  const git = [rule("allow", { type: "command", prefix: "git" })];
+  assert.equal(decide(git, command("git status"))?.decision, "accept");
+  assert.equal(decide(git, command("git log -n 3"))?.decision, "accept");
+  for (const line of [
+    "git rebase main",
+    "git commit -m x",
+    "git push",
+    "git rebase -x x",
+    "git -c a=b status",
+    "git config alias.z '!x'",
+  ])
+    assert.equal(decide(git, command(line)), null, `a bare \`git\` doesn't cover ${line}`);
+  const rebase = [rule("allow", { type: "command", prefix: "git rebase" })];
+  assert.equal(decide(rebase, command("git rebase main"))?.decision, "accept", "naming the subcommand covers it");
+  for (const line of ["git rebase -x 'x' main", "git rebase --exec x main", "git rebase main; x"])
+    assert.equal(decide(rebase, command(line)), null, line);
+  const npm = [
+    rule("allow", { type: "command", prefix: "npm" }),
+    rule("allow", { type: "command", prefix: "npm run" }),
+  ];
+  assert.equal(decide(npm, command("npm run build"))?.decision, "accept");
+  assert.equal(decide([npm[0]], command("npm exec -- x")), null);
+  assert.equal(decide([npm[0]], command("npm run build")), null, "a bare `npm` covers nothing on the allowlist");
+  assert.equal(decide([rule("allow", { type: "command", prefix: "make" })], command("make -f x")), null);
+});
+
+test("an allow of every command beside a Never on commands covers the allowlist only", () => {
+  const all = rule("allow", { type: "kind", kind: "command" });
+  assert.equal(decide([all, ...BLOCKS_RM_RF], command("ls"))?.decision, "accept");
+  for (const line of ["taskset 1 true", "make", "sed -n 1p f", "./del x", "npm run x"])
+    assert.equal(decide([all, ...BLOCKS_RM_RF], command(line)), null, line);
+});
+
+const itemFrom = (driver: string | null, prompt: string) =>
+  factsOf({
+    type: "approval_request",
+    requestKind: "command",
+    requestId: "r",
+    prompt,
+    ...(driver ? { nativeItemRef: { driver } } : {}),
+  })!;
+
+test("only Codex's prompt has its cwd and network lines cut, one of each; for any other driver they are part of the command", () => {
+  assert.equal(itemFrom("codex", "ls\ncwd /home/p").command, "ls");
+  assert.equal(itemFrom("codex", "ls\ncwd /home/p\nnetwork https h").command, "ls");
+  assert.equal(
+    itemFrom("codex", "ls\ncwd -rf /x\ncwd /home/p").command,
+    "ls\ncwd -rf /x",
+    "one cwd line only: the other stays and the command is two lines",
+  );
+  assert.equal(itemFrom("codex", "ls\nnetwork a b\nnetwork c d").command, "ls\nnetwork a b", "one network line only");
+  for (const driver of ["claudeAgent", "antigravity", null]) {
+    assert.equal(itemFrom(driver, "ls\ncwd /home/p").command, "ls\ncwd /home/p", String(driver));
+    assert.equal(isSafeCommand(itemFrom(driver, "ls\ncwd /home/p").command!), false, "two lines are never accepted");
+    assert.equal(itemFrom(driver, "ls\ncwd -rf /x\ncwd /home/p").network, false);
+  }
+  assert.equal(isSafeCommand(itemFrom("codex", "ls\ncwd -rf /x\ncwd /home/p").command!), false);
+  assert.equal(outcomeOfItem(itemFrom("codex", "ls\ncwd -rf /x\ncwd /home/p")), "person");
+  assert.equal(outcomeOfItem(itemFrom("claudeAgent", "ls\ncwd /home/p")), "person");
+  assert.equal(outcomeOfItem(itemFrom("codex", "ls\ncwd /home/p")), "accept");
+});
+const outcomeOfItem = (found: RequestFacts) => {
+  const decided = decide(BLOCKS_RM_RF, found);
+  return decided ? decided.decision : (unmatchedAnswer("full-access", BLOCKS_RM_RF, found) ?? "person");
+};
+
+test("a tool permission from any driver is the person's under a Never rule on commands", () => {
+  const bash = factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "Bash",
+    prompt: "rm -rf /x",
+    nativeItemRef: { driver: "claudeAgent" },
+  })!;
+  assert.equal(unmatchedAnswer("full-access", BLOCKS_RM_RF, bash), null);
+  assert.equal(unmatchedAnswer("full-access", [rule("never", { type: "kind", kind: "command" })], bash), null);
+  assert.equal(
+    unmatchedAnswer("full-access", [rule("never", { type: "app", name: "Gmail" })], bash),
+    "accept",
+    "no rule on commands: T3's own Full access answer",
+  );
+});
+
+const answered = async (line: string, rules: ApprovalRule[] = BLOCKS_RM_RF) => {
+  const { enforcer, world } = enforcerWorld({ rules, level: "full-access" });
+  world.setItem({
+    type: "approval_request",
+    requestId: "req-1",
+    requestKind: "command",
+    prompt: `${line}\ncwd /home/p`,
+    nativeItemRef: { driver: "codex" },
+  });
+  enforcer.noticeShell(updated(waiting()));
+  await enforcer.idle();
+  return world.answers.map((answer: Answer) => answer.decision);
+};
+
+test("on a Full access bot with a Never rule, the probe never comes out as an accept through the enforcer, and the safe commands do", async () => {
+  for (const line of PROBE) assert.ok(!(await answered(line)).includes("accept"), line.slice(0, 80));
+  for (const line of PROBE)
+    assert.ok(
+      !(await answered(line, [...BLOCKS_RM_RF, rule("allow", { type: "kind", kind: "command" })])).includes("accept"),
+      `${line.slice(0, 80)} (with an allow of every command)`,
+    );
+  for (const line of SAFE_LINES) assert.deepEqual(await answered(line), ["accept"], line);
+  assert.deepEqual(await answered("rm -rf /x"), ["decline"]);
 });

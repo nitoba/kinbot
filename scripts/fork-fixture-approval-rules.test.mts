@@ -139,3 +139,32 @@ test("a Never rule declines a request that was already waiting when it was saved
     await fixture.close();
   }
 });
+
+test(
+  "an install that kept its access levels in .botapp has them moved to the keys' folder once, and the old file goes",
+  { timeout: 90000 },
+  async () => {
+    // The per-bot-access fixture seeds `bots/.botapp/access-levels.json` the way an older version wrote it.
+    const fixture = await createFixture({ scenario: "per-bot-access" });
+    try {
+      const alpha = (await fixture.request("/api/bots/alpha")).body;
+      const beta = (await fixture.request("/api/bots/beta")).body;
+      assert.equal(alpha.accessLevel, "ask-first", "the person's level survived the move");
+      assert.equal(beta.accessLevel, "full-access");
+      const { existsSync, readdirSync, readFileSync } = await import("node:fs");
+      const path = await import("node:path");
+      assert.equal(
+        existsSync(path.join(fixture.root, "bots", ".botapp", "access-levels.json")),
+        false,
+        "the old file was removed",
+      );
+      const keysRoot = path.join(fixture.root, "home", ".config", "kinbot", "keys");
+      const [install] = readdirSync(keysRoot).filter((name) => !name.startsWith("."));
+      const moved = JSON.parse(readFileSync(path.join(keysRoot, install, "access-levels.json"), "utf8"));
+      assert.equal(moved.alpha, "ask-first");
+      assert.equal(moved.beta, "full-access");
+    } finally {
+      await fixture.close();
+    }
+  },
+);

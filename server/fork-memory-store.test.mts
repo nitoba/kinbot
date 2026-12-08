@@ -86,6 +86,7 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
   });
   const bruno = makeBot("bruno", "# Bruno\n\n- segredo-do-bruno: a senha do cofre é outra coisa.\n");
   writeFileSync(sharedFile, "# Shared\n\n- Todos os bots usam reais.\n");
+  const carolDir = () => ({ slug: "carol", dataDir: path.join(botsRoot, "carol") });
   let bots = [alice, bruno];
 
   let wire: MemoryWire;
@@ -106,6 +107,7 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
         AI_MEMORY_AUTH_TOKEN: "owner-secret",
         AI_MEMORY_DATA_DIR: "/owners/store",
       },
+      store: { retryBaseMs: 100 },
     });
   const portOf = () =>
     Number(
@@ -116,6 +118,13 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
   const base = () => `http://127.0.0.1:${portOf()}`;
   const keyOf = (slug: string) =>
     JSON.parse(readFileSync(path.join(keysDir, "memory-keys.json"), "utf8")).bots[slug].token as string;
+  const maybeKey = (slug: string) =>
+    JSON.parse(readFileSync(path.join(keysDir, "memory-keys.json"), "utf8")).bots[slug]?.token as string | undefined;
+  const rootToken = () => readFileSync(path.join(home, "memory", "ai-memory", "auth-tokens", "default"), "utf8").trim();
+  const waitReady = async () => {
+    for (let i = 0; i < 150 && !wire.store.ready(); i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(wire.store.ready(), "the store came back");
+  };
   const settle = async () => {
     for (let i = 0; i < 100 && !wire.store.ready(); i += 1) await new Promise((r) => setTimeout(r, 100));
     return wire.sync(bots);
@@ -472,6 +481,200 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
     assert.ok((await wire.search.search("bruno", "segredo")).hits.length >= 1);
   });
 
+  test("a project a key made before its bot existed is purged, and the bot's is root's from its first page (#112 review)", async () => {
+    // alice's key creates `bot-carol` before carol exists; the creator of a project keeps access to it.
+    const planted = await mcpAs(base(), keyOf("alice"), "memory_write_page", {
+      workspace: "kinbot",
+      project: "bot-carol",
+      path: "memory/main.md",
+      body: "# planted by alice\n\nplantado-pela-alice\n",
+    });
+    assert.equal(planted.error, null);
+    assert.equal(
+      (
+        await mcpAs(base(), keyOf("alice"), "memory_read_page", {
+          workspace: "kinbot",
+          project: "bot-carol",
+          path: "memory/main.md",
+        })
+      ).error,
+      null,
+      "she can read what she made",
+    );
+    const carol = makeBot("carol", "# Carol\n\n- carol-segredo-xyz\n");
+    bots = [alice, carol];
+    await wire.sync(bots);
+    assert.match(
+      String(
+        (
+          await mcpAs(base(), keyOf("alice"), "memory_read_page", {
+            workspace: "kinbot",
+            project: "bot-carol",
+            path: "memory/main.md",
+          })
+        ).error,
+      ),
+      /not authorized/,
+    );
+    assert.match(
+      String(
+        (
+          await mcpAs(base(), keyOf("alice"), "memory_query", {
+            workspace: "kinbot",
+            project: "bot-carol",
+            query: "carol",
+          })
+        ).error,
+      ),
+      /not authorized/,
+    );
+    assert.equal((await wire.search.search("carol", "carol-segredo-xyz")).hits.length, 1, "carol finds her own");
+    assert.equal((await wire.search.search("carol", "plantado-pela-alice")).hits.length, 0, "and not what was planted");
+    assert.equal(
+      (await wire.search.search("alice", "carol-segredo-xyz")).hits.filter((hit) => hit.scope === "bot").length,
+      0,
+    );
+    assert.equal(
+      (
+        await mcpAs(base(), keyOf("alice"), "memory_write_page", {
+          workspace: "kinbot",
+          project: "bot-carol",
+          path: "x.md",
+          body: "x",
+        })
+      ).error !== null,
+      true,
+    );
+  });
+
+  test("a bot deleted while the store was down is revoked and purged when it is back; one deleted during a copy is never made again (#112 review)", async () => {
+    const dave = makeBot("dave", "# Dave\n\n- dave-fato-unico\n");
+    bots = [alice, carolDir(), dave];
+    await wire.sync(bots);
+    const key = keyOf("dave");
+    assert.equal((await wire.search.search("dave", "dave-fato-unico")).hits.length, 1);
+    // The store goes down; the bot is deleted (nothing can reach the store); the store comes back.
+    const down = wire.store.pid() as number;
+    process.kill(down, "SIGKILL");
+    for (let i = 0; i < 50 && wire.store.ready(); i += 1) await new Promise((r) => setTimeout(r, 50));
+    bots = [alice, carolDir()];
+    await wire.forget("dave");
+    assert.ok(maybeKey("dave"), "while it was down nothing could be revoked");
+    await waitReady();
+    for (let i = 0; i < 60 && maybeKey("dave"); i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(maybeKey("dave"), undefined, "the key entry is gone once the store is back");
+    assert.equal(
+      (await fetch(`${base()}/api/v1/search?q=dave`, { headers: { authorization: `Bearer ${key}` } })).status,
+      401,
+      "and the key doesn't work",
+    );
+    assert.match(
+      String(
+        (
+          await mcpAs(base(), rootToken(), "memory_read_page", {
+            workspace: "kinbot",
+            project: "bot-dave",
+            path: "memory/main.md",
+          })
+        ).error,
+      ),
+      /not found|no such|404/i,
+    );
+    // A pass that began with a bot that is gone since leaves nothing: no user, no key, no project.
+    const eve = makeBot("eve", "# Eve\n\n- eve-fato\n");
+    await wire.sync([alice, carolDir(), eve]);
+    assert.equal(maybeKey("eve"), undefined);
+    assert.match(
+      String(
+        (
+          await mcpAs(base(), rootToken(), "memory_read_page", {
+            workspace: "kinbot",
+            project: "bot-eve",
+            path: "memory/main.md",
+          })
+        ).error,
+      ),
+      /not found|no such|404/i,
+    );
+    // A project of a slug that isn't a bot (left by anything) goes on the next pass; `shared` and live bots' projects stay.
+    await mcpAs(base(), rootToken(), "memory_write_page", {
+      workspace: "kinbot",
+      project: "bot-orphan",
+      path: "memory/main.md",
+      body: "# orphan\n",
+    });
+    await wire.sync(bots);
+    assert.match(
+      String(
+        (
+          await mcpAs(base(), rootToken(), "memory_read_page", {
+            workspace: "kinbot",
+            project: "bot-orphan",
+            path: "memory/main.md",
+          })
+        ).error,
+      ),
+      /not found|no such|404/i,
+    );
+    assert.equal((await wire.search.search("alice", "reais")).hits.length, 1, "shared is still there");
+    assert.equal((await wire.search.search("carol", "carol-segredo-xyz")).hits.length, 1);
+  });
+
+  test("a page changed in the store by anything but a copy is put back on the next comparison (#112 review)", async () => {
+    await mcpAs(base(), rootToken(), "memory_write_page", {
+      workspace: "kinbot",
+      project: "shared",
+      path: "memory/shared.md",
+      body: "# Shared\n\n- texto-trocado-no-store\n",
+    });
+    await mcpAs(base(), rootToken(), "memory_write_page", {
+      workspace: "kinbot",
+      project: "bot-alice",
+      path: "notes/plantada.md",
+      body: "# plantada\n\nnota-plantada\n",
+    });
+    await wire.sync(bots);
+    assert.equal(
+      (await wire.search.search("alice", "texto-trocado-no-store")).hits.length,
+      1,
+      "within the trust window it isn't looked at",
+    );
+    wire.recheck();
+    await wire.sync(bots);
+    assert.equal(
+      (await wire.search.search("alice", "texto-trocado-no-store")).hits.length,
+      0,
+      "the shared page is the file's again",
+    );
+    assert.equal((await wire.search.search("alice", "reais")).hits.length, 1);
+    assert.equal((await wire.search.search("alice", "nota-plantada")).hits.length, 0, "and a page no file has is gone");
+  });
+
+  test(
+    "a hung store shows as not ready, and search falls back at once instead of waiting (#112 review)",
+    { skip: !linux && "needs SIGSTOP" },
+    async () => {
+      const pid = wire.store.pid() as number;
+      process.kill(pid, "SIGSTOP");
+      try {
+        const started = performance.now();
+        const result = await wire.search.search("alice", "emissao");
+        const took = performance.now() - started;
+        assert.equal(result.available, false);
+        assert.ok(took < 2500, `${Math.round(took)} ms to fall back`);
+        const asked = performance.now();
+        assert.notEqual((await wire.status()).state, "ready");
+        assert.ok(performance.now() - asked < 2500, "status doesn't wait either");
+        assert.equal(await wire.search.read("alice", "bot", "memory/main.md"), null);
+      } finally {
+        process.kill(pid, "SIGCONT");
+      }
+      for (let i = 0; i < 40 && !(await wire.search.search("alice", "emissao")).available; i += 1)
+        await new Promise((r) => setTimeout(r, 250));
+      assert.equal((await wire.search.search("alice", "emissao")).available, true, "and it answers again once it does");
+    },
+  );
+
   test("resource use at this size", async () => {
     const status = await wire.status();
     console.log(`memory search: ${status.pages} pages, ${status.bytes} bytes on disk, ${status.rss} bytes resident`);
@@ -482,4 +685,51 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
     console.log(`memory search: ${each.toFixed(1)} ms per search`);
     assert.ok(each < 200, `${each} ms a search`);
   });
+
+  test(
+    "a start that takes too long is stopped and tried again, so search doesn't stay failed for ever (#112 review)",
+    { skip: !linux && "needs a shell script" },
+    async () => {
+      const late = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-memory-late-"));
+      try {
+        // The program hangs on its first `serve` (as a first start that migrates a big database would) and is the real one after.
+        const marker = path.join(late, "hung-once");
+        const script = path.join(late, "ai-memory");
+        writeFileSync(
+          script,
+          `#!/bin/sh\ncase "$1" in serve) if [ ! -e "${marker}" ]; then : > "${marker}"; exec sleep 60; fi ;; esac\nexec "${bin}" "$@"\n`,
+          { mode: 0o755 },
+        );
+        const lateKeys = path.join(late, "keys");
+        mkdirSync(lateKeys, { mode: 0o700 });
+        const lateLogs: string[] = [];
+        const slow = createMemoryWire({
+          home: path.join(late, "home"),
+          keysDir: lateKeys,
+          sharedFile,
+          roster: async () => [alice],
+          botExists: async () => true,
+          send: () => {},
+          log: (line) => lateLogs.push(line),
+          env: { ...process.env, KINBOT_MEMORY_BIN: script, KINBOT_MEMORY_INSTALL: "off" },
+          store: { startTimeoutMs: 1200, retryBaseMs: 100 },
+        });
+        try {
+          await slow.start();
+          assert.notEqual((await slow.status()).state, "ready", "the first start hangs");
+          assert.ok(
+            lateLogs.some((line) => /didn't answer in/.test(line)),
+            lateLogs.join("\n"),
+          );
+          for (let i = 0; i < 100 && !slow.store.ready(); i += 1) await new Promise((r) => setTimeout(r, 100));
+          assert.ok(slow.store.ready(), `the retry came up: ${lateLogs.slice(-4).join(" | ")}`);
+          assert.equal((await slow.status()).state, "ready");
+        } finally {
+          await slow.stop();
+        }
+      } finally {
+        rmSync(late, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -320,3 +320,35 @@ test("the Memory tab shows the search above the files, which are still edited as
   );
   for (const element of host.querySelectorAll("details")) assert.ok(element.classList.contains("kin-disclosure"));
 });
+
+test("a result that failed to open loads again when it is opened again (#112 review)", async () => {
+  let failures = 1;
+  let pageCalls = 0;
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).startsWith("/api/bots/alpha/memory/page?")) pageCalls += 1;
+    if (String(url).startsWith("/api/bots/alpha/memory/page?") && failures-- > 0)
+      return new Response(JSON.stringify({ error: "The store is busy" }), { status: 502 });
+    return before(url, init);
+  }) as typeof fetch;
+  await act(async () => root.render(h(MemorySearch, { bot })));
+  await type("invoices");
+  await wait(450);
+  const details = host.querySelector("details") as HTMLDetailsElement;
+  await act(async () => {
+    details.open = true;
+  });
+  await wait(60);
+  assert.match(details.textContent!, /Couldn't open it: The store is busy/);
+  await act(async () => {
+    details.open = false;
+  });
+  await wait(30);
+  assert.ok(!/Couldn't open it/.test(details.textContent!), "closing clears the error");
+  await act(async () => {
+    details.open = true;
+  });
+  await wait(60);
+  assert.match(details.textContent!, /Invoices go out on/);
+  assert.equal(pageCalls, 2, "it asked again");
+});

@@ -210,8 +210,11 @@ function Hit({ slug, hit, index }: { slug: string; hit: MemoryHit; index: number
         ref={details}
         className="kin-disclosure py-2 text-[13px]"
         onToggle={(event) => {
-          if (!event.currentTarget.open) setBody(null);
-          else if (body === null && !loading && !error) void load();
+          if (!event.currentTarget.open) {
+            // Closing drops what was read and what went wrong, so opening it again reads it fresh.
+            setBody(null);
+            setError("");
+          } else if (body === null && !loading && !error) void load();
         }}
       >
         <summary className="min-h-11 break-words focus-visible:outline-2 focus-visible:outline-offset-2">

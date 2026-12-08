@@ -87,17 +87,26 @@ export type SyncResult = {
   errors: number;
 };
 
+/** How long what was written is trusted before every page is written again: a page changed in the store by anything but a pass is put back. */
+export const RECHECK_MS = 5 * 60_000;
+
 export function createMemorySync({
   store,
   sharedFile,
+  roster,
+  recheckMs = RECHECK_MS,
   log = () => {},
 }: {
   store: MemoryStore;
   sharedFile: string;
+  /** The bots that exist now (not the list a pass began with): asked again before a bot's user, key and project are made. */
+  roster: () => Promise<SyncBot[]>;
+  recheckMs?: number;
   log?: (line: string) => void;
 }) {
   const pushed = new Map<string, string>();
   const pruned = new Map<string, string>();
+  let verifiedAt = 0;
   let running: Promise<SyncResult> | null = null;
   let queued: SyncBot[] | null = null;
   let last: SyncResult | null = null;
@@ -144,6 +153,12 @@ export function createMemorySync({
     };
   }
 
+  /** What is known to be in the bot's project is dropped, so the next copy writes it all. */
+  function forget(slug: string) {
+    for (const key of pushed.keys()) if (key.startsWith(`${botProject(slug)}\0`)) pushed.delete(key);
+    pruned.delete(botProject(slug));
+  }
+
   /** Makes the project's pages equal `pages`; returns how many it wrote and deleted. */
   async function mirror(root: string, project: string, pages: Page[]): Promise<{ written: number; deleted: number }> {
     let written = 0;
@@ -181,10 +196,30 @@ export function createMemorySync({
     return { written, deleted };
   }
 
-  async function pass(bots: SyncBot[]): Promise<SyncResult> {
-    const result: SyncResult = { bots: bots.length, pages: 0, written: 0, deleted: 0, skippedLines: 0, errors: 0 };
+  async function pass(listed: SyncBot[]): Promise<SyncResult> {
+    const result: SyncResult = { bots: listed.length, pages: 0, written: 0, deleted: 0, skippedLines: 0, errors: 0 };
     const root = store.rootToken();
     if (!root) return result;
+    // What was written is trusted for a while, then every page is compared with the store again: writing the text a page
+    // already has changes nothing there, and a page someone else changed (or added under `memory/` or `notes/`) is put right.
+    if (Date.now() - verifiedAt >= recheckMs) {
+      pushed.clear();
+      pruned.clear();
+      verifiedAt = Date.now();
+    }
+    // A bot that was deleted while the store was down, or during a pass, leaves nothing behind: its key is revoked and its
+    // project purged, and it is not copied again.
+    let bots = listed;
+    try {
+      const live = new Set((await roster()).map((bot) => bot.slug));
+      bots = listed.filter((bot) => live.has(bot.slug));
+      const gone = await store.reconcile(live);
+      for (const slug of gone.revoked) forget(slug);
+      for (const project of gone.purged) forget(project.replace(/^bot-/u, ""));
+    } catch (error) {
+      result.errors += 1;
+      log(`memory: looking for bots that are gone failed: ${(error as Error).message}`);
+    }
     const tally = (pages: Page[], skipped: number, mirrored: { written: number; deleted: number }) => {
       result.pages += pages.length;
       result.written += mirrored.written;
@@ -202,8 +237,15 @@ export function createMemorySync({
     for (const bot of bots) {
       try {
         const { pages, skipped } = await botPages(bot);
-        await store.provisionBot(bot.slug);
-        tally(pages, skipped, await mirror(root, botProject(bot.slug), pages));
+        // Asked again right before the bot's user, key and project are made: it may be gone since the pass began.
+        if (!(await roster()).some((candidate) => candidate.slug === bot.slug)) continue;
+        let mirrored: { written: number; deleted: number } | null = null;
+        await store.provisionBot(bot.slug, async () => {
+          // Its project, if there was one, was just purged: nothing known of it holds.
+          forget(bot.slug);
+          mirrored = await mirror(root, botProject(bot.slug), pages);
+        });
+        tally(pages, skipped, mirrored ?? (await mirror(root, botProject(bot.slug), pages)));
         await store.grantBot(bot.slug, [botProject(bot.slug), SHARED_PROJECT]);
       } catch (error) {
         result.errors += 1;
@@ -244,16 +286,17 @@ export function createMemorySync({
 
   return {
     run,
+    /** The next pass compares every page with the store, whatever was written before. */
+    recheck() {
+      verifiedAt = 0;
+    },
     /** The store started again: nothing is known to be in it. */
     reset() {
       pushed.clear();
       pruned.clear();
     },
     /** A bot is gone: forget what was copied of it, so one made later with the same name starts clean. */
-    forget(slug: string) {
-      for (const key of pushed.keys()) if (key.startsWith(`${botProject(slug)}\0`)) pushed.delete(key);
-      pruned.delete(botProject(slug));
-    },
+    forget,
     last: () => last,
   };
 }

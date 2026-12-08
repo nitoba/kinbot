@@ -57,6 +57,10 @@ export type StoreDeps = {
   /** Downloads and checks the pinned release; replaced by a test. */
   install?: typeof installAiMemory;
   log?: (line: string) => void;
+  /** How long a start may take before it is stopped and tried again (a first start migrates the database). */
+  startTimeoutMs?: number;
+  /** The first wait before a stopped store is started again; it doubles up to 30 s. */
+  retryBaseMs?: number;
   /** Notified each time the store becomes ready (first start and after a restart): the first import runs from here. */
   onReady?: () => void;
 };
@@ -333,18 +337,26 @@ export function createMemoryStore(deps: StoreDeps) {
     proc.on("error", (error) => log(`memory: couldn't start: ${error.message}`));
 
     // The store answers /healthz when it can serve; its first start also migrates its database.
-    const until = Date.now() + 30_000;
+    const limit = deps.startTimeoutMs ?? 30_000;
+    const until = Date.now() + limit;
     for (;;) {
       if (child !== proc) return;
       if (await createMemoryClient({ url: () => `http://127.0.0.1:${port}` }).healthy()) break;
       if (Date.now() > until) {
         set({ state: "failed", message: "Memory search didn't start. Your bots keep reading their memory files." });
-        log(`memory: didn't answer in 30 s. Last lines: ${tail.slice(-3).join(" | ")}`);
+        log(`memory: didn't answer in ${Math.round(limit / 1000)} s. Last lines: ${tail.slice(-3).join(" | ")}`);
+        // A start that hangs is stopped, and the exit handler tries again: left running it would be "failed" for ever.
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // already gone
+        }
         return;
       }
       await new Promise((r) => setTimeout(r, 120));
     }
     restarts = 0;
+    deadAt = 0;
     set({ state: "ready", message: "Memory search is running.", version: AI_MEMORY_VERSION });
     log(`memory: ai-memory ${AI_MEMORY_VERSION} ready on 127.0.0.1:${port}`);
     deps.onReady?.();
@@ -358,7 +370,7 @@ export function createMemoryStore(deps: StoreDeps) {
     set({ state: "failed", message: "Memory search stopped. Your bots keep reading their memory files." });
     if (restarts >= 5) return;
     restarts += 1;
-    const wait = Math.min(30_000, 1_000 * 2 ** restarts);
+    const wait = Math.min(30_000, (deps.retryBaseMs ?? 1_000) * 2 ** restarts);
     setTimeout(() => void start(), wait).unref();
   }
 
@@ -438,8 +450,12 @@ export function createMemoryStore(deps: StoreDeps) {
     return run;
   };
 
-  /** Makes the bot's user and key. Grants wait for its project to exist (`grantBot`). */
-  function provisionBot(slug: string): Promise<void> {
+  /**
+   * Makes the bot's user and key. Grants wait for its project to exist (`grantBot`). A bot with no key yet has no project of
+   * its own: one by this name is somebody else's (a key can create any project, and its creator keeps access to it), so it is
+   * purged first and `claim` (the first copy, as root) runs at once, so the project is root's from its first page.
+   */
+  function provisionBot(slug: string, claim?: () => Promise<void>): Promise<void> {
     return inKeyQueue(async () => {
       const file = await readKeys();
       if (file.bots[slug]) return;
@@ -461,6 +477,10 @@ export function createMemoryStore(deps: StoreDeps) {
       const token = String(made?.token ?? "");
       const credentialId = String(made?.credential?.id ?? "");
       if (!token.startsWith("aim_") || !credentialId) throw new MemoryError("The memory store didn't make a key");
+      await admin(["purge-project", "--workspace", WORKSPACE, "--project", botProject(slug), "--confirm"]).catch(
+        () => {},
+      ); // none is fine
+      await claim?.();
       await saveKeys({ ...file, bots: { ...file.bots, [slug]: { user, credentialId, token, grants: [] } } });
     });
   }
@@ -519,6 +539,39 @@ export function createMemoryStore(deps: StoreDeps) {
     });
   }
 
+  /**
+   * The bots that exist are `live`. A key of any other bot is revoked and its project purged, and so is any `bot-<slug>` project
+   * of a slug that isn't live (a bot deleted while the store was down, or during a copy that put its pages back). Never
+   * `shared`, and never a project of a live bot. The Markdown files are not touched.
+   */
+  function reconcile(live: ReadonlySet<string>): Promise<{ revoked: string[]; purged: string[] }> {
+    return inKeyQueue(async () => {
+      const done = { revoked: [] as string[], purged: [] as string[] };
+      if (state.state !== "ready") return done;
+      let file = await readKeys();
+      for (const [slug, entry] of Object.entries(file.bots)) {
+        if (live.has(slug)) continue;
+        await admin(["api-key", "revoke", entry.credentialId, "--yes"]).catch((error) =>
+          log(`memory: couldn't revoke ${slug}'s key: ${error.message}`),
+        );
+        const { [slug]: _gone, ...rest } = file.bots;
+        file = { ...file, bots: rest };
+        await saveKeys(file);
+        done.revoked.push(slug);
+      }
+      const liveProjects = new Set([SHARED_PROJECT, ...[...live].map(botProject)]);
+      for (const entry of await client.listProjects(root).catch(() => [])) {
+        if (entry.workspace !== WORKSPACE || !entry.project.startsWith("bot-") || liveProjects.has(entry.project))
+          continue;
+        await admin(["purge-project", "--workspace", WORKSPACE, "--project", entry.project, "--confirm"]).then(
+          () => done.purged.push(entry.project),
+          (error) => log(`memory: couldn't purge ${entry.project}: ${error.message}`),
+        );
+      }
+      return done;
+    });
+  }
+
   // ---- numbers for Health -----------------------------------------------------------------------------------------
 
   function residentBytes(): number | undefined {
@@ -535,8 +588,27 @@ export function createMemoryStore(deps: StoreDeps) {
     return undefined;
   }
 
+  /**
+   * Whether the store answers right now (`/healthz`, one second). An answer of "no" is kept for 2 s so a hung store is paid
+   * for once, not by every call; a "yes" is never kept, so a store that hangs between two calls isn't waited on either.
+   */
+  let deadAt = 0;
+  async function alive(): Promise<boolean> {
+    if (state.state !== "ready") return false;
+    if (Date.now() - deadAt < 2_000) return false;
+    if (await client.healthy(1_000)) return true;
+    deadAt = Date.now();
+    return false;
+  }
+
   async function status(): Promise<MemorySearchStatus> {
     if (state.state !== "ready") return state;
+    if (!(await alive()))
+      return {
+        ...state,
+        state: "failed",
+        message: "Memory search isn't answering. Your bots keep reading their memory files.",
+      };
     if (Date.now() - sizeAt > 20_000) {
       sizeBytes = await folderBytes(dataDir);
       sizeAt = Date.now();
@@ -564,6 +636,8 @@ export function createMemoryStore(deps: StoreDeps) {
     rootToken: () => (state.state === "ready" ? root : null),
     ready: () => state.state === "ready",
     provisionBot,
+    reconcile,
+    alive,
     grantBot,
     tokenFor,
     forgetBot,

@@ -12,7 +12,7 @@ Os bots deixam de depender só dos arquivos `.md`: o Kinbot instala um release *
 
 | Decisão | Por quê |
 |---|---|
-| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/` | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) **não** é travado por `isolationPlan()`. O gateway só inicia o binário se `mayRun()` aceitar |
+| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/`. O `install.sh` e `kinbot memory install` baixam; **o gateway também baixa o release fixado na subida quando o binário não está lá** (uma tentativa por início; `KINBOT_MEMORY_INSTALL=off` desliga isso, `KINBOT_MEMORY=off` desliga a busca) | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) **não** é travado por `isolationPlan()`. O gateway só inicia o binário se `mayRun()` aceitar |
 | Uma instância, porta de loopback sorteada a cada início, dados em `THREEBOT_HOME/memory/ai-memory` (`hideDirs`) | um processo e ~50 MB; os bots não alcançam a pasta nem o token root |
 | Sem rede, sem LLM, sem hooks: `embedding_provider = "none"`, sem provedor, `[auto_improve.scheduler] enabled = false` | busca FTS/entidades/grafo já serve; sem baixar modelo na subida |
 | `new_projects_restricted = true`, um projeto por bot (`bot-<slug>`) e `shared`, nunca `_global` | `_global` é legível por qualquer chave |
@@ -32,6 +32,15 @@ Laboratório descartável e testes (`server/fork-memory-store.test.mts`, que rod
 - **Idempotência.** Reescrever o mesmo texto devolve `checkpoint: null`: o ai-memory não cria versão nova. Rodar a cópia duas vezes não grava nada; os arquivos `.md` ficam com o mesmo hash.
 - **Reinício.** Depois que existe qualquer usuário humano, o servidor **não volta a subir** sem um root humano com senha (`human authentication is enabled but no recoverable root user exists`): o gateway cria o `kinbot` (root, senha aleatória descartada) antes do primeiro bot. As chaves sobrevivem ao reinício enquanto o `token_pepper` do `config.toml` for o mesmo.
 - **Cuidados do CLI.** `api-key revoke` e outros comandos podem perguntar: o gateway fecha o stdin e passa `--yes`.
+
+## Cópia: o que a cópia deixa de fora, e o que ela garante
+
+- **O filtro de segredos é de melhor esforço**, não uma garantia. Ele tira da **cópia** (nunca do arquivo) as linhas com: caracteres de controle e de direção de texto; blocos `PRIVATE KEY` (PEM); tokens do GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`); chaves da AWS (`AKIA…`, `ASIA…`); tokens do Slack (`xox…`); chaves `sk-`/`sk-proj-`; JWTs (`eyJ….eyJ….eyJ…`); `Bearer <20+ caracteres>`; e frases de sobrescrita de instruções ("ignore/disregard/forget previous instructions", "override/reveal the system instructions"). É a mesma regra do `memoryTextError`, a que a aba Memória já aplica ao salvar.
+- **Não pega:** senhas e códigos em texto corrido, chaves de outros serviços ou mais curtas que esses padrões, segredos em várias linhas que não sejam PEM, blobs em base64, números de documento, e qualquer outra forma de pedir ao modelo que ignore o que leu.
+- **Os `.md` continuam legíveis pelo bot.** Ele os lê e edita como sempre (e o bloco `<memory>` do `AGENTS.md` não passa por esse filtro): o que o filtro protege é só o que a busca devolve e o que o ai-memory guarda. O lugar de segredo é o Vault.
+- A cópia é **espelho confiável por um tempo**: o que o gateway gravou não é regravado por 5 minutos (`RECHECK_MS`); depois, e no primeiro passe de cada início, toda página é gravada de novo (o mesmo texto não cria versão) e páginas sob `memory/` ou `notes/` que nenhum arquivo tem são apagadas. Assim, uma página alterada no store por qualquer coisa que não seja uma cópia volta a ser a do arquivo.
+- **Bots que somem.** A cada passe e quando o store fica pronto, o gateway compara com a lista de bots que existem: revoga a chave de quem não existe mais e apaga os projetos `bot-<slug>` sem bot (um bot apagado com o store fora do ar, ou durante uma cópia). A lista é consultada de novo logo antes de criar o usuário, a chave e o projeto de cada bot. Um projeto `bot-<slug>` que já exista quando o bot ainda não tem chave não é do bot (uma chave qualquer pode criar projetos): é apagado e o primeiro conteúdo é gravado pelo root, para só o root e a chave do bot terem acesso.
+- **Inicialização lenta.** Uma subida que não responde em 30 s é morta e tentada de novo (backoff de 1 s dobrando até 30 s, 5 tentativas); a busca fica indisponível, não "falha para sempre". Com o store pendurado, `status()` e a busca verificam `/healthz` por 1 s e caem para os arquivos em vez de esperar 16 s.
 
 ## Atualizar o ai-memory
 

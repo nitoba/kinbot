@@ -138,9 +138,9 @@ export function createMemoryClient({ url }: { url: () => string | null }) {
 
   return {
     /** Liveness only: the one route that needs no token. */
-    async healthy(): Promise<boolean> {
+    async healthy(timeoutMs = 1_000): Promise<boolean> {
       try {
-        const { status } = await call(base(), "GET", "/healthz", null, undefined, 1_500);
+        const { status } = await call(base(), "GET", "/healthz", null, undefined, timeoutMs);
         return status === 200;
       } catch {
         return false;
@@ -162,6 +162,12 @@ export function createMemoryClient({ url }: { url: () => string | null }) {
         token,
       ),
     status: (token: string) => json<Record<string, any>>("GET", "/admin/status", token),
+    /** Every workspace/project pair in the store (root only): the gateway looks for projects of bots that are gone. */
+    listProjects: async (token: string): Promise<{ workspace: string; project: string }[]> =>
+      (
+        (await json<{ projects?: { workspace_name: string; project_name: string }[] }>("GET", "/admin/projects", token))
+          .projects ?? []
+      ).map((entry) => ({ workspace: entry.workspace_name, project: entry.project_name })),
     writePage: (token: string, project: string, page: string, title: string, body: string) =>
       tool(token, "memory_write_page", { workspace: WORKSPACE, project, path: page, title, body, kind: "note" }),
     deletePage: (token: string, project: string, page: string) =>

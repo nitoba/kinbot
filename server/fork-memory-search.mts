@@ -32,7 +32,6 @@ export function ftsTerms(query: string): string[] {
 }
 const quoted = (terms: string[]) => terms.map((term) => `"${term.replaceAll('"', "")}"`);
 
-/** `<mark>` markers in a snippet become parts: no markup from the store ever reaches the page. */
 /** A piece of a Markdown snippet as a line of words: no heading or bullet marks, no tags, one line. */
 const plain = (piece: string) =>
   piece
@@ -41,7 +40,19 @@ const plain = (piece: string) =>
     .replace(/\s*\n\s*/gu, " ")
     .replace(/[ \t]{2,}/gu, " ");
 
-export function snippetParts(snippet: string): MemorySnippetPart[] {
+/**
+ * The page's own title line leaves the snippet (the result already names the page, so "Invoices Invoices go out" read as a
+ * stutter), unless it is where the match is, or all there is.
+ */
+function withoutTitle(snippet: string): string {
+  const rest = snippet.replace(/^\s*#{1,6}[ \t]+[^\n]*(?:\n|$)\s*/u, "");
+  if (!rest.trim()) return snippet;
+  return snippet.includes("<mark>") && !rest.includes("<mark>") ? snippet : rest;
+}
+
+/** `<mark>` markers in a snippet become parts: no markup from the store ever reaches the page. */
+export function snippetParts(raw: string): MemorySnippetPart[] {
+  const snippet = withoutTitle(raw);
   const parts: MemorySnippetPart[] = [];
   let inside = false;
   for (const piece of snippet.split(/(<mark>|<\/mark>)/u)) {
@@ -78,7 +89,7 @@ export function createMemorySearch({ store }: { store: MemoryStore }) {
     const terms = ftsTerms(query);
     if (!terms.length) throw new MemoryQueryError("Use some words to look for.");
     const token = await keyFor(slug);
-    if (!token) return unavailable(query);
+    if (!token || !(await store.alive())) return unavailable(query);
     const projects =
       scope === "shared" ? [SHARED_PROJECT] : scope === "bot" ? [botProject(slug)] : [botProject(slug), SHARED_PROJECT];
     const size = Math.max(1, Math.min(25, Math.trunc(limit) || 10));
@@ -111,7 +122,7 @@ export function createMemorySearch({ store }: { store: MemoryStore }) {
     if (scope !== "bot" && scope !== "shared") throw new MemoryQueryError("Which memory: yours, or the shared one?");
     if (!isMemoryPagePath(pagePath)) throw new MemoryQueryError("That isn't a memory page. Use a path from a search.");
     const token = await keyFor(slug);
-    if (!token) return null;
+    if (!token || !(await store.alive())) return null;
     try {
       const page = await store.client.readPage(token, scope === "shared" ? SHARED_PROJECT : botProject(slug), pagePath);
       return { scope, path: pagePath, title: page.title || pagePath, body: String(page.body_markdown ?? "") };

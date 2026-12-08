@@ -40,6 +40,10 @@ function fakeSearch(overrides: Partial<MemorySearch> = {}) {
   return { search, calls };
 }
 
+const plainOf = (raw: string) =>
+  snippetParts(raw)
+    .map((part) => part.text)
+    .join("");
 const text = (result: any) => JSON.parse(result.content[0].text);
 
 test("two tools, read-only, with no way to name a project", () => {
@@ -154,9 +158,22 @@ test("words become quoted terms, and a snippet becomes parts without markup", ()
   ]);
   assert.deepEqual(ftsTerms("   ??? "), []);
   assert.equal(ftsTerms("a b c d e f g h i j k l m n o p").length, 12);
-  assert.deepEqual(snippetParts("# T\n- usa <mark>pix</mark> sempre <b>x</b>"), [
-    { text: "T usa ", hit: false },
+  assert.deepEqual(snippetParts("- usa <mark>pix</mark> sempre <b>x</b>"), [
+    { text: "usa ", hit: false },
     { text: "pix", hit: true },
     { text: " sempre x", hit: false },
   ]);
+});
+
+test("the page's own title line leaves the snippet, unless the match is in it or it is all there is (#112 review)", () => {
+  assert.equal(plainOf("# Invoices\n\n<mark>Invoices</mark> go out on Tuesdays."), "Invoices go out on Tuesdays.");
+  assert.equal(plainOf("# Work log\n\n- Sent the March <mark>invoices</mark>"), "Sent the March invoices");
+  assert.equal(plainOf("# Alpha memory\n\n- Sam prefers <mark>invoices</mark>"), "Sam prefers invoices");
+  assert.equal(
+    plainOf("# Faturas <mark>antigas</mark>\n\nnada a ver"),
+    "Faturas antigas nada a ver",
+    "the match is in the title: it stays",
+  );
+  assert.equal(plainOf("# So um titulo"), "So um titulo", "all there is");
+  assert.equal(plainOf("sem titulo <mark>aqui</mark>"), "sem titulo aqui");
 });

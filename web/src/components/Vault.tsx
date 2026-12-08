@@ -176,7 +176,8 @@ export function SiteIcon({ domain, size = 32 }: { domain: string; size?: number 
   );
 }
 
-function ItemIcon({ item, size = 32 }: { item: VaultItem; size?: number }) {
+// fork: ItemIcon, copy, ItemDialog, EditDialog and ImportDialog are exported for the Settings page (components/fork/SettingsVault.tsx)
+export function ItemIcon({ item, size = 32 }: { item: VaultItem; size?: number }) {
   if (item.type === "login") return <SiteIcon domain={item.domain} size={size} />;
   return (
     <span className="grid shrink-0 place-items-center rounded-lg bg-card-inner text-muted ring-1 ring-line" style={{ width: size, height: size }}>
@@ -197,7 +198,7 @@ function Sheet({ title, icon, onClose, children, footer, headerActions, classNam
   );
 }
 
-function copy(text: string, what: string) {
+export function copy(text: string, what: string) {
   if (!navigator.clipboard) { toast("Clipboard is unavailable"); return; }
   navigator.clipboard.writeText(text).then(
     () => toast(`${what} copied`),
@@ -205,7 +206,7 @@ function copy(text: string, what: string) {
   );
 }
 
-function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => void; onClose: () => void }) {
+export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => void; onClose: () => void }) {
   const item = useApp((s) => s.vault?.find((i) => i.id === id));
   const [password, setPassword] = useState<string | null>(null);
   const [reveal, setReveal] = useState(false);
@@ -409,7 +410,7 @@ export function ContactFields({ value, onChange, compact }: { value: ContactInpu
   </div>;
 }
 
-function EditDialog({ item, type, onClose }: { item: VaultItem | null; type?: "login" | "contact"; onClose: () => void }) {
+export function EditDialog({ item, type, onClose }: { item: VaultItem | null; type?: "login" | "contact"; onClose: () => void }) {
   const kind = item?.type ?? type ?? "login";
   const [login, setLogin] = useState<LoginInput>(() => (item?.type === "login" ? { title: item.title, website: item.website ?? "", websites: item.websites, username: item.username ?? "", hints: item.hints ?? "", botCanRead: item.botCanRead === true } : { website: "", username: "", password: "", hints: "", botCanRead: false }));
   const [password, setPassword] = useState("");
@@ -513,7 +514,7 @@ function EditDialog({ item, type, onClose }: { item: VaultItem | null; type?: "l
   );
 }
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
+export function ImportDialog({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [parsed, setParsed] = useState<(CsvImport & { fileName: string }) | null>(null);
   const [error, setError] = useState("");

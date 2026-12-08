@@ -155,15 +155,12 @@ test("the first match is what the page scrolls to", () => {
 });
 
 test("the phone's list shows a value where the app has one", () => {
-  assert.deepEqual(sectionValue("appearance", { theme: "Dark", palette: "AMOLED", fullAccessBots: 0 }), {
-    text: "Dark · AMOLED",
-  });
-  assert.deepEqual(sectionValue("permissions", { theme: "Dark", palette: "AMOLED", fullAccessBots: 1 }), {
-    text: "1 full access",
-    tone: "warn",
-  });
-  assert.equal(sectionValue("permissions", { theme: "Dark", palette: "AMOLED", fullAccessBots: 0 }), null);
-  assert.equal(sectionValue("vault", { theme: "Dark", palette: "AMOLED", fullAccessBots: 3 }), null);
+  assert.deepEqual(sectionValue("permissions", { fullAccessBots: 1 }), { text: "1 full access", tone: "warn" });
+  assert.equal(sectionValue("permissions", { fullAccessBots: 0 }), null);
+  assert.deepEqual(sectionValue("remote-access", { fullAccessBots: 0, remoteWay: "Tailscale" }), { text: "Tailscale" });
+  assert.equal(sectionValue("remote-access", { fullAccessBots: 0, remoteWay: null }), null);
+  assert.equal(sectionValue("appearance", { fullAccessBots: 0 }), null, "the board shows no value on Appearance");
+  assert.equal(sectionValue("vault", { fullAccessBots: 3 }), null);
 });
 
 // ---------- what a field shows while it saves ----------

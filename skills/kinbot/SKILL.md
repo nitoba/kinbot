@@ -19,7 +19,7 @@ Kinbot is a web app and a small gateway that runs your bots through T3 Code. It 
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 ```
 
-The installer downloads from the [Kinbot releases](https://github.com/nitoba/kinbot/releases). It installs Bun 1.4.4+ into `~/.bun` and T3 Code (`t3`, stable channel) only when they are missing, reuses a T3 Code that answers on `127.0.0.1:3773`, runs `kinbot up`, then `kinbot address setup` (the name `https://kinbot.localhost`, see "The address" below), and opens the browser on a first install. It is idempotent: running it again changes nothing that is right, and updates Kinbot when a newer release exists. It prints its progress in Portuguese and exits non-zero with a `kinbot install:` line on failure.
+The installer downloads from the [Kinbot releases](https://github.com/nitoba/kinbot/releases). It installs Bun 1.4.4+ into `~/.bun` and T3 Code (`t3`, stable channel) only when they are missing, reuses a T3 Code that answers on `127.0.0.1:3773`, runs `kinbot up`, then offers `kinbot address setup` (the name `https://kinbot.localhost`, see "The address" below), and opens the browser on a first install. It is idempotent: running it again changes nothing that is right, and updates Kinbot when a newer release exists. It prints its progress in Portuguese and exits non-zero with a `kinbot install:` line on failure.
 
 When the T3 Code desktop app is installed but closed, the installer waits 30 seconds (`KINBOT_T3_WAIT`) for it, then stops if Kinbot has no T3 token yet. Ask the person to open T3 Code, then run the installer again.
 
@@ -55,15 +55,21 @@ curl -fsS http://127.0.0.1:3773/.well-known/t3/environment
 
 ## The address
 
-`kinbot address setup` gives Kinbot the name `https://kinbot.localhost` through a portless proxy (pinned 0.19.0, run by Bun, no Node needed). It asks the administrator password **once**, so a person has to be at the terminal: don't run it where nobody can type, and don't loop it. It reuses a portless proxy that already runs (adds one route, never starts a second proxy, never stops, restarts, cleans or trusts over one), takes port 443 on Linux with `/etc/sysctl.d/99-kinbot-portless.conf`, and starts the proxy as a user service (`kinbot-portless.service`; a launchd agent on a Mac). Any failure (password refused, port 443 or the name taken, no systemd) ends with exit code 3 and Kinbot at `http://127.0.0.1:3780`, which never stops working. `--no-address` on the installer or `KINBOT_ADDRESS=off` skips it.
+`kinbot address setup` gives Kinbot the name `https://kinbot.localhost` through a portless proxy (pinned 0.19.0, run by Bun, no Node needed). The installer asks "[S/n]" first (Enter = yes) and, with no terminal, skips it unless `KINBOT_ADDRESS=on`; `--no-address` or `KINBOT_ADDRESS=off` skip it for sure. The setup asks the administrator password **once**, so a person has to be at the terminal: don't run it where nobody can type, and don't loop it.
+
+- It reuses a portless proxy that already runs (adds one route; never starts a second proxy, never stops, restarts or cleans one, never remakes its certificate).
+- Without one, on Linux: one `sudo -v`, then fixed root commands only (`tee` of the system trust folder and of `/etc/sysctl.d/99-kinbot-portless.conf`, `sysctl -w net.ipv4.ip_unprivileged_port_start=443` when needed, `update-ca-trust` / `update-ca-certificates`), then a systemd **user** unit `kinbot-portless.service` that runs the proxy as the person. Root never runs a file in the person's home, and `portless trust` / `service install` are never used. On a Mac: the certificate goes in the user's keychain, and a launchd agent runs the proxy.
+- A failure at any step is undone in reverse (setting, unit, certificate, route) and ends with exit code 3 and Kinbot at `http://127.0.0.1:3780`. Exit 4 means the name was set up but could not be checked (no curl): not a success.
+- What it changed is in `~/.config/kinbot/keys/<install>/address.json` (hidden from bots). `kinbot address remove` and `kinbot uninstall` take away only routes named `kinbot` or `<profile>.kinbot` that still go to this install's gateway ports and, when Kinbot started the proxy and no other name uses it, the proxy, the certificate and the port setting (one password again).
+- The proxy's program is a copy in `~/.local/share/kinbot/portless/0.19.0`, checked against a pinned digest before each start (`kinbot address verify-copy`) and rebuilt if it differs.
 
 ```sh
 kinbot address status [--json]   # configured, ready, proxy, certificate, route
-kinbot address remove            # removes only the routes Kinbot added (`~/.threebot/address.json`)
+kinbot address remove            # Kinbot's own names, and what its setup changed
 kinbot doctor [--json]           # what is wrong, in plain words; exit 1 when something is
 ```
 
-Never run `portless clean`, `portless proxy stop` or `portless service install` for Kinbot: other programs share the proxy. A PWA install and its push subscriptions belong to the origin they were made on, so after the name is set up the person must open the new address and install and subscribe again (the app shows "Kinbot has a new address").
+Never run `portless clean`, `portless proxy stop`, `portless trust` or `portless service install` for Kinbot: other programs share the proxy, and the last two run portless's script as root.
 
 ## Update and roll back
 

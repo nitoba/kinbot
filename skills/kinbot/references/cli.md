@@ -13,9 +13,10 @@ Every command below is in `server/cli.mts` (`kinbot help` prints the same list).
 | `kinbot up --tailscale` | Also turns on the Tailscale link. |
 | `kinbot up --runtime <bun\|node>` | Runs the service on Bun (default) or Node 22.18+. |
 | `kinbot serve` | Runs the gateway in this terminal. |
-| `kinbot address setup` | Gives Kinbot the name `https://kinbot.localhost` (asks the administrator password once; reuses a running portless proxy). Exit 0: the name works. Exit 3: not set up, Kinbot stays at `http://127.0.0.1:<port>`. `--no-address` or `KINBOT_ADDRESS=off` skips it. |
+| `kinbot address setup` | Gives Kinbot the name `https://kinbot.localhost` (asks the administrator password once; reuses a running portless proxy; undoes every step if one fails). Exit 0: works. Exit 3: not set up, Kinbot stays at `http://127.0.0.1:<port>`. Exit 4: set up but not verified (no curl). `--no-address` or `KINBOT_ADDRESS=off` skips it. |
 | `kinbot address status [--json]` | Whether the name is set up and works: proxy, certificate, route. |
-| `kinbot address remove` | Removes only the routes Kinbot added, and `PORTLESS_URL` from `.env`. The proxy keeps running. |
+| `kinbot address remove` | Removes only Kinbot's own routes and `PORTLESS_URL` from `.env`; when Kinbot started the proxy and nothing else uses it, also the proxy, the certificate and the port setting (one password). |
+| `kinbot address verify-copy` | Checks the copy of portless the proxy's service runs against the pinned digest and rebuilds it if it differs. The proxy's unit runs it before every start. |
 | `kinbot doctor [--json]` | Checks Kinbot end to end, address included; says what to do; exits 1 when something is wrong. |
 | `kinbot status [--json]` | Version, data folder, service, gateway, T3 Code URL, password, Tailscale and Cloudflare state. |
 | `kinbot update [version]` | Installs the newest release, or `<version>`, and restarts the service. |

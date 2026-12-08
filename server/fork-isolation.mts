@@ -179,6 +179,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.threebotHome, "runtime", "backups"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
     keysRoot,
+    // fork (#88): portless's state folder holds the CA's private key (a copy of it signs a certificate for any name the CA may sign)
+    // and the routes of the proxy that serves kinbot.localhost: a bot that could rewrite those could answer for that name.
+    path.join(p.home, ".portless"),
     path.join(userdata, "clerk"),
     path.join(userdata, "relay-clients"),
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
@@ -202,6 +205,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(local, "bin"),
     path.join(local, "share", "claude"),
     path.join(local, "share", "systemd"),
+    // fork (#88): the copy of portless the proxy's service runs, at every login: a bot must not be able to change it.
+    path.join(local, "share", "kinbot"),
     // Codex runs outside the wrapper and reads its config, hooks and AGENTS.md from here.
     path.join(p.home, ".codex"),
   ];

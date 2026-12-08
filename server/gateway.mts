@@ -143,7 +143,7 @@ import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
-import { createAddressRoutes } from "./fork-address-routes.mts"; // fork: https://kinbot.localhost (issue #88)
+import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
@@ -246,7 +246,7 @@ function readProfileList() {
 }
 let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
 // fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
-const profileNames = createProfileNames({ home: profileRoot, portless: () => addressRoutes.portless(), log: (line) => console.log(line) });
+const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
@@ -1867,14 +1867,14 @@ const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
-const addressRoutes = createAddressRoutes({ dataRoot, port: cfg.port, serverDir: here, send }); // fork: https://kinbot.localhost (issue #88)
+const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // fork: https://kinbot.localhost (issue #88)
 // fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
 const gatewayHealth = createGatewayHealth({
   dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
   t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
-  access: accessStatus, address: addressRoutes.report,
+  access: accessStatus, address: addressSource.report,
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
@@ -2573,7 +2573,6 @@ const server = http.createServer(async (req, res) => {
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
-    if (await addressRoutes.handle(req, res, url)) return; // fork: /api/address
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork

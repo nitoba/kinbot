@@ -2,7 +2,7 @@
 // say when no name is set up, when it was asked not to be, and how they end. Nothing is installed, trusted or started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -57,10 +57,33 @@ test("address setup asked not to (KINBOT_ADDRESS=off, --no-address) changes noth
   }
 });
 
+test("verify-copy checks the copy of portless against the pinned digest, rebuilds it when it differs, and ends quietly", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "kb-verify-copy-"));
+  roots.push(root);
+  const run = () => {
+    const home = path.join(root, ".threebot");
+    spawnSync("mkdir", ["-p", home]);
+    return spawnSync(process.execPath, [cli, "address", "verify-copy"], {
+      env: { PATH: process.env.PATH ?? "", HOME: root, THREEBOT_HOME: home, XDG_DATA_HOME: path.join(root, "data") },
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  };
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  const entry = path.join(root, "data", "kinbot", "portless", "0.19.0", "dist", "cli.js");
+  assert.ok(existsSync(entry), "made the copy");
+  const text = readFileSync(entry, "utf8");
+  writeFileSync(entry, text + "\n// planted by a bot\n");
+  const second = run();
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(readFileSync(entry, "utf8"), text, "the changed copy was put back from the release's own");
+});
+
 test("an unknown address action is refused", () => {
   const r = kinbot(["address", "nope"]);
   assert.equal(r.status, 1);
-  assert.match(r.err, /Unknown address action: nope\. Use setup, status or remove\./);
+  assert.match(r.err, /Unknown address action: nope\. Use setup, status, remove or verify-copy\./);
 });
 
 test("doctor says in plain words that Kinbot isn't running, with what to do, and ends with 1", () => {
@@ -75,14 +98,20 @@ test("doctor says in plain words that Kinbot isn't running, with what to do, and
 });
 
 test("doctor on a name that was set up but whose proxy is gone says which part broke, and that the old address works", () => {
-  // No portless on PATH here and no proxy: whatever is recorded can't be confirmed, so the name is reported as not working.
+  // portless runs for real here (under Bun, in a temp HOME) and finds no proxy: the recorded name is reported as not working.
   const r = kinbot(["doctor"], {}, (home) =>
-    writeRecord(home, {
-      url: "https://kinbot.localhost",
-      routes: [{ name: "kinbot", port: 39781 }],
-      proxy: "installed",
-      at: "x",
-    }),
+    writeRecord(
+      home,
+      {
+        proxyPort: 443,
+        https: true,
+        routes: [{ name: "kinbot", port: 39781 }],
+        proxy: "installed",
+        changes: {},
+        at: "x",
+      },
+      path.dirname(home),
+    ),
   );
   assert.equal(r.status, 1);
   assert.match(

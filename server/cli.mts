@@ -34,7 +34,9 @@ import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswer
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
-import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stableEntry, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
+import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
+import { copyState, stableEntry } from "./fork-portless-copy.mts"; // fork
+import { createElevate } from "./fork-portless-ca.mts"; // fork
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HELP = `${CLI_NAME} ${currentVersion()}
@@ -78,8 +80,9 @@ Usage: ${CLI_NAME} <command> [options]
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
   address <setup|status|remove>   Open ${PRODUCT_NAME} at https://kinbot.localhost instead of a port number. \`setup\` asks for the
                        administrator password once (it adds a certificate and starts a small proxy), or reuses a portless proxy
-                       that already runs. The old address, http://127.0.0.1:<port>, keeps working. \`remove\` takes away only
-                       ${PRODUCT_NAME}'s own names. // fork
+                       that already runs, and undoes everything if a step fails. The old address, http://127.0.0.1:<port>, keeps
+                       working. \`remove\` takes away only ${PRODUCT_NAME}'s own names and, when it started the proxy and nothing
+                       else uses it, what its setup changed. // fork
   doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included. // fork
   uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
                        --purge          Also delete the data in THREEBOT_HOME (asks first)
@@ -576,11 +579,7 @@ async function uninstallCommand(flags: Flags) { // fork
   const s = spec();
   await uninstallKinbot({
     home, binDir, purge: Boolean(flags.purge), say,
-    removeAddress: async () => { // fork: only the names Kinbot added; before the runtime folder (portless's copy) is touched
-      const portless = portlessOf();
-      if (!portless) return [];
-      return (await removeAddress({ kinbotHome: home, portless })).lines;
-    },
+    removeAddress: async () => (await removeAddressCommand()).lines, // fork: only what Kinbot added, before the runtime folder goes
     serviceInstalled: () => serviceSupported() && serviceInstalled(s),
     removeService: () => uninstallService(s),
     confirm: (question) => confirm(question, flags.yes, CONFIRM_HINT_PT), // fork: the question is in Portuguese
@@ -589,15 +588,16 @@ async function uninstallCommand(flags: Flags) { // fork
 
 // ---------- fork: the address (issue #88) ----------
 
-/** portless, run by Bun: the copy of the package that stays when a version folder goes (`copy`), or the one in this release. */
-function portlessOf({ copy = false }: { copy?: boolean } = {}): Portless | null {
+/**
+ * portless, run by Bun from the verified copy (fork-portless-copy.mts): the copy is checked against the pinned digest every time,
+ * so a changed copy is rebuilt and one that can't be (the release's own portless differs) is refused. Null when it can't run.
+ */
+function portlessOf(): { portless: Portless; bun: string; entry: string } | null {
   const bun = findBun()?.path;
   if (!bun) return null;
   try {
-    const bundled = bundledPortless(here);
-    const entry = copy ? stableEntry({ bundled, dataDir: dataDirOf() }) : path.join(bundled, "dist", "cli.js");
-    if (!existsSync(entry)) return null;
-    return createPortless({ bun, entry, exec: run });
+    const entry = stableEntry({ bundled: bundledPortless(here), dataDir: dataDirOf() });
+    return { portless: createPortless({ bun, entry, exec: run }), bun, entry };
   } catch { return null; }
 }
 
@@ -612,7 +612,25 @@ async function unsetEnvValue(key: string, only?: string) {
   await writeUserFile(envFile, text.replace(pattern, "").replace(/\n{3,}/g, "\n\n"), { isolated: isolationEnabled(home), warn: say });
 }
 
-const addressReportOf = (): Promise<AddressReport> => addressReport({ kinbotHome: home, port: portOf(), portless: portlessOf(), env: process.env });
+const addressReportOf = (): Promise<AddressReport> => addressReport({ kinbotHome: home, port: portOf(), portless: portlessOf()?.portless ?? null, env: process.env });
+
+/** The ports of this install's gateways: the default's and each profile's. A route is removed only for one of these. */
+function gatewayPorts(): number[] {
+  const ports = [portOf()];
+  try { for (const profile of readProfiles(home, portOf())) ports.push(profile.port); } catch { /* no profiles */ }
+  return ports;
+}
+
+/** Removes Kinbot's names and, when Kinbot started the proxy and nothing else uses it, what its setup changed (one password, for the root part). */
+async function removeAddressCommand() {
+  const tool = portlessOf();
+  if (!tool) return { removed: [], kept: [], lines: ["portless can't run here, so nothing was changed."] };
+  const result = await removeAddress({
+    kinbotHome: home, portless: tool.portless, ports: gatewayPorts(),
+    undoChanges: { elevate: createElevate(), exec: run, stateDir: stateDirOf(), dataDir: dataDirOf() },
+  });
+  return result;
+}
 
 async function addressCommand([action = "status"]: string[], flags: Flags) {
   if (action === "status") {
@@ -620,29 +638,30 @@ async function addressCommand([action = "status"]: string[], flags: Flags) {
     if (flags.json) return say(JSON.stringify(report, null, 2));
     return sayAddress(report);
   }
+  if (action === "verify-copy") { // the proxy's unit runs this before each start: a copy that differs is rebuilt, one that can't be refuses the start
+    stableEntry({ bundled: bundledPortless(here), dataDir: dataDirOf() });
+    return;
+  }
   if (action === "remove") {
-    const portless = portlessOf();
-    if (!portless) return say("portless can't run here, so nothing was changed.");
-    const result = await removeAddress({ kinbotHome: home, portless });
+    const result = await removeAddressCommand();
     for (const line of result.lines) say(line);
     await unsetEnvValue("PORTLESS_URL");
     if (result.removed.length) await restartIfManaged();
     return;
   }
-  if (action !== "setup") fail(`Unknown address action: ${action}. Use setup, status or remove.`);
-  // Exit 0: the name works. Exit 3: it doesn't, and ${PRODUCT_NAME} stays at its old address (the installer says so in its own words).
+  if (action !== "setup") fail(`Unknown address action: ${action}. Use setup, status, remove or verify-copy.`);
+  // Exit 0: the name works. Exit 3: not set up (what was started is undone), and ${PRODUCT_NAME} stays at its old address.
+  // Exit 4: set up, but this could not check that it answers (no curl): not a success, and said so.
   const stay = (lines: string[]) => { for (const line of lines) say(line); process.exitCode = 3; };
   if (flags.address === false || /^(off|0|no|false)$/i.test(process.env.KINBOT_ADDRESS ?? "")) return stay([`The name was not set up, as asked. ${PRODUCT_NAME} opens at ${fallbackUrl(portOf())}.`]);
   // Already there and working (the installer runs again, an update): nothing to ask, nothing to restart.
   const before = await addressReportOf();
   if (before.configured && before.ready && readRecord(home)?.routes.some((r) => r.name === "kinbot" && r.port === portOf())) return say(`${PRODUCT_NAME} already opens at ${before.url}.`);
-  const found = findBun();
-  const portless = portlessOf({ copy: true });
-  if (!found || !portless) return stay([`The program that makes the name couldn't run here. ${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}.`]);
-  const entry = stableEntry({ bundled: bundledPortless(here), dataDir: dataDirOf() });
+  const tool = portlessOf();
+  if (!tool) return stay([`The program that makes the name couldn't run here (or isn't the release Kinbot was made for). ${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}.`]);
   const result = await setupAddress({
-    platform: process.platform, home: homedir(), kinbotHome: home, port: portOf(), portless, bun: found.path, entry,
-    exec: run, tool: (name) => binary(name),
+    platform: process.platform, home: homedir(), kinbotHome: home, port: portOf(), portless: tool.portless, bun: tool.bun, entry: tool.entry,
+    cli: serviceCli(), stateDir: stateDirOf(), exec: run, elevate: createElevate(),
   });
   for (const line of result.lines) say(line);
   if (!result.ok) return stay([]);
@@ -650,21 +669,29 @@ async function addressCommand([action = "status"]: string[], flags: Flags) {
   await setEnv({ PORTLESS_URL: result.url });
   const restarted = await restartIfManaged();
   const answers = await answersThrough(result.url, restarted);
-  if (!answers) {
-    await removeAddress({ kinbotHome: home, portless });
+  if (answers === false) {
+    say("The name doesn't answer, so it is taken away again. The password may be asked once more, to put back what was changed.");
+    const undone = await removeAddressCommand();
+    for (const line of undone.lines) say(line);
     await unsetEnvValue("PORTLESS_URL", result.url);
     await restartIfManaged();
-    return stay([`The name was set up but ${PRODUCT_NAME} doesn't answer through it, so it was taken away again.`, `${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}, as before.`]);
+    return stay([`${PRODUCT_NAME} still opens at ${fallbackUrl(portOf())}, as before.`]);
+  }
+  if (answers === null) {
+    say(`The name ${result.url} is set up, but I couldn't check that it answers (there is no curl to ask with), so it is NOT verified.`);
+    say(`Open ${result.url} to see. If it doesn't open, type \`${CLI_NAME} doctor\`. ${PRODUCT_NAME} opens at ${fallbackUrl(portOf())} in any case.`);
+    process.exitCode = 4;
+    return;
   }
   say(`${PRODUCT_NAME} opens at ${result.url}`);
-  say(`The old address ${fallbackUrl(portOf())} keeps working. An installed app and its notifications belong to the old one: open the new address once and install it again.`);
 }
 
-/** The gateway answers at the name (curl checks the certificate as a browser does); a few tries while it starts. No curl counts as unknown, not as a no. */
-async function answersThrough(url: string, waited: boolean) {
+/** The gateway answers at the name (curl checks the certificate as a browser does), a few tries while it starts. null: no curl, so not checked. */
+async function answersThrough(url: string, waited: boolean): Promise<boolean | null> {
   for (let i = 0; i < (waited ? 10 : 20); i++) {
-    const answer = await probeWithCurl(url, binary("curl"));
-    if (answer !== false) return true;
+    const answer = probeWithCurl(url);
+    if (answer === null) return null;
+    if (answer) return true;
     await new Promise((r) => setTimeout(r, 1000));
   }
   return false;
@@ -686,14 +713,18 @@ async function doctorCommand(flags: Flags) {
   const h = await health();
   const address = await addressReportOf();
   const managed = serviceSupported() && serviceInstalled(spec());
+  const record = readRecord(home);
+  const copy = record?.changes.unit ? copyState(dataDirOf()) : null; // the copy of portless the proxy's service runs
   const problems: string[] = [];
   if (!h) problems.push(`${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`);
   if (address.configured && !address.ready) problems.push(`The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`);
-  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
+  if (copy === "changed") problems.push(`The program the proxy runs was changed. It is put back from ${PRODUCT_NAME}'s own copy the next time the proxy starts; to do it now: \`${CLI_NAME} address verify-copy\`.`);
+  if (flags.json) { say(JSON.stringify({ version: currentVersion(), gateway: Boolean(h), service: managed, address, proxyProgram: copy, problems }, null, 2)); if (problems.length) process.exitCode = 1; return; }
   say(`${PRODUCT_NAME} ${currentVersion()}`);
   say(`Gateway:   ${h ? `running ${h.version} at ${fallbackUrl(portOf())}` : "not running"}`);
   say(`Service:   ${managed ? "installed" : "not installed"}`);
   sayAddress(address);
+  if (copy) say(`  Proxy program: ${copy === "ok" ? "as released" : copy === "changed" ? "CHANGED" : "missing"}`);
   say(problems.length ? "\nWhat to do:" : "\nEverything looks fine.");
   for (const line of problems) say(`  - ${line}`);
   if (problems.length) process.exitCode = 1;

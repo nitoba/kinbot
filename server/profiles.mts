@@ -721,7 +721,7 @@ function profileConfigChanged(a: Profile, b: Profile): boolean {
 export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url, primaryT3SecretsDir = defaultT3SecretsDir(), staticDir, names }: {
   home: string; profiles: Profile[]; primaryPort: number; primaryT3Url: string; primaryT3SecretsDir?: string; staticDir: string;
   /** fork: each profile's own name under Kinbot's (fork-profile-names.mts), when Kinbot has one. */
-  names?: { planned: (id: string) => string | null; up: (id: string, port: number) => Promise<void>; down: (id: string) => Promise<void> };
+  names?: { planned: (id: string) => string | null; up: (id: string, port: number) => Promise<void>; down: (id: string, port: number) => Promise<void> };
 }) {
   type Entry = {
     profile: Profile;
@@ -886,7 +886,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     const byId = new Map(active.map(p => [p.id, p]));
     for (const [id, entry] of running) {
       const next = byId.get(id);
-      if (!next && !stopped) void names?.down(id); // fork: archived or deleted: its route goes (the gateway's own shutdown keeps it)
+      if (!next && !stopped) void names?.down(id, entry.profile.port); // fork: archived or deleted: its route goes (the gateway's own shutdown keeps it)
       if (!next || profileConfigChanged(entry.profile, next)) stopEntry(id, entry);
       // A token renewed from the CLI reaches a running gateway only through this sync (SIGHUP).
       else if (entry.child && entry.token !== currentToken(id)) reload(id);

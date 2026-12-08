@@ -30,7 +30,7 @@ The installer prints one short line per step, in Portuguese. A step that is alre
 2. **T3 Code.** Kinbot reaches your AI accounts through T3 Code. A T3 Code that already runs, such as the desktop app, is used as it is. If the desktop app is installed but closed, the installer asks you to open it and waits 30 seconds. If T3 Code isn't there, the installer installs it and starts it in the background.
 3. **Kinbot.** The installer downloads the newest release, checks it against the release's checksums, and puts it in `~/.threebot`.
 4. **Start.** The installer gets a key from T3 Code and starts Kinbot in the background.
-5. **A name instead of a number.** The installer gives Kinbot the address <https://kinbot.localhost>. It asks for your computer's password once. See [The address](#the-address) below. If this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
+5. **A name instead of a number.** The installer asks if you want Kinbot at <https://kinbot.localhost>. On a yes it asks for your computer's password once. See [The address](#the-address) below. On a no, or if this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
 6. **Browser.** On a first install, your browser opens at Kinbot's address, with `?welcome=1`.
 
 The last line says `Pronto!` and gives Kinbot's address.
@@ -78,35 +78,41 @@ Kinbot runs in the background. It starts when your computer starts, and so does 
 
 ## The address
 
-Kinbot opens at **<https://kinbot.localhost>**: a name and a lock in the browser, with no port number. The old address, **<http://127.0.0.1:3780>**, keeps working too, so nothing you had stops.
+Kinbot opens at **<https://kinbot.localhost>**: a name and a lock in the browser, with no port number. The old address, **<http://127.0.0.1:3780>**, keeps working too.
 
-The name comes from [portless](https://portless.sh), a small program that passes a name on to the program behind it. The installer sets it up once and asks for your computer's password once. It then:
+The name comes from [portless](https://portless.sh), a small program that passes a name on to the program behind it. **The installer asks first**: *"Abrir o Kinbot em https://kinbot.localhost? Ele vai pedir a senha do seu computador uma vez. [S/n]"*. Enter means yes. Type `n` and nothing is written and no password is asked: Kinbot stays at <http://127.0.0.1:3780>. When there is no terminal to ask (a script, a remote install) the installer doesn't ask and skips the name, unless you set `KINBOT_ADDRESS=on`.
 
-- adds a certificate to the ones your computer trusts, so the browser shows a lock and not a warning;
-- on Linux, lets your own programs use port 443, the port web addresses use (a setting in `/etc/sysctl.d/99-kinbot-portless.conf`);
-- starts the portless proxy with your computer, as a background service of yours (`kinbot-portless.service`; `tools.kinbot.portless` on a Mac), never as root;
-- adds one name, `kinbot.localhost`, that goes to Kinbot.
+On a yes, the password is asked once, and it pays for these steps and nothing else:
 
-If a portless proxy already runs on your computer (another project of yours may have started one), Kinbot **uses it as it is**: it only adds its own name. It never starts a second proxy, and never stops, restarts or cleans yours. If another program already holds port 443, or already has the name `kinbot.localhost`, Kinbot leaves it alone and stays at the old address.
+- a certificate is added to the ones your computer trusts, so the browser shows a lock and not a warning. Kinbot checks the certificate first (a single self-signed authority, named as portless names its own, that signed the proxy's own certificate), then hands its bytes to the system's own tools (`tee` into the trust folder, then `update-ca-trust` or `update-ca-certificates`). Nothing that runs as root reads or runs a file in your home folder;
+- on Linux, programs of yours are allowed to use port 443, the port web addresses use (`net.ipv4.ip_unprivileged_port_start=443`, in `/etc/sysctl.d/99-kinbot-portless.conf`). Kinbot writes down what the value was and puts it back when you remove the address. This lowers a system-wide threshold, which is the price of a proxy that runs as you and not as root. The two ways around it were not adopted: a file capability (`setcap`) on the program that runs the proxy would have to sit on a copy of Bun that only root can change and keep up to date, and passing the port through systemd's socket activation needs a root-owned forwarding service plus a proxy that accepts an inherited socket, which portless doesn't;
+- the portless proxy starts with your computer as a background service of yours (`kinbot-portless.service`; `tools.kinbot.portless` on a Mac), never as root;
+- one name, `kinbot.localhost`, is added that goes to Kinbot.
 
-If you refuse the password, or anything else fails, the installer says what happened in plain words and Kinbot stays at <http://127.0.0.1:3780>. You can try again later:
+If a portless proxy already runs on your computer (another project of yours may have started one), Kinbot **uses it as it is**: it only adds its own name (and the trust step, if the computer doesn't trust that proxy's certificate yet). It never starts a second proxy, never stops, restarts or cleans yours, and never makes a new certificate for it. If another program already holds port 443, or already has the name `kinbot.localhost`, Kinbot leaves it alone and stays at the old address.
+
+**The certificate.** When Kinbot starts the proxy itself it makes the certificate too, with a name constraint: it may only sign `localhost` and `*.localhost`, so a copy of its key is useless for any other site. A proxy that already runs keeps the certificate it has, **which has no such constraint** (portless makes it without one): if you reuse one, whoever can read that proxy's `~/.portless/ca-key.pem` can sign for any site your computer trusts. Kinbot hides `~/.portless` from the bots when bots are isolated, and the program the proxy runs (`~/.local/share/kinbot`) can't be changed by them either.
+
+**If anything fails**, Kinbot undoes what that run did, in reverse (the setting, the service, the certificate it added, the route), says what happened in plain words, and stays at <http://127.0.0.1:3780>. If the name was set up but Kinbot couldn't check that it answers (there is no `curl` to ask with), it says it is **not verified** and doesn't call it done.
 
 | To do this | Type |
 |---|---|
 | Set the name up (or try again) | `kinbot address setup` |
 | See whether it works | `kinbot address status` or `kinbot doctor` |
-| Take Kinbot's name away | `kinbot address remove` |
+| Take Kinbot's name away, and what its setup changed | `kinbot address remove` |
 | Install without the name | `curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh \| sh -s -- --no-address` |
 
-**If you used Kinbot before.** An installed app (the Kinbot window and icon) and your notifications belong to the address they were set up on. The old ones keep working at <http://127.0.0.1:3780>, but they don't move by themselves. Kinbot shows a card, **Kinbot has a new address**, in the old address. Open the new address, install the app again and turn on notifications there, then remove the old app from your browser's app list if you like. Click **Not now** to keep using the old address; the card doesn't come back for that address.
+`kinbot address remove` (and `kinbot uninstall`) removes only the names Kinbot added. When Kinbot started the proxy and no other name uses it, it also stops it, takes the certificate out and puts the port setting back, with one password again for the root part. When another name uses the proxy, it keeps running, and what to put back is remembered for later.
 
 **Other profiles.** Each [extra profile](self-hosting.md#user-profiles) gets its own name under Kinbot's, such as `work.kinbot.localhost`, once Kinbot has its name. The profile's old link keeps working.
 
-**Health.** **Health** shows the address: whether the name works and, if it doesn't, which part broke (the proxy isn't running, the computer doesn't trust the certificate, or the name goes to another program). `kinbot doctor` says the same in the terminal.
+**Health.** **Health** shows the address: whether the name works and, if it doesn't, which part broke (the proxy isn't running, the computer doesn't trust the certificate, or the name goes to another program). `kinbot doctor` says the same in the terminal, and also whether the program the proxy runs is still the released one.
 
-**Mac.** The Mac steps are written and checked with fakes, but not tried on a Mac yet. On a Mac the proxy runs as a launchd agent of yours, and the password is asked only to trust the certificate. **Windows** isn't covered yet: Kinbot stays at the old address.
+**Mac.** The Mac steps are written and checked with fakes, but not tried on a Mac yet. On a Mac the proxy runs as a launchd agent of yours, and the certificate goes into your own keychain (a system window asks); no password is typed in the terminal. **Windows** isn't covered yet: Kinbot stays at the old address.
 
-**No Node needed.** portless asks for Node 24, but Kinbot runs it on Bun, which is already installed, so the installer doesn't add Node. Kinbot starts the proxy itself instead of using portless's own `service install`, which under Bun would write a service that needs Node, and which for a root service would run a script from your home folder as root.
+**No Node needed.** portless asks for Node 24, but Kinbot runs it on Bun, which is already installed, so the installer doesn't add Node. Kinbot starts the proxy itself instead of using portless's own `service install` and `trust`: under Bun the first writes a service that needs Node, and both would run portless's script as root from your home folder.
+
+**The real sudo steps are not tested yet.** They were written to run with fixed commands and checked with fakes, but nobody has run them with a real password on a computer without a proxy.
 
 ## Update, go back, or uninstall
 
@@ -117,13 +123,13 @@ A new install updates itself when a new release comes out, and waits while a bot
 | Update to the newest version | `kinbot update` |
 | Go back to the version before the last update | `kinbot rollback` |
 | Install one exact older version, such as 0.2.0 | `kinbot update 0.2.0 --allow-downgrade` |
-| Remove Kinbot and keep your bots and settings | `kinbot uninstall` (it also removes Kinbot's names from the portless proxy, and nothing else) |
+| Remove Kinbot and keep your bots and settings | `kinbot uninstall` (it also removes Kinbot's names, and what their setup changed when nothing else uses the proxy) |
 | Remove Kinbot and delete your bots, chats and saved logins | `kinbot uninstall --purge` |
 
 > [!WARNING]
 > `kinbot uninstall --purge` deletes everything in `~/.threebot`. Kinbot asks first. Type `s` and press Enter to confirm. You can't undo it.
 
-Uninstalling leaves T3 Code and Bun installed, because other programs can use them. It also leaves the portless proxy running, because other programs can use it: it only removes the names Kinbot added. To stop the proxy that Kinbot's installer started, type `systemctl --user disable --now kinbot-portless` (Linux) or `launchctl bootout gui/$(id -u)/tools.kinbot.portless` (Mac).
+Uninstalling leaves T3 Code and Bun installed, because other programs can use them. It leaves a portless proxy that other names use running; it only removes the names Kinbot added, and, when the proxy was Kinbot's alone, the proxy and what its setup changed (see [The address](#the-address)).
 
 ## Fix a problem
 

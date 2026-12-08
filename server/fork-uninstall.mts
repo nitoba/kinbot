@@ -29,6 +29,8 @@ export type UninstallOptions = {
   binDir: string;
   /** Stops and removes the background service (a no-op when there is none). */
   removeService: () => Promise<void>;
+  /** Takes away the names Kinbot added to a portless proxy (never the proxy, never another program's name); returns what to say. */
+  removeAddress?: () => Promise<string[]>;
   /** Whether a service was installed, for the report. */
   serviceInstalled: () => boolean;
   purge?: boolean;
@@ -57,6 +59,14 @@ export async function uninstallKinbot(options: UninstallOptions): Promise<Uninst
   const hadService = options.serviceInstalled();
   say("Parando o Kinbot...");
   await options.removeService();
+  // fork: the names go before the runtime folder does. A failure here never stops the uninstall.
+  try {
+    for (const line of (await options.removeAddress?.()) ?? []) say(line);
+  } catch {
+    say(
+      "Não consegui conferir o endereço https://kinbot.localhost; ele não é removido do proxy, mas também não atrapalha.",
+    );
+  }
   const launchersRemoved: string[] = [];
   const launchersKept: string[] = [];
   for (const name of LAUNCHERS) {

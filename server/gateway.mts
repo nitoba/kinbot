@@ -75,6 +75,8 @@ import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-not
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
+import { localName } from "./fork-local-names.mts"; // fork: the name a request came through (issue #88)
+import { createProfileNames } from "./fork-profile-names.mts"; // fork
 import { createFileOnce, holdsFolder, removeInside, unreadableFolder, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
@@ -141,6 +143,7 @@ import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
+import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
@@ -243,6 +246,8 @@ function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
 }
 let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
+// fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
+const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
@@ -960,7 +965,7 @@ async function syncProfileGatewaysNow() {
     catch (error) { console.error(`Could not read ${PRODUCT_NAME} profiles:`, error); } // fork
   } else if (!managedProfiles) return;
   if (managedProfiles) managedProfiles.sync(profiles);
-  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir });
+  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir, names: profileNames });
 }
 function botDir(slug: string) {
   if (!SLUG_RE.test(slug)) throw Object.assign(new Error("bad slug"), { status: 400 });
@@ -1872,13 +1877,14 @@ const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
+const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // fork: https://kinbot.localhost (issue #88)
 // fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
 const gatewayHealth = createGatewayHealth({
   dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
   t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
   t3Config, providers: () => providers.list(),
   push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
-  access: accessStatus,
+  access: accessStatus, address: addressSource.report,
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
@@ -2301,8 +2307,11 @@ const server = http.createServer(async (req, res) => {
       const id = profileRoute[1];
       const subAction = profileRoute[2];
       const local = isLocalProfileRequest(req, profileId, cfg.port);
+      // fork: through Kinbot's name, the profiles' links are names too (issue #88); through the old address they are as before.
+      const viaName = localName(req.headers.host);
       const directory = () => profileDirectory(readProfileList(), profileRootPort, profileId, profileRoot, {
         includeConnectionDetails: !secondaryProfile && local,
+        ...(viaName ? { named: (profile: string) => profileNames.origin(profile) } : {}),
       });
       if (!id && req.method === "GET") return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
       if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed })) return send(res, 403, { error: "Manage profiles from the default profile on this device" });

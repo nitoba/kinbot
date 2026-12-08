@@ -486889,10 +486889,34 @@
                           "name": "Browser Card",
                           "width": "fill_container",
                           "descendants": {
+                            "kpCb2": {
+                              "width": 150
+                            },
+                            "w8E2A": {
+                              "width": 150
+                            },
+                            "gQKYw": {
+                              "enabled": false
+                            },
                             "Q9F1sz": {
                               "enabled": false
                             },
                             "dmkuO": {
+                              "enabled": false
+                            },
+                            "PDW9R": {
+                              "content": "nfse.gov.br/…/Notas/Emitir"
+                            },
+                            "z8LfBH": {
+                              "enabled": false
+                            },
+                            "cr98j": {
+                              "enabled": false
+                            },
+                            "s11Hy": {
+                              "enabled": false
+                            },
+                            "u1DdcD": {
                               "enabled": false
                             },
                             "iPUX6": {
@@ -486905,6 +486929,16 @@
                             "fHq9P": {
                               "x": 372,
                               "y": 282
+                            },
+                            "GsMuk": {
+                              "enabled": false
+                            },
+                            "urws4": {
+                              "content": "Clicking “Emitir”",
+                              "enabled": false
+                            },
+                            "c7hx27": {
+                              "enabled": false
                             }
                           }
                         },

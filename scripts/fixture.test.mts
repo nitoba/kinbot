@@ -1710,7 +1710,7 @@ test('routines scenario: the gateway says ran, quiet, failed, ran twice and miss
     const byState = (state: string) => detail.rows.filter((row: Json) => row.state === state);
     assert.deepEqual(['ok', 'quiet', 'failed', 'missed', 'duplicated'].map((state) => byState(state).length > 0), [true, true, true, true, true], 'all five');
     const missed = byState('missed')[0];
-    assert.deepEqual([missed.source, missed.threadId, missed.runId, missed.status], ['reconcile', null, null, 'missed'], 'it has no conversation: nothing ran');
+    assert.deepEqual([missed.source, missed.threadId, missed.runId, missed.status, missed.meta.proof], ['reconcile', null, null, 'missed', 't3'], 'it has no conversation, and T3 said so itself');
     assert.ok(!JSON.stringify(detail).includes('overnight email'), 'no prompt or reply is kept');
     // The push for it went through the owner and the routine's failure alert, once, as the gateway started.
     assert.equal((fixture.logs.match(/push: missed \S+ routine-digest/g) ?? []).length, 1, fixture.logs.slice(-2000));

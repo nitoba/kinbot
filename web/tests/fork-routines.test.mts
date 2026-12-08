@@ -175,7 +175,7 @@ test("a routine is running when the Work rows say its run is working", () => {
 
 test("a time that passed with nothing run is Missed, after waiting, running and failed, and never for a paused routine (#58)", () => {
   const t = task("brief");
-  const at = ago(2 * HOUR);
+  const at = { at: ago(2 * HOUR), count: 1 };
   const missed = statusOf(t, [], t.threadId, NOW, ZONE, at);
   assert.deepEqual([missed.status, missed.next], ["missed", "Missed · 12:00 PM"]);
   assert.equal(statusOf(t, [], t.threadId, NOW, ZONE, null).status, "on-schedule", "nothing missed: as before");
@@ -194,6 +194,22 @@ test("a time that passed with nothing run is Missed, after waiting, running and 
     "running",
     "a run in flight answers it",
   );
+});
+
+test("T3's own words for a passed slot are Missed, not a run that couldn't start (#58)", () => {
+  const t = task("brief", {
+    lastRunStatus: "failed",
+    lastRunError: "Missed a scheduled run because the server was not running at that time.",
+    lastRunAt: ago(DAY),
+  });
+  assert.equal(
+    statusOf(t, [], t.threadId, NOW, ZONE).status,
+    "on-schedule",
+    "without the gateway's finding it is not a failure",
+  );
+  assert.equal(statusOf(t, [], t.threadId, NOW, ZONE, { at: ago(2 * HOUR), count: 1 }).status, "missed");
+  // A dispatch that really failed is still a failure.
+  assert.equal(statusOf({ ...t, lastRunError: "boom" }, [], t.threadId, NOW, ZONE).status, "failed");
 });
 
 test("a failure is the Needs you page's own: recent, not archived, and the newest run's", () => {

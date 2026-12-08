@@ -4,6 +4,7 @@
 // SecretRequestAnswerInput contracts.
 import { RICH_MESSAGES } from './fixture-rich-content.mts';
 import type { FixtureLink } from './fixture-t3.mts'; // fork: the Work board's linked machines
+import { T3_MISSED_ERROR } from '../shared/fork-routine-run-state.mts'; // fork: T3's own words for a slot it passed over (#58)
 
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
@@ -1315,8 +1316,10 @@ export function seedRoutines({ threads, items, runs, model, withDigest = false }
     digestRun(3, 'completed', { reply: 'One email needs an answer.' });
     digestRun(3, 'completed', { extraMs: 70_000, reply: 'One email needs an answer.' }); // the same slot, run again a minute later
     digestRun(1, 'completed', { reply: 'Four emails need an answer.' });
-    tasks.push(task('routine-digest', 'Morning digest', atlas, { type: 'fixed_time', timeOfDay: '06:30' }, { threadId: null, threadMode: 'new_thread', runCount: 8, prompt: digestPrompt,
-      lastRunAt: slot(1), lastRunStatus: 'succeeded', nextRunAt: ago(3 * HOUR_MS) }));
+    // T3 was off at 06:30, came back late and passed the slot over, as it does: the next run moves on, the last run stays, and it
+    // writes its own words on the task (the gateway, away at the time, reads them as a miss when it starts).
+    tasks.push(task('routine-digest', 'Morning digest', atlas, { type: 'fixed_time', timeOfDay: '06:30' }, { threadId: null, threadMode: 'new_thread', runCount: 7, prompt: digestPrompt,
+      lastRunAt: slot(1), lastRunStatus: 'failed', lastRunError: T3_MISSED_ERROR, updatedAt: ago(3 * HOUR_MS), nextRunAt: new Date(Date.now() + 21 * HOUR_MS).toISOString() }));
   }
   let created = 0;
   const known = (id: string) => tasks.find((candidate) => candidate.id === id);

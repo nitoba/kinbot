@@ -404,6 +404,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
           <div className="min-w-0 text-[13.5px] leading-5">
             <p className="font-medium">
               {item.bot.name} missed {item.thread}
+              {item.count && item.count > 1 ? ` (${item.count} runs)` : ""}
             </p>
             <p className="text-muted">
               Its time passed and nothing ran, maybe because the service was stopped. Run it now, or open the routine.

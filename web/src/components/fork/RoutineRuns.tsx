@@ -1,6 +1,6 @@
 // fork: the editor's History tab: what the gateway has seen of the routine's runs (`GET /api/routine-history`), newest
 // first, each one a way into the conversation it ran in.
-import { BellOff, CalendarX, CircleCheck, Copy, TriangleAlert } from "lucide-react";
+import { BellOff, CalendarX, CircleCheck, Copy, SkipForward, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { STATE_LABEL, STATE_NOTE } from "../../lib/fork/routineHealth";
 import { pastText } from "../../lib/fork/routines";
@@ -39,6 +39,7 @@ function RunState({ row }: { row: RoutineHistoryRow }) {
     missed: CalendarX,
     duplicated: Copy,
     running: CircleCheck,
+    skipped: SkipForward,
   }[state];
   return (
     // A run that ended with "(pass)" is quiet: nothing to report, so no notice and no unread dot.

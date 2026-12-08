@@ -195,7 +195,7 @@ after(() => {
 const realFetch = globalThis.fetch;
 let gatewayCalls: string[] = [];
 /** What the gateway says about each routine's runs (#58); `missed` is the slot that waits on the person. */
-let healthBody: Record<string, { dots: unknown[]; missed: string | null }> = {};
+let healthBody: Record<string, { dots: unknown[]; missed: string | null; missedCount?: number }> = {};
 beforeEach(() => {
   healthBody = {};
   stubT3();
@@ -848,6 +848,18 @@ test("a missed run has Run now, Open and Dismiss; Run now is the same T3 call as
   await env.click(env.buttonNamed(/^Run now/, pane));
   assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-brief" }]]);
   assert.match(pane.textContent!, /Running now/);
+});
+
+test("a miss that passed over several runs says how many", async () => {
+  mod.useApp.setState({ tasks: [routine("task-brief", "Daily brief", atlas)] });
+  missAt(120);
+  healthBody["task-brief"].missedCount = 3;
+  mod.useRoutineHealth.setState({ tasks: healthBody, loaded: true });
+  await mountPage(false, []);
+  assert.match(
+    document.querySelector('section[aria-label="Selected request"]')!.textContent!,
+    /Atlas missed Daily brief \(3 runs\)/,
+  );
 });
 
 test("Open takes a missed run to its routine, not to a chat", async () => {

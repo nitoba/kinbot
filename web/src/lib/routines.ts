@@ -3,7 +3,7 @@ import { tagTask } from "./remoteTasks";
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
 import { RUN_STATES, type DotState } from "../../../shared/fork-routine-run-state.mts"; // fork: the five states
-const STATES = new Set<string>([...RUN_STATES, "running"]);
+const STATES = new Set<string>([...RUN_STATES, "running", "skipped"]);
 
 export type WorkspaceStrategy = { type: "root"; branch?: string } | { type: "existing_worktree"; worktreePath: string; branch?: string } | { type: "worktree"; baseRef: string; branch?: string; startFromOrigin?: boolean };
 export type WebhookFilter = { path: string; op: "exists" } | { path: string; op: "equals" | "notEquals" | "startsWith"; value: string } | { path: string; op: "in"; value: string[] };

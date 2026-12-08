@@ -240,3 +240,9 @@
     animation: none;
   }
 }
+
+/* A slot T3 passed over because the previous run was still going: a dashed grey ring, not an outcome. */
+.kin-health-dot[data-state="skipped"] {
+  background: transparent;
+  border: 1.5px dashed var(--text-subtle);
+}

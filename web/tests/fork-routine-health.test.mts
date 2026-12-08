@@ -31,7 +31,9 @@ const task = (id: string, extra: Partial<ScheduledTask> = {}) =>
     threadId: null,
     ...extra,
   }) as ScheduledTask;
-const health = (taskId: string, missed: string | null) => ({ [taskId]: { dots: [], missed } });
+const health = (taskId: string, missed: string | null, missedCount = 1) => ({
+  [taskId]: { dots: [], missed, missedCount },
+});
 const items = (over: Partial<Parameters<typeof missedItems>[0]> = {}) =>
   missedItems({
     tasks: [task("brief")],
@@ -43,13 +45,22 @@ const items = (over: Partial<Parameters<typeof missedItems>[0]> = {}) =>
     ...over,
   });
 
-test("every one of the five states, and a run still going, has words; the three that need one have a sentence", () => {
+test("every one of the five states, and a run still going, has words; the four that need one have a sentence", () => {
   for (const state of [...RUN_STATES, "running"] as const) assert.ok(STATE_LABEL[state], state);
   assert.deepEqual(
     RUN_STATES.map((state) => STATE_LABEL[state]),
     ["Ran", "Quiet · nothing to report", "Failed", "Missed", "Ran twice"],
   );
-  assert.deepEqual(Object.keys(STATE_NOTE).toSorted(), ["duplicated", "failed", "missed"]);
+  assert.deepEqual(Object.keys(STATE_NOTE).toSorted(), ["duplicated", "failed", "missed", "skipped"]);
+});
+
+test("a skipped slot has words too, and it is no outcome", () => {
+  assert.deepEqual([STATE_LABEL.skipped, STATE_NOTE.skipped], ["Skipped", "The last run was still going."]);
+  assert.equal(
+    parseHealth({ a: { dots: [{ id: "s", at: ago(HOUR), state: "skipped" }], missed: null } }).a.dots[0].state,
+    "skipped",
+  );
+  assert.equal((RUN_STATES as readonly string[]).includes("skipped"), false, "the five stay five");
 });
 
 test("a dot's accessible name says the state and when", () => {
@@ -80,7 +91,13 @@ test("what the gateway sends is kept where it has the shape, and a bad answer is
     "an unknown state is dropped, never drawn as another",
   );
   assert.equal(parsed.brief.missed, ago(HOUR));
-  assert.deepEqual(parsed.odd, { dots: [], missed: null });
+  assert.deepEqual(parsed.odd, { dots: [], missed: null, missedCount: 1 });
+  assert.equal(parseHealth({ a: { dots: [], missed: ago(HOUR), missedCount: 3 } }).a.missedCount, 3);
+  assert.equal(
+    parseHealth({ a: { dots: [], missed: ago(HOUR), missedCount: -2 } }).a.missedCount,
+    1,
+    "a bad count is one: the event",
+  );
   assert.equal("junk" in parsed, false);
   assert.deepEqual(parseHealth(null), {});
   assert.deepEqual(parseHealth([]), {});
@@ -111,6 +128,12 @@ test("a missed run waiting on a person is a Needs you item of the routine's bot,
     },
   );
   assert.equal(missedId("brief"), "missed:brief");
+  assert.equal(item.count, 1);
+  assert.equal(
+    items({ health: health("brief", ago(2 * HOUR), 3) })[0].count,
+    3,
+    "a miss that passed over three runs says so",
+  );
 });
 
 test("a missed run is not shown when it was answered, dismissed, old, another machine's, or nobody's", () => {

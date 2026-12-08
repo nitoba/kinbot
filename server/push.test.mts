@@ -7,6 +7,7 @@ import { generateVAPIDKeys, WebPushError } from "web-push";
 import { createPushNotifier, createPushStore, pushTopic, usableSubject, type PushPreview } from "./push.mts";
 import { waitingBody } from "../shared/waiting-words.mts";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { T3_HELD_ERROR, T3_MISSED_ERROR } from "../shared/fork-routine-run-state.mts";
 
 const keys = generateVAPIDKeys();
 /** Pushes render their Bot's embedded icon first, so wait for them rather than for one tick. */
@@ -795,6 +796,21 @@ test("a missed run pushes as a failure of its routine, with no conversation to l
   assert.deepEqual([push.title, push.body, push.tag, push.kind], ["Alpha · New check", "Missed its scheduled run.", "routine:task-new", "failed"]);
   assert.equal(push.thread, undefined, "a run that never started has no thread");
   assert.equal(push.timestamp, Date.parse("2026-11-10T03:00:00.000Z"), "it says when the run was due");
+  notifier.stop();
+});
+
+test("T3 writing its missed or held words on a task is no failed dispatch: no 'could not be dispatched' push (#58)", async () => {
+  const base = { ...routineTasks.find((task) => task.id === "task-new")!, lastRunAt: "2026-11-10T08:00:00.000Z", lastRunStatus: "succeeded", lastRunError: null };
+  const { notifier, updateTasks, sent } = await routineNotifier({ tasks: [base], records: {} });
+  // T3 is back 40 minutes late: it moves the slot on and writes "failed" with its own words, keeping the last run.
+  await updateTasks([{ ...base, lastRunStatus: "failed", lastRunError: T3_MISSED_ERROR }]);
+  assert.deepEqual(sent, [], "the missed notice comes once, from the history, not from here");
+  await updateTasks([{ ...base, lastRunAt: "2026-11-10T09:00:00.000Z", lastRunStatus: "failed", lastRunError: T3_HELD_ERROR }]);
+  assert.deepEqual(sent, [], "a slot skipped because the last run is held is not a failed dispatch either");
+  // A dispatch that really failed still speaks.
+  await updateTasks([{ ...base, lastRunAt: "2026-11-10T10:00:00.000Z", lastRunStatus: "failed", lastRunError: "boom" }]);
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { body: string }).body, "The run could not be dispatched.");
   notifier.stop();
 });
 

@@ -39,6 +39,8 @@ export type NeedsItem = {
   inApp: boolean;
   /** The routine a failed or missed run came from, so "Try again" / "Run now" can run it; null for anything else. */
   taskId: string | null;
+  /** For a missed run: how many slots that one event passed over (a routine whose server was off for days). */
+  count?: number;
 };
 
 /** A question asks for an answer; every other kind of pending request is an approval. Sign-in refreshes count as questions. */

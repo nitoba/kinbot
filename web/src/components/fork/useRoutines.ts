@@ -29,7 +29,13 @@ export function useRoutines() {
   // fork: the routines whose time passed with nothing run, as the gateway found them (#58)
   const health = useRoutineHealth((s) => s.tasks);
   const missed = useMemo(
-    () => Object.fromEntries(Object.entries(health).map(([id, entry]) => [id, entry.missed])),
+    () =>
+      Object.fromEntries(
+        Object.entries(health).map(([id, entry]) => [
+          id,
+          entry.missed ? { at: entry.missed, count: entry.missedCount } : null,
+        ]),
+      ),
     [health],
   );
 

@@ -10,6 +10,7 @@ import {
   type RoutineRecord,
   type RoutineRunRef,
 } from "../routineAlerts.ts";
+import { markerOf } from "../../../../shared/fork-routine-run-state.mts";
 import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
@@ -333,7 +334,7 @@ export type RoutineInputs = {
   /** The zone the person reads clocks in. */
   zone: string;
   /** Task id → the time of its missed run that nobody has answered (routineHealth.ts); absent when none. */
-  missed?: Readonly<Record<string, string | null | undefined>>;
+  missed?: Readonly<Record<string, { at: string; count: number } | null | undefined>>;
 };
 
 /**
@@ -393,7 +394,7 @@ export function statusOf(
   threadId: string | null,
   now: number,
   zone: string,
-  missed: string | null = null,
+  missed: { at: string; count: number } | null = null,
 ): Standing {
   const items = needsItems(mine, now);
   const waiting = items.find((item) => item.kind !== "failed");
@@ -403,8 +404,11 @@ export function statusOf(
       ? items.find((item) => item.id === newest.id && item.kind === "failed")
       : undefined;
   const lastRunAt = task.lastRunAt ? Date.parse(task.lastRunAt) : NaN;
+  // T3 writes "failed" on a task when it passes a slot over (missed, or the previous run held): that is the Missed state
+  // below, not a run that couldn't start.
   const notStarted =
     task.lastRunStatus === "failed" &&
+    !markerOf(task) &&
     lastRunAt >= now - FAILED_WINDOW &&
     (!newest || (newest.at ?? "") <= (task.lastRunAt ?? ""));
   const run = mine.find((row) => row.group === "working");
@@ -443,7 +447,13 @@ export function statusOf(
     };
   }
   if (missed && task.enabled)
-    return { status: "missed", next: `Missed · ${pastText(missed, now, zone)}`, threadId, reason: null, ask: null };
+    return {
+      status: "missed",
+      next: `${missed.count > 1 ? `Missed ${missed.count} runs` : "Missed"} · ${pastText(missed.at, now, zone)}`,
+      threadId,
+      reason: null,
+      ask: null,
+    };
   if (!task.enabled) {
     return {
       status: "paused",

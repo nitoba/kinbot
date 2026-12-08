@@ -17,7 +17,8 @@ import { pastText } from "./routines.ts";
 
 export { HEALTH_DOTS };
 export type { DotState, HealthDot };
-export type RoutineHealth = { dots: HealthDot[]; missed: string | null };
+/** `missed` is the time of the missed run that waits on a person, `missedCount` how many slots that one event passed over. */
+export type RoutineHealth = { dots: HealthDot[]; missed: string | null; missedCount: number };
 
 /** What a run's state says in words: the History tab's line, a dot's accessible name. */
 export const STATE_LABEL: Record<DotState, string> = {
@@ -27,6 +28,7 @@ export const STATE_LABEL: Record<DotState, string> = {
   missed: "Missed",
   duplicated: "Ran twice",
   running: "Running now",
+  skipped: "Skipped",
 };
 
 /** The sentence under a state in the History tab. */
@@ -34,13 +36,14 @@ export const STATE_NOTE: Partial<Record<DotState, string>> = {
   failed: "The run didn't finish.",
   missed: "Its time passed and nothing ran.",
   duplicated: "It ran twice for the same time.",
+  skipped: "The last run was still going.",
 };
 
 /** "Failed · Yesterday 3:15 AM": one dot, in words. */
 export const dotLabel = (dot: Pick<HealthDot, "state" | "at">, now: number, zone: string) =>
   `${STATE_LABEL[dot.state]} · ${pastText(dot.at, now, zone)}`;
 
-const STATES = new Set<string>([...RUN_STATES, "running"]);
+const STATES = new Set<string>([...RUN_STATES, "running", "skipped"]);
 
 /** What the gateway sent, kept only where it has the shape: a bad answer is no dots, never a made-up one. */
 export function parseHealth(input: unknown): Record<string, RoutineHealth> {
@@ -48,7 +51,7 @@ export function parseHealth(input: unknown): Record<string, RoutineHealth> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return out;
   for (const [id, value] of Object.entries(input)) {
     if (!value || typeof value !== "object") continue;
-    const { dots, missed } = value as { dots?: unknown; missed?: unknown };
+    const { dots, missed, missedCount } = value as { dots?: unknown; missed?: unknown; missedCount?: unknown };
     out[id] = {
       dots: (Array.isArray(dots) ? dots : []).flatMap((dot): HealthDot[] => {
         const item = dot as Partial<HealthDot> | null;
@@ -61,6 +64,10 @@ export function parseHealth(input: unknown): Record<string, RoutineHealth> {
           : [];
       }),
       missed: typeof missed === "string" && Number.isFinite(Date.parse(missed)) ? missed : null,
+      missedCount:
+        typeof missedCount === "number" && Number.isInteger(missedCount) && missedCount > 0
+          ? Math.min(missedCount, 9999)
+          : 1,
     };
   }
   return out;
@@ -104,6 +111,7 @@ export function missedItems({
         requestId: null,
         inApp: true,
         taskId: task.id,
+        count: health[task.id]?.missedCount ?? 1,
       },
     ];
   });

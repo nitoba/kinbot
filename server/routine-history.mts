@@ -6,12 +6,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ThreebotDb } from './db.mts';
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from '../shared/routine-pass.mts';
-import { classifyRuns, duplicateGap, expectedSlot, HEALTH_DOTS, healthDots, missedSlot, openMissed, type HealthDot } from '../shared/fork-routine-run-state.mts'; // fork: the five states
+import { classifyRuns, dispatchedAtOf, duplicateGap, findMissed, HEALTH_DOTS, healthDots, markerOf, MISSED_WINDOW_MS, nextWatch, openMissed, type HealthDot, type RunMeta, type TaskWatch } from '../shared/fork-routine-run-state.mts'; // fork: the five states
 
 /** A scheduled task from T3's `scheduledTasks.subscribe`, as far as this file reads it. */
 export type RoutineTask = { id: string; projectId?: string | null; threadId?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null; runCount?: number;
-  /** fork: what says a slot passed without a run (T3's own timestamps, see shared/fork-routine-run-state.mts) */
-  enabled?: boolean; blockedByPolicy?: string | null; schedule?: { type?: string; everyMs?: unknown } | null; nextRunAt?: string | null; title?: string };
+  /** fork: what says a slot was passed over (T3's own words and timestamps, see shared/fork-routine-run-state.mts) */
+  enabled?: boolean; blockedByPolicy?: string | null; schedule?: { type?: string; everyMs?: unknown; timeOfDay?: unknown; weekdays?: unknown } | null; nextRunAt?: string | null; title?: string;
+  lastRunError?: string | null; updatedAt?: string | null };
 /** A message of T3's thread projection; `scheduledTaskId` is absent on ordinary messages. */
 type ProjectionMessage = { id: string; scheduledTaskId?: string | null };
 type ProjectionRun = { id: string; threadId: string; userMessageId: string; requestedAt: string; startedAt?: string | null; status: unknown };
@@ -28,14 +29,16 @@ export type RoutineHistoryRow = {
   trigger: 'webhook' | 'manual' | 'scheduled' | 'unknown';
   threadId: string | null;
   runId: string | null;
-  /** fork: `reconcile` is a slot the gateway found T3 never ran (status `missed`); it has no thread and no run. */
+  /** fork: `reconcile` is a slot T3 passed over (status `missed`, or `skipped` when the previous run was held in the queue); it has no thread and no run. */
   source: 'dispatch' | 'execution' | 'reconcile';
+  /** fork: when the scheduler dispatched the run, and for a missed row how many slots and on whose word (shared/fork-routine-run-state.mts). */
+  meta?: RunMeta | null;
 };
-/** fork: `expected` is each enabled task's next run as T3 last said it, so a start can tell a slot that passed without a run. */
-type RoutineHistoryState = { version: 1; observingSince: string; rows: RoutineHistoryRow[]; expected?: Record<string, string> };
+/** fork: `watch` is what is remembered of each task between snapshots (the next run T3 announced, the words it wrote), so a start tells what happened while it was away. */
+type RoutineHistoryState = { version: 1; observingSince: string; rows: RoutineHistoryRow[]; watch?: Record<string, TaskWatch> };
 /** A thread from T3's shell subscription. */
 type ShellThread = { id: string; projectId?: string | null; updatedAt?: string | null };
-type TaskEvent = { tasks?: RoutineTask[] };
+type TaskEvent = { tasks?: RoutineTask[]; timeZone?: string | null };
 /** `thread` is set on `thread.updated`, `snapshot` on `snapshot`. */
 type ShellEvent = { kind?: string; snapshot?: { threads?: ShellThread[] | null } | null; thread: ShellThread };
 type RpcStream = { done: Promise<unknown>; cancel(): void };
@@ -50,15 +53,22 @@ const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'ro
 const stamp = (value: unknown): string | null => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 const id = (value: unknown): string | null => typeof value === 'string' && ID.test(value) ? value : null;
 const cancel = (stream: RpcStream | null | undefined) => { try { stream?.cancel(); } catch { /* A closed transport has already ended its reads. */ } };
-/** The saved next-run times, kept only where they are a task id and a time: a damaged value is an empty map. */
-const readExpected = (raw: string | null | undefined): Record<string, string> => {
+/** The remembered watch of each task, kept only where it has the shape: a damaged value is an empty map. */
+const readWatch = (raw: string | null | undefined): Record<string, TaskWatch> => {
   try {
     const parsed = JSON.parse(raw ?? '{}');
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => ID.test(entry[0]) && !!stamp(entry[1])))
-      : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, TaskWatch> = {};
+    for (const [taskId, value] of Object.entries(parsed as Record<string, any>)) {
+      if (!ID.test(taskId) || !value || typeof value !== 'object') continue;
+      const expected = value.expected && stamp(value.expected.slot) && typeof value.expected.sig === 'string' ? { slot: value.expected.slot as string, sig: value.expected.sig as string } : undefined;
+      const marker = typeof value.marker === 'string' && value.marker.length < 700 ? value.marker : undefined;
+      if (expected || marker) out[taskId] = { ...(expected ? { expected } : {}), ...(marker ? { marker } : {}) };
+    }
+    return out;
   } catch { return {}; }
 };
+const readMeta = (raw: string | null | undefined): RunMeta | null => { try { const meta = raw ? JSON.parse(raw) : null; return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : null; } catch { return null; } };
 const dispatchStatus = (value: string | null | undefined): string => ({ succeeded: 'dispatched', failed: 'dispatch_failed', running: 'dispatching' } as Partial<Record<string, string>>)[value as string] ?? 'unknown';
 function triggerFromMessage(messageId: string | null | undefined, taskId: string): RoutineHistoryRow['trigger'] {
   const prefix = `scheduled-task-message:${taskId}:`;
@@ -80,28 +90,28 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
     if (db) {
       const observingSince = db.getMeta('routine_history:observing_since') ?? now();
       if (!db.getMeta('routine_history:observing_since')) db.setMeta('routine_history:observing_since', observingSince);
-      const rows = (db.raw.prepare('SELECT id, task_id, at, status, trigger_type, thread_id, run_id, source FROM routine_history ORDER BY at DESC').all() as Array<{
+      const rows = (db.raw.prepare('SELECT id, task_id, at, status, trigger_type, thread_id, run_id, source, meta FROM routine_history ORDER BY at DESC').all() as Array<{
         id: string; task_id: string; at: string; status: string; trigger_type: RoutineHistoryRow['trigger'];
-        thread_id: string | null; run_id: string | null; source: RoutineHistoryRow['source'];
+        thread_id: string | null; run_id: string | null; source: RoutineHistoryRow['source']; meta: string | null;
       }>).map((row) => ({
         id: row.id, taskId: row.task_id, at: row.at, status: row.status, trigger: row.trigger_type,
-        threadId: row.thread_id, runId: row.run_id, source: row.source,
+        threadId: row.thread_id, runId: row.run_id, source: row.source, ...(row.meta ? { meta: readMeta(row.meta) } : {}),
       }));
-      state = { version: 1, observingSince, rows, expected: readExpected(db.getMeta('routine_history:expected')) };
+      state = { version: 1, observingSince, rows, watch: readWatch(db.getMeta('routine_history:watch')) };
       return;
     }
-    try { state = JSON.parse(await fs.readFile(file, 'utf8')); if (state.version !== 1 || !Array.isArray(state.rows) || !stamp(state.observingSince)) throw new Error('Invalid routine history file'); state.expected = readExpected(JSON.stringify(state.expected ?? {})); }
+    try { state = JSON.parse(await fs.readFile(file, 'utf8')); if (state.version !== 1 || !Array.isArray(state.rows) || !stamp(state.observingSince)) throw new Error('Invalid routine history file'); state.watch = readWatch(JSON.stringify(state.watch ?? {})); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; state = { version: 1, observingSince: now(), rows: [] }; }
   };
   const persist = async () => {
     if (db) {
       db.transaction(() => {
         db.setMeta('routine_history:observing_since', state.observingSince);
-        db.setMeta('routine_history:expected', JSON.stringify(state.expected ?? {}));
+        db.setMeta('routine_history:watch', JSON.stringify(state.watch ?? {}));
         db.raw.prepare('DELETE FROM routine_history').run();
-        const insert = db.raw.prepare('INSERT INTO routine_history (id, task_id, at, status, trigger_type, thread_id, run_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        const insert = db.raw.prepare('INSERT INTO routine_history (id, task_id, at, status, trigger_type, thread_id, run_id, source, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         for (const row of state.rows) {
-          insert.run(row.id, row.taskId, row.at, row.status, row.trigger, row.threadId, row.runId, row.source);
+          insert.run(row.id, row.taskId, row.at, row.status, row.trigger, row.threadId, row.runId, row.source, row.meta ? JSON.stringify(row.meta) : null);
         }
       });
       return;
@@ -121,34 +131,54 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
     state.rows = [...all.values()].sort((a,b) => b.at.localeCompare(a.at)).filter((row) => { const n = (counts.get(row.taskId) ?? 0) + 1; counts.set(row.taskId, n); return n <= limit; });
   };
   return {
-    consumeTasks(tasks: RoutineTask[]) { return serial(async () => {
+    consumeTasks(tasks: RoutineTask[], zone?: string | null) { return serial(async () => {
       const rows: RoutineHistoryRow[] = [];
-      const missed: Array<{ row: RoutineHistoryRow; task: RoutineTask }> = [];
-      const expected = state.expected ??= {};
+      const announce: Array<{ row: RoutineHistoryRow; task: RoutineTask }> = [];
+      const taken = new Set<string>();
+      const watch = state.watch ??= {};
       let moved = false;
       const clock = Date.parse(now());
+      const present = new Set<string>();
       for (const task of tasks) {
         const taskId = id(task.id); if (!taskId) continue;
+        present.add(taskId);
         const current = { lastRunAt: stamp(task.lastRunAt), status: task.lastRunStatus, count: task.runCount };
         const old = previous.get(taskId);
         // A reconnect's initial summary is not an observed run. Leave it in
         // the task summary, and recover actual executions from projections.
-        if (old && current.lastRunAt && (old.lastRunAt !== current.lastRunAt || old.status !== current.status)) rows.push({ id: `dispatch:${taskId}:${current.lastRunAt}`, taskId, at: current.lastRunAt, status: dispatchStatus(current.status), trigger: 'unknown', threadId: id(task.threadId), runId: null, source: 'dispatch' });
+        // fork: not when T3 wrote its own words on the task (a missed or skipped slot): that is no dispatch, and
+        // the status it changed belongs to a run that already has its row.
+        if (old && current.lastRunAt && markerOf(task) === null && (old.lastRunAt !== current.lastRunAt || old.status !== current.status)) rows.push({ id: `dispatch:${taskId}:${current.lastRunAt}`, taskId, at: current.lastRunAt, status: dispatchStatus(current.status), trigger: 'unknown', threadId: id(task.threadId), runId: null, source: 'dispatch' });
         previous.set(taskId, current);
-        // fork: a slot T3 said was coming that passed with no run behind it. Its own timestamps are the evidence
-        // (the next run it announced, the last run it recorded), never a counter or "no error".
-        const slot = missedSlot(task, expected[taskId], clock);
-        const missedId = slot ? `missed:${taskId}:${slot}` : null;
-        if (slot && missedId && !state.rows.some((row) => row.id === missedId)) {
-          const row: RoutineHistoryRow = { id: missedId, taskId, at: slot, status: 'missed', trigger: 'scheduled', threadId: null, runId: null, source: 'reconcile' };
-          rows.push(row); missed.push({ row, task });
+        // fork: a slot T3 passed over. Its own words and timestamps are the evidence, never a counter or "no error".
+        const finding = findMissed(task, watch[taskId], clock, zone);
+        if (finding) {
+          const rowId = `${finding.kind}:${taskId}:${finding.slot}`;
+          const known = state.rows.find((row) => row.id === rowId);
+          const row: RoutineHistoryRow = { id: rowId, taskId, at: finding.slot, status: finding.kind, trigger: 'scheduled', threadId: null, runId: null, source: 'reconcile', meta: { proof: finding.proof, count: finding.count } };
+          // T3 saying so later makes an inferred miss certain (and counts it); the person was told once already.
+          if (!known) { rows.push(row); if (finding.kind === 'missed') announce.push({ row, task }); }
+          else if (known.meta?.proof === 'inferred' && finding.proof === 't3') rows.push(row);
         }
-        const next = expectedSlot(task);
-        if (next !== (expected[taskId] ?? null)) { moved = true; if (next) expected[taskId] = next; else delete expected[taskId]; }
+        // An inferred miss is taken back when a run follows: T3 was only slow.
+        for (const row of state.rows) if (row.taskId === taskId && row.status === 'missed' && row.meta?.proof === 'inferred' && Date.parse(task.lastRunAt ?? '') >= Date.parse(row.at)) taken.add(row.id);
+        const next = nextWatch(task);
+        if (JSON.stringify(next) !== JSON.stringify(watch[taskId] ?? {})) { moved = true; if (next.expected || next.marker) watch[taskId] = next; else delete watch[taskId]; }
       }
+      // A routine that was in an earlier snapshot of this connection and is not in this one was deleted: nothing of it stays.
+      for (const taskId of [...previous.keys()]) {
+        if (present.has(taskId)) continue;
+        previous.delete(taskId); delete watch[taskId]; moved = true;
+        state.rows = state.rows.filter((row) => row.taskId !== taskId);
+      }
+      if (taken.size) state.rows = state.rows.filter((row) => !taken.has(row.id));
       merge(rows); await persist();
-      if (rows.length || moved) onChange?.();
-      for (const { row, task } of missed) { try { onMissed?.(row, task); } catch { /* a notice that fails must not stop the history */ } }
+      if (rows.length || moved || taken.size) onChange?.();
+      for (const { row, task } of announce) {
+        // More than a week old is history: kept in the runs, but nobody is pushed about it.
+        if (clock - Date.parse(row.at) > MISSED_WINDOW_MS) continue;
+        try { onMissed?.(row, task); } catch { /* a notice that fails must not stop the history */ }
+      }
     }); },
     consumeProjection(projection: RoutineProjection, taskIds: ReadonlySet<string>) { return serial(async () => {
       const messages = new Map((projection.messages ?? []).filter((m) => id(m.id) && taskIds.has(m.scheduledTaskId as string)).map((m) => [m.id, m]));
@@ -167,7 +197,8 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
         // only to tell a quiet (pass) apart; the row keeps the classification, not the words.
         const observed = TERMINAL.has(run.status) || ['queued','preparing','starting','running','waiting'].includes(run.status) ? run.status : 'unknown';
         const status = run.status === 'completed' && isSilentRoutinePass(replies.get(run.id) ?? '') ? 'passed' : observed;
-        rows.push({ id: `execution:${run.threadId}:${run.id}`, taskId, at: stamp(run.startedAt) ?? run.requestedAt, status, trigger: triggerFromMessage(message.id, taskId), threadId: run.threadId, runId: run.id, source: 'execution' });
+        const dispatchedAt = dispatchedAtOf(message.id, taskId); // fork: a queued run starts late; when T3 dispatched it is in its message id
+        rows.push({ id: `execution:${run.threadId}:${run.id}`, taskId, at: stamp(run.startedAt) ?? run.requestedAt, status, trigger: triggerFromMessage(message.id, taskId), threadId: run.threadId, runId: run.id, source: 'execution', ...(dispatchedAt ? { meta: { dispatchedAt } } : {}) });
       }
       merge(rows); if (rows.length) { await persist(); onChange?.(); }
     }); },
@@ -185,14 +216,15 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
     /** fork: each task's last runs as dots, and its missed run still waiting on a person; from the saved rows only, no T3 read. */
     health(taskIds: string[], count: number, gapOf: (taskId: string) => number) { return serial(() => {
       const clock = Date.parse(now());
-      const tasks: Record<string, { dots: HealthDot[]; missed: string | null }> = {};
+      const tasks: Record<string, { dots: HealthDot[]; missed: string | null; missedCount: number }> = {};
       for (const taskId of taskIds) {
         const rows = state.rows.filter((row) => row.taskId === taskId);
-        tasks[taskId] = { dots: healthDots(rows, gapOf, count), missed: openMissed(rows, clock) };
+        const open = openMissed(rows, clock);
+        tasks[taskId] = { dots: healthDots(rows, gapOf, count), missed: open?.at ?? null, missedCount: open?.count ?? 0 };
       }
       return tasks;
     }); },
-    remove(taskId: string) { return serial(async () => { state.rows = state.rows.filter((r) => r.taskId !== taskId); previous.delete(taskId); delete state.expected?.[taskId]; await persist(); }); },
+    remove(taskId: string) { return serial(async () => { state.rows = state.rows.filter((r) => r.taskId !== taskId); previous.delete(taskId); delete state.watch?.[taskId]; await persist(); }); },
   };
 }
 
@@ -265,7 +297,7 @@ export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, n
         if (!Array.isArray(event.tasks)) return;
         const snapshot = event.tasks;
         tasks = snapshot;
-        pending = pending.catch(() => {}).then(() => history.consumeTasks(snapshot));
+        pending = pending.catch(() => {}).then(() => history.consumeTasks(snapshot, event.timeZone));
         pending.then(() => { healthy = true; resolveTasks(); }, () => { healthy = false; resolveTasks(); });
         for (const thread of threads.values()) enqueue(thread);
       });
@@ -294,9 +326,9 @@ export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, n
   return {
     history,
     /**
-     * fork: connect to T3 now and keep the link up, instead of waiting for a page to ask. The first task snapshot
-     * of every connection is checked for slots that passed without a run, so a start after the service was stopped
-     * finds out what it missed. Nothing here throws: T3 not being up yet is retried.
+     * fork: connect to T3 now and keep the link up, instead of waiting for a page to ask. Every task snapshot
+     * of the connection is then checked for a slot T3 passed over (the first one tells what happened while the gateway
+     * was away). Nothing here throws: T3 not being up yet is retried.
      */
     start() {
       if (watcher) return;

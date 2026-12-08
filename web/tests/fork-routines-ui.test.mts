@@ -1019,6 +1019,31 @@ test("a routine whose time passed with nothing run says Missed, not 'On schedule
   assert.equal(listRow("bills").getAttribute("data-status"), "on-schedule");
 });
 
+test("a server that was off for days is one miss that says how many runs it passed over, and a skipped slot is a dot (#58)", async () => {
+  health = {
+    bills: {
+      dots: [
+        { id: "k", at: ago(3 * DAY), state: "skipped" },
+        { id: "m", at: ago(2 * HOUR), state: "missed" },
+      ],
+      missed: ago(2 * HOUR),
+      missedCount: 3,
+    },
+  };
+  await render();
+  await act(async () => {
+    await flush();
+    await flush();
+  });
+  assert.match(listRow("bills").textContent, /Missed 3 runs · 10:00 AM/);
+  const dots = [...listRow("bills").querySelectorAll("[data-health] [role=img]")];
+  assert.deepEqual(
+    dots.map((dot) => dot.getAttribute("data-state")),
+    ["skipped", "missed"],
+  );
+  assert.match(dots[0].getAttribute("aria-label"), /^Skipped · /);
+});
+
 test("the dots follow the gateway: a run that finished or one it found missed shows up", async () => {
   await render();
   await act(async () => {

@@ -160,7 +160,7 @@ export function requestPreview(provider: ProviderDraft, key: string | null): str
   } catch {
     return ["POST (type the address first)"];
   }
-  const lines = [`POST ${sent.url}`];
+  const lines = [`POST ${sent.url.replaceAll("%E2%80%A6", "…")}`]; // the hint's ellipsis, as typed
   if (!placement) lines.push("(no key)");
   else if (!key)
     lines.push(

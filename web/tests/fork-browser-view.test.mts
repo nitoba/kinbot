@@ -36,6 +36,10 @@ for (const key of [
   "cancelAnimationFrame",
 ])
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+Object.defineProperty(globalThis, "getComputedStyle", {
+  configurable: true,
+  value: window.getComputedStyle.bind(window),
+});
 globalThis.IntersectionObserver = class {
   observe() {}
   unobserve() {}
@@ -518,4 +522,105 @@ test("the full screen has the timeline beside the picture and a switch between t
   assert.equal(surface().place, "floating");
   assert.equal(window.localStorage.getItem("kinbot.browser.place"), "floating");
   assert.deepEqual(back, ["back"]);
+});
+
+test("a pause sent while the socket is still opening is not lost: it goes out when the socket opens", async () => {
+  const { socket } = await mount();
+  const hide = (state) =>
+    settle(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new window.Event("visibilitychange"));
+    });
+  const opening = socket();
+  opening.readyState = 0;
+  await hide("hidden");
+  assert.deepEqual(
+    opening.messages.filter((message) => message.type !== "ack"),
+    [],
+    "nothing can be sent yet",
+  );
+  opening.readyState = 1;
+  await settle(() => opening.onopen());
+  assert.deepEqual(
+    opening.messages.filter((message) => message.type !== "ack"),
+    [{ type: "pause" }],
+  );
+  await hide("visible");
+  assert.deepEqual(opening.messages.filter((message) => message.type !== "ack").at(-1), { type: "resume" });
+  // A reconnect asks for the state it needs in its own address, and sends nothing it need not.
+  await hide("hidden");
+  const before = sockets.length;
+  await settle(() => socket().drop(1012));
+  await settle(() => new Promise((resolve) => setTimeout(resolve, 650)));
+  const again = sockets.at(-1);
+  assert.equal(sockets.length, before + 1);
+  assert.equal(new URL(again.url).searchParams.get("paused"), "true");
+  await settle(() => again.onopen());
+  assert.deepEqual(
+    again.messages.filter((message) => message.type !== "ack"),
+    [],
+  );
+  await hide("visible");
+});
+
+const clearButton = () =>
+  [...document.querySelectorAll("button")].find((entry) => entry.textContent === "Clear") as HTMLButtonElement;
+test("clearing cookies goes through the gateway's two steps, and the shared profile needs its name typed", async () => {
+  const requests = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (path, init) => {
+    const body = JSON.parse(init.body);
+    requests.push([path, body]);
+    const shared = body.tabId === "tab";
+    return new Response(
+      JSON.stringify(
+        body.step === "prepare" ? { profileId: shared ? "default" : "work", shared, token: "tok" } : { ok: true },
+      ),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  cleanup.push(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const { host } = await mount(
+    {},
+    { tabs: [session("second", { profileId: "work" }), session("tab", { profileId: "default" })] },
+  );
+  const open = async (label) => {
+    await settle(() =>
+      [...host.querySelectorAll("button")].find((entry) => entry.getAttribute("aria-label") === "More").click(),
+    );
+    await settle(() =>
+      (
+        [...document.querySelectorAll("[role=menuitem], button")].find((entry) =>
+          entry.textContent.startsWith(label),
+        ) as HTMLElement
+      ).click(),
+    );
+  };
+  assert.match(host.querySelector(".kin-bv-profile").textContent, /Shared profile/);
+  assert.doesNotMatch(host.querySelector(".kin-bv-profile").textContent, /Lab Bot/);
+  assert.match(host.querySelector<HTMLElement>(".kin-bv-profile").title, /Shared with T3 Code and other Bots/);
+  await open("Clear cookies and cache");
+  await settle(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.deepEqual(
+    requests.map(([path, body]) => [path, body.step]),
+    [["/api/preview/clear-profile", "prepare"]],
+  );
+  assert.match(
+    document.body.textContent,
+    /signs out T3 Code and every bot using the shared profile, and closes their tabs/,
+  );
+  assert.equal(clearButton().disabled, true, "not until the name is typed");
+  const field = document.querySelector('input[aria-label="Type the profile’s name"]');
+  await settle(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(field, "default");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(clearButton().disabled, false);
+  await settle(() => clearButton().click());
+  assert.deepEqual(requests.at(-1), [
+    "/api/preview/clear-profile",
+    { step: "confirm", threadId: "thread", tabId: "tab", token: "tok", typed: "default" },
+  ]);
 });

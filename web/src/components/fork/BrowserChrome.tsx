@@ -114,7 +114,6 @@ export function BrowserTabs({
 
 export function BrowserToolbar({
   tab,
-  botName,
   canAct,
   zoom,
   onZoom,
@@ -130,7 +129,6 @@ export function BrowserToolbar({
   level = "full",
 }: {
   tab: BrowserTab | undefined;
-  botName: string;
   canAct: boolean;
   zoom: number;
   onZoom: (zoom: number) => void;
@@ -160,8 +158,10 @@ export function BrowserToolbar({
     const box = el?.getBoundingClientRect();
     setMenu(menu?.kind === kind ? null : { kind, x: box ? box.right : 0, y: box ? box.bottom + 4 : 0 });
   };
-  const profile =
-    tab?.profileId === "default" ? botName : profileLabel(tab?.profileId ?? null).replace(/^Profile: /, "");
+  // The default profile is T3 Code's own, shared with its tabs and every Bot on it: it is never labelled with a Bot's name.
+  const shared = tab?.profileId === "default";
+  const profile = shared ? "Shared profile" : profileLabel(tab?.profileId ?? null).replace(/^Profile: /, "");
+  const profileTip = shared ? "Shared with T3 Code and other Bots" : profileLabel(tab?.profileId ?? null);
   const items = (kind: "more" | "zoom"): MenuItem[] =>
     kind === "zoom"
       ? ZOOMS.map((value) => ({
@@ -197,6 +197,7 @@ export function BrowserToolbar({
           "divider",
           {
             label: "Clear cookies and cache…",
+            detail: shared ? "Shared profile: signs out T3 Code and other Bots" : undefined,
             danger: true,
             disabled: !tab || tab.profileId === "incognito",
             onSelect: onClearProfile,
@@ -271,7 +272,7 @@ export function BrowserToolbar({
           </span>
         )}
         {!compact && tab && (
-          <span className="kin-bv-profile" title={profileLabel(tab.profileId)}>
+          <span className="kin-bv-profile" title={profileTip}>
             {profile}
           </span>
         )}
@@ -355,29 +356,57 @@ export function BrowserToolbar({
   );
 }
 
-/** The confirm before "Clear cookies and cache": T3 removes the profile's folder, so every site in it signs out. */
+/**
+ * The confirm before "Clear cookies and cache". T3 removes the profile's whole folder, so every site in it signs out, for every tab
+ * on it. A private profile has nothing to clear; the shared one (T3 Code's own, and every Bot's that does not have its own) is said
+ * to be shared, in full, and its name has to be typed back before the button works.
+ */
 export function ClearProfileConfirm({
-  profile,
+  offer,
   botName,
   busy,
   error,
   onCancel,
   onConfirm,
 }: {
-  profile: string;
+  offer: { profileId: string; shared: boolean } | null;
   botName: string;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (typed: string) => void;
 }) {
+  const [typed, setTyped] = useState("");
+  const needsName = !!offer?.shared;
   return (
     <Modal onClose={onCancel} title="Clear cookies and cache?" label="Clear cookies and cache">
       <div className="kin-bv-confirm">
-        <p>
-          {botName} will be signed out of every site in the {profile} profile. Its pages open fresh next time.
-        </p>
-        {error && (
+        {!offer ? (
+          <p>{error ?? "Checking which profile this tab uses…"}</p>
+        ) : offer.shared ? (
+          <>
+            <p className="kin-bv-warn">
+              This signs out T3 Code and every bot using the shared profile, and closes their tabs.
+            </p>
+            <p>
+              {botName}’s tab is on the shared profile, which T3 Code and other Bots use too. Type{" "}
+              <b>{offer.profileId}</b> to clear it.
+            </p>
+            <input
+              className="kin-bv-field"
+              aria-label="Type the profile’s name"
+              autoComplete="off"
+              spellCheck={false}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </>
+        ) : (
+          <p>
+            {botName} will be signed out of every site in the {offer.profileId} profile. Its pages open fresh next time.
+          </p>
+        )}
+        {offer && error && (
           <p role="alert" className="kin-bv-danger">
             {error}
           </p>
@@ -386,7 +415,12 @@ export function ClearProfileConfirm({
           <button type="button" onClick={onCancel}>
             Keep them
           </button>
-          <button type="button" data-danger="" disabled={busy} onClick={onConfirm}>
+          <button
+            type="button"
+            data-danger=""
+            disabled={busy || !offer || (needsName && typed !== offer.profileId)}
+            onClick={() => onConfirm(typed)}
+          >
             {busy ? "Clearing…" : "Clear"}
           </button>
         </div>

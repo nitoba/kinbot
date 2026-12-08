@@ -1,37 +1,19 @@
 /* fork: the Browser view (#119, Guide · Browser view and the 13 · Browser boards). T3's own browser, streamed, in four places and
- * a full screen. Its chrome is dark in every theme, like the browser it shows. Motion (Motion · the cursor tells the story):
+ * a full screen. Its chrome is the app's, themed with it: every colour is a token of the app (fill-1 and fill-2 for what sits on the ground, success-bg, warn-bg and danger-bg for the status strips, border for the dividers). The one hex is the picture's letterbox, #000, which is the page's own black. Motion (Motion · the cursor tells the story):
  * everything that moves takes its time from the --motion-* variables or a duration below that `prefers-reduced-motion`
  * zeroes, so under reduced motion the cursor jumps and nothing slides. No spinners: waiting is a shimmer. */
 
-/* The app's own tokens, evaluated on the browser's dark ground in every theme: fill-1 and fill-2 for what sits on it (the
- * secondary buttons, the place switch and its selected item), success-bg, warn-bg and danger-bg for the status strips, and
- * line for the dividers. The components inside (Segmented, Menu) read them as they do anywhere. */
-.kin-browser,
-.kin-bv-full {
-  --bg-chat: #0e0f13;
-  --fg: #e9eaef;
-  --muted: #9a9eab;
-  --success: #35d6a1;
-  --warn: #f5a524;
-  --danger: #f0626e;
-  --line: rgb(255 255 255 / 0.09);
-  --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
-  --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
-  --success-bg: color-mix(in srgb, var(--success) 14%, transparent);
-  --warn-bg: color-mix(in srgb, var(--warn) 14%, transparent);
-  --danger-bg: color-mix(in srgb, var(--danger) 12%, transparent);
-}
 .kin-browser {
   --bv-bg: var(--bg-chat);
-  --bv-chrome: color-mix(in srgb, var(--fg) 3%, var(--bg-chat));
+  --bv-chrome: var(--fill-1);
   --bv-raised: var(--fill-2);
-  --bv-line: var(--line);
+  --bv-line: var(--border);
   --bv-fg: var(--fg);
-  --bv-muted: var(--muted);
+  --bv-muted: var(--fg-muted);
   --bv-live: var(--success);
   --bv-warn: var(--warn);
   --bv-danger: var(--danger);
-  --bv-accent: #35d6a1;
+  --bv-accent: var(--success);
   --bv-radius: 14px;
   display: flex;
   min-width: 0;
@@ -134,7 +116,7 @@
   color: var(--bv-muted);
 }
 .kin-bv-tab-x:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--fill-2);
 }
 .kin-bv-icon {
   display: grid;
@@ -147,7 +129,7 @@
 }
 .kin-bv-icon:hover:not(:disabled),
 .kin-bv-icon[data-on] {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--fill-2);
   color: var(--bv-fg);
 }
 .kin-bv-icon[data-rec] {
@@ -165,7 +147,7 @@
   gap: 6px;
   border-radius: 999px;
   padding: 3px 10px 3px 8px;
-  background: rgb(255 255 255 / 0.07);
+  background: var(--fill-1);
   color: var(--bv-muted);
   font-size: 11.5px;
   font-weight: 500;
@@ -180,22 +162,22 @@
 }
 .kin-bv-pill[data-tone="live"],
 .kin-bv-chip[data-tone="live"] {
-  color: var(--success);
+  color: var(--success-text);
   background: var(--success-bg);
 }
 .kin-bv-pill[data-tone="accent"],
 .kin-bv-chip[data-tone="accent"] {
-  color: var(--bv-accent);
+  color: var(--fg);
   background: color-mix(in srgb, var(--bv-accent) 18%, transparent);
 }
 .kin-bv-pill[data-tone="warn"],
 .kin-bv-chip[data-tone="warn"] {
-  color: var(--warn);
+  color: var(--warn-text);
   background: var(--warn-bg);
 }
 .kin-bv-pill[data-tone="danger"],
 .kin-bv-chip[data-tone="danger"] {
-  color: var(--danger);
+  color: var(--danger-text);
   background: var(--danger-bg);
 }
 .kin-bv-pill[data-tone="live"] i {
@@ -251,7 +233,7 @@
   flex: none;
   border-radius: 6px;
   padding: 1px 6px;
-  background: rgb(255 255 255 / 0.06);
+  background: var(--fill-1);
   font-size: 10.5px;
 }
 .kin-bv-zoom {
@@ -263,7 +245,7 @@
   font: 11px var(--font-mono, ui-monospace, monospace);
 }
 .kin-bv-zoom:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--fill-2);
   color: var(--bv-fg);
 }
 .kin-bv-devices {
@@ -295,6 +277,7 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* The one hex: the picture's letterbox is the page's own black, whatever the theme. */
   background: #000;
   aspect-ratio: 16 / 10;
 }
@@ -309,7 +292,7 @@
 }
 .kin-bv-empty-stage {
   position: relative;
-  background: #1a1b20;
+  background: var(--fill-1);
 }
 .kin-bv-stage .kin-screen-picture {
   transition:
@@ -339,16 +322,16 @@
   text-align: center;
 }
 .kin-bv-dim {
-  background: rgb(14 15 19 / 0.62);
+  background: color-mix(in srgb, var(--bg-chat) 62%, transparent);
 }
 .kin-bv-dim[data-blur] {
   backdrop-filter: blur(2px);
 }
 .kin-bv-solid {
-  background: #1c1d22;
+  background: var(--fill-1);
 }
 .kin-bv-shimmer {
-  background: linear-gradient(100deg, #1a1b20 30%, #23252c 50%, #1a1b20 70%) 0 0 / 220% 100%;
+  background: linear-gradient(100deg, var(--fill-1) 30%, var(--fill-2) 50%, var(--fill-1) 70%) 0 0 / 220% 100%;
 }
 .kin-bv-card {
   display: grid;
@@ -377,8 +360,8 @@
 .kin-bv-light {
   border-radius: 8px;
   padding: 5px 12px;
-  background: #fff;
-  color: #111;
+  background: var(--pill);
+  color: var(--pill-fg);
   font-weight: 600;
 }
 .kin-bv-actions {
@@ -389,7 +372,7 @@
 .kin-bv-actions > button:not(.kin-bv-light) {
   border-radius: 8px;
   padding: 5px 12px;
-  background: rgb(255 255 255 / 0.1);
+  background: var(--fill-2);
   color: var(--bv-fg);
 }
 .kin-bv-code {
@@ -398,7 +381,7 @@
   overflow-x: auto;
   border-radius: 8px;
   padding: 6px 10px;
-  background: #000;
+  background: var(--fill-2);
   font: 12px var(--font-mono, ui-monospace, monospace);
 }
 .kin-bv-field {
@@ -406,7 +389,7 @@
   max-width: 100%;
   border-radius: 8px;
   padding: 6px 10px;
-  background: rgb(255 255 255 / 0.1);
+  background: var(--fill-2);
   color: var(--bv-fg);
   outline: none;
 }
@@ -420,7 +403,7 @@
   list-style: none;
   border-radius: 10px;
   background: var(--bv-raised);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-pop);
 }
 .kin-bv-select button {
   display: block;
@@ -434,7 +417,7 @@
   background: color-mix(in srgb, var(--bv-accent) 20%, transparent);
 }
 .kin-bv-select button:hover:not(:disabled) {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--fill-2);
 }
 .kin-bv-error {
   padding: 6px 12px;
@@ -465,7 +448,7 @@
   border-radius: 6px;
   padding: 1px 7px;
   background: var(--cursor, var(--bv-accent));
-  color: #06231a;
+  color: var(--on-bot);
   font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
@@ -655,7 +638,7 @@
   cursor: default;
 }
 .kin-bv-timeline li > button:not(:disabled):hover {
-  background: rgb(255 255 255 / 0.05);
+  background: var(--fill-1);
 }
 .kin-bv-row-icon {
   display: grid;
@@ -664,7 +647,7 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.07);
+  background: var(--fill-1);
   color: var(--bv-muted);
 }
 .kin-bv-timeline li[data-now] .kin-bv-row-icon {
@@ -695,7 +678,7 @@
   margin-top: 18px;
   border-radius: 12px;
   padding: 12px;
-  background: rgb(255 255 255 / 0.05);
+  background: var(--fill-1);
   color: var(--bv-muted);
 }
 .kin-bv-note p:first-child {
@@ -717,7 +700,7 @@
   z-index: 30;
   display: flex;
   align-items: flex-end;
-  background: rgb(0 0 0 / 0.4);
+  background: var(--overlay);
 }
 .kin-bv-sheet {
   position: relative;
@@ -726,7 +709,7 @@
   overflow-y: auto;
   border-radius: 20px 20px 0 0;
   padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
-  background: #15161b;
+  background: var(--bg-elevated);
   outline: none;
 }
 .kin-bv-handle {
@@ -739,7 +722,7 @@
   width: 38px;
   height: 4px;
   border-radius: 4px;
-  background: rgb(255 255 255 / 0.22);
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
 }
 .kin-bv-sheet-x {
   position: absolute;
@@ -795,11 +778,11 @@
 .kin-bv-confirm button {
   border-radius: 10px;
   padding: 7px 14px;
-  background: var(--bg-card, rgb(0 0 0 / 0.06));
+  background: var(--fill-2);
 }
 .kin-bv-confirm button[data-danger] {
-  background: #d1434f;
-  color: #fff;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 /* ---- places ---- */
@@ -820,7 +803,7 @@
   height: 100%;
   flex: none;
   flex-direction: column;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border);
   background: var(--bg-details, var(--bg-chat));
 }
 .kin-bv-side > header {
@@ -852,7 +835,7 @@
 }
 .kin-bv-side .kin-bv-timeline {
   --bv-fg: var(--fg);
-  --bv-muted: var(--muted, #7a7790);
+  --bv-muted: var(--fg-muted);
 }
 .kin-bv-iconbtn {
   display: grid;
@@ -860,10 +843,10 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  color: var(--muted, #7a7790);
+  color: var(--fg-muted);
 }
 .kin-bv-iconbtn:hover {
-  background: var(--bg-hover, rgb(0 0 0 / 0.06));
+  background: var(--bg-hover);
   color: var(--fg);
 }
 /* Floating: over the chat, bottom right. */
@@ -874,7 +857,7 @@
   z-index: 40;
   width: 360px;
   max-width: calc(100vw - 32px);
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+  box-shadow: var(--shadow-pop);
   border-radius: var(--bv-radius);
 }
 .kin-bv-float .kin-bv-stage {
@@ -890,7 +873,7 @@
   color: var(--fg);
 }
 .kin-bv-row > svg {
-  color: var(--muted, #7a7790);
+  color: var(--fg-muted);
 }
 .kin-bv-row button {
   display: inline-flex;
@@ -898,13 +881,13 @@
   gap: 6px;
   border-radius: 8px;
   padding: 2px 8px;
-  background: var(--bg-card, rgb(0 0 0 / 0.06));
+  background: var(--fill-2);
   font: 12px var(--font-mono, ui-monospace, monospace);
-  color: var(--muted, #7a7790);
+  color: var(--fg-muted);
 }
 .kin-bv-row small {
   margin-left: auto;
-  color: var(--muted, #7a7790);
+  color: var(--fg-muted);
   font: 12px var(--font-mono, ui-monospace, monospace);
 }
 /* Full screen. */
@@ -924,14 +907,14 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .kin-bv-full > header h2 {
   font-size: 14px;
   font-weight: 600;
 }
 .kin-bv-full > header small {
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .kin-bv-full > header .kin-bv-spacer {
   flex: 1;
@@ -942,7 +925,7 @@
   gap: 8px;
   border-radius: 10px;
   padding: 6px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   background: var(--fill-2);
   color: var(--fg);
 }
@@ -1170,4 +1153,18 @@
   .kin-bv-full > .kin-browser {
     animation: kin-bv-fade 260ms var(--ease-kin) both;
   }
+}
+
+/* The shared profile's warning in the clear-cookies confirm. */
+.kin-bv-warn {
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--warn-bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+.kin-bv-confirm .kin-bv-field {
+  width: 100%;
+  background: var(--fill-1);
+  color: var(--fg);
 }

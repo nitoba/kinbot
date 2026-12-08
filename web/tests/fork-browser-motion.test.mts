@@ -67,3 +67,15 @@ test("the stylesheet is loaded, formatted with the fork's code and kept LF", () 
   assert.match(read("../tools/fork-quality.mts"), /"web\/src\/fork-browser\.css"/);
   assert.match(read("../.gitattributes"), /web\/src\/fork-browser\.css text eol=lf/);
 });
+
+test("the chrome is themed with the app: no token is redefined, and the only hex is the picture's letterbox", () => {
+  const body = css;
+  assert.doesNotMatch(
+    body,
+    /--(bg-chat|fg|fg-muted|border|line|muted|fill-1|fill-2|success|warn|danger|success-bg|warn-bg|danger-bg)\s*:/,
+    "an app token is redefined",
+  );
+  const hex = [...body.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((match) => match[0]);
+  assert.deepEqual(hex, ["#000"], "only the letterbox is a hex");
+  assert.doesNotMatch(body, /\brgba?\(\s*255 255 255/, "no raw white tints");
+});

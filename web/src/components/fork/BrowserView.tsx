@@ -8,7 +8,14 @@ import { actionOf, domainOf, type BrowserAction } from "../../lib/fork/browserAc
 import { browserStatus, recTimer } from "../../lib/fork/browserState";
 import { initialStream, type StreamState } from "../../lib/fork/browserStream";
 import { markPrivacySeen, seenPrivacy } from "../../lib/fork/browserPlace";
-import { browserHttpUrl, clearProfile, closeBrowser, openBrowser } from "../../lib/previewApi";
+import {
+  browserHttpUrl,
+  closeBrowser,
+  confirmClearProfile,
+  openBrowser,
+  prepareClearProfile,
+  type ClearOffer,
+} from "../../lib/previewApi";
 import { threadClient } from "../../lib/t3";
 import { stopThreadCommand } from "../RunControls";
 import { useWorkCommand } from "../../lib/runtimeApi";
@@ -109,7 +116,9 @@ export function BrowserView({
   const [stopPhase, setStopPhase] = useState<"idle" | "confirm">("idle");
   const [seen, setSeen] = useState(seenPrivacy);
   const [attempt, setAttempt] = useState(0);
-  const [clearing, setClearing] = useState<{ busy: boolean; error: string | null } | null>(null);
+  const [clearing, setClearing] = useState<{ offer: ClearOffer | null; busy: boolean; error: string | null } | null>(
+    null,
+  );
   const index = state.kind === "loading" ? null : state.index;
   const tabs = index?.tabs.filter((tab) => tab.runtime === "server") ?? [];
   // The tab on show: the one picked, else the one on the page the Bot last opened, else the newest.
@@ -240,14 +249,29 @@ export function BrowserView({
       setStopPhase("idle");
     }
   };
-  const clear = async () => {
-    if (!tab?.profileId) return;
-    setClearing({ busy: true, error: null });
+  // Two steps through the gateway: it names the profile the tab really uses (and whether it is shared), then clears it with the token.
+  const askToClear = async () => {
+    if (!tab) return;
+    setClearing({ offer: null, busy: false, error: null });
     try {
-      await clearProfile(threadId, tab.profileId);
+      setClearing({ offer: await prepareClearProfile(threadId, tab.tabId), busy: false, error: null });
+    } catch (cause) {
+      setClearing({
+        offer: null,
+        busy: false,
+        error: cause instanceof Error ? cause.message : "Couldn’t check the profile.",
+      });
+    }
+  };
+  const clear = async (typed: string) => {
+    if (!tab || !clearing?.offer) return;
+    const { offer } = clearing;
+    setClearing({ offer, busy: true, error: null });
+    try {
+      await confirmClearProfile(threadId, tab.tabId, offer.token, typed);
       setClearing(null);
     } catch (cause) {
-      setClearing({ busy: false, error: cause instanceof Error ? cause.message : "Couldn’t clear it." });
+      setClearing({ offer, busy: false, error: cause instanceof Error ? cause.message : "Couldn’t clear it." });
     }
   };
 
@@ -312,7 +336,6 @@ export function BrowserView({
         {mode !== "floating" && (
           <BrowserToolbar
             tab={tab}
-            botName={name}
             canAct={holder === "you"}
             zoom={zoom}
             onZoom={setZoom}
@@ -324,7 +347,7 @@ export function BrowserView({
             onShot={() => void shot()}
             send={send}
             onNavigate={navigate}
-            onClearProfile={() => setClearing({ busy: false, error: null })}
+            onClearProfile={() => void askToClear()}
             level={level}
           />
         )}
@@ -437,12 +460,12 @@ export function BrowserView({
       )}
       {clearing && tab && (
         <ClearProfileConfirm
-          profile={tab.profileId === "default" ? "default" : (tab.profileId ?? "this")}
+          offer={clearing.offer}
           botName={name}
           busy={clearing.busy}
           error={clearing.error}
           onCancel={() => setClearing(null)}
-          onConfirm={() => void clear()}
+          onConfirm={(typed) => void clear(typed)}
         />
       )}
     </div>

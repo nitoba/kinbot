@@ -178,9 +178,106 @@ test(
       );
       assert.equal(
         (await fetch(`${fixture.url}/t3/api/preview-stream/other?threadId=thread-alpha&tabId=tab-1`)).status,
-        403,
+        404,
         "only the stream's own routes pass",
       );
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "only the stream's two HTTP routes exist, an upload needs a control stream that says you, and a closed stream gives control up",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "browser" });
+    try {
+      const route = "threadId=thread-alpha&tabId=tab-1";
+      for (const path of [
+        "//api/preview-stream/download",
+        "/api//preview-stream/download",
+        "/api/preview-stream/download/",
+        "/api/preview%2Dstream/download",
+        "/api/Preview-Stream/download",
+        "/api/preview-stream/ws",
+      ]) {
+        assert.equal((await fetch(`${fixture.url}/t3${path}?${route}&id=d1`)).status, 404, path);
+      }
+      const upload = () =>
+        fetch(`${fixture.url}/t3/api/preview-stream/upload?${route}&chooser=c1`, {
+          method: "POST",
+          body: new FormData(),
+        });
+      assert.equal((await upload()).status, 403, "no one holds control");
+      const view = await connect(fixture, `/t3/api/preview-stream/ws?${route}`);
+      await until(() => view.json.some((message) => message.type === "control"), "a view");
+      assert.equal((await upload()).status, 403, "a view never holds it");
+      const operate = await connect(fixture, `/t3/api/preview-stream/control/ws?${route}`);
+      await until(() => operate.json.some((message) => message.type === "control"), "control stream");
+      assert.equal((await upload()).status, 403, "connected, but not holding it yet");
+      operate.send({ type: "takeControl" });
+      await until(() => operate.json.some((message) => message.controller === "you"), "control for you");
+      assert.equal((await upload()).status, 200);
+      operate.socket.close();
+      await operate.closed;
+      await wait(100);
+      assert.equal((await upload()).status, 403, "the control stream is gone, and so is the right to upload");
+      view.socket.close();
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "Kinbot's clear is two steps with a token; the raw RPC is refused; the shared profile needs its name",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "browser" });
+    try {
+      const post = (body: Json) => fixture.request("/api/preview/clear-profile", "POST", body);
+      const prepared = await post({ step: "prepare", threadId: "thread-alpha", tabId: "tab-1" });
+      assert.deepEqual([prepared.status, prepared.body.profileId, prepared.body.shared], [200, "default", true]);
+      assert.equal(
+        (await post({ step: "confirm", threadId: "thread-alpha", tabId: "tab-1", token: prepared.body.token })).status,
+        400,
+        "the name wasn't typed",
+      );
+      assert.deepEqual((await logOf(fixture)).cleared, [], "nothing was cleared");
+      const again = await post({ step: "prepare", threadId: "thread-alpha", tabId: "tab-1" });
+      const done = await post({
+        step: "confirm",
+        threadId: "thread-alpha",
+        tabId: "tab-1",
+        token: again.body.token,
+        typed: "default",
+      });
+      assert.equal(done.status, 200);
+      assert.deepEqual((await logOf(fixture)).cleared, ["default"]);
+      assert.equal((await post({ step: "prepare", threadId: "thread-not-a-bot", tabId: "tab-1" })).status, 403);
+      // The raw RPC, as the page's socket would send it, never reaches T3.
+      const raw = new WebSocket(fixture.url.replace("http", "ws") + "/t3/ws");
+      const answer = await new Promise<Json>((resolve, reject) => {
+        raw.on("open", () =>
+          raw.send(
+            JSON.stringify({
+              _tag: "Request",
+              id: "1",
+              tag: "preview.clearProfile",
+              payload: { profileId: "default" },
+            }),
+          ),
+        );
+        raw.on("message", (data: Buffer) => {
+          const message = JSON.parse(data.toString());
+          if (message.requestId === "1") resolve(message);
+        });
+        raw.on("error", reject);
+      });
+      assert.equal(answer.exit["_tag"], "Failure");
+      raw.close();
+      assert.deepEqual((await logOf(fixture)).cleared, ["default"], "still only the confirmed one");
     } finally {
       await fixture.close();
     }

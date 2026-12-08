@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useReducer, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useReducer, useRef, useState, type ReactNode, type Ref } from "react";
 import clsx from "clsx";
 import { Monitor } from "lucide-react";
 import { Spinner } from "./ui";
@@ -160,6 +160,8 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
     const size = box && box.width > 0 ? { width: box.width * dpr, height: box.height * dpr } : undefined;
     const socket = new WebSocket(browserStreamUrl(threadId, tabId, interactive ? "control" : (use ?? "view"), { ...(size ? { size } : {}), paused: pausedNow.current }));
     socket.binaryType = "blob";
+    serverPaused.current = pausedNow.current; // the connection's own `paused` query
+    socket.onopen = () => syncPauseNow();
     ws.current = socket;
     let stopped = false;
     let lastUrl: string | null = null;
@@ -224,11 +226,16 @@ export function ComputerScreen({ threadId, tabId, interactive, use, url = "", cl
     };
   }, [threadId, tabId, interactive, use, attempt]);
   // fork: pause and resume on the open connection (a card scrolled away, a hidden tab); the viewer stays attached.
-  const wasPaused = useRef(paused);
+  // `serverPaused` is what the server knows: the connection's own `paused` query, then each message that was really sent. A change
+  // made while the socket is still opening, or has dropped, goes out when the next one opens.
+  const serverPaused = useRef(paused);
+  const syncPause = () => {
+    if (serverPaused.current === pausedNow.current) return;
+    if (sendRaw({ type: pausedNow.current ? "pause" : "resume" })) serverPaused.current = pausedNow.current;
+  };
+  const syncPauseNow = useEffectEvent(syncPause);
   useEffect(() => {
-    if (wasPaused.current === paused) return;
-    wasPaused.current = paused;
-    sendRaw({ type: paused ? "pause" : "resume" });
+    syncPauseNow();
   }, [paused]);
 
   // The image element fills the viewer; object-contain centers the actual JPEG inside it.

@@ -5,6 +5,7 @@ import { environmentPath, type EnvironmentTarget } from "./environment-routes.mt
 import { encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
 import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
 import type { HttpError } from "./routes/router.mts";
+import { mayForward, PREVIEW_CONTROL_PATH, PREVIEW_STREAM_PATH, previewRequest, refuse, type PreviewGate, type PreviewRequest } from "./fork-preview-gate.mts"; // fork
 
 // ---------- T3 HTTP proxy ----------
 export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path: string, target: EnvironmentTarget) {
@@ -41,27 +42,37 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
 }
 
 // ---------- T3 browser stream (the Bots' computer screen) ----------
-function proxyPreviewStream(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, environment: EnvironmentTarget) {
+// fork: a Bot's own thread and tab only, read-only except on the control route, quality capped per use (server/fork-preview-gate.mts, #119).
+function proxyPreviewStream(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, environment: EnvironmentTarget, request: PreviewRequest | null, environmentId: string | null, gate: PreviewGate) {
   wss.handleUpgrade(req, socket, head, (client) => {
-    const target = new URL(environment.baseUrl.replace(/^http/, "ws") + "/api/preview-stream/ws");
-    for (const [k, v] of url.searchParams) target.searchParams.set(k, v);
-    const upstream = new WebSocket(target, { headers: { authorization: `Bearer ${environment.token}` } });
     const queue = createPendingQueue<{ data: RawData; binary: boolean }>(MAX_UPSTREAM_BUFFERED_BYTES);
-    upstream.on("open", () => { for (const m of queue.drain()) sendWithin(upstream, m.data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: m.binary }); });
-    client.on("message", (data, isBinary) => {
-      if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: isBinary });
-      else if (upstream.readyState === WebSocket.CONNECTING && !queue.push({ data, binary: isBinary }, messageBytes(data))) client.terminate();
-    });
-    upstream.on("message", (data, isBinary) => sendWithin(client, data, MAX_CLIENT_BUFFERED_BYTES, { binary: isBinary }));
+    let upstream: WebSocket | null = null;
     const close = (code: number, reason?: unknown) => {
       try { client.close(code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1011, String(reason ?? "")); } catch {}
-      try { upstream.close(); } catch {}
+      try { upstream?.close(); } catch {}
     };
-    upstream.on("close", (code, reason) => close(code, reason));
-    upstream.on("unexpected-response", (_r, res) => close(4000 + (res.statusCode! % 1000), `upstream ${res.statusCode}`));
-    upstream.on("error", () => close(1011, "upstream error"));
-    client.on("close", () => { try { upstream.close(); } catch {} });
-    client.on("error", () => { try { upstream.close(); } catch {} });
+    client.on("message", (data, isBinary) => {
+      if (!request || !mayForward(request.use, data, isBinary)) return;
+      if (upstream?.readyState === WebSocket.OPEN) sendWithin(upstream, data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: isBinary });
+      else if (!upstream || upstream.readyState === WebSocket.CONNECTING) { if (!queue.push({ data, binary: isBinary }, messageBytes(data))) client.terminate(); }
+    });
+    client.on("close", () => { try { upstream?.close(); } catch {} });
+    client.on("error", () => { try { upstream?.close(); } catch {} });
+    void (async () => {
+      if (!request) return close(4403, "Name a thread and a tab.");
+      const verdict = await gate(environmentId, request);
+      if (!verdict.ok) return refuse(client, verdict);
+      if (client.readyState !== WebSocket.OPEN) return;
+      const target = new URL(environment.baseUrl.replace(/^http/, "ws") + PREVIEW_STREAM_PATH);
+      for (const [k, v] of request.query) target.searchParams.set(k, v);
+      const next = new WebSocket(target, { headers: { authorization: `Bearer ${environment.token}` } });
+      upstream = next;
+      next.on("open", () => { for (const m of queue.drain()) sendWithin(next, m.data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: m.binary }); });
+      next.on("message", (data, isBinary) => sendWithin(client, data, MAX_CLIENT_BUFFERED_BYTES, { binary: isBinary }));
+      next.on("close", (code, reason) => close(code, reason));
+      next.on("unexpected-response", (_r, res) => close(4000 + (res.statusCode! % 1000), `upstream ${res.statusCode}`));
+      next.on("error", () => close(1011, "upstream error"));
+    })();
   });
 }
 
@@ -70,13 +81,15 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
 /** Chats are text and shrink about 7×. Without context takeover, short messages go out as they are. */
 const chatWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true } });
 
-export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment }: {
+export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment, previewGate }: {
   authed: (req: IncomingMessage) => Promise<boolean>;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
+  /** fork: which tabs a stream may show (a Bot's own). */
+  previewGate: PreviewGate;
 }) {
   let route;
   try { route = environmentPath(url.pathname); } catch { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
-  const isPreview = route.path === "/api/preview-stream/ws";
+  const isPreview = route.path === PREVIEW_STREAM_PATH || route.path === PREVIEW_CONTROL_PATH;
   if ((route.path !== "/ws" && !isPreview) || !(await authed(req).catch(() => false))) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     return socket.destroy();
@@ -85,7 +98,7 @@ export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buff
   try { environment = await resolveEnvironment(route.environmentId); } catch (error) {
     socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 502} Environment unavailable\r\nConnection: close\r\n\r\n`); return;
   }
-  if (isPreview) return proxyPreviewStream(req, socket, head, url, environment);
+  if (isPreview) return proxyPreviewStream(req, socket, head, url, environment, previewRequest(url.searchParams, route.path === PREVIEW_CONTROL_PATH), route.environmentId, previewGate);
   chatWss.handleUpgrade(req, socket, head, (client) => {
     const target = new URL(environment.baseUrl.replace(/^http/, "ws") + "/ws");
     target.searchParams.set("orchestrationProtocol", "2");

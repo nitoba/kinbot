@@ -143,10 +143,23 @@ export function watchBrowser(threadKey: string, emit: (state: BrowserState) => v
   return { refresh: async () => { if (streamFailure) start(); else await refresh(); }, dispose: () => { stopped = true; generation++; stream?.cancel(); reconnect(); connection(); } };
 }
 
-export function browserStreamUrl(threadKey: string, tabId: string, interactive: boolean) {
+/** fork: what a stream is for. The gateway caps size and quality per use and opens T3 read-only except for `control`. */
+export type StreamUse = "thumb" | "view" | "control";
+const STREAM_SIZE: Record<StreamUse, { width: number; height: number; quality: number }> = {
+  thumb: { width: 480, height: 300, quality: 40 },
+  view: { width: 1920, height: 1200, quality: 60 },
+  control: { width: 1920, height: 1200, quality: 70 },
+};
+/** `use` as a boolean is the old call: true is control, false is a view. `size` is the box it will fill, in device pixels. */
+export function browserStreamUrl(threadKey: string, tabId: string, use: StreamUse | boolean, options: { size?: { width: number; height: number }; paused?: boolean } = {}) {
   const target = threadTarget(threadKey);
-  const query = new URLSearchParams({ threadId: target.threadId, tabId, maxWidth: "1600", maxHeight: "1000", quality: "70", interactive: String(interactive) });
-  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${environmentPrefix(target.environmentId)}/api/preview-stream/ws?${query}`;
+  const kind: StreamUse = use === true ? "control" : use === false ? "view" : use;
+  const cap = STREAM_SIZE[kind];
+  const width = options.size ? Math.min(cap.width, Math.max(160, Math.round(options.size.width))) : cap.width;
+  const height = options.size ? Math.min(cap.height, Math.max(100, Math.round(options.size.height))) : cap.height;
+  const query = new URLSearchParams({ threadId: target.threadId, tabId, use: kind, maxWidth: String(width), maxHeight: String(height), quality: String(cap.quality), interactive: String(kind === "control") });
+  if (options.paused) query.set("paused", "true");
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${environmentPrefix(target.environmentId)}/api/preview-stream/${kind === "control" ? "control/" : ""}ws?${query}`;
 }
 export async function openBrowser(threadKey: string, profileId?: string) {
   const tab = parseBrowserTab(await threadClient(threadKey).call<unknown>("preview.open", {

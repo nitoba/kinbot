@@ -42,7 +42,7 @@ const MULTI_CLICK_SLOP_PX = 4;
 const TEXT_LIMIT = 10_000; // ServerBrowser dispatchViewerInput limits each text message in UTF-16 units.
 const CONTROL_KEYS = [{ key: "Enter", code: "Enter", keyCode: 13 }, { key: "Backspace", code: "Backspace", keyCode: 8 }, { key: "Tab", code: "Tab", keyCode: 9 }, { key: "Escape", code: "Escape", keyCode: 27 }] as const;
 
-export function ComputerScreen({ threadId, tabId, interactive, url = "", className, onControl }: { threadId: string; tabId: string; interactive: boolean; url?: string; className?: string; onControl?: (control: ComputerControl | null) => void }) {
+export function ComputerScreen({ threadId, tabId, interactive, use, url = "", className, onControl }: { threadId: string; tabId: string; interactive: boolean; /** fork: a thumbnail asks the gateway for less (480 px, quality 40). */ use?: "thumb"; url?: string; className?: string; onControl?: (control: ComputerControl | null) => void }) {
   const img = useRef<HTMLImageElement>(null);
   const ws = useRef<WebSocket | null>(null);
   const viewport = useRef({ width: 1280, height: 800 });
@@ -105,7 +105,7 @@ export function ComputerScreen({ threadId, tabId, interactive, url = "", classNa
   useEffect(() => {
     setState("connecting"); setControl(null); ownership.current = null; lastClick.current = null;
     controlCallback.current?.(null);
-    const socket = new WebSocket(browserStreamUrl(threadId, tabId, interactive));
+    const socket = new WebSocket(browserStreamUrl(threadId, tabId, interactive ? "control" : (use ?? "view")));
     socket.binaryType = "blob";
     ws.current = socket;
     let stopped = false;
@@ -164,7 +164,7 @@ export function ComputerScreen({ threadId, tabId, interactive, url = "", classNa
       if (lastUrl) URL.revokeObjectURL(lastUrl);
       if (pendingUrl) URL.revokeObjectURL(pendingUrl);
     };
-  }, [threadId, tabId, interactive, attempt]);
+  }, [threadId, tabId, interactive, use, attempt]);
 
   // The image element fills the viewer; object-contain centers the actual JPEG inside it.
   // JPEG dimensions may differ from the page's CSS viewport, so use each independently.
@@ -322,6 +322,6 @@ function BrowserThumbnail({ bot }: { bot: Bot }) {
   const { state } = useBrowser(bot.mainThreadId);
   const tab = state.kind === "loading" ? null : state.index?.tabs.findLast(tab => tab.runtime === "server");
   return <button type="button" onClick={() => openDialog({ kind: "computer", slug: bot.slug })} className="block w-full overflow-hidden rounded-2xl border border-line bg-card text-left" aria-label={`Open ${bot.name}’s browser`}>
-    {tab && bot.mainThreadId ? <ComputerScreen threadId={bot.mainThreadId} tabId={tab.tabId} interactive={false} className="pointer-events-none aspect-[16/10] w-full" /> : <div className="grid aspect-[16/10] place-items-center p-4 text-center text-[13px] text-muted"><div><Monitor size={22} className="mx-auto mb-2 opacity-60" />{state.kind === "loading" ? "Checking browser…" : state.kind === "error" ? "Browser unavailable" : "No browser tabs open"}</div></div>}
+    {tab && bot.mainThreadId ? <ComputerScreen threadId={bot.mainThreadId} tabId={tab.tabId} interactive={false} use="thumb" className="pointer-events-none aspect-[16/10] w-full" /> : <div className="grid aspect-[16/10] place-items-center p-4 text-center text-[13px] text-muted"><div><Monitor size={22} className="mx-auto mb-2 opacity-60" />{state.kind === "loading" ? "Checking browser…" : state.kind === "error" ? "Browser unavailable" : "No browser tabs open"}</div></div>}
   </button>;
 }

@@ -117,6 +117,7 @@ import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIden
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
+import { createPreviewGate } from "./fork-preview-gate.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -1715,6 +1716,19 @@ async function environmentForThread(threadId: string): Promise<string | null> {
   return environmentForRoomPayload({ threadId });
 }
 const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment });
+// fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
+const previewGate = createPreviewGate({
+  ownsThread: async (environmentId, threadId) => {
+    const key = !environmentId || environmentId === readLocalEnvironmentId.last() ? "local" : environmentId;
+    const bots = (await botsByEnvironment()).get(key) ?? [];
+    const thread = (await shellThreads(false, key)).find((candidate) => candidate.id === threadId);
+    return !!thread && !!botThreadOwner(bots)(thread);
+  },
+  serverTabs: async (environmentId, threadId) => {
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    return (listed?.sessions ?? []).filter((session) => session.runtime === "server").map((session) => session.tabId);
+  },
+});
 
 const projectTools = {
   tools: PROJECT_TOOLS,
@@ -2684,7 +2698,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate });
 });
 
 // ---------- machines ----------

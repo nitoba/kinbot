@@ -390,3 +390,32 @@ test("M1: a 256 KB file of adversarial text is read in well under 200 ms, in eve
     assert.ok(took < 200, `${name} took ${took.toFixed(0)} ms`);
   }
 });
+
+test("a see-through background or fill is made opaque, over the canvas it sits on, before anything is checked or drawn", () => {
+  const file = {
+    name: "Ghost",
+    appearance: "dark",
+    colors: {
+      surface: "rgba(0,0,0,0)",
+      surfaceOverlay: "#ffffff00",
+      warning: "oklch(0.7 0.1 80 / 0)",
+      sidebar: "hsl(0 0% 0% / 0)",
+      messageAction: "#ff000000",
+      text: "#ffffff",
+    },
+  };
+  const parsed = parseTheme(JSON.stringify(file));
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  const roles = resolveFace(parsed.theme, "dark");
+  for (const key of ["surface", "surfaceRaised", "warning", "sidebar", "messageAction"] as const)
+    assert.equal(parseColor(roles[key])!.a, 1, key);
+  assert.equal(roles.surface, PRESET_FACES.kinbot.dark!.canvas, "a transparent surface is the canvas under it");
+  const vars = themeVars(parsed.theme, "dark");
+  for (const name of ["--bg-card", "--bg-elevated", "--warn", "--bg-sidebar", "--pill"])
+    assert.equal(vars[name] === undefined || parseColor(vars[name])!.a === 1, true, name);
+  assert.deepEqual(saveBlockers(makeReadable(parsed.theme).theme), []);
+  const faded = parseTheme(JSON.stringify({ name: "Faded", canvas: "rgba(255,255,255,0)", colors: { text: "#fff" } }));
+  assert.ok(faded.ok);
+  if (faded.ok) assert.equal(parseColor(resolveFace(faded.theme, "dark").canvas)!.a, 1);
+});

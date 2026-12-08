@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -47,6 +48,8 @@ import {
   resolveClaude,
   ruleAbsolute,
   writeBotWorktrees,
+  botWorktreeAllowed,
+  readBotWorktrees,
   WRAPPER_NAME,
   wrapperName,
   type IsolationPaths,
@@ -1366,7 +1369,7 @@ test(
       mkdirSync(repo, { recursive: true });
       git(repo, "init", "-q", "-b", "main");
       git(repo, "commit", "-q", "--allow-empty", "-m", "first");
-      const at = path.join(l.root, "worktrees", name);
+      const at = path.join(l.paths.home, ".t3", "worktrees", name); // where T3 puts them (`botWorktreeRoots`)
       git(repo, "worktree", "add", "-q", at, "-b", `wt-${name}`);
       return at;
     };
@@ -1525,7 +1528,7 @@ test(
         writeFileSync(path.join(bot, file), `${name}-token`);
       }
     }
-    const worktree = path.join(l.root, "worktrees", "alpha-wt");
+    const worktree = path.join(l.paths.home, ".t3", "worktrees", "alpha-wt");
     git(l.botDir, "worktree", "add", "-q", worktree, "-b", "wt");
     const plan = isolationPlan(l.paths);
     await writeBotWorktrees(plan, new Map([[worktree, l.botDir]]));
@@ -1572,3 +1575,81 @@ test(
     assert.ok(seen.includes(`${path.join(beta, ".git", "HEAD")}=ref: refs/heads/main`));
   },
 );
+
+// fork (#116 review, round 2): a bot wrote its owner's home into `.git/worktrees/x/gitdir`; `git worktree list` put `$HOME` on the
+// wrapper's list, kept for good, and every owner session under it ran as a bot's (probe `wt`).
+test("the worktree list takes only folders inside T3's worktrees or the bots' folder, and drops an old entry that isn't", async (t) => {
+  const l = layout(t);
+  const plan = isolationPlan(l.paths);
+  const t3Worktrees = path.join(l.paths.home, ".t3", "worktrees");
+  const good = path.join(t3Worktrees, "kinbot", "alpha-1");
+  mkdirSync(good, { recursive: true });
+  assert.equal(botWorktreeAllowed(plan, good), true);
+  for (const bad of [
+    l.paths.home,
+    path.dirname(l.paths.home),
+    path.join(l.paths.home, "projects"),
+    t3Worktrees,
+    l.paths.botsRoot,
+    "relative/path",
+    `${good}\nx`,
+  ])
+    assert.equal(botWorktreeAllowed(plan, bad), false, bad);
+  // A link inside T3's worktrees that leads to the home folder is the home folder.
+  symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
+  assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
+  // An older list that has the home folder on it loses it at the next write.
+  mkdirSync(path.dirname(plan.botWorktrees), { recursive: true });
+  mkdirSync(l.botDir, { recursive: true });
+  const bot = realpathSync(l.botDir);
+  writeFileSync(plan.botWorktrees, `${l.paths.home}\t${bot}\n${good}\t${bot}\n${good}2\t${l.paths.home}\n`);
+  const written = await writeBotWorktrees(plan, await readBotWorktrees(plan));
+  assert.deepEqual(
+    written,
+    [`${realpathSync(good)}\t${bot}`],
+    "and a bot's folder outside the bots' folder is dropped too",
+  );
+  assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\t${bot}\n`);
+});
+
+// fork (#101 review, round 2): T3's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
+// had read a bot's `.mcp.json`; measured on hashes, no value printed). A bot's session reads them as empty; the owner's keeps them.
+test("in a bot's session T3's database and logs read as empty, in the owner's they stay", needsBwrap, async (t) => {
+  const l = layout(t);
+  const userdata = l.paths.t3Userdata!;
+  const db = path.join(userdata, "statev2.sqlite");
+  const wal = path.join(userdata, "statev2.sqlite-wal");
+  const log = path.join(userdata, "logs", "provider", "events.log");
+  mkdirSync(path.dirname(log), { recursive: true });
+  writeFileSync(db, "transcript: Authorization: Bearer sibling-bot-token");
+  writeFileSync(wal, "wal: Bearer sibling-bot-token");
+  writeFileSync(log, "Bearer sibling-bot-token");
+  const plan = isolationPlan(l.paths);
+  assert.ok(plan.botHideFiles.includes(db) && plan.botHideFiles.includes(wal));
+  writeFileSync(l.fake, `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done\n`);
+  chmodSync(l.fake, 0o755);
+  const wrapper = installWrapper({
+    binDir: path.join(l.paths.threebotHome, "bin"),
+    script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+  });
+  writeFileSync(plan.botUserSettings, "{}");
+  const session = (cwd: string) => {
+    const result = spawnSync(wrapper, [db, wal, log], {
+      cwd,
+      env: { PATH: process.env.PATH!, HOME: l.paths.home },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  mkdirSync(l.botDir, { recursive: true });
+  const seen = session(l.botDir);
+  for (const file of [db, wal, log])
+    assert.ok(seen.includes(`${file}=\n`), `${file} reads as empty in a bot's session: ${seen}`);
+  const owner = path.join(l.root, "own-project");
+  mkdirSync(owner);
+  assert.match(session(owner), /statev2\.sqlite=transcript/, "the owner's own session keeps T3's database");
+  // Claude's own sandbox and Read rules name them too, privacy option or not.
+  const hardening = applyClaudeHardening({}, { plan, botDir: l.botDir, guard: "guard", privacy: false });
+  assert.ok(JSON.stringify(hardening).includes(`Read(${ruleAbsolute(db)})`));
+});

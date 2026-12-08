@@ -13,7 +13,11 @@
 //     a commit with `write-tree`, `commit-tree` and `update-ref`;
 //   - files are read without following a link (a link is committed as a link, as git does), and never through a folder that is
 //     a link, so a bot can't have the gateway copy one of the owner's files into the repository, where the bot reads it back.
-// A repository whose `.git` is not a plain folder (a link, or a `gitdir:` file pointing anywhere) is refused.
+// A repository whose `.git` is not a plain folder (a link, or a `gitdir:` file pointing anywhere) is refused, and so is one whose
+// `.git` reaches out of itself (#116 review, round 2): a `commondir`, `gitdir` or `objects/info/alternates` file, or a link or
+// anything but a file or folder anywhere in it. A `commondir` naming the owner's repository had `update-ref` move their branch, and
+// a link at `logs/HEAD` had the reflog append to any of their files. Git is also told outright where the shared folder and the
+// objects are (`GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`), and writes no reflog the gateway can help (`core.logAllRefUpdates`).
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
@@ -38,7 +42,19 @@ export const NEUTRAL_CONFIG = [
   "gc.auto=0",
   "maintenance.auto=false",
   "submodule.recurse=false",
+  "core.logAllRefUpdates=false",
 ];
+
+/** Files in `.git` that send git to another folder: a repository holding one is refused (`plainRepository`). */
+const REDIRECTS = [
+  "commondir",
+  "gitdir",
+  path.join("objects", "info", "alternates"),
+  path.join("objects", "info", "http-alternates"),
+];
+
+/** The most of one file the gateway reads to commit it (`readInside`): a bigger one is left as the index has it. */
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 const ZERO = (length: number) => "0".repeat(length);
 
@@ -47,9 +63,13 @@ export class UnsafeRepository extends Error {}
 function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith("GIT_")) env[key] = value;
+  const gitDir = path.join(dir, ".git");
   return {
     ...env,
-    GIT_DIR: path.join(dir, ".git"),
+    GIT_DIR: gitDir,
+    GIT_COMMON_DIR: gitDir,
+    GIT_OBJECT_DIRECTORY: path.join(gitDir, "objects"),
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: "",
     GIT_WORK_TREE: dir,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: devNull,
@@ -91,11 +111,28 @@ export function safeGit(dir: string, args: string[], options: RunOptions = {}): 
   });
 }
 
-/** `dir/.git` is a plain folder: true. Absent: false. Anything else (a link, a `gitdir:` file) throws `UnsafeRepository`. */
+/**
+ * `dir/.git` is a plain folder that stays inside itself: true. Absent: false. Anything else throws `UnsafeRepository`: a link or a
+ * `gitdir:` file, a file that sends git elsewhere (`REDIRECTS`), or a link (or anything but a file or folder) anywhere in it, walked
+ * without following one. A bot can still swap something in after this check; git then reads `GIT_COMMON_DIR` and
+ * `GIT_OBJECT_DIRECTORY` from the gateway, not from the folder, and writes no reflog that isn't there already.
+ */
 export async function plainRepository(dir: string): Promise<boolean> {
-  const stat = await fs.lstat(path.join(dir, ".git")).catch(() => null);
+  const gitDir = path.join(dir, ".git");
+  const stat = await fs.lstat(gitDir).catch(() => null);
   if (!stat) return false;
-  if (!stat.isDirectory()) throw new UnsafeRepository(`${path.join(dir, ".git")} isn't a plain folder`);
+  if (!stat.isDirectory()) throw new UnsafeRepository(`${gitDir} isn't a plain folder`);
+  for (const redirect of REDIRECTS)
+    if (await fs.lstat(path.join(gitDir, redirect)).catch(() => null))
+      throw new UnsafeRepository(`${gitDir} has ${redirect}, which sends git to another folder`);
+  const walk = async (folder: string): Promise<void> => {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      const at = path.join(folder, entry.name);
+      if (entry.isDirectory()) await walk(at);
+      else if (!entry.isFile()) throw new UnsafeRepository(`${at} isn't a plain file or folder`);
+    }
+  };
+  await walk(gitDir);
   return true;
 }
 
@@ -106,14 +143,16 @@ async function objectFormat(dir: string): Promise<"sha1" | "sha256"> {
   return format === "sha256" ? "sha256" : "sha1";
 }
 
-/** An index entry the gateway would write for a path: a blob (file or link), or gone. */
-type Entry = { path: string; mode: string; oid: string } | { path: string; gone: true };
+/** An index entry the gateway would write for a path: a blob (file or link), gone, or left as it was (a file over the cap). */
+type Entry = { path: string; mode: string; oid: string } | { path: string; gone: true } | { path: string; kept: true };
 
 /** A file opened inside `root` with no link on the way (`O_NOFOLLOW` on the last part, the folders checked before and after). */
 async function readInside(
   root: string,
   rel: string,
-): Promise<{ kind: "file"; bytes: Buffer; mode: string } | { kind: "link"; target: string } | null> {
+): Promise<
+  { kind: "file"; bytes: Buffer; mode: string } | { kind: "link"; target: string } | { kind: "too big" } | null
+> {
   const parts = rel.split("/");
   if (parts.some((part) => part === "" || part === "." || part === "..")) return null;
   const realRoot = await fs.realpath(root);
@@ -137,7 +176,17 @@ async function readInside(
     const actual =
       process.platform === "linux" ? await fs.readlink(`/proc/self/fd/${handle.fd}`).catch(() => null) : null;
     if (actual !== null ? actual !== file : (await fs.realpath(parent).catch(() => null)) !== parent) return null;
-    return { kind: "file", bytes: await handle.readFile(), mode: opened.mode & 0o100 ? "100755" : "100644" };
+    // Never more than the cap, whatever size the file claims or grows to while it is read (a sparse file costs a bot nothing).
+    if (opened.size > MAX_FILE_BYTES) return { kind: "too big" };
+    const bytes = Buffer.alloc(opened.size + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(bytes, length, bytes.length - length, length);
+      if (!bytesRead) break;
+      length += bytesRead;
+      if (length === bytes.length) return { kind: "too big" };
+    }
+    return { kind: "file", bytes: bytes.subarray(0, length), mode: opened.mode & 0o100 ? "100755" : "100644" };
   } finally {
     await handle.close();
   }
@@ -155,6 +204,10 @@ async function entryFor(
 ): Promise<Entry> {
   const read = await readInside(dir, rel);
   if (!read) return { path: rel, gone: true };
+  if (read.kind === "too big") {
+    console.warn(`[git] ${path.join(dir, rel)} is over ${MAX_FILE_BYTES >> 20} MB, so it wasn't committed`);
+    return { path: rel, kept: true };
+  }
   const bytes = read.kind === "link" ? Buffer.from(read.target) : read.bytes;
   const mode = read.kind === "link" ? "120000" : read.mode;
   const oid = blobId(format, bytes);
@@ -231,7 +284,9 @@ async function stagedAll(
     }
     if (skip(rel)) continue;
     const entry = await entryFor(dir, rel, format, known);
-    if (!("gone" in entry)) next.set(rel, { mode: entry.mode, oid: entry.oid });
+    if ("kept" in entry) {
+      if (was) next.set(rel, was);
+    } else if (!("gone" in entry)) next.set(rel, { mode: entry.mode, oid: entry.oid });
   }
   return { next, known };
 }
@@ -255,14 +310,8 @@ async function commitIndex(
     await safeGit(dir, ["commit-tree", "--no-gpg-sign", tree, ...(head ? ["-p", head] : []), "-m", message])
   ).trim();
   const format = await objectFormat(dir);
-  await safeGit(dir, [
-    "update-ref",
-    "-m",
-    `commit: ${message}`,
-    "HEAD",
-    commit,
-    head ?? ZERO(format === "sha256" ? 64 : 40),
-  ]);
+  // No `-m`: no reflog entry asked for (one is still appended to a log that is there, which `plainRepository` checked is no link).
+  await safeGit(dir, ["update-ref", "HEAD", commit, head ?? ZERO(format === "sha256" ? 64 : 40)]);
   return true;
 }
 
@@ -319,7 +368,7 @@ export async function commitOnly(
   for (const file of files) {
     const rel = file.split(path.sep).join("/");
     const entry = await entryFor(dir, rel, format, head).catch(() => null);
-    if (entry && !("gone" in entry)) picked.set(rel, { mode: entry.mode, oid: entry.oid });
+    if (entry && "oid" in entry) picked.set(rel, { mode: entry.mode, oid: entry.oid });
   }
   // `remove`: paths taken out of the commit and the index (the files stay in the folder), as `git rm --cached` would.
   const removed = new Set((options.remove ?? []).map((file) => file.split(path.sep).join("/")));
@@ -342,12 +391,30 @@ export async function initRepository(dir: string): Promise<void> {
   await safeGit(dir, ["init", "-q", "-b", "main"]).catch(() => safeGit(dir, ["init", "-q"]));
 }
 
-/** The worktrees git lists for `dir`'s repository, its own folder left out. Read from files the bot can write: a hint, never proof. */
+/**
+ * The worktrees git lists for `dir`'s repository, its own folder left out. Git reads them from `.git/worktrees/<name>/gitdir`, which the
+ * bot writes, so one counts only when the worktree's own `.git` file (a plain file, in a folder the bot's repository doesn't hold)
+ * points back into `dir/.git/worktrees`: a bot can't name a folder of the owner's, which has no such file. Still a hint: the
+ * gateway takes only the ones `botWorktreeAllowed` (fork-isolation.mts) takes.
+ */
 export async function worktreesOf(dir: string): Promise<string[]> {
   if (!(await plainRepository(dir).catch(() => false))) return [];
   const own = path.resolve(dir);
-  return split0(await safeGit(dir, ["worktree", "list", "--porcelain", "-z"]).catch(() => ""))
+  const records = await fs.realpath(path.join(dir, ".git", "worktrees")).catch(() => null);
+  if (!records) return [];
+  const listed = split0(await safeGit(dir, ["worktree", "list", "--porcelain", "-z"]).catch(() => ""))
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length))
     .filter((worktree) => path.isAbsolute(worktree) && path.resolve(worktree) !== own);
+  const pointsBack = async (worktree: string) => {
+    const file = path.join(worktree, ".git");
+    if (!(await fs.lstat(file).catch(() => null))?.isFile()) return false;
+    const line = (await fs.readFile(file, "utf8").catch(() => "")).split("\n")[0] ?? "";
+    if (!line.startsWith("gitdir: ")) return false;
+    const target = await fs.realpath(path.resolve(worktree, line.slice("gitdir: ".length))).catch(() => null);
+    return target !== null && path.dirname(target) === records;
+  };
+  const kept: string[] = [];
+  for (const worktree of listed) if (await pointsBack(worktree)) kept.push(worktree);
+  return kept;
 }

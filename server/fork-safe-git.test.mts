@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  ftruncateSync,
+  lstatSync,
+  openSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,7 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { commitBotState, commitFiles, ensureBotGitRepo, isGitRepo } from "./bot-git.mts";
-import { worktreesOf } from "./fork-safe-git.mts";
+import { MAX_FILE_BYTES, UnsafeRepository, worktreesOf } from "./fork-safe-git.mts";
 
 function plainGit(cwd: string, ...args: string[]) {
   const result = spawnSync(
@@ -173,4 +177,126 @@ test("worktreesOf lists a bot repository's other worktrees", async (t) => {
   const worktree = path.join(root, "wt");
   plainGit(bot, "worktree", "add", "-q", worktree);
   assert.deepEqual(await worktreesOf(bot), [worktree]);
+});
+
+/** A plain repository with one commit at `root/name`: the owner's, which a bot aims the gateway's git at. */
+function ownerRepo(root: string, name = "victim") {
+  const repo = path.join(root, name);
+  mkdirSync(repo);
+  writeFileSync(path.join(repo, "a"), "1");
+  plainGit(repo, "init", "-q", "-b", "main");
+  plainGit(repo, "add", "-A");
+  plainGit(repo, "commit", "-q", "-m", "owner's");
+  return { repo, head: plainGit(repo, "rev-parse", "main") };
+}
+
+// fork (#116 review, round 2): `GIT_DIR` alone still has git read `.git/commondir`; a bot that named the owner's repository there had
+// the gateway's `update-ref` move the owner's `main` (probe `commondir`). Same with `.git/refs` a link into the owner's repository and
+// alternates so the commit's parent is found (probe2 `refsdir`), and a link at `refs/heads/main` or `HEAD`.
+test("a .git that sends git to another repository (commondir, linked refs, alternates) is refused, the other left alone", async (t) => {
+  const plants: [string, (bot: string, victim: string) => void][] = [
+    [
+      "commondir",
+      (bot, victim) => writeFileSync(path.join(bot, ".git", "commondir"), `${path.join(victim, ".git")}\n`),
+    ],
+    [
+      "refs a link, with alternates",
+      (bot, victim) => {
+        rmSync(path.join(bot, ".git", "refs"), { recursive: true });
+        symlinkSync(path.join(victim, ".git", "refs"), path.join(bot, ".git", "refs"));
+        writeFileSync(
+          path.join(bot, ".git", "objects", "info", "alternates"),
+          `${path.join(victim, ".git", "objects")}\n`,
+        );
+      },
+    ],
+    [
+      "refs a link",
+      (bot, victim) => {
+        rmSync(path.join(bot, ".git", "refs"), { recursive: true });
+        symlinkSync(path.join(victim, ".git", "refs"), path.join(bot, ".git", "refs"));
+      },
+    ],
+    [
+      "HEAD a link",
+      (bot, victim) => {
+        rmSync(path.join(bot, ".git", "HEAD"));
+        symlinkSync(path.join(victim, ".git", "HEAD"), path.join(bot, ".git", "HEAD"));
+      },
+    ],
+  ];
+  for (const [name, plant] of plants) {
+    const { root, bot } = hostileRepo(t);
+    const victim = ownerRepo(root);
+    plant(bot, victim.repo);
+    writeFileSync(path.join(bot, "b"), "evil");
+    await assert.rejects(commitBotState(bot, "m"), UnsafeRepository, name);
+    assert.equal(await commitFiles(bot, ["b"], "m"), false, name);
+    assert.equal(plainGit(victim.repo, "rev-parse", "main"), victim.head, `${name}: the owner's branch didn't move`);
+  }
+});
+
+// fork (#116 review, round 2): `update-ref` appends to `.git/logs/...` and follows a link there (probe `reflog`).
+test("a link in .git/logs is refused: the reflog appends to none of the owner's files", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const outside = path.join(root, "owner-file.txt");
+  writeFileSync(outside, "ORIGINAL\n");
+  for (const log of [path.join("logs", "HEAD"), path.join("logs", "refs", "heads", "main")]) {
+    rmSync(path.join(bot, ".git", log), { force: true });
+    symlinkSync(outside, path.join(bot, ".git", log));
+  }
+  writeFileSync(path.join(bot, "b"), "x");
+  await assert.rejects(commitBotState(bot, "m"));
+  assert.equal(readFileSync(outside, "utf8"), "ORIGINAL\n");
+  // A link to a folder (no file of its own) is refused the same.
+  rmSync(path.join(bot, ".git", "logs"), { recursive: true });
+  mkdirSync(path.join(root, "owner-logs"));
+  symlinkSync(path.join(root, "owner-logs"), path.join(bot, ".git", "logs"));
+  await assert.rejects(commitBotState(bot, "m"));
+  // Without the links, the commit goes through and writes no reflog of its own.
+  rmSync(path.join(bot, ".git", "logs"));
+  assert.equal(await commitBotState(bot, "m"), true);
+  assert.equal(existsSync(path.join(bot, ".git", "logs")), false, "core.logAllRefUpdates=false, no -m");
+});
+
+// fork (#116 review, round 2): a file read whole whatever its size: a 3 GiB sparse one (free to make) had the gateway OOM-killed, and
+// the autocommit tried again every turn (probe `big`).
+test("a file over the cap is not read: left as the index has it, the rest committed", async (t) => {
+  const { bot } = hostileRepo(t);
+  writeFileSync(path.join(bot, "tracked.bin"), "small\n");
+  assert.equal(await commitBotState(bot, "small"), true);
+  for (const name of ["tracked.bin", "new.bin"]) {
+    const fd = openSync(path.join(bot, name), "w");
+    ftruncateSync(fd, MAX_FILE_BYTES + 4096);
+    closeSync(fd);
+  }
+  writeFileSync(path.join(bot, "note.md"), "kept\n");
+  const before = process.memoryUsage().rss;
+  assert.equal(await commitBotState(bot, "big"), true);
+  assert.ok(process.memoryUsage().rss - before < MAX_FILE_BYTES, "the big files were never read");
+  const tree = plainGit(bot, "ls-tree", "-r", "--name-only", "HEAD").split("\n");
+  assert.ok(tree.includes("note.md"));
+  assert.ok(!tree.includes("new.bin"), "an untracked big file stays out");
+  assert.equal(plainGit(bot, "show", "HEAD:tracked.bin"), "small", "a tracked big file keeps its last committed bytes");
+  assert.equal(await commitFiles(bot, ["new.bin"], "big"), false);
+});
+
+// fork (#116 review, round 2): git lists a worktree from `.git/worktrees/<name>/gitdir`, which the bot writes; naming the owner's home
+// there put it on the wrapper's list (probe `wt`).
+test("worktreesOf leaves out a worktree the bot only wrote a record for", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const home = path.join(root, "home");
+  mkdirSync(path.join(home, ".git"), { recursive: true });
+  const record = path.join(bot, ".git", "worktrees", "x");
+  mkdirSync(record, { recursive: true });
+  writeFileSync(path.join(record, "gitdir"), `${path.join(home, ".git")}\n`);
+  writeFileSync(path.join(record, "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(path.join(record, "commondir"), "../..\n");
+  assert.deepEqual(await worktreesOf(bot), []);
+  // Even with a `.git` file in the named folder, it has to point back at this repository's records.
+  writeFileSync(path.join(record, "gitdir"), `${path.join(home, "sub", ".git")}\n`);
+  mkdirSync(path.join(home, "sub"));
+  writeFileSync(path.join(home, "sub", ".git"), `gitdir: ${path.join(root, "owner", ".git")}\n`);
+  assert.deepEqual(await worktreesOf(bot), []);
+  assert.ok(lstatSync(path.join(home, ".git")).isDirectory());
 });

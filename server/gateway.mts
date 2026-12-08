@@ -1180,8 +1180,10 @@ async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
 /**
  * fork (#116 review): the git worktrees of the bots' repositories, for the isolation wrapper, which counts a session in one as a
  * bot's (`writeBotWorktrees`). From T3's threads (a worktree thread of a bot's project: T3's own record, which no bot writes) and
- * from each bot's `git worktree list` (through the hardened git: no hook or filter runs). A worktree seen once stays listed while
- * its folder is there, so a bot that later rewrites its repository's records can't take one off.
+ * from each bot's `git worktree list` (through the hardened git: no hook or filter runs), where only a worktree whose own `.git`
+ * points back at the bot's repository counts (`worktreesOf`). A worktree seen once stays listed while its folder is there, so a
+ * bot that later rewrites its repository's records can't take one off; every entry, old ones too, must pass `botWorktreeAllowed`
+ * (round 2: a bot had `$HOME` listed for good, which made every owner session a bot's).
  */
 let botWorktreesRun = Promise.resolve();
 function refreshBotWorktrees() {

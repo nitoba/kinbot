@@ -117,7 +117,7 @@ import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIden
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createPreviewGate } from "./fork-preview-gate.mts"; // fork
+import { createPreviewGate, previewRequest } from "./fork-preview-gate.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -2287,6 +2287,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
+      // fork (#119): a download or an upload of the browser stream is as much a Bot's own tab's as its frames are.
+      if (route.path.startsWith("/api/preview-stream/")) {
+        const request = previewRequest(url.searchParams, false);
+        const verdict = request && ["/api/preview-stream/download", "/api/preview-stream/upload"].includes(route.path) ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Not a stream route." };
+        if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
+      }
       return await proxyT3(req, res, route.path + url.search, await resolveEnvironment(route.environmentId));
     }
 

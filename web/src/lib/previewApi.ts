@@ -172,6 +172,16 @@ export async function openBrowser(threadKey: string, profileId?: string) {
 export async function closeBrowser(threadKey: string, tabId: string) {
   await threadClient(threadKey).call("preview.close", { threadId: threadTarget(threadKey).threadId, tabId });
 }
+/** fork: the stream's own HTTP routes, through the gateway: where a page's file picker takes its files and where a download is read. */
+export function browserHttpUrl(threadKey: string, route: "upload" | "download", tabId: string, id: string) {
+  const target = threadTarget(threadKey);
+  const query = new URLSearchParams({ threadId: target.threadId, tabId, [route === "upload" ? "chooser" : "id"]: id });
+  return `${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`;
+}
+/** fork: T3's "Clear cookies and cache": it removes the profile's whole folder, so every site in it signs out. Not for the incognito profile. */
+export async function clearProfile(threadKey: string, profileId: string) {
+  await threadClient(threadKey).call("preview.clearProfile", { profileId });
+}
 export function profileLabel(profileId: string | null) {
   return profileId === null ? "Profile not reported" : profileId === "default" ? "Default profile" : profileId === "incognito" ? "Incognito" : `Profile: ${profileId}`;
 }

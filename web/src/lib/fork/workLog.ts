@@ -3,6 +3,7 @@
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
 import { shortToolName } from "../botMessages.ts";
+import { domainOf, isBrowserItem } from "./browserActions.ts";
 import type { Run, TurnItem } from "../types.ts";
 
 export type StepKind = "command" | "edit" | "search" | "web" | "tool" | "agent";
@@ -87,6 +88,20 @@ function stepOf(item: TurnItem): Omit<WorkStep, "id" | "state" | "ms" | "ordinal
       return { kind: "agent", label: text(item.title) || "Started a subagent", chip: null };
     case "dynamic_tool":
     case "mcp_tool_call": {
+      // fork (#119): a browser call is a line of the Browser card's timeline, not of the steps; opening a page stays, as "Opened".
+      if (isBrowserItem(item)) {
+        const url = text(toolInput(item)?.url);
+        const domain = url ? domainOf(url) : null;
+        return item.toolName && String(item.toolName).endsWith("preview_navigate") && domain
+          ? {
+              kind: "web",
+              label: "Opened",
+              chip: chipOf(
+                `${domain}${new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).pathname.replace(/\/$/, "")}`,
+              ),
+            }
+          : null;
+      }
       const name = text(item.toolName) || text(item.tool) || text(item.name);
       const input = toolInput(item);
       const query = text(input?.query) || text(input?.command) || text(input?.path) || text(input?.url);

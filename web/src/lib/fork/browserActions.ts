@@ -372,3 +372,8 @@ export function clock(at: string | null, locale?: string): string {
     ? new Date(ms).toLocaleTimeString(locale, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "";
 }
+
+/** The line the bar shows: the call going on, else the last one. */
+export function actionOf(actions: readonly BrowserAction[]): BrowserAction | null {
+  return actions.findLast((action) => action.state === "running") ?? actions.at(-1) ?? null;
+}

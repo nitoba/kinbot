@@ -11,6 +11,7 @@ import {
   isBrowserItem,
   refNames,
 } from "../src/lib/fork/browserActions.ts";
+import { stepsByRun } from "../src/lib/fork/workLog.ts";
 import type { TurnItem } from "../src/lib/types.ts";
 
 let ordinal = 0;
@@ -134,4 +135,15 @@ test("snapshot refs, domains and the clock", () => {
   assert.equal(domainOf("::::"), null);
   assert.match(clock("2026-12-08T10:44:51.000Z", "en-GB"), /^\d\d:\d\d:\d\d$/);
   assert.equal(clock(null), "");
+});
+
+test("the conversation's steps keep a page opening as “Opened”, and the rest of the browser calls are the card's timeline", () => {
+  const steps = stepsByRun(run()).get("run-1")!;
+  assert.deepEqual(
+    steps.map((step) => [step.label, step.chip]),
+    [
+      ["Opened", "nfse.gov.br/EmissorNacional"],
+      ["Opened", "nfse.gov.br/EmissorNacional/Notas/Emitir"],
+    ],
+  );
 });

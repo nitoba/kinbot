@@ -147,6 +147,7 @@ import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
+import { createEvidenceRoutes } from "./fork-evidence.mts"; // fork: "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
@@ -1801,6 +1802,8 @@ const memoryWire = createMemoryWire({
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
   send, beforeKeysWrite: checkKeys,
 });
+// fork (#64): the file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
+const evidenceRoutes = createEvidenceRoutes({ workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null, send, readBody, requireJson });
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -2664,6 +2667,7 @@ const server = http.createServer(async (req, res) => {
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
+    if (await evidenceRoutes.handle(req, res, url)) return; // fork (#64): POST /api/bots/:slug/evidence/files
     if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork

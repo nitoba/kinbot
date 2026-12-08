@@ -1,0 +1,586 @@
+// fork: "What I did" (issue #64, board `18 · What I did`). The block at the end of a turn that did something: the files it
+// touched, the commands it ran, the pages it opened, the tools and apps it called and the messages it sent, each checked
+// against evidence and not against the bot's words.
+//   - Evidence is T3's: the turn's own items (file changes, commands with their exit codes, MCP and tool calls, browser
+//     navigation, messages to other chats). `collectEvidence` reads them and invents nothing.
+//   - A file is also checked against the disk, at the time the block is read (`FileEvidence`, from the gateway). A file the
+//     turn changed that is gone now is "deleted later"; one on another machine, or outside the bot's folder, "couldn't check".
+//   - The final answer is read for files the bot says it made (`claimedFiles`). One with no event and nothing on disk is the
+//     warning this exists for.
+// Everything here is pure: the component draws a `WhatIDidBlock`, and a test can state each board state without a browser.
+import { botDelivery, shortToolName } from "../botMessages.ts";
+import type { Run, TurnItem } from "../types.ts";
+import { claimedFiles, sameFile } from "./claimedFiles.ts";
+import { isBrowserItem, domainOf } from "./browserActions.ts";
+import { callTime, describeCall, type CallDescription } from "./toolCall.ts";
+import { elapsed } from "./workLog.ts";
+
+/** What the gateway says about one path (`server/fork-evidence.mts`). */
+export type FileCheck =
+  | { path: string; state: "present"; size: number; lines: number | null; modifiedAt: string }
+  | { path: string; state: "missing" }
+  | { path: string; state: "outside" };
+
+export type FileOp = "created" | "edited" | "deleted";
+export type FileEvent = {
+  /** The path as T3 recorded it (absolute, usually). */
+  path: string;
+  /** Relative to the bot's folder when it is inside it, else the same as `path`. */
+  shown: string;
+  /** The path to ask the gateway about and to open in the Library, or null when the file is not in the bot's folder. */
+  inside: string | null;
+  op: FileOp;
+  added: number;
+  removed: number;
+  failed: boolean;
+  ordinal: number;
+};
+export type CommandEvent = {
+  id: string;
+  command: string;
+  exitCode: number | null;
+  failed: boolean;
+  stopped: boolean;
+  ms: number | null;
+  ordinal: number;
+};
+export type PageEvent = { id: string; host: string; failed: boolean; ordinal: number };
+export type ToolEvent = {
+  id: string;
+  label: string;
+  target: string | null;
+  failed: boolean;
+  stopped: boolean;
+  ordinal: number;
+};
+export type MessageEvent = { id: string; label: string; quote: string | null; failed: boolean; ordinal: number };
+
+export type Evidence = {
+  files: FileEvent[];
+  commands: CommandEvent[];
+  pages: PageEvent[];
+  tools: ToolEvent[];
+  messages: MessageEvent[];
+};
+
+const NONE: Evidence = { files: [], commands: [], pages: [], tools: [], messages: [] };
+export const hasEvidence = (evidence: Evidence) =>
+  evidence.files.length +
+    evidence.commands.length +
+    evidence.pages.length +
+    evidence.tools.length +
+    evidence.messages.length >
+  0;
+
+const time = (value: unknown) => {
+  const ms = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+function inputOf(item: TurnItem): Record<string, unknown> {
+  const input = item.input ?? item.arguments;
+  if (input && typeof input === "object" && !Array.isArray(input)) return input as Record<string, unknown>;
+  if (typeof input === "string") {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch {
+      /* not JSON: no arguments */
+    }
+  }
+  return {};
+}
+
+/** A path made relative to the bot's folder. Null when it is not in it: nothing is guessed about other folders. */
+export function insidePath(path: string, workspaceRoot: string): string | null {
+  if (!path) return null;
+  if (!path.startsWith("/")) return path.includes("..") ? null : path.replace(/^\.\//, "");
+  const root = workspaceRoot.replace(/\/+$/, "");
+  return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+}
+
+/** Tools that are the bot's housekeeping or that only look: they are not "something it did". */
+const QUIET_TOOL =
+  /^(memory_|vault_|orchestrator_|t3_(project|environment|queue|attachment|theme|mcp|worktree|preview|workflow|background|submit)|t3_thread_(read|list|search|organize|wait|group|update|configure)|schedule_task|list_|get_|read_|search_|find_|status$|tabs$|room_discussion_|html_|device_|comment_on_issue|read_issue|link_)/i;
+const MESSAGE_TOOL =
+  /(^|_)(post|send)_?(message|email|mail|dm|chat|reply|text|sms|slack|telegram|discord|whatsapp)|^(slack|discord|telegram|whatsapp|gmail)[._-]?(post|send)|chat_postMessage|^t3_thread_send$/i;
+const PAGE_TOOLS = new Set(["preview_navigate", "preview_open"]);
+
+function messageOf(
+  item: TurnItem,
+  call: CallDescription,
+  nameOf: (threadId: string) => string | undefined,
+): MessageEvent | null {
+  const name = shortToolName(text(item.toolName) || text(item.tool) || text(item.name));
+  if (!MESSAGE_TOOL.test(name)) return null;
+  const input = inputOf(item);
+  const said =
+    text(input.message) || text(input.text) || text(input.body) || text(input.content) || text(input.subject);
+  const quote = said ? `“${said.replace(/\s+/g, " ").slice(0, 80)}${said.length > 80 ? "…" : ""}”` : null;
+  const state = call.error || item.status === "failed";
+  const delivery = botDelivery(item);
+  const to = delivery
+    ? nameOf(delivery.recipientThreadId)
+    : name === "t3_thread_send"
+      ? nameOf(text(input.threadId))
+      : undefined;
+  const channel =
+    text(input.channel) || text(input.room) || text(input.chat) || text(input.to) || text(input.recipient);
+  const label = to
+    ? `Sent to ${to}`
+    : channel
+      ? `${/@/.test(channel) ? "Sent to" : "Posted in"} ${channel}`
+      : name === "t3_thread_send"
+        ? "Sent a message to another chat"
+        : "Sent a message";
+  return { id: item.id, label, quote, failed: Boolean(state), ordinal: item.ordinal };
+}
+
+// An item object is replaced when it changes, so what it says as a call is worked out once per version of it (the page
+// reads every finished turn again on every new frame of the one that is going).
+const described = new WeakMap<TurnItem, CallDescription | null>();
+function describedCall(item: TurnItem): CallDescription | null {
+  if (!described.has(item)) described.set(item, describeCall(item));
+  return described.get(item)!;
+}
+
+/**
+ * What one run did, from its turn items. Reads (files, searches, the web's own search) are not "something it did": the work
+ * log's rows show them. A file the turn changed twice is one file; calls with the same words in a row are one row.
+ */
+export function collectEvidence(
+  items: readonly TurnItem[],
+  runId: string,
+  {
+    workspaceRoot,
+    nameOfThread = () => undefined,
+  }: { workspaceRoot: string; nameOfThread?: (threadId: string) => string | undefined },
+): Evidence {
+  const out: Evidence = { files: [], commands: [], pages: [], tools: [], messages: [] };
+  const files = new Map<string, FileEvent>();
+  const pages = new Map<string, PageEvent>();
+  const mine = items
+    .filter((item) => item.runId === runId && !item.parentItemId)
+    .toSorted((a, b) => a.ordinal - b.ordinal);
+  for (const item of mine) {
+    if (isBrowserItem(item)) {
+      const tool = shortToolName(text(item.toolName) || text(item.tool) || text(item.name));
+      if (PAGE_TOOLS.has(tool)) {
+        const input = inputOf(item);
+        const target =
+          typeof input.target === "object" && input.target ? (input.target as Record<string, unknown>) : {};
+        const host = domainOf(text(input.url) || text(target.url));
+        if (host && !pages.has(host))
+          pages.set(host, { id: item.id, host, failed: item.status === "failed", ordinal: item.ordinal });
+      }
+      continue;
+    }
+    const call = describedCall(item);
+    if (!call) continue;
+    const failed = item.status === "failed";
+    const stopped = /^(cancel+ed|interrupted|declined|stopped|aborted)$/i.test(String(item.status ?? ""));
+    switch (call.kind) {
+      case "edit": {
+        const path = call.target;
+        if (!path) break;
+        const body = call.body?.type === "edit" ? call.body : null;
+        const deleted = /^Deleted$/.test(call.words.done);
+        const op: FileOp = deleted ? "deleted" : body?.created ? "created" : "edited";
+        const held = files.get(path);
+        const added = (call.changes?.added ?? 0) + (held?.added ?? 0);
+        const removed = (call.changes?.removed ?? 0) + (held?.removed ?? 0);
+        // A file created and then edited in the turn is a new file; the last change is what is on disk now.
+        const merged: FileOp = deleted ? "deleted" : held?.op === "created" ? "created" : op;
+        const inside = insidePath(path, workspaceRoot);
+        files.set(path, {
+          path,
+          shown: inside ?? path,
+          inside,
+          op: merged,
+          added,
+          removed,
+          failed: failed && !held ? true : (held?.failed ?? false) && failed,
+          ordinal: held?.ordinal ?? item.ordinal,
+        });
+        break;
+      }
+      case "command":
+        out.commands.push({
+          id: item.id,
+          command: call.target ?? "",
+          exitCode: call.exitCode,
+          failed: failed || (call.exitCode !== null && call.exitCode !== 0),
+          stopped,
+          ms:
+            time(item.completedAt) !== null && time(item.startedAt) !== null
+              ? Math.max(0, time(item.completedAt)! - time(item.startedAt)!)
+              : null,
+          ordinal: item.ordinal,
+        });
+        break;
+      case "fetch": {
+        const host = call.target ? domainOf(call.target.replace(/…$/, "")) : null;
+        if (host && !pages.has(host)) pages.set(host, { id: item.id, host, failed, ordinal: item.ordinal });
+        break;
+      }
+      case "tool":
+      case "app": {
+        const message = messageOf(item, call, nameOfThread);
+        if (message) {
+          out.messages.push(message);
+          break;
+        }
+        const name = shortToolName(text(item.toolName) || text(item.tool) || text(item.name));
+        if (QUIET_TOOL.test(name) || stopped) break;
+        const last = out.tools.at(-1);
+        // "Used query_db on Postgres" three times in a row is one row.
+        if (last && last.label === call.words.done && last.target === call.target && last.failed === failed) break;
+        out.tools.push({
+          id: item.id,
+          label: call.words.done,
+          target: call.target,
+          failed,
+          stopped,
+          ordinal: item.ordinal,
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  out.files = [...files.values()];
+  out.pages = [...pages.values()];
+  return hasEvidence(out) ? out : NONE;
+}
+
+// ---- the block ----
+
+export type RowStatus = "ok" | "warn" | "fail" | "unchecked" | "pending";
+export type RowKind = "file" | "command" | "page" | "tool" | "message";
+export type FileKind = "edited" | "created" | "deleted" | "claimed";
+export type EvidenceRow = {
+  id: string;
+  group: "files" | "commands" | "tools" | "pages";
+  kind: RowKind;
+  fileKind: FileKind | null;
+  /** The main text: a path, a command, a host, "Posted in #infra". */
+  label: string;
+  /** Quieter text beside the label: a message's first words, "on Mac mini · couldn't check from here". */
+  detail: string | null;
+  /** The right-hand text: "+3 −1", "new · 42 lines", "exit 0 · 41 s", "visited", "sent", "deleted later". */
+  meta: string;
+  status: RowStatus;
+  /** The sentence under the label of a row that needs a look. */
+  note: string | null;
+  /** Counts toward "N to look at". */
+  look: boolean;
+  /** Where the file opens in the Library; null for anything that is not a file in the bot's folder. */
+  openPath: string | null;
+};
+export type Tone = "checked" | "look" | "unchecked" | "stopped" | "offline" | "checking";
+export type WhatIDidBlock = {
+  rows: EvidenceRow[];
+  groups: { key: EvidenceRow["group"]; title: string; rows: EvidenceRow[] }[];
+  total: number;
+  /** "7 things · 3 files, 2 commands, 1 page, 1 message", "1 file", "3 things before it stopped". */
+  summary: string;
+  /** The same without the count: "3 files, 2 commands" (a room's block says "Atlas did 3 things" before it). */
+  parts: string;
+  tone: Tone;
+  /** The badge's words: "Checked", "1 to look at", "1 not checked", "Stopped", "Can't check offline". */
+  badge: string | null;
+  looks: number;
+  /** Whether it opens by itself: something needs a look. */
+  opensItself: boolean;
+  /** What to show the user a flagged item as, for Redo's message: one line each. */
+  flagged: string[];
+  /** The paths the gateway must be asked about, in the order the rows list them. */
+  paths: string[];
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function fileMeta(file: FileEvent, check: FileCheck | undefined): string {
+  if (file.op === "created") {
+    if (check?.state === "present")
+      return check.lines !== null ? `new · ${plural(check.lines, "line")}` : `new · ${bytes(check.size)}`;
+    return "new";
+  }
+  if (file.op === "deleted") return "deleted";
+  return file.added + file.removed > 0 ? `+${file.added} −${file.removed}` : "edited";
+}
+
+function bytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(size < 10_240 ? 1 : 0).replace(/\.0$/, "")} KB`;
+  return `${(size / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
+}
+
+/** The files to ask the gateway about: the turn's own that are in the bot's folder, and the claimed ones the turn did not make. */
+export function pathsToCheck(evidence: Evidence, answer: string): string[] {
+  const paths = evidence.files.flatMap((file) => (file.inside ? [file.inside] : []));
+  for (const claim of claimedFiles(answer))
+    if (!evidence.files.some((file) => sameFile(claim.path, file.path))) paths.push(claim.path);
+  return [...new Set(paths)];
+}
+
+export type BuildInput = {
+  evidence: Evidence;
+  /** The run's final answer: read for the files it says it made. */
+  answer: string;
+  run: Pick<Run, "status"> | undefined;
+  botName: string;
+  /** The gateway's answer per path; null before it came (the checks are running) or when none could be made. */
+  checks: ReadonlyMap<string, FileCheck> | null;
+  /** The turn ran on another machine: its files are not on this disk, so they are not checked. */
+  machine: string | null;
+  /** This page can't reach the gateway: what was loaded is shown and nothing is checked. */
+  offline: boolean;
+};
+
+const FAILED = new Set(["failed", "interrupted", "cancelled", "canceled", "stopped", "aborted"]);
+
+export function buildBlock(input: BuildInput): WhatIDidBlock | null {
+  const { evidence, answer, run, botName, checks, machine, offline } = input;
+  const claims = claimedFiles(answer).filter(
+    (claim) => !evidence.files.some((file) => sameFile(claim.path, file.path)),
+  );
+  const turnFailed = !!run && FAILED.has(String(run.status));
+  const checking =
+    !offline && !machine && checks === null && (evidence.files.some((f) => f.inside) || claims.length > 0);
+  const rows: EvidenceRow[] = [];
+  const flagged: string[] = [];
+  const lastCommand = evidence.commands.at(-1);
+  const deletedByCommand = (file: FileEvent) =>
+    evidence.commands.some(
+      (command) =>
+        command.ordinal > file.ordinal &&
+        /(?:^|[\s;&|])(rm|unlink|trash|del)\b/.test(command.command) &&
+        (command.command.includes(file.shown) || command.command.includes(file.shown.split("/").at(-1)!)),
+    );
+
+  const fileRow = (file: FileEvent): EvidenceRow => {
+    const base = {
+      id: `file:${file.path}`,
+      group: "files" as const,
+      kind: "file" as const,
+      fileKind: file.op as FileKind,
+      label: file.shown,
+      detail: null,
+      meta: "",
+      openPath: file.inside,
+    };
+    const check = file.inside ? checks?.get(file.inside) : undefined;
+    if (file.failed)
+      return { ...base, meta: "failed", status: "fail", note: "This change didn't go through.", look: !turnFailed };
+    if (file.op === "deleted")
+      return { ...base, meta: "deleted", status: "ok", note: null, look: false, openPath: null };
+    if (machine)
+      return {
+        ...base,
+        meta: fileMeta(file, undefined),
+        detail: `on ${machine} · couldn't check from here`,
+        status: "unchecked",
+        note: null,
+        look: false,
+        openPath: null,
+      };
+    if (!file.inside || check?.state === "outside")
+      return {
+        ...base,
+        meta: fileMeta(file, undefined),
+        detail: "outside this bot's folder · couldn't check from here",
+        status: "unchecked",
+        note: null,
+        look: false,
+        openPath: null,
+      };
+    if (offline) return { ...base, meta: fileMeta(file, undefined), status: "unchecked", note: null, look: false };
+    if (!check) return { ...base, meta: fileMeta(file, undefined), status: "pending", note: null, look: false };
+    if (check.state === "present")
+      return { ...base, meta: fileMeta(file, check), status: "ok", note: null, look: false };
+    // Changed in the turn and gone now: something deleted it (a later command of the turn, or someone after).
+    if (deletedByCommand(file))
+      return { ...base, meta: "deleted", status: "ok", note: null, look: false, openPath: null };
+    return { ...base, meta: "deleted later", status: "unchecked", note: null, look: false, openPath: null };
+  };
+  for (const file of evidence.files) rows.push(fileRow(file));
+
+  for (const claim of claims) {
+    const check = checks?.get(claim.path);
+    const base = {
+      id: `claim:${claim.path}`,
+      group: "files" as const,
+      kind: "file" as const,
+      fileKind: "claimed" as const,
+      label: claim.path,
+      detail: null,
+      openPath: claim.path,
+    };
+    if (machine)
+      rows.push({
+        ...base,
+        meta: "",
+        detail: `on ${machine} · couldn't check from here`,
+        status: "unchecked",
+        note: null,
+        look: false,
+        openPath: null,
+      });
+    else if (offline) rows.push({ ...base, meta: "", status: "unchecked", note: null, look: false });
+    else if (!check) rows.push({ ...base, meta: "", status: "pending", note: null, look: false });
+    else if (check.state === "present")
+      rows.push({
+        ...base,
+        meta: check.lines !== null ? plural(check.lines, "line") : bytes(check.size),
+        status: "ok",
+        note: null,
+        look: false,
+      });
+    else if (check.state === "outside")
+      rows.push({
+        ...base,
+        meta: "",
+        detail: "outside this bot's folder · couldn't check from here",
+        status: "unchecked",
+        note: null,
+        look: false,
+        openPath: null,
+      });
+    else {
+      rows.push({
+        ...base,
+        meta: "",
+        status: "warn",
+        note: `${botName} said it created this file, but it isn't there.`,
+        look: true,
+        openPath: null,
+      });
+      flagged.push(`${claim.path}: ${botName} said it created this file, but it isn't there`);
+    }
+  }
+
+  for (const command of evidence.commands) {
+    const exit = command.exitCode !== null ? `exit ${command.exitCode}` : command.failed ? "failed" : "done";
+    const took = command.ms !== null && command.ms >= 1000 ? ` · ${callTime(command.ms, elapsed)}` : "";
+    const failed = command.failed && !command.stopped;
+    // A failed command in a turn that went on is not a problem by itself (a grep that finds nothing exits 1): it is red, and
+    // asks for a look only when it was the last thing the bot ran, since then the answer rests on it.
+    const look = failed && !turnFailed && command === lastCommand;
+    rows.push({
+      id: command.id,
+      group: "commands",
+      kind: "command",
+      fileKind: null,
+      label: command.command || "A command",
+      detail: failed ? "failed" : null,
+      meta: command.stopped ? "stopped" : `${exit}${took}`,
+      status: failed ? "fail" : command.stopped ? "unchecked" : "ok",
+      note: null,
+      look,
+      openPath: null,
+    });
+    if (look) flagged.push(`${command.command || "A command"}: ${exit}`);
+  }
+
+  for (const tool of evidence.tools)
+    rows.push({
+      id: tool.id,
+      group: "tools",
+      kind: "tool",
+      fileKind: null,
+      label: tool.label,
+      detail: tool.target,
+      meta: tool.failed ? "failed" : "done",
+      status: tool.failed ? "fail" : "ok",
+      note: null,
+      look: false,
+      openPath: null,
+    });
+  for (const page of evidence.pages)
+    rows.push({
+      id: page.id,
+      group: "pages",
+      kind: "page",
+      fileKind: null,
+      label: page.host,
+      detail: null,
+      meta: page.failed ? "failed" : "visited",
+      status: page.failed ? "fail" : "ok",
+      note: null,
+      look: false,
+      openPath: null,
+    });
+  for (const message of evidence.messages)
+    rows.push({
+      id: message.id,
+      group: "pages",
+      kind: "message",
+      fileKind: null,
+      label: message.label,
+      detail: message.quote,
+      meta: message.failed ? "not sent" : "sent",
+      status: message.failed ? "fail" : "ok",
+      note: null,
+      look: false,
+      openPath: null,
+    });
+
+  if (rows.length === 0) return null;
+
+  const order = ["files", "commands", "tools", "pages"] as const;
+  const titles = { files: "Files", commands: "Commands", tools: "Tools and apps", pages: "Pages and messages" };
+  const groups = order.flatMap((key) => {
+    const list = rows.filter((row) => row.group === key);
+    return list.length ? [{ key, title: titles[key], rows: list }] : [];
+  });
+
+  const count = (kind: RowKind) => rows.filter((row) => row.kind === kind).length;
+  const parts = [
+    count("file") ? plural(count("file"), "file") : "",
+    count("command") ? plural(count("command"), "command") : "",
+    count("page") ? plural(count("page"), "page") : "",
+    count("message") ? plural(count("message"), "message") : "",
+    count("tool") ? plural(count("tool"), "tool call") : "",
+  ].filter(Boolean);
+  const total = rows.length;
+  const looks = rows.filter((row) => row.look).length;
+  const notChecked = rows.filter((row) => row.status === "unchecked").length;
+
+  let tone: Tone;
+  if (turnFailed) tone = "stopped";
+  else if (checking && rows.some((row) => row.status === "pending")) tone = "checking";
+  else if (looks > 0) tone = "look";
+  else if (offline) tone = "offline";
+  else if (notChecked > 0) tone = "unchecked";
+  else tone = "checked";
+
+  const badge: Record<Tone, string | null> = {
+    checked: "Checked",
+    look: `${looks} to look at`,
+    unchecked: `${notChecked} not checked`,
+    stopped: "Stopped",
+    offline: "Can't check offline",
+    checking: null,
+  };
+  const summary = turnFailed
+    ? `${plural(total, "thing")} before it stopped`
+    : parts.length === 1
+      ? parts[0]!
+      : `${plural(total, "thing")} · ${parts.join(", ")}`;
+  return {
+    rows,
+    groups,
+    total,
+    summary,
+    parts: parts.join(", "),
+    tone,
+    badge: badge[tone],
+    looks,
+    opensItself: tone === "look" || tone === "unchecked" || tone === "stopped",
+    flagged,
+    paths: pathsToCheck(evidence, answer),
+  };
+}

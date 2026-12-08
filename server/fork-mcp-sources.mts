@@ -54,9 +54,15 @@ export function sourceFile(id: SourceId, { home, platform = process.platform, en
       return { file: file(".cursor", "mcp.json"), shown: "~/.cursor/mcp.json" };
     case "claude-desktop":
       return platform === "darwin"
-        ? { file: file("Library", "Application Support", "Claude", "claude_desktop_config.json"), shown: "claude_desktop_config.json" }
+        ? {
+            file: file("Library", "Application Support", "Claude", "claude_desktop_config.json"),
+            shown: "claude_desktop_config.json",
+          }
         : platform === "win32"
-          ? { file: path.join(env.APPDATA || file("AppData", "Roaming"), "Claude", "claude_desktop_config.json"), shown: "claude_desktop_config.json" }
+          ? {
+              file: path.join(env.APPDATA || file("AppData", "Roaming"), "Claude", "claude_desktop_config.json"),
+              shown: "claude_desktop_config.json",
+            }
           : { file: file(".config", "Claude", "claude_desktop_config.json"), shown: "claude_desktop_config.json" };
   }
 }
@@ -91,7 +97,9 @@ async function readText(file: string): Promise<{ text: string } | { missing: tru
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return { missing: true };
-    return { error: code === "EACCES" || code === "EPERM" ? "Kinbot isn't allowed to read it." : "Kinbot couldn't read it." };
+    return {
+      error: code === "EACCES" || code === "EPERM" ? "Kinbot isn't allowed to read it." : "Kinbot couldn't read it.",
+    };
   } finally {
     await handle?.close();
   }
@@ -106,13 +114,20 @@ function codexEntry(table: Record<string, unknown>): { entry: Record<string, unk
     if (Array.isArray(table.args)) entry.args = table.args;
     if (record(table.env)) entry.env = table.env;
     if (Array.isArray(table.env_vars) && table.env_vars.length)
-      notes.push(`It takes ${table.env_vars.map((item) => (typeof item === "string" ? item : (item as { name?: string })?.name)).filter(Boolean).join(", ")} from Codex's own environment: set them where Kinbot runs.`);
+      notes.push(
+        `It takes ${table.env_vars
+          .map((item) => (typeof item === "string" ? item : (item as { name?: string })?.name))
+          .filter(Boolean)
+          .join(", ")} from Codex's own environment: set them where Kinbot runs.`,
+      );
   } else if (typeof table.url === "string") {
     entry.url = table.url;
     const headers: Record<string, unknown> = record(table.http_headers) ? { ...table.http_headers } : {};
-    if (typeof table.bearer_token_env_var === "string") headers.Authorization = `Bearer \${${table.bearer_token_env_var}}`;
+    if (typeof table.bearer_token_env_var === "string")
+      headers.Authorization = `Bearer \${${table.bearer_token_env_var}}`;
     if (record(table.env_http_headers))
-      for (const [header, variable] of Object.entries(table.env_http_headers)) headers[header] = `\${${String(variable)}}`;
+      for (const [header, variable] of Object.entries(table.env_http_headers))
+        headers[header] = `\${${String(variable)}}`;
     if (Object.keys(headers).length) entry.headers = headers;
   }
   if (table.enabled === false) entry.disabled = true;
@@ -152,7 +167,13 @@ function fromClaudeCode(json: Record<string, unknown>): { servers: SourceServer[
     skipped.push(...read.skipped);
     for (const server of read.servers) {
       // The same server set up in several projects is one row, with the first project named.
-      const signature = JSON.stringify([server.original, server.command, server.args, server.url, server.variables.map((v) => [v.name, v.value])]);
+      const signature = JSON.stringify([
+        server.original,
+        server.command,
+        server.args,
+        server.url,
+        server.variables.map((v) => [v.name, v.value]),
+      ]);
       const again = seen.get(signature);
       if (again) {
         more.set(again, (more.get(again) ?? 0) + 1);
@@ -161,7 +182,12 @@ function fromClaudeCode(json: Record<string, unknown>): { servers: SourceServer[
       // A name two different servers share (the same name in two projects) gets a number, so a row is one server.
       const name = freeName(server.name, taken);
       taken.add(name);
-      const entry: SourceServer = { ...server, name, key: `claude-code|${scope ?? ""}|${server.original}`, ...(scope ? { scope } : {}) };
+      const entry: SourceServer = {
+        ...server,
+        name,
+        key: `claude-code|${scope ?? ""}|${server.original}`,
+        ...(scope ? { scope } : {}),
+      };
       seen.set(signature, entry);
       servers.push(entry);
     }
@@ -175,7 +201,10 @@ function fromClaudeCode(json: Record<string, unknown>): { servers: SourceServer[
 
 function fromJsonMap(id: SourceId, json: Record<string, unknown>): { servers: SourceServer[]; skipped: Skipped[] } {
   const read = normalizeMap(json.mcpServers);
-  return { servers: read.servers.map((server) => ({ ...server, key: `${id}||${server.original}` })), skipped: read.skipped };
+  return {
+    servers: read.servers.map((server) => ({ ...server, key: `${id}||${server.original}` })),
+    skipped: read.skipped,
+  };
 }
 
 /** One source: the file read, and every server in it. A file that can't be read says why; a missing one is just not found. */
@@ -191,7 +220,11 @@ export async function readSource(id: SourceId, context: SourceContext): Promise<
     if (!record(json)) return { ...base, found: true, error: "It isn't a JSON object." };
     return { ...base, found: true, ...(id === "claude-code" ? fromClaudeCode(json) : fromJsonMap(id, json)) };
   } catch {
-    return { ...base, found: true, error: id === "codex" ? "Kinbot couldn't read this TOML file." : "It isn't valid JSON." };
+    return {
+      ...base,
+      found: true,
+      error: id === "codex" ? "Kinbot couldn't read this TOML file." : "It isn't valid JSON.",
+    };
   }
 }
 
@@ -274,7 +307,10 @@ export async function importServers(
   {
     existing,
     save,
-  }: { existing: Record<string, ExistingServer>; save: (name: string, input: Record<string, unknown>) => Promise<unknown> },
+  }: {
+    existing: Record<string, ExistingServer>;
+    save: (name: string, input: Record<string, unknown>) => Promise<unknown>;
+  },
 ): Promise<ImportResult[]> {
   const sources = await readSources(context);
   const byKey = new Map(sources.flatMap((source) => source.servers.map((server) => [server.key, server] as const)));
@@ -288,7 +324,11 @@ export async function importServers(
     }
     const wanted = typeof item.name === "string" && item.name ? item.name : server.name;
     if (!SERVER_NAME.test(wanted)) {
-      results.push({ key: item.key, ok: false, error: "Names use lowercase letters, digits, - and _, and start with a letter." });
+      results.push({
+        key: item.key,
+        ok: false,
+        error: "Names use lowercase letters, digits, - and _, and start with a letter.",
+      });
       continue;
     }
     const name = freeName(wanted, taken);
@@ -299,7 +339,11 @@ export async function importServers(
       results.push({ key: item.key, ok: true, name, leftOut: leftOut(server, secrets), enabled: !server.disabled });
     } catch (error) {
       // The gateway's save words its own errors and never repeats a secret; nothing else is passed on.
-      results.push({ key: item.key, ok: false, error: error instanceof Error && error.message ? error.message : "Couldn't save it." });
+      results.push({
+        key: item.key,
+        ok: false,
+        error: error instanceof Error && error.message ? error.message : "Couldn't save it.",
+      });
     }
   }
   return results;

@@ -23,11 +23,16 @@ export type ConnectorBots = { executor: { except: string[] } };
 export function parseConnectorBots(raw: unknown): ConnectorBots {
   const executor = raw && typeof raw === "object" ? (raw as { executor?: unknown }).executor : undefined;
   const except = executor && typeof executor === "object" ? (executor as { except?: unknown }).except : undefined;
-  const list = Array.isArray(except) ? [...new Set(except.filter((slug): slug is string => typeof slug === "string" && SLUG.test(slug)))] : [];
+  const list = Array.isArray(except)
+    ? [...new Set(except.filter((slug): slug is string => typeof slug === "string" && SLUG.test(slug)))]
+    : [];
   return { executor: { except: list.toSorted() } };
 }
 
-export function createConnectorBotsStore(file: string, { beforeWrite, warn = console.warn }: { beforeWrite?: () => void; warn?: (message: string) => void } = {}) {
+export function createConnectorBotsStore(
+  file: string,
+  { beforeWrite, warn = console.warn }: { beforeWrite?: () => void; warn?: (message: string) => void } = {},
+) {
   let cache: ConnectorBots | undefined;
   const read = (): ConnectorBots => {
     if (cache) return cache;
@@ -95,7 +100,11 @@ export function createConnectorBotsRoutes({
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
       const body = await readBody(req);
-      if (!body || !Array.isArray(body.except) || body.except.some((slug: unknown) => typeof slug !== "string" || !SLUG.test(slug)))
+      if (
+        !body ||
+        !Array.isArray(body.except) ||
+        body.except.some((slug: unknown) => typeof slug !== "string" || !SLUG.test(slug))
+      )
         return (send(res, 400, { error: "Send the bots that don't get it as except: [slug]." }), true);
       const saved = await store.setExecutorExcept(body.except);
       await changed();

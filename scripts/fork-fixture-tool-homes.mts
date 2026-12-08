@@ -10,8 +10,18 @@ export const TOOL_DB_PASSWORD = "fixture-db-password";
 export const CLAUDE_CODE_SAMPLE = {
   numStartups: 12,
   mcpServers: {
-    filesystem: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"], env: {} },
-    "brave-search": { type: "stdio", command: "npx", args: ["-y", "@brave/brave-search-mcp-server"], env: { BRAVE_API_KEY: TOOL_SECRET } },
+    filesystem: {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"],
+      env: {},
+    },
+    "brave-search": {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@brave/brave-search-mcp-server"],
+      env: { BRAVE_API_KEY: TOOL_SECRET },
+    },
     sentry: { type: "http", url: "https://mcp.sentry.example.invalid/mcp" },
     context7: { type: "http", url: "https://mcp.context7.example.invalid/mcp" },
   },
@@ -39,6 +49,16 @@ export async function seedToolHomes(root: string) {
   };
   await put(".claude.json", JSON.stringify(CLAUDE_CODE_SAMPLE, null, 2) + "\n");
   await put(".codex/config.toml", CODEX_SAMPLE);
-  await put(".config/Claude/claude_desktop_config.json", JSON.stringify({ mcpServers: { memory: { command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] } } }, null, 2) + "\n");
-  await put(".cursor/mcp.json", JSON.stringify({ mcpServers: { fetch: { command: "uvx", args: ["mcp-server-fetch"] } } }, null, 2) + "\n");
+  await put(
+    ".config/Claude/claude_desktop_config.json",
+    JSON.stringify(
+      { mcpServers: { memory: { command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] } } },
+      null,
+      2,
+    ) + "\n",
+  );
+  await put(
+    ".cursor/mcp.json",
+    JSON.stringify({ mcpServers: { fetch: { command: "uvx", args: ["mcp-server-fetch"] } } }, null, 2) + "\n",
+  );
 }

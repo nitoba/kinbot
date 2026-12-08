@@ -6,7 +6,13 @@
 //                                  are read again here; a secret goes along only for an item whose `copySecrets` is true.
 // Nothing here writes to any tool's own config.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { importServers, readSources, viewSources, type ExistingServer, type SourceContext } from "./fork-mcp-sources.mts";
+import {
+  importServers,
+  readSources,
+  viewSources,
+  type ExistingServer,
+  type SourceContext,
+} from "./fork-mcp-sources.mts";
 
 const MAX_ITEMS = 100;
 
@@ -51,7 +57,12 @@ export function createMcpImportRoutes({
         requireJson(req);
         const body = await readBody(req, 64 * 1024);
         const items = body && typeof body === "object" && Array.isArray(body.items) ? body.items : null;
-        if (!items || items.length === 0 || items.length > MAX_ITEMS || items.some((item: unknown) => !item || typeof (item as { key?: unknown }).key !== "string"))
+        if (
+          !items ||
+          items.length === 0 ||
+          items.length > MAX_ITEMS ||
+          items.some((item: unknown) => !item || typeof (item as { key?: unknown }).key !== "string")
+        )
           return (send(res, 400, { error: "Send the servers to import as items: [{ key }]." }), true);
         let servers: Record<string, ExistingServer> = {};
         try {

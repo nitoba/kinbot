@@ -312,7 +312,7 @@ test("pasting a token asks Executor who it is for, and Test & save sends that or
   );
   assert.match(
     text($("[data-executor-row]")),
-    /Executor Cloud Organization acme-home · 2 apps connected acme-home · 2 apps Connected Manage/,
+    /Executor Cloud Organization acme-home · 2 apps connected acme-home · 2 apps All bots Connected Manage/,
   );
   assert.ok(!document.body.innerHTML.includes(TOKEN), "the token is not left in the page");
 });
@@ -424,7 +424,7 @@ test("connected: the Executor card, then each app with who it is signed in as, a
   await mount();
   assert.match(
     text($("[data-executor-row]")),
-    /Executor Cloud Organization acme-home · 2 apps connected acme-home · 2 apps Connected Manage/,
+    /Executor Cloud Organization acme-home · 2 apps connected acme-home · 2 apps All bots Connected Manage/,
   );
   assert.deepEqual(
     $$("[data-app]").map((row) => row.dataset.app),
@@ -553,13 +553,16 @@ test("searching the servers narrows the list by name and by command", async () =
   assert.match(text($("[role=status]")), /No server matches “ nothing like it ”\./);
 });
 
-test("with no servers the section is an empty state with the one button that adds one", async () => {
+test("with no servers the section offers the three ways in that need no command, and each opens something", async () => {
   gateway.mcp = { ...MCP, servers: {}, projects: {} };
   await mount();
-  assert.match(text($("[data-mcp-empty]")), /No MCP servers yet/);
-  assert.equal($$("[data-mcp-empty] button").length, 1);
-  await click($("[data-mcp-empty] button"));
+  assert.deepEqual(
+    $$("[data-mcp-empty] [data-way]").map((el) => el.dataset.way),
+    ["popular", "paste", "hand"],
+  );
+  await click($("[data-mcp-empty] [data-way=hand]"));
   assert.ok($("[role=dialog], .kin-modal"), "the editor opens");
+  assert.ok(!$("[data-add-dialog]"));
 });
 
 test("a server list that can't load says so in the section, and the apps above it still show", async () => {

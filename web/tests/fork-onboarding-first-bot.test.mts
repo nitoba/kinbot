@@ -178,7 +178,7 @@ test("the form stays up while its own bot is being made: the bot is published be
   await env.act(async () => (release(), await flush(), await flush()));
   await settle();
   assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }]);
-  assert.equal(title(), "Install the app");
+  assert.equal(title(), "Connect your apps");
 });
 
 test("when the access level can't be set the error shows in the form, and the crew isn't marked done", async () => {

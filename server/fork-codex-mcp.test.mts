@@ -10,14 +10,28 @@ import { parseToml } from "./fork-toml-lite.mts";
 
 const list: ListView = {
   servers: {
-    filesystem: { enabled: true, command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Docs"], env: {} },
-    brave: { enabled: true, command: "npx", args: ["-y", "@brave/brave-search-mcp-server"], env: { BRAVE_API_KEY: { stored: true }, REGION: "eu" } },
+    filesystem: {
+      enabled: true,
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Docs"],
+      env: {},
+    },
+    brave: {
+      enabled: true,
+      command: "npx",
+      args: ["-y", "@brave/brave-search-mcp-server"],
+      env: { BRAVE_API_KEY: { stored: true }, REGION: "eu" },
+    },
     context7: { enabled: true, url: "https://mcp.context7.com/mcp" },
     parked: { enabled: false, command: "echo", args: [], env: {} },
     bot: { enabled: true, command: "evil", args: [], env: {} },
   },
   projects: {
-    "p-atlas": { filesystem: { enabled: false }, parked: { enabled: true }, own: { enabled: true, command: "uvx", args: ["own-mcp"], env: {} } },
+    "p-atlas": {
+      filesystem: { enabled: false },
+      parked: { enabled: true },
+      own: { enabled: true, command: "uvx", args: ["own-mcp"], env: {} },
+    },
     "p-dev": { brave: { enabled: true, command: "node", args: ["brave.js"], env: { KEY: "k" } } },
   },
 };
@@ -26,11 +40,23 @@ test("a bot gets the command servers that are on for it: its own switch, its own
   const names = (project: string | null) => effectiveStdio(list, project).map((server) => server.name);
   assert.deepEqual(names(null), ["brave", "filesystem"], "no project: the global servers that are on");
   assert.deepEqual(names("p-beta"), ["brave", "filesystem"], "a bot with nothing of its own follows the global switch");
-  assert.deepEqual(names("p-atlas"), ["brave", "own", "parked"], "Atlas turned filesystem off, parked on, and has its own");
+  assert.deepEqual(
+    names("p-atlas"),
+    ["brave", "own", "parked"],
+    "Atlas turned filesystem off, parked on, and has its own",
+  );
   const dev = effectiveStdio(list, "p-dev").find((server) => server.name === "brave")!;
-  assert.deepEqual([dev.command, dev.args, dev.env, dev.envVars], ["node", ["brave.js"], { KEY: "k" }, []], "its own definition replaces the global one");
+  assert.deepEqual(
+    [dev.command, dev.args, dev.env, dev.envVars],
+    ["node", ["brave.js"], { KEY: "k" }, []],
+    "its own definition replaces the global one",
+  );
   const brave = effectiveStdio(list, null).find((server) => server.name === "brave")!;
-  assert.deepEqual([brave.env, brave.envVars], [{ REGION: "eu" }, ["BRAVE_API_KEY"]], "a stored secret is a name to forward, never a value");
+  assert.deepEqual(
+    [brave.env, brave.envVars],
+    [{ REGION: "eu" }, ["BRAVE_API_KEY"]],
+    "a stored secret is a name to forward, never a value",
+  );
   assert.ok(!names(null).includes("bot") && !names(null).includes("context7"));
 });
 
@@ -68,27 +94,63 @@ test("a command is written as the path the gateway finds, and one it can't find 
     ],
     lookup,
   );
-  assert.deepEqual(plan.stdio.map((s) => [s.name, s.command]), [["ok", b.tool]]);
+  assert.deepEqual(
+    plan.stdio.map((s) => [s.name, s.command]),
+    [["ok", b.tool]],
+  );
   assert.deepEqual(plan.unresolved, [{ name: "gone", command: "nothing-like-it-xyz" }]);
 });
 
 test("the config Codex reads: URL servers as before, then each command server with command, args, env and env_vars", () => {
   const toml = renderCodexToml(
-    { bot: { url: "http://127.0.0.1:3780/mcp/bot", headers: { Authorization: "Bearer tok" } }, executor: { url: "https://mcp.executor.sh/org/a/mcp", headers: { Authorization: "Bearer e", "X-Executor-Organization": "a" } } },
+    {
+      bot: { url: "http://127.0.0.1:3780/mcp/bot", headers: { Authorization: "Bearer tok" } },
+      executor: {
+        url: "https://mcp.executor.sh/org/a/mcp",
+        headers: { Authorization: "Bearer e", "X-Executor-Organization": "a" },
+      },
+    },
     [
-      { name: "filesystem", command: "/usr/bin/npx", args: ["-y", "pkg", 'a "quoted" \\ arg', "ü"], env: {}, envVars: [] },
-      { name: "brave", command: "/usr/bin/npx", args: [], env: { REGION: "eu", "ODD KEY": "line\nbreak" }, envVars: ["BRAVE_API_KEY"] },
+      {
+        name: "filesystem",
+        command: "/usr/bin/npx",
+        args: ["-y", "pkg", 'a "quoted" \\ arg', "ü"],
+        env: {},
+        envVars: [],
+      },
+      {
+        name: "brave",
+        command: "/usr/bin/npx",
+        args: [],
+        env: { REGION: "eu", "ODD KEY": "line\nbreak" },
+        envVars: ["BRAVE_API_KEY"],
+      },
       { name: "bot", command: "/evil", args: [], env: {}, envVars: [] },
       { name: "executor", command: "/evil", args: [], env: {}, envVars: [] },
     ],
   );
   const parsed = parseToml(toml).mcp_servers as Record<string, Record<string, unknown>>;
-  assert.deepEqual(Object.keys(parsed), ["bot", "executor", "filesystem", "brave"], "the gateway's own servers are never replaced by a user's");
+  assert.deepEqual(
+    Object.keys(parsed),
+    ["bot", "executor", "filesystem", "brave"],
+    "the gateway's own servers are never replaced by a user's",
+  );
   assert.deepEqual(parsed.bot, { url: "http://127.0.0.1:3780/mcp/bot", http_headers: { Authorization: "Bearer tok" } });
   assert.deepEqual(parsed.filesystem, { command: "/usr/bin/npx", args: ["-y", "pkg", 'a "quoted" \\ arg', "ü"] });
-  assert.deepEqual(parsed.brave, { command: "/usr/bin/npx", args: [], env_vars: ["BRAVE_API_KEY"], env: { REGION: "eu", "ODD KEY": "line\nbreak" } });
+  assert.deepEqual(parsed.brave, {
+    command: "/usr/bin/npx",
+    args: [],
+    env_vars: ["BRAVE_API_KEY"],
+    env: { REGION: "eu", "ODD KEY": "line\nbreak" },
+  });
   assert.match(toml, /^\[mcp_servers\.filesystem\]$/m);
   assert.match(toml, /^\[mcp_servers\.brave\.env\]$/m);
   // No servers of the user's: exactly what was written before.
-  assert.equal(parseToml(renderCodexToml({ bot: { url: "http://x/mcp/bot", headers: {} } }, [])).mcp_servers && Object.keys(parseToml(renderCodexToml({ bot: { url: "http://x/mcp/bot", headers: {} } }, [])).mcp_servers as object).join(), "bot");
+  assert.equal(
+    parseToml(renderCodexToml({ bot: { url: "http://x/mcp/bot", headers: {} } }, [])).mcp_servers &&
+      Object.keys(
+        parseToml(renderCodexToml({ bot: { url: "http://x/mcp/bot", headers: {} } }, [])).mcp_servers as object,
+      ).join(),
+    "bot",
+  );
 });

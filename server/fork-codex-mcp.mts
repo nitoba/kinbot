@@ -24,7 +24,13 @@ type View = {
 };
 export type ListView = { servers: Record<string, View>; projects: Record<string, Record<string, View>> };
 
-export type CodexStdio = { name: string; command: string; args: string[]; env: Record<string, string>; envVars: string[] };
+export type CodexStdio = {
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  envVars: string[];
+};
 
 const RESERVED = new Set(["bot", "executor"]);
 
@@ -65,14 +71,29 @@ const runnable = (file: string, platform: NodeJS.Platform) => {
 };
 
 /** The absolute path of a command, or null. A bare name is looked for in the gateway's PATH and the usual places tools install to. */
-export function resolveCommand(command: string, { path: searchPath = process.env.PATH ?? "", home = os.homedir(), platform = process.platform, exists }: Lookup = {}): string | null {
+export function resolveCommand(
+  command: string,
+  { path: searchPath = process.env.PATH ?? "", home = os.homedir(), platform = process.platform, exists }: Lookup = {},
+): string | null {
   const ok = exists ?? ((file: string) => runnable(file, platform));
   if (path.isAbsolute(command)) return ok(command) ? command : null;
   // A relative path (./server.sh) depends on where Codex starts; a name with a slash isn't a name to look up.
   if (/[\\/]/.test(command)) return null;
-  const usual = [".local/bin", ".bun/bin", ".cargo/bin", ".volta/bin", ".deno/bin", ".npm-global/bin"].map((dir) => path.join(home, dir));
-  const dirs = [...searchPath.split(path.delimiter), ...usual, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].filter(Boolean);
-  const names = platform === "win32" ? [command, ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((ext) => command + ext.toLowerCase())] : [command];
+  const usual = [".local/bin", ".bun/bin", ".cargo/bin", ".volta/bin", ".deno/bin", ".npm-global/bin"].map((dir) =>
+    path.join(home, dir),
+  );
+  const dirs = [
+    ...searchPath.split(path.delimiter),
+    ...usual,
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+    "/bin",
+  ].filter(Boolean);
+  const names =
+    platform === "win32"
+      ? [command, ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((ext) => command + ext.toLowerCase())]
+      : [command];
   for (const dir of dirs) for (const name of names) if (ok(path.join(dir, name))) return path.join(dir, name);
   return null;
 }
@@ -98,9 +119,12 @@ export function renderCodexToml(
   urlServers: Record<string, { url?: string; headers: Record<string, string> }>,
   stdio: CodexStdio[],
 ): string {
-  let toml = "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps; the rest are your command servers.\n";
+  let toml =
+    "# Written by the Bot gateway. bot = the Vault and other Bot tools; executor = connected apps; the rest are your command servers.\n";
   for (const [name, server] of Object.entries(urlServers)) {
-    const headers = Object.entries(server.headers).map(([key, value]) => `${quoted(key)} = ${quoted(value)}`).join(", ");
+    const headers = Object.entries(server.headers)
+      .map(([key, value]) => `${quoted(key)} = ${quoted(value)}`)
+      .join(", ");
     toml += `[mcp_servers.${name}]\nurl = ${quoted(server.url ?? "")}\nhttp_headers = { ${headers} }\n`;
   }
   for (const server of stdio) {
@@ -108,7 +132,8 @@ export function renderCodexToml(
     toml += `[mcp_servers.${server.name}]\ncommand = ${quoted(server.command)}\nargs = [${server.args.map(quoted).join(", ")}]\n`;
     if (server.envVars.length) toml += `env_vars = [${server.envVars.map(quoted).join(", ")}]\n`;
     const env = Object.entries(server.env);
-    if (env.length) toml += `[mcp_servers.${server.name}.env]\n${env.map(([key, value]) => `${bareKey(key)} = ${quoted(value)}`).join("\n")}\n`;
+    if (env.length)
+      toml += `[mcp_servers.${server.name}.env]\n${env.map(([key, value]) => `${bareKey(key)} = ${quoted(value)}`).join("\n")}\n`;
   }
   return toml;
 }

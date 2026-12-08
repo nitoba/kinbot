@@ -4,7 +4,8 @@
 // action converges to the same state instead of moving the person around. Whether a step is *ready* (T3 answers, a provider
 // is connected, the app is installed) is never kept here: the page derives it live.
 
-export const STEPS = ["t3", "providers", "bot", "app", "notify", "ready"] as const;
+// `connect` (issue #82, part 2) is optional and comes after the first bot: the person's other tools, and Executor.
+export const STEPS = ["t3", "providers", "bot", "connect", "app", "notify", "ready"] as const;
 export type StepId = (typeof STEPS)[number];
 export type StepOutcome = "done" | "skipped";
 export type OnboardingStatus = "active" | "paused" | "done";

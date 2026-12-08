@@ -13,8 +13,10 @@ const RESERVED = new Set(["t3-code", "t3-code-direct"]);
 /** Names that mean "a credential": the same rule the editor uses to tick "Secret" for a variable. */
 const CREDENTIAL = /auth|token|key|secret|passw|cookie|bearer/i;
 /** A value that holds a credential whatever its name: a password in a URL, a token's well-known prefix, a long random string. */
-const SECRET_VALUE = /:\/\/[^/\s:@]+:[^/\s@]+@|^(sk-|ghp_|gho_|ghu_|github_pat_|xox[abprs]-|AKIA|AIza|ya29\.|BSA|glpat-|pat-)/;
-const looksRandom = (value: string) => value.length >= 24 && /^[A-Za-z0-9_\-+/=.]+$/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
+const SECRET_VALUE =
+  /:\/\/[^/\s:@]+:[^/\s@]+@|^(sk-|ghp_|gho_|ghu_|github_pat_|xox[abprs]-|AKIA|AIza|ya29\.|BSA|glpat-|pat-)/;
+const looksRandom = (value: string) =>
+  value.length >= 24 && /^[A-Za-z0-9_\-+/=.]+$/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
 /** `${VAR}`, `${env:VAR}`, `$VAR`: the value is where to find it, not the value. */
 const REFERENCE = /\$\{[^}]+\}|^\$[A-Za-z_][A-Za-z0-9_]*$/;
 /** What a README puts where the person's own value goes. */
@@ -108,10 +110,14 @@ function splitCommand(line: string): string[] {
 /** One server as JSON, in any of the shapes the tools use; a skipped one says why in plain words. */
 export function normalizeEntry(original: string, entry: unknown): ImportedServer | Skipped {
   const name = nameFor(original);
-  if (!record(entry)) return { name: original, reason: "It isn't a server: expected an object with a command or a URL." };
+  if (!record(entry))
+    return { name: original, reason: "It isn't a server: expected an object with a command or a URL." };
   const type = text(entry.type).toLowerCase();
   if (["sdk", "ws", "websocket"].includes(type))
-    return { name: original, reason: `${type === "sdk" ? "An in-app (SDK) server" : "A WebSocket server"} can't run from Kinbot.` };
+    return {
+      name: original,
+      reason: `${type === "sdk" ? "An in-app (SDK) server" : "A WebSocket server"} can't run from Kinbot.`,
+    };
   const warnings: string[] = [];
   const command = text(entry.command);
   const url = text(entry.url) || text(entry.httpUrl) || text(entry.serverUrl);
@@ -144,8 +150,12 @@ export function normalizeEntry(original: string, entry: unknown): ImportedServer
     };
   }
   if (url) {
-    if (!/^https?:\/\/\S+$/i.test(url)) return { name: original, reason: "Its URL must start with http:// or https://." };
-    if (type === "sse") warnings.push("It is an SSE server. Kinbot saves it as a URL server; if it doesn't connect, look for its /mcp address.");
+    if (!/^https?:\/\/\S+$/i.test(url))
+      return { name: original, reason: "Its URL must start with http:// or https://." };
+    if (type === "sse")
+      warnings.push(
+        "It is an SSE server. Kinbot saves it as a URL server; if it doesn't connect, look for its /mcp address.",
+      );
     return {
       name,
       original,
@@ -175,7 +185,11 @@ export function normalizeMap(map: unknown): Normalized {
     }
     const name = freeName(result.name, taken);
     taken.add(name);
-    servers.push(name === result.name ? result : { ...result, name, warnings: [...result.warnings, `Renamed to ${name}: that name was taken.`] });
+    servers.push(
+      name === result.name
+        ? result
+        : { ...result, name, warnings: [...result.warnings, `Renamed to ${name}: that name was taken.`] },
+    );
   }
   return { servers, skipped };
 }
@@ -207,8 +221,7 @@ export function stripJsonc(source: string): string {
 }
 
 export type ParsedPaste =
-  | ({ ok: true; shape: "mcpServers" | "servers" | "map" | "single" } & Normalized)
-  | { ok: false; error: string };
+  ({ ok: true; shape: "mcpServers" | "servers" | "map" | "single" } & Normalized) | { ok: false; error: string };
 
 function lineOf(source: string, error: unknown): number | null {
   const found = /position (\d+)/.exec(String((error as Error)?.message ?? ""));
@@ -252,17 +265,34 @@ export function parsePaste(input: string): ParsedPaste {
   if (value.command !== undefined || value.url !== undefined || value.httpUrl !== undefined) {
     const single = normalizeEntry(text(value.name) || "server", value);
     if (!isServer(single)) return { ok: false, error: single.reason };
-    return { ok: true, shape: "single", servers: [{ ...single, warnings: [...single.warnings, "No name in it: pick one."] }], skipped: [] };
+    return {
+      ok: true,
+      shape: "single",
+      servers: [{ ...single, warnings: [...single.warnings, "No name in it: pick one."] }],
+      skipped: [],
+    };
   }
   const entries = Object.values(value);
-  if (entries.length > 0 && entries.every((entry) => record(entry) && (entry.command !== undefined || entry.url !== undefined || entry.httpUrl !== undefined)))
+  if (
+    entries.length > 0 &&
+    entries.every(
+      (entry) =>
+        record(entry) && (entry.command !== undefined || entry.url !== undefined || entry.httpUrl !== undefined),
+    )
+  )
     return finish("map", normalizeMap(value));
-  return { ok: false, error: "No servers in it. Paste the part with \"mcpServers\", or a server with a command or a URL." };
+  return {
+    ok: false,
+    error: 'No servers in it. Paste the part with "mcpServers", or a server with a command or a URL.',
+  };
 }
 
 function finish(shape: "mcpServers" | "servers" | "map", result: Normalized): ParsedPaste {
   if (result.servers.length === 0)
-    return { ok: false, error: result.skipped[0] ? `${result.skipped[0].name}: ${result.skipped[0].reason}` : "The list is empty." };
+    return {
+      ok: false,
+      error: result.skipped[0] ? `${result.skipped[0].name}: ${result.skipped[0].reason}` : "The list is empty.",
+    };
   return { ok: true, shape, ...result };
 }
 
@@ -277,7 +307,11 @@ export type SecretMode = "copy" | "omit";
  */
 export function toInput(
   server: ImportedServer,
-  { secrets = "omit", overrides = {}, enabled }: { secrets?: SecretMode; overrides?: Record<string, string>; enabled?: boolean } = {},
+  {
+    secrets = "omit",
+    overrides = {},
+    enabled,
+  }: { secrets?: SecretMode; overrides?: Record<string, string>; enabled?: boolean } = {},
 ) {
   const values: Record<string, string | { secret: string }> = {};
   for (const entry of server.variables) {
@@ -298,6 +332,10 @@ export function toInput(
 /** The variables a server would be saved without: secrets the person didn't copy, and values a README left as a placeholder. */
 export function leftOut(server: ImportedServer, secrets: SecretMode, overrides: Record<string, string> = {}): string[] {
   return server.variables
-    .filter((entry) => overrides[entry.name] === undefined && (entry.missing || (entry.secret && secrets === "omit" && entry.value.trim() !== "")))
+    .filter(
+      (entry) =>
+        overrides[entry.name] === undefined &&
+        (entry.missing || (entry.secret && secrets === "omit" && entry.value.trim() !== "")),
+    )
     .map((entry) => entry.name);
 }

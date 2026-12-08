@@ -277,20 +277,6 @@ fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"
 
-if [ -n "$BUILD_FROM_SOURCE" ]; then
-  say "Nenhuma release publicada. Preparando o Kinbot $VERSION a partir do código-fonte..."
-  fetch "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" "$TMP/source.tar.gz" \
-    || die "não consegui baixar o código-fonte do Kinbot"
-  mkdir -p "$TMP/source"
-  tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
-  (cd "$TMP/source" && "$BUN" run setup) >"$TMP/source-build.log" 2>&1 \
-    || { explain "$TMP/source-build.log"; die "não consegui preparar as dependências do Kinbot"; }
-  mkdir -p "$TMP/release"
-  (cd "$TMP/source" && "$BUN" scripts/pack-release.mts --out "$TMP/release" --version "$VERSION") \
-    >"$TMP/source-pack.log" 2>&1 \
-    || { explain "$TMP/source-pack.log"; die "não consegui empacotar o Kinbot"; }
-fi
-
 VERSIONS="$HOME_DIR/runtime/versions"
 TARGET="$VERSIONS/$VERSION"
 # fork: a version that is already installed is not downloaded again.
@@ -298,6 +284,19 @@ if [ -f "$TARGET/.install-complete" ]; then
   say "O Kinbot $VERSION já está baixado."
 else
   say "Baixando o Kinbot $VERSION..."
+  if [ -n "$BUILD_FROM_SOURCE" ]; then
+    say "Preparando o Kinbot $VERSION a partir do código-fonte..."
+    fetch "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" "$TMP/source.tar.gz" \
+      || die "não consegui baixar o código-fonte do Kinbot"
+    mkdir -p "$TMP/source"
+    tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
+    (cd "$TMP/source" && "$BUN" run setup) >"$TMP/source-build.log" 2>&1 \
+      || { explain "$TMP/source-build.log"; die "não consegui preparar as dependências do Kinbot"; }
+    mkdir -p "$TMP/release"
+    (cd "$TMP/source" && "$BUN" scripts/pack-release.mts --out "$TMP/release" --version "$VERSION") \
+      >"$TMP/source-pack.log" 2>&1 \
+      || { explain "$TMP/source-pack.log"; die "não consegui empacotar o Kinbot"; }
+  fi
   if [ -n "$BUILD_FROM_SOURCE" ]; then
     cp "$TMP/release/$ARCHIVE" "$TMP/$ARCHIVE"
     cp "$TMP/release/SHA256SUMS" "$TMP/SHA256SUMS"

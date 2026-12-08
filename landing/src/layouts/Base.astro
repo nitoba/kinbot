@@ -1,0 +1,103 @@
+---
+import '../styles/global.css';
+import type { Dictionary, Locale } from '../i18n';
+
+interface Props {
+  locale: Locale;
+  d: Dictionary;
+  path: string;
+}
+
+const { locale, d, path } = Astro.props;
+const site = Astro.site ?? new URL('https://kinbot.nitoba.com.br');
+const canonical = new URL(path, site).href;
+const altPath = locale === 'en' ? '/pt-BR/' : '/';
+const htmlLang = locale === 'pt-BR' ? 'pt-BR' : 'en';
+const ogLocale = locale === 'pt-BR' ? 'pt_BR' : 'en_US';
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Kinbot',
+  applicationCategory: 'ProductivityApplication',
+  operatingSystem: 'Linux, macOS',
+  description: d.meta.description,
+  url: canonical,
+  license: 'https://github.com/nitoba/kinbot/blob/main/LICENSE',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
+---
+
+<!doctype html>
+<html lang={htmlLang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{d.meta.title}</title>
+    <meta name="description" content={d.meta.description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="en" href={new URL('/', site).href} />
+    <link rel="alternate" hreflang="pt-BR" href={new URL('/pt-BR/', site).href} />
+    <link rel="alternate" hreflang="x-default" href={new URL('/', site).href} />
+    <link rel="icon" type="image/svg+xml" href="/assets/logo/mark-dark-working.svg" />
+    <link rel="apple-touch-icon" href="/assets/logo/mark-dark-working.png" />
+    <meta name="theme-color" content="#0b0c0e" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kinbot" />
+    <meta property="og:title" content={d.meta.title} />
+    <meta property="og:description" content={d.meta.description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL('/assets/shots/home-dark.png', site).href} />
+    <meta property="og:image:alt" content={d.meta.ogAlt} />
+    <meta property="og:locale" content={ogLocale} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={d.meta.title} />
+    <meta name="twitter:description" content={d.meta.description} />
+    <meta name="twitter:image" content={new URL('/assets/shots/home-dark.png', site).href} />
+
+    <script is:inline>
+      try {
+        var stored = localStorage.getItem('kin-theme');
+        document.documentElement.dataset.theme = stored === 'light' ? 'light' : 'dark';
+      } catch (error) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
+
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{d.common.skip}</a>
+    <slot />
+    <script>
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reveal = document.querySelectorAll<HTMLElement>('[data-reveal]');
+
+      if (reduce) {
+        reveal.forEach((el) => el.classList.add('is-in'));
+      } else {
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              entry.target.classList.add('is-in');
+              io.unobserve(entry.target);
+            }
+          },
+          { rootMargin: '0px 0px -6% 0px', threshold: 0.12 },
+        );
+        reveal.forEach((el) => io.observe(el));
+      }
+
+      import('../lib/smooth-scroll').then((m) => m.initSmoothScroll());
+
+      const header = document.querySelector<HTMLElement>('[data-header]');
+      if (header) {
+        const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 40);
+        onScroll();
+        window.addEventListener('scroll', onScroll, { passive: true });
+      }
+    </script>
+  </body>
+</html>

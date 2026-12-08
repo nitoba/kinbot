@@ -1,0 +1,1385 @@
+/* 01 Hero, crew stage. Mirrors Pencil frames WXTrt (1440) and YqFde (390). */
+
+.hero-track {
+  position: relative;
+}
+
+/* Desktop: the hero is pinned with CSS, not with a ScrollTrigger pin. The track is the hero's own height plus the
+   scroll the story needs (1.6 screens), so the page is the same height before and after any script runs, and no
+   pin-spacer ever shifts the sections below. The hero is a plain sticky block, so it is always exactly as wide as
+   the page. (A ScrollTrigger pin on an absolutely positioned hero was shrink-wrapped to its headline: 1014 px.) */
+@media (min-width: 1024px) and (min-height: 700px) and (prefers-reduced-motion: no-preference) {
+  .hero-track {
+    --hero-h: max(900px, 100svh);
+    height: calc(var(--hero-h) + 160svh);
+  }
+
+  .hero-track > .hero {
+    position: sticky;
+    /* a window shorter than the 900 px frame pins with the crew's floor on the bottom edge, not the headline on top */
+    top: min(0px, calc(100svh - 900px));
+    height: var(--hero-h);
+    min-height: 0;
+  }
+}
+
+.hero {
+  --hero-core: #1a3a2c;
+  --hero-yellow: #ff9800;
+  --hero-red: #ff263c;
+  --hero-pill: #1b1c1fee;
+  --hero-pill-line: #ffffff14;
+  --hero-floor: #ffffff33;
+  --hero-eye: #0b0c0e;
+  --hero-chip: #ffffff0f;
+  --hero-box: #15171b;
+  --hero-box-line: #ffffff1f;
+
+  position: relative;
+  /* 900 is the design's frame; a taller window gets a taller stage, so the pinned hero always fills it */
+  min-height: max(900px, 100svh);
+  padding-top: calc(var(--nav-h) + 28px);
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 55% 45% at 50% 95%, var(--hero-core) 0%, transparent 100%),
+    var(--bg);
+}
+
+/* ---------- the light behind the stage: nothing here is visible at scroll 0, the scroll brings it in ---------- */
+
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-bg > span {
+  position: absolute;
+  display: block;
+}
+
+/* the load-in: the stage lights come on, then settle back to the design's glow */
+.hero-bloom {
+  bottom: -14%;
+  left: 5%;
+  width: 90%;
+  height: 74%;
+  background: radial-gradient(ellipse 50% 50% at 50% 100%, rgba(0, 201, 114, 0.3), transparent 68%);
+  opacity: 0;
+  animation: hero-bloom 1900ms ease-out 80ms backwards;
+}
+
+@keyframes hero-bloom {
+  0% {
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.hero-glow {
+  bottom: -24%;
+  left: -10%;
+  width: 120%;
+  height: 96%;
+  opacity: 0;
+}
+
+.hero-glow-green {
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 62%,
+    rgba(0, 201, 114, 0.2) 0%,
+    rgba(26, 58, 44, 0.34) 46%,
+    transparent 74%
+  );
+}
+
+/* toward the next section: the Day starts warm */
+.hero-glow-warm {
+  background: radial-gradient(ellipse 50% 50% at 50% 62%, rgba(255, 152, 0, 0.2) 0%, rgba(255, 103, 0, 0.09) 46%, transparent 74%);
+}
+
+/* Each orb is two layers: the wrapper moves with the cursor (depth), the core moves and fades with the scroll. */
+.hero-orb {
+  border-radius: 50%;
+}
+
+.hero-orb-core {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.hero-orb-a {
+  top: 34%;
+  left: -6%;
+  width: 560px;
+  height: 560px;
+}
+
+.hero-orb-a .hero-orb-core {
+  background: radial-gradient(circle, rgba(0, 201, 114, 0.17) 0%, transparent 66%);
+}
+
+.hero-orb-b {
+  top: 52%;
+  right: -8%;
+  width: 500px;
+  height: 500px;
+}
+
+.hero-orb-b .hero-orb-core {
+  background: radial-gradient(circle, rgba(255, 103, 0, 0.085) 0%, transparent 66%);
+}
+
+.hero-orb-c {
+  top: 6%;
+  left: 58%;
+  width: 420px;
+  height: 420px;
+}
+
+.hero-orb-c .hero-orb-core {
+  background: radial-gradient(circle, rgba(61, 214, 174, 0.085) 0%, transparent 66%);
+}
+
+.hero-orb-d {
+  top: 12%;
+  left: 14%;
+  width: 380px;
+  height: 380px;
+}
+
+.hero-orb-d .hero-orb-core {
+  background: radial-gradient(circle, rgba(61, 214, 174, 0.1) 0%, transparent 66%);
+}
+
+/* the bottom edge, feathered into the next section while the crew leaves */
+.hero-veil {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 200px;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  opacity: 0;
+}
+
+/* fireflies: the wrapper moves with the cursor, the dot rises and fades with the scroll, the glint twinkles by itself */
+.hero-mote {
+  top: var(--y);
+  left: var(--x);
+  width: var(--s);
+  height: var(--s);
+}
+
+.hero-mote-dot {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+}
+
+.hero-mote-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #7ff0c4;
+  box-shadow: 0 0 calc(var(--s) * 3.2) calc(var(--s) * 0.6) rgba(61, 214, 174, 0.55);
+  animation: hero-twinkle 3.6s ease-in-out infinite;
+  animation-delay: var(--td, 0s);
+}
+
+.hero-mote-dot.is-warm::before {
+  background: #ffc27a;
+  box-shadow: 0 0 calc(var(--s) * 3.2) calc(var(--s) * 0.6) rgba(255, 152, 0, 0.5);
+}
+
+@keyframes hero-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* the night falls over the stage's own green, so the dawn that rises after it is only warm */
+.hero-dusk {
+  inset: 0;
+  background: var(--bg);
+  opacity: 0;
+}
+
+/* a soft light that follows the cursor */
+.hero-spot {
+  top: 0;
+  left: 0;
+  width: 640px;
+  height: 640px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(61, 214, 174, 0.1) 0%, transparent 62%);
+  opacity: 0;
+  transition: opacity 420ms var(--ease-out);
+}
+
+.hero-spot[data-on] {
+  opacity: 1;
+}
+
+[data-theme='light'] .hero {
+  --hero-core: rgba(0, 201, 114, 0.16);
+  --hero-pill: #ffffffee;
+  --hero-pill-line: rgba(16, 20, 28, 0.1);
+  --hero-floor: rgba(16, 20, 28, 0.2);
+  --hero-eye: #f2f3f6;
+  --hero-chip: rgba(16, 20, 28, 0.05);
+  --hero-box: #ffffff;
+  --hero-box-line: rgba(16, 20, 28, 0.12);
+}
+
+.hero-inner {
+  display: flex;
+  max-width: 1000px;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  margin-inline: auto;
+  text-align: center;
+}
+
+/* ---------- text ---------- */
+
+.hero-live-wrap,
+.hero-sub-wrap {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.hero-live-wrap {
+  width: fit-content;
+}
+
+.hero-sub-wrap {
+  width: fit-content;
+}
+
+.hero-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--hero-chip);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.26;
+}
+
+.hero-live-phone {
+  display: none;
+}
+
+.hero-phone-cta {
+  display: none;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--green);
+  animation: pulse-dot 2s var(--ease-out) infinite;
+}
+
+.hero-title {
+  position: relative;
+  z-index: 1;
+  max-width: 1000px;
+  margin: 0;
+  font-size: clamp(46px, 6.67vw, 96px);
+  line-height: 1;
+  letter-spacing: -0.0156em;
+  font-weight: 700;
+  text-wrap: normal;
+}
+
+.hero-line {
+  display: block;
+}
+
+/* load-in: every word rises through its own mask. The mask is a clip, so it never moves the text. */
+.hero-word {
+  display: inline-block;
+  clip-path: inset(-0.14em -0.12em -0.32em -0.12em);
+}
+
+.hero-word-in {
+  display: inline-block;
+  transform-origin: 0 100%;
+  animation: hero-word-in 860ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(140ms + var(--w, 0) * 70ms);
+}
+
+@keyframes hero-word-in {
+  from {
+    transform: translateY(130%) rotate(6deg);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* the other text and the command box fade up (backwards fill: nothing is left holding the transform, the scroll owns it after) */
+.hero-intro {
+  animation: hero-fade-up 700ms var(--ease-out) backwards;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes hero-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hero-sub {
+  max-width: 680px;
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(16px, 1.458vw, 21px);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.hero-sub-phone {
+  display: none;
+}
+
+.hero-cta {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.hero-note {
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--font-code);
+  font-size: 13px;
+  line-height: 1.26;
+  white-space: pre-wrap;
+}
+
+/* ---------- install command (Pencil: Install Command; State sheet: Copy) ---------- */
+
+/* the box docks under the nav while the headline steps back: it is above the crew and the title */
+.hero-cmd {
+  position: relative;
+  z-index: 8;
+  max-width: 100%;
+}
+
+/* a lift under the docked box: a hairline of green and a soft shadow, invisible until it docks */
+.hero-cmd-lift {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(0, 201, 114, 0.34),
+    0 14px 40px rgba(0, 0, 0, 0.5),
+    0 0 36px rgba(0, 201, 114, 0.16);
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-theme='light'] .hero-cmd-lift {
+  box-shadow:
+    0 0 0 1px rgba(0, 150, 85, 0.3),
+    0 14px 40px rgba(16, 20, 28, 0.16);
+}
+
+.hero-copy {
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
+}
+
+.hero-copy-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7.5px 7.5px 7.5px 21.5px;
+  border: 1px solid var(--hero-box-line);
+  border-radius: 16px;
+  background: var(--hero-box);
+}
+
+.hero-copy-prompt {
+  color: var(--green);
+  font-family: var(--font-code);
+  font-size: 15px;
+  line-height: 1.26;
+}
+
+.hero-copy-code {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  color: var(--fg);
+  font-family: var(--font-code);
+  font-size: 15px;
+  line-height: 1.26;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.hero-copy-code::selection {
+  background: #1084fe55;
+  color: inherit;
+}
+
+.hero-copy-code[data-selected] {
+  border-radius: 4px;
+  background: #1084fe33;
+}
+
+.hero-copy-btn,
+.hero-send-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: var(--fg);
+  color: var(--bg);
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    filter 120ms var(--ease-out);
+}
+
+.hero-copy-btn {
+  position: relative;
+  overflow: hidden;
+  width: 104px;
+  height: 43px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+/* one glint across Copy when the box has settled */
+.hero-copy-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgba(0, 201, 114, 0.38) 50%, transparent 62%);
+  pointer-events: none;
+  transform: translateX(-130%);
+  animation: hero-glint 1100ms var(--ease-out) 1500ms backwards;
+}
+
+@keyframes hero-glint {
+  from {
+    transform: translateX(-130%);
+  }
+  to {
+    transform: translateX(130%);
+  }
+}
+
+.hero-copy-btn:hover,
+.hero-send-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.hero-copy-btn:active,
+.hero-send-btn:active {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+.hero-copy-btn[data-state='copied'],
+.hero-send-btn[data-state='copied'] {
+  background: var(--green);
+  color: #0b0d10;
+}
+
+.hero-copy-btn[data-state='failed'] {
+  background: #ffffff14;
+  color: var(--fg);
+}
+
+.hero-copy-hint {
+  margin: 8px 0 0;
+  color: var(--hero-yellow);
+  font-size: 13px;
+  line-height: 1.26;
+}
+
+.hero-copy.is-compact {
+  width: 100%;
+  padding-top: 12px;
+}
+
+.hero-copy.is-compact .hero-copy-box {
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+}
+
+.hero-copy.is-compact .hero-copy-prompt {
+  display: none;
+}
+
+.hero-copy.is-compact .hero-copy-code {
+  overflow: visible;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.hero-copy.is-compact .hero-copy-btn {
+  height: 36px;
+  gap: 6px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+/* ---------- phone: send the link to a computer (Pencil: Send To Computer) ---------- */
+
+.hero-send {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--hero-box-line);
+  border-radius: 16px;
+  background: var(--hero-box);
+  text-align: left;
+}
+
+.hero-send-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.hero-send-btn {
+  width: 100%;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.hero-send-btn[data-state='copied'] {
+  font-size: 14px;
+}
+
+.hero-send-show {
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+
+.hero-send-show:hover {
+  background: var(--tint);
+  color: var(--fg);
+}
+
+.hero-send-show:active {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+/* ---------- crew stage ---------- */
+
+.hero-crew-wrap {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+}
+
+.crew-stage {
+  position: relative;
+  width: min(1200px, 100%);
+  aspect-ratio: 1200 / 288;
+  margin-inline: auto;
+  perspective: 1200px;
+  /* the camera pushes in around the floor line, so the floor stays where it is and the crew grows up from it */
+  transform-origin: 50% 82.64%;
+}
+
+.hero-floor {
+  position: absolute;
+  top: 82.64%;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hero-floor) 50%, transparent);
+  animation: hero-floor-in 1000ms var(--ease-out) 60ms backwards;
+}
+
+@keyframes hero-floor-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.12);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* the scroll turns the floor line into a lit stage: a hot line and a pool of light, both invisible at rest */
+.hero-floor-hot {
+  position: absolute;
+  top: calc(82.64% - 1px);
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(61, 214, 174, 0.85) 50%, transparent);
+  opacity: 0;
+}
+
+/* the line's glow is a gradient, not a blurred shadow: it costs nothing to repaint */
+.hero-floor-hot::after {
+  content: '';
+  position: absolute;
+  top: -16px;
+  right: 8%;
+  bottom: -16px;
+  left: 8%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0, 201, 114, 0.32), transparent 70%);
+}
+
+/* the lit floor: a pool of light, in perspective, with a field of dots that slides toward the camera as the page scrolls */
+.hero-pad {
+  position: absolute;
+  top: 82.64%;
+  left: -25%;
+  width: 150%;
+  aspect-ratio: 6 / 1;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% 0;
+}
+
+.hero-pad-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 0%,
+    rgba(0, 201, 114, 0.3) 0%,
+    rgba(0, 201, 114, 0.1) 46%,
+    transparent 74%
+  );
+}
+
+/* rows of dots that slide toward the camera, one after the other as the page scrolls: floor tiles without a mask or a
+   texture to repaint, every row only moves and fades */
+.hero-pad-row {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 6px;
+  background: radial-gradient(circle at 50% 50%, rgba(140, 255, 205, 0.6) 0 1.3px, transparent 1.9px) 0 50% / var(--gap, 28px) 6px repeat-x;
+  opacity: 0;
+  transform-origin: 50% 0;
+}
+
+/* a beam of light that crosses the stage and calls the roll */
+.hero-sweep {
+  position: absolute;
+  top: -70%;
+  left: 0;
+  z-index: 3;
+  width: 24%;
+  height: 170%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(150, 255, 214, 0.05) 28%,
+    rgba(190, 255, 232, 0.17) 50%,
+    rgba(150, 255, 214, 0.05) 72%,
+    transparent 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(to bottom, transparent 0%, #000 38%, #000 80%, transparent 100%);
+  mask: linear-gradient(to bottom, transparent 0%, #000 38%, #000 80%, transparent 100%);
+  transform: skewX(-14deg);
+}
+
+/* a ripple where a bot lands: once on load, again on every hop the scroll makes */
+.hero-ring {
+  position: absolute;
+  top: 82.64%;
+  left: calc(var(--dl) + var(--dw) / 2);
+  z-index: 1;
+  width: calc(var(--dw) * 1.12);
+  aspect-ratio: 5 / 1;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.hero-ring-in,
+.hero-ring-hit,
+.hero-ring-poke {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid color-mix(in srgb, var(--tone) 78%, transparent);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* the bot's own light on the floor while the spotlight calls it */
+.hero-ring-glow {
+  position: absolute;
+  inset: -90% -14%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in srgb, var(--tone) 52%, transparent), transparent 68%);
+  opacity: 0;
+}
+
+/* the contact shadow: nothing at rest; the scroll brings it in, and it shrinks while the bot is in the air */
+.hero-ring-shadow {
+  position: absolute;
+  inset: 18% 6% 22%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.2) 55%, transparent 74%);
+  opacity: 0;
+}
+
+.hero-ring-in {
+  animation: hero-ring-in 1200ms var(--ease-out) backwards;
+  animation-delay: calc(140ms + var(--n, 0) * 80ms + 400ms);
+}
+
+@keyframes hero-ring-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  22% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+.hero-crew-row {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  /* the floor edge: a bot that sinks is cut at the line of the floor (a few px under it, so the glow of the feet at rest is whole) */
+  clip-path: inset(-300% -50% 14.2% -50%);
+}
+
+/* poke sparks: little lights in the bot's own colour */
+.hero-sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.hero-spark {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.hero-bot {
+  position: absolute;
+  top: var(--dt);
+  left: var(--dl);
+  width: var(--dw);
+}
+
+.hero-porcelana {
+  position: absolute;
+  top: 0;
+  left: 39.17%;
+  width: 21.67%;
+}
+
+/* every layer owns one motion: rig = the scroll, pop = load-in and breathing, flex = squash with the scroll speed */
+.hero-rig,
+.hero-flex {
+  display: block;
+  transform-origin: 50% var(--fy, 88%);
+}
+
+.hero-pop {
+  display: block;
+  transform-origin: 50% var(--fy, 88%);
+  animation:
+    hero-pop 780ms var(--ease-out) backwards,
+    hero-breathe 4.8s ease-in-out infinite;
+  animation-delay:
+    calc(140ms + var(--n, 0) * 80ms),
+    calc(140ms + var(--n, 0) * 80ms + 1100ms + var(--n, 0) * 410ms);
+}
+
+/* up from the floor, stretch, land with a squash, settle */
+@keyframes hero-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(56px) scale(0.8, 0.92);
+  }
+  8% {
+    opacity: 1;
+  }
+  40% {
+    transform: translateY(-18px) scale(0.96, 1.08);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.6);
+  }
+  62% {
+    transform: translateY(0) scale(1.06, 0.92);
+    animation-timing-function: var(--ease-out);
+  }
+  82% {
+    transform: translateY(-3px) scale(0.99, 1.025);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* idle life: a slow breath, never more than a pixel or two */
+@keyframes hero-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.004, 1.009);
+  }
+}
+
+.hero-shuffle {
+  translate: var(--shuffle, 0px) 0;
+  transition: translate 320ms var(--ease-out);
+}
+
+.hero-bot-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hero-bot-button:focus-visible {
+  outline-offset: 6px;
+}
+
+.hero-bot-lift {
+  display: block;
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .hero-bot-button:hover .hero-bot-lift {
+    transform: translateY(-4px);
+  }
+}
+
+.hero-bot-body {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  transform-origin: 50% 90%;
+}
+
+.hero-bot-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.hero-bot-eyes {
+  position: absolute;
+  inset: 0;
+  background: var(--hero-eye);
+  -webkit-mask: var(--eyes) center / 100% 100% no-repeat;
+  mask: var(--eyes) center / 100% 100% no-repeat;
+  transform: translate3d(var(--ex, 0px), var(--ey, 0px), 0) scaleY(var(--blink, 1));
+  transform-origin: var(--ox, 50%) var(--oy, 50%);
+  transition: opacity 120ms linear;
+  pointer-events: none;
+}
+
+.hero-bot-eyes[data-blinking] {
+  --blink: 0.08;
+}
+
+.hero-bot-eyes.is-blink {
+  transition:
+    transform 70ms var(--ease-out),
+    opacity 120ms linear;
+}
+
+/* the images-loading state: a soft silhouette with a shimmer sweep, status pills wait */
+.hero-bot-sil {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--sw, 62%);
+  height: var(--sh, 62%);
+  border-radius: var(--sr, 30%);
+  background: linear-gradient(105deg, #1b1c1f 0%, #2a2c31 50%, #1b1c1f 100%) 0 0 / 300% 100%;
+  translate: -50% -50%;
+  animation: hero-shimmer 1.4s linear infinite;
+}
+
+[data-theme='light'] .hero-bot-sil {
+  background: linear-gradient(105deg, #e6e8ee 0%, #f6f7f9 50%, #e6e8ee 100%) 0 0 / 300% 100%;
+}
+
+.crew-stage[data-ready='true'] .hero-bot-sil {
+  display: none;
+}
+
+@keyframes hero-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* ---------- status pills ---------- */
+
+/* the rig carries the pill with its bot; the pill itself keeps its size */
+.hero-pill-rig {
+  position: absolute;
+  top: var(--dt);
+  left: var(--dl);
+  z-index: 20;
+}
+
+.hero-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7.5px 11.5px;
+  border: 1px solid var(--hero-pill-line);
+  border-radius: 12px;
+  background: var(--hero-pill);
+  font-size: 13px;
+  line-height: 1.26;
+  white-space: nowrap;
+  transform-origin: 50% 100%;
+  animation: hero-pill-in 420ms var(--ease-out) backwards;
+  animation-delay: calc(140ms + var(--n, 0) * 80ms + 560ms);
+}
+
+.crew-stage[data-ready='false'] .hero-pill {
+  animation-play-state: paused;
+  opacity: 0;
+}
+
+@keyframes hero-pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hero-pill-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+}
+
+.hero-pill-name {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.hero-pill-state {
+  color: var(--muted);
+}
+
+.hero-pill-tap {
+  display: none;
+}
+
+/* ---------- poke bubble ---------- */
+
+.hero-bubble {
+  position: absolute;
+  top: var(--bt, -4px);
+  left: 22%;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--hero-pill);
+  box-shadow: inset 0 0 0 1px var(--hero-pill-line);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.26;
+  white-space: nowrap;
+  pointer-events: none;
+  transform-origin: 0 100%;
+  translate: 0 -100%;
+  /* the rig grows with the scroll: the bubble keeps its size */
+  scale: var(--inv, 1);
+  animation: hero-bubble-in 200ms var(--spring) both;
+}
+
+
+.hero-bubble[data-leaving] {
+  animation: hero-bubble-out 160ms var(--ease-in) both;
+}
+
+@keyframes hero-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-bubble-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+
+/* ---------- hint ---------- */
+
+.hero-hint {
+  position: absolute;
+  top: 86.8%;
+  left: 89%;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.26;
+  white-space: nowrap;
+}
+
+/* ---------- compositor layers for what the scroll moves every frame, only while the hero is on screen ----------
+   Not on the bots or the command box: those scale up, and they must be re-rastered to stay sharp. */
+
+.hero:not([data-offscreen]) :is(.hero-glow, .hero-dusk, .hero-orb-core, .hero-ring-glow, .hero-mote-dot, .hero-veil, .hero-spot, .hero-pad, .hero-pad-row, .hero-floor-hot, .hero-sweep, .hero-ring-hit, .hero-ring-shadow) {
+  will-change: transform, opacity;
+}
+
+.hero:not([data-offscreen]) .hero-word {
+  will-change: transform, opacity;
+}
+
+.hero:not([data-offscreen]) .hero-line {
+  will-change: transform, opacity;
+}
+
+/* ---------- off-screen: loops pause ---------- */
+
+.hero[data-offscreen] .live-dot,
+.hero[data-offscreen] .hero-bot-sil {
+  animation-play-state: paused;
+}
+
+/* ---------- tablet and phone: Pencil frame YqFde ---------- */
+
+@media (max-width: 1023px) {
+  .hero {
+    min-height: 0;
+    padding-top: calc(var(--nav-h) + 28px);
+    padding-bottom: 0;
+    background:
+      radial-gradient(ellipse 80% 30% at 50% 95%, var(--hero-core) 0%, transparent 100%),
+      var(--bg);
+  }
+
+  .hero-inner {
+    max-width: 640px;
+    gap: 16px;
+  }
+
+  .hero-live {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .hero-live-desk,
+  .hero-sub-desk {
+    display: none;
+  }
+
+  .hero-live-phone,
+  .hero-sub-phone {
+    display: inline;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .hero-title {
+    font-size: clamp(46px, 11.8vw, 64px);
+    line-height: 1.02;
+    letter-spacing: -0.0217em;
+  }
+
+  .hero-sub {
+    font-size: 16px;
+  }
+
+  .hero-cta {
+    gap: 12px;
+  }
+
+  .hero-note {
+    font-size: 12px;
+  }
+
+  .hero-crew-wrap {
+    position: static;
+    margin-top: 16px;
+  }
+
+  .crew-stage {
+    width: min(100%, 560px);
+    aspect-ratio: 390 / 200;
+    margin-inline: auto;
+  }
+
+  .hero-bot {
+    top: var(--pt);
+    left: var(--pl);
+    width: var(--pw);
+  }
+
+  .hero-porcelana {
+    top: 33%;
+    left: 34.87%;
+    width: 30.26%;
+  }
+
+  .hero-floor,
+  .hero-floor-hot {
+    top: 86%;
+    left: 2.56%;
+    width: 94.87%;
+  }
+
+  .hero-pad {
+    top: 86%;
+  }
+
+  .hero-crew-row {
+    clip-path: inset(-300% -50% 11% -50%);
+  }
+
+  .hero-ring {
+    top: 86%;
+    left: calc(var(--pl) + var(--pw) / 2);
+    width: calc(var(--pw) * 1.12);
+  }
+
+  .hero-pill-rig {
+    top: var(--pt);
+    left: var(--pl);
+  }
+
+  .hero-pill {
+    padding: 6.5px 11.5px;
+    font-size: 12px;
+  }
+
+  .hero-pill:not(.is-phone) {
+    display: none;
+  }
+
+  .hero-pill-desk {
+    display: none;
+  }
+
+  .hero-pill-tap {
+    display: inline;
+  }
+
+  .hero-hint {
+    display: none;
+  }
+
+  .hero-bubble {
+    top: -4px;
+    left: 8%;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  /* Lia's status pill sits above her on the phone, so her bubble goes beside her */
+  .hero-bubble[data-bot='lia'] {
+    top: 40%;
+    left: 88%;
+  }
+}
+
+@media (max-width: 767px) {
+  .hero-cta-desk {
+    display: none;
+  }
+
+  .hero-phone-cta {
+    display: block;
+    padding-top: 24px;
+    padding-bottom: 40px;
+  }
+
+  .hero-phone-cta .hero-cta {
+    align-items: stretch;
+  }
+
+  .hero-crew-wrap {
+    margin-top: 0;
+  }
+
+  .hero-crew-wrap .container-page {
+    padding-inline: 0;
+  }
+
+  .crew-stage {
+    width: 100%;
+    max-width: 560px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .hero {
+    padding-bottom: 72px;
+  }
+}
+
+/* ---------- reduced motion: no pin, no scrub, no parallax; the load-in is a 0.3 s fade, nothing travels ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-word-in,
+  .hero-intro,
+  .hero-pop,
+  .hero-pill,
+  .hero-floor {
+    animation: hero-fade 300ms linear backwards !important;
+    animation-delay: 0ms !important;
+    animation-duration: 300ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .hero-bloom,
+  .hero-ring-in,
+  .hero-bubble,
+  .hero-copy-btn::after {
+    animation: none !important;
+  }
+
+  .hero-bubble {
+    opacity: 1;
+  }
+
+  .crew-stage[data-ready='false'] .hero-pill {
+    opacity: 1;
+  }
+
+  .hero-bot-lift,
+  .hero-shuffle,
+  .hero-spot {
+    transition: none;
+  }
+
+  .hero-bot-sil {
+    animation: none;
+  }
+}

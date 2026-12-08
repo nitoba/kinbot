@@ -99,7 +99,7 @@ function clipSnapshot(value: string, maxLines: number, maxChars: number, file: s
   return { text: kept.join("\n"), truncated };
 }
 
-async function readIfExists(file: string): Promise<string> {
+export async function readIfExists(file: string): Promise<string> { // fork (#66)
   try {
     return await fs.readFile(file, "utf8");
   } catch (error) {
@@ -162,7 +162,7 @@ export async function writeTextAtomic(file: string, content: string, mode?: numb
 const writers = new Map<string, Promise<void>>();
 
 // Saves to one file run one at a time, so two saves holding the same revision can't both pass.
-async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
+export async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> { // fork (#66): the review ledger takes the same turn
   const run = (writers.get(file) ?? Promise.resolve()).then(work);
   const settled = run.then(() => {}, () => {});
   writers.set(file, settled);
@@ -176,7 +176,7 @@ async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
 const MAX_TOMBSTONES = 200;
 
 /** Lines the user removed in the Memory tab. A missing or damaged file counts as none, so it never blocks a save. */
-async function readTombstones(file: string): Promise<string[]> {
+export async function readTombstones(file: string): Promise<string[]> { // fork (#66)
   try {
     const parsed: unknown = JSON.parse((await readIfExists(file)) || "[]");
     return Array.isArray(parsed) ? parsed.filter((line): line is string => typeof line === "string") : [];

@@ -147,6 +147,8 @@ import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
+import { createMemoryReview } from "./fork-memory-review.mts"; // fork (#66): reviewing what a bot remembers: settings, the ledger, memory_remember
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./fork-memory-evidence.mts"; // fork (#66): where a memory came from, from the turns T3 recorded
 import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
@@ -1346,6 +1348,7 @@ function startMemoryWatcher() {
       const [bots, settings] = await Promise.all([mainBots.roster(), getSettings()]);
       for (const bot of bots) {
         try {
+          await memoryReview.reconcile({ slug: bot.slug, botDir: bot.dataDir }); // fork (#66): a line of the person's is put back; a new line is judged before it is read
           const snapshot = await readSnapshot({ botDir: bot.dataDir, sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md") });
           // An adopted Bot's AGENTS.override.md also carries the project's AGENTS.md, so follow that file too.
           // Its standing instructions live in .bot/INSTRUCTIONS.md and are copied into the block, so follow that too.
@@ -1801,6 +1804,35 @@ const memoryWire = createMemoryWire({
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
   send, beforeKeysWrite: checkKeys,
 });
+// fork (#66): what a bot remembers, reviewed. The bot saves on its own through `memory_remember`; only what came from outside waits for the
+// person. Where a memory came from is read from T3's own record of the bot's running threads, never from the bot's words.
+const memoryReview = createMemoryReview({
+  keysDir,
+  beforeWrite: checkKeys,
+  botOf: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
+  },
+  evidence: createEvidenceProvider({
+    threadsOf: async (slug) => {
+      const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
+      if (!bot?.projectId) return [];
+      const all = (await shellThreads(false)) as (ApprovalShellThread & { id: string; title?: string | null; updatedAt?: string | null; status?: string; activityRunStatus?: string | null; tags?: string[] })[];
+      const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
+      const roomThreads = new Set((await rooms.list()).flatMap((room) => room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : []))));
+      const recent = Date.now() - EVIDENCE_WINDOW_MS;
+      return all
+        .filter((thread) => !thread.archivedAt && ownsThread(bot, thread as Parameters<typeof ownsThread>[1], { roomThreads, byId: (id) => byId.get(id) as never, underRules: true }))
+        .filter((thread) => ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? "") || Date.parse(thread.updatedAt ?? "") > recent)
+        .sort((a, b) => Date.parse(b.updatedAt ?? "") - Date.parse(a.updatedAt ?? ""))
+        .map((thread) => ({ id: thread.id, title: thread.title ?? null }));
+    },
+    projection: async (threadId) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+  }),
+  emit: (event) => events.emit("memory", event),
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -1822,7 +1854,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.enabled() ? memoryWire.tools : null), // fork: the room_discussion_* tools, and memory_search and memory_read while memory search is on this machine
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // fork: the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
@@ -2153,6 +2185,7 @@ async function removeBotWithLevel(slug: string) {
   const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
   void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
   void memoryWire.forget(slug); // fork (#112): its key stops working and its copy in memory search goes; the Markdown files are not touched
+  void memoryReview.forget(slug); // fork (#66): its review ledger and settings go with it
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({ pool: environmentPool, environmentId: existing.activeEnvironmentId ?? existing.environmentId, projectId: existing.projectId }).catch(() => {});
@@ -2163,6 +2196,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {}); // fork
   void memoryWire.forget(slug); // fork (#112)
+  void memoryReview.forget(slug); // fork (#66)
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
@@ -2191,7 +2225,14 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   readMemoryFiles,
   listMemoryNotes,
   readMemoryNote,
-  saveMemoryFile: syncAfter(saveMemoryFile),
+  saveMemoryFile: syncAfter(async (input: Parameters<typeof saveMemoryFile>[0]) => { // fork (#66): what the person saves in the editor is theirs, so it is locked
+    const result = await saveMemoryFile(input);
+    if (result.ok && input.scope === "bot" && input.source === "user") {
+      const bot = (await mainBots.roster()).find((candidate) => candidate.dataDir === input.botDir);
+      if (bot) await memoryReview.adoptOwnerSave({ slug: bot.slug, botDir: bot.dataDir }).catch((error) => console.warn("memory: adopting the person's save failed:", (error as Error).message));
+    }
+    return result;
+  }),
   memoryTidyPrompt,
   setMemoryTidy,
   loadInstructions,
@@ -2665,6 +2706,7 @@ const server = http.createServer(async (req, res) => {
     if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
     if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
+    if (await memoryReview.handle(req, res, url)) return; // fork (#66): /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork

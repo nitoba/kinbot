@@ -278,3 +278,14 @@ export function sourceLine(source: MemorySource): string {
       return source.label || "A conversation";
   }
 }
+
+/** What a named fact says beside its name: "Time zone is America/São Paulo." under "Time zone" reads "America/São Paulo.". */
+export function factValue(entry: Pick<MemoryEntry, "text" | "label">): string {
+  const label = entry.label?.trim();
+  if (!label || !foldText(entry.text).startsWith(foldText(label))) return entry.text;
+  const rest = entry.text
+    .slice(label.length)
+    .replace(/^\s*(?:[:\-–—]|\b(?:is|are|=)\b)\s*/iu, "")
+    .trim();
+  return rest ? `${rest[0]!.toUpperCase()}${rest.slice(1)}` : entry.text;
+}

@@ -18,6 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   agoWords,
+  factValue,
   keepItShort,
   keepItTitle,
   MEMORY_GROUP_LABELS,
@@ -34,6 +35,22 @@ import { botStatus, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { Pill } from "../ui";
 import { StatusFace } from "./StatusFace";
+
+/** The one green button of the page: Keep, and Save on what you write. The bot's own colour, as New chat wears it. */
+export function KeepButton({ children, className, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx(
+        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-success px-4 text-[13.5px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 /** A number that rolls like an odometer when it changes: each digit is its own column, keyed on the digit. */
 export function RollNumber({ value, className }: { value: number; className?: string }) {
@@ -181,9 +198,9 @@ export function KeepCard({
           >
             Don’t keep
           </Pill>
-          <Pill className="h-9 px-4 max-[640px]:order-1 max-[640px]:h-11" disabled={busy} onClick={onKeep}>
+          <KeepButton className="max-[640px]:order-1 max-[640px]:h-11" disabled={busy} onClick={onKeep}>
             <Check size={15} aria-hidden="true" /> Keep
-          </Pill>
+          </KeepButton>
         </div>
       </div>
     </section>
@@ -236,9 +253,13 @@ export function WaitingList({
                 </p>
               </div>
               <div className="flex gap-2">
-                <Pill className="h-8 px-3.5 text-[12.5px]" disabled={busy.has(entry.id)} onClick={() => onKeep(entry)}>
+                <KeepButton
+                  className="h-8 px-3.5 text-[12.5px]"
+                  disabled={busy.has(entry.id)}
+                  onClick={() => onKeep(entry)}
+                >
                   <Check size={14} aria-hidden="true" /> Keep
-                </Pill>
+                </KeepButton>
                 <Pill
                   variant="soft"
                   className="h-8 px-3 text-[12.5px]"
@@ -297,7 +318,7 @@ export function AboutYou({
         <button
           type="button"
           onClick={onSeeAll}
-          className="inline-flex min-h-8 items-center gap-1 text-accent hover:underline"
+          className="inline-flex min-h-8 items-center gap-1 text-success-text hover:underline"
         >
           {expanded ? "Show fewer" : `See all ${total}`}{" "}
           <ChevronRight size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />
@@ -320,7 +341,7 @@ function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[
         {items.map((entry) => (
           <li key={entry.id} className="kin-mr-fact flex min-h-11 items-center gap-3 py-2 text-[13.5px]">
             {entry.label && <span className="w-[34%] shrink-0 text-muted">{entry.label}</span>}
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.text}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{factValue(entry)}</span>
             {entry.author === "owner" ? (
               <Lock size={14} className="shrink-0 text-muted" aria-label="You wrote this; nothing changes it" />
             ) : (

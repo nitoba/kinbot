@@ -30,6 +30,11 @@
   }
 }
 
+/* A row moves with a finger sideways (swipe to forget); up and down still scroll. */
+.kin-mr-row {
+  touch-action: pan-y;
+}
+
 /* A row shows its actions on hover and on focus; on a screen with no hover they are always there. */
 .kin-mr-actions {
   opacity: 0;

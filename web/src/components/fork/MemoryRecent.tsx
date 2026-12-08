@@ -27,7 +27,7 @@ import {
   type MemoryEntry,
 } from "../../../../shared/fork-memory-review.mts";
 import { Menu, Pill, type MenuItem } from "../ui";
-import { SourceIcon } from "./MemoryCards";
+import { KeepButton, SourceIcon } from "./MemoryCards";
 
 /** A row the person undid or couldn't undo: it stays where it was, so Redo and Try again are where the eye is. */
 export type Ghost = { entry: MemoryEntry; state: "forgotten" | "failed"; until: number };
@@ -120,7 +120,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
           <button
             type="button"
             onClick={onOpenChat}
-            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-accent hover:underline"
+            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
             Open chat <ExternalLink size={11} aria-hidden="true" />
           </button>
@@ -130,7 +130,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-accent hover:underline"
+            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
             Open page <ExternalLink size={11} aria-hidden="true" />
           </a>
@@ -205,9 +205,9 @@ function EditField({
         <Pill variant="soft" className="h-8 px-3.5 text-[12.5px]" onClick={onCancel}>
           Cancel
         </Pill>
-        <Pill className="h-8 px-3.5 text-[12.5px]" disabled={saving || !text.trim()} onClick={() => void save()}>
+        <KeepButton className="h-8 px-3.5 text-[12.5px]" disabled={saving || !text.trim()} onClick={() => void save()}>
           <Check size={14} aria-hidden="true" /> Save
-        </Pill>
+        </KeepButton>
       </div>
     </div>
   );
@@ -552,7 +552,7 @@ export function MemoryRecent({
         <button
           type="button"
           onClick={() => setLimit((value) => value + 20)}
-          className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-accent hover:underline"
+          className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-success-text hover:underline"
         >
           Show {older} older <ChevronDown size={14} aria-hidden="true" />
         </button>

@@ -1,6 +1,6 @@
 # Memória dos bots no ai-memory do Kinbot (issue #112, passo 1: buscar e ler)
 
-Status: passo 1 implementado. O passo 2 (#66, propostas de escrita aprovadas pelo dono) vem depois. A proposta original está no primeiro comentário da #112; esta página guarda o que foi decidido, o que foi **medido** e como atualizar o ai-memory.
+Status: passo 1 implementado. Passo 2 (#66, memória revisável) implementado: veja "Passo 2" no fim. A proposta original está no primeiro comentário da #112; esta página guarda o que foi decidido, o que foi **medido** e como atualizar o ai-memory.
 
 Legenda: **[medido]** rodei e vi; **[fonte]** li no código ou na documentação do ai-memory; **[inferido]** conclusão minha, não verificada.
 
@@ -56,3 +56,27 @@ Laboratório descartável e testes (`server/fork-memory-store.test.mts`, que rod
 - No macOS o binário e o instalador existem (digests fixados) mas **não rodaram num Mac**; Windows não tem arquivo e os bots seguem com os `.md`.
 - Bots em outra máquina (remotos) não têm chave: a busca diz que não está disponível.
 - `kinbot doctor` diz, numa linha "Memory search", se o ai-memory está instalado, desligado ou ausente (só pelos arquivos): é uma dica, nunca um problema, e não muda o código de saída. As ferramentas `memory_search` e `memory_read` só aparecem para os bots enquanto a busca faz parte da máquina (não quando está desligada ou sem o programa).
+
+## Passo 2 (#66): o bot salva sozinho, só o que veio de fora espera um "Keep it?"
+
+Decisão do dono (2026-12-08, `DESIGN.md`): revisar cada memória virava mais uma caixa de entrada. O bot grava sozinho; só o que veio de **fora** (página, e-mail, arquivo) espera o "Keep it?"; toda memória mostra a origem; o que o dono escreveu fica travado; cada uma pode ser desfeita ou editada (editar torna a memória do dono, e então ela trava).
+
+| Decisão | Por quê |
+|---|---|
+| Um **livro de registro** por bot em `<chaves>/memory-ledger/<bot>.json` e as **configurações** em `<chaves>/memory-settings.json` (modo e "Show Remembered in the chat") | a pasta das chaves é a única que nenhum bot escreve (o isolamento a esconde inteira). Um bot que pudesse gravar o livro destravaria uma linha ou aprovaria a própria memória; nunca em `bot.json` |
+| `memory/MEMORY.md` continua sendo o que uma sessão nova lê: uma linha por memória ativa, `- texto`, e `- texto <!-- yours -->` para o que o dono escreveu. O livro diz o que cada linha é; o arquivo segue o livro | o `<memory>` do `AGENTS.md`, o espelho no ai-memory e a busca continuam como no passo 1. O ai-memory segue sendo cópia para busca, não a fonte |
+| O bot salva com `memory_remember(text, label?, group?)` no MCP `bot`. A ferramenta **não aceita origem**: o gateway a descobre | um bot pode afirmar qualquer origem; a confiança está no registro dos turnos do T3 |
+| Origem: `server/fork-memory-evidence.mts` lê `getThreadProjection` de **cada** conversa do bot que está rodando ou terminou nos últimos 20 min, no turno atual e no anterior (o que ele leu continua no contexto). Conta como "de fora": `web_search`/`WebFetch`/navegador (`browse`, `preview_*` do T3), e-mail (Gmail, Outlook, IMAP…), comando que baixa (`curl`, `wget`, `gh api`, `git clone`…), arquivo numa pasta `downloads/`, `inbox/`, `attachments/`, anexo da mensagem, mensagem de outro bot, subagente e **qualquer servidor MCP que o código não conhece** | "na dúvida, pergunte". Um turno ou conversa que não dá para ler também pergunta; um servidor desconhecido pode ler qualquer coisa |
+| Modos: **Save on its own** (padrão: só o que veio de fora espera), **Ask me first for everything**, **Off** (a ferramenta responde "off", e o que o bot escreve direto no arquivo é apagado) | do #66 |
+| **Texto do dono travado, no servidor**: (1) `memory_remember` não altera linha nenhuma; (2) a cada tick do vigia (e a cada leitura da aba) o gateway compara o arquivo com o livro: linha do dono que sumiu ou foi reescrita **volta**; linha do dono removida de propósito na aba é "esquecer"; (3) o prompt do Tidy manda não tocar em linhas `<!-- yours -->`, e se o Tidy tocar o gateway repõe | vale também contra quem escreve o arquivo sem a ferramenta (o bot tem as ferramentas de arquivo) |
+| Uma linha nova que o bot escreve **direto no arquivo** é julgada como se viesse da ferramenta (mesma evidência, mesmo modo): se pede aprovação ou o modo é Off, a linha sai do arquivo e vai para a fila | fechar o contorno "escrevo no arquivo e não na ferramenta" |
+| Esquecer (`forgotten`) e "Don't keep" (`declined`) ficam no livro só para o bot não salvar nem perguntar a mesma coisa de novo; o dono pode "Redo" | substitui as `tombstones.json` (que ainda valem para o que já havia) |
+| Linhas que já estavam no arquivo antes do #66 viram entradas "Earlier notes", **sem trava** (não dá para saber se foi o dono ou o bot) | o que o dono escrever a partir daqui trava |
+
+### Limites conhecidos
+
+- Sem o isolamento ligado o bot roda como o usuário e pode escrever na pasta das chaves, como já podia nas regras de aprovação e nos níveis de acesso. O isolamento esconde a pasta.
+- O arquivo editado à mão num editor de texto (fora da aba) conta como linha de bot: sem como saber quem escreveu. A aba (`PUT /api/memory`) trava o que o dono salva.
+- Uma linha escrita direto no arquivo fica nele até o próximo tick do vigia (cerca de 250 ms depois da mudança); uma sessão que começa nesse intervalo a leria.
+- A detecção não vê o que um comando faz por dentro (um script que baixa algo e grava numa pasta que não se chama `downloads`) nem o que um MCP desconhecido devolveu: o primeiro passa como "de dentro"; o segundo já pergunta.
+- O texto que a origem mostra ("while in 'Compare VPS providers'", a mensagem do dono) vem do registro do T3, nunca do que o bot disse.

@@ -17,7 +17,7 @@ import type { Bot } from "../../lib/types";
 import { openHealth, selectThread, setDetailsOpen, toast } from "../../store";
 import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
-import { AboutYou, HowItWorks, KeepCard, MemoryHero, WaitingList } from "./MemoryCards";
+import { AboutYou, HowItWorks, KeepButton, KeepCard, MemoryHero, WaitingList } from "./MemoryCards";
 import { MemoryRecent, type Ghost, type RowOps } from "./MemoryRecent";
 import { MemorySettingsSheet } from "./MemorySettingsSheet";
 
@@ -368,7 +368,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
   return (
     <div ref={root} className={clsx("kin-mr", narrow && "kin-mr-narrow")} data-narrow={narrow ? "" : undefined}>
       <div className="kin-mr-toolbar mb-3 flex flex-wrap items-center gap-2">
-        {toolbarStart && <div className="mr-auto min-w-0">{toolbarStart}</div>}
+        {toolbarStart && <div className="mr-auto min-w-0 max-[640px]:basis-full">{toolbarStart}</div>}
         <label className="kin-mr-field flex h-10 min-w-0 flex-1 basis-[220px] items-center gap-2 rounded-xl border border-line bg-card px-3 focus-within:border-line-strong max-w-[360px]">
           <Search size={15} aria-hidden="true" className="kin-mr-glass shrink-0 text-muted" />
           <input
@@ -401,8 +401,9 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
           className="h-10 gap-1.5 px-3.5 text-[13.5px]"
           onClick={() => setAdding((value) => !value)}
           aria-expanded={adding}
+          aria-label="Add a memory"
         >
-          <Plus size={15} aria-hidden="true" /> Add a memory
+          <Plus size={15} aria-hidden="true" /> <span className="max-[640px]:hidden">Add a memory</span>
         </Pill>
       </div>
 
@@ -443,9 +444,9 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             <Pill variant="soft" type="button" className="h-8 px-3.5 text-[12.5px]" onClick={() => setAdding(false)}>
               Cancel
             </Pill>
-            <Pill type="submit" className="h-8 px-3.5 text-[12.5px]" disabled={!draft.trim()}>
+            <KeepButton type="submit" className="h-8 px-3.5 text-[12.5px]" disabled={!draft.trim()}>
               <Check size={14} aria-hidden="true" /> Save
-            </Pill>
+            </KeepButton>
           </div>
         </form>
       )}
@@ -499,7 +500,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 {active.length} it knows.
                 <button
                   type="button"
-                  className="ml-auto font-medium text-accent hover:underline"
+                  className="ml-auto font-medium text-success-text hover:underline"
                   onClick={() => setSheet(true)}
                 >
                   Memory settings

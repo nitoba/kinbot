@@ -57,7 +57,7 @@ export function MemoryChips({ bot, threadId, runId }: { bot: Bot; threadId: stri
           className="kin-mr-chip inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-[12.5px] text-muted hover:bg-hover"
         >
           <Brain size={13} aria-hidden="true" className="kin-mr-brain text-success-text" />
-          Remembered {things(saved.length)} <span className="font-medium text-accent">See</span>
+          Remembered {things(saved.length)} <span className="font-medium text-success-text">See</span>
           <ChevronRight size={12} aria-hidden="true" />
         </button>
       )}

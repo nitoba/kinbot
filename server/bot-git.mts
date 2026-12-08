@@ -99,3 +99,25 @@ export async function commitBotState(dir: string, message = "Sync Bot state"): P
   await git(dir, ["commit", "-m", message]);
   return true;
 }
+
+/**
+ * fork (#116): commits only `files` (paths inside `dir`), and only when they differ from HEAD. A git worktree of the Bot's repo
+ * starts from the last commit, so a setting that must reach it (`.claude/settings.json`) has to be committed. Never touches what
+ * else is staged or changed, and skips the repo's own hooks. False when there was nothing to commit, no repository or commit
+ * yet (the first commit takes the file with the rest), or git refused (the file is ignored, the index is locked).
+ */
+export async function commitFiles(dir: string, files: string[], message: string): Promise<boolean> {
+  if (!(await isGitRepo(dir)) || !(await hasCommits(dir))) return false;
+  try {
+    await git(dir, ["add", "--", ...files]);
+    const changed = await git(dir, ["diff", "--cached", "--quiet", "--", ...files]).then(
+      () => false,
+      () => true,
+    );
+    if (!changed) return false;
+    await git(dir, ["commit", "--no-verify", "-m", message, "--", ...files]);
+    return true;
+  } catch {
+    return false;
+  }
+}

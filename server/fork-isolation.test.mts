@@ -1339,6 +1339,81 @@ test(
   },
 );
 
+const git = (cwd: string, ...args: string[]) => {
+  const result = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+    { cwd, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+};
+
+// fork (#116): a T3 worktree of a bot's repository runs outside the bots' folder (`~/.t3/worktrees/...`), and gets the same hiding:
+// the wrapper reads the worktree's `.git` file, which points into the bot's `.git/worktrees`. A worktree of any other repository,
+// the owner's own projects, keeps what it had.
+test(
+  "in a git worktree of a bot's repository the wrapper hides the owner's ai-memory store and settings too",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const store = path.join(l.paths.home, ".local", "share", "ai-memory");
+    mkdirSync(store, { recursive: true });
+    writeFileSync(path.join(store, "auth-token"), "aim_root_token_116");
+    const owner = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"ai-memory hook"}]}]}}';
+    writeFileSync(path.join(l.paths.home, ".claude", "settings.json"), owner);
+    const worktreeOf = (repo: string, name: string) => {
+      mkdirSync(repo, { recursive: true });
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "first");
+      const at = path.join(l.root, "worktrees", name);
+      git(repo, "worktree", "add", "-q", at, "-b", `wt-${name}`);
+      return at;
+    };
+    const botTree = worktreeOf(l.botDir, "bot");
+    const ownTree = worktreeOf(path.join(l.root, "own-repo"), "own");
+    // A repository the owner has under a name that only looks like a bot's: not under the bots' folder.
+    const lookalike = worktreeOf(path.join(l.root, "elsewhere", "alpha"), "lookalike");
+    const plan = isolationPlan(l.paths);
+    writeFileSync(l.fake, `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done\n`);
+    chmodSync(l.fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.paths.threebotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    const files = [path.join(store, "auth-token"), path.join(l.paths.home, ".claude", "settings.json")];
+    const session = (cwd: string) => {
+      const result = spawnSync(wrapper, files, {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return Object.fromEntries(
+        result.stdout
+          .split("\n")
+          .filter((line) => line.includes("="))
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      );
+    };
+    mkdirSync(path.join(botTree, "src"));
+    for (const cwd of [botTree, path.join(botTree, "src")]) {
+      const seen = session(cwd);
+      assert.equal(seen[files[0]], "", `the store reads as empty in a bot's worktree (${cwd})`);
+      assert.equal(seen[files[1]], "{}", "and none of the owner's hooks run there");
+    }
+    for (const cwd of [ownTree, lookalike]) {
+      const seen = session(cwd);
+      assert.equal(seen[files[0]], "aim_root_token_116", `the owner's own worktree keeps the store (${cwd})`);
+      assert.equal(seen[files[1]], owner);
+    }
+    // A `.git` file the owner's tree plants, pointing at a folder that is no bot's worktree, makes no bot of it.
+    const planted = path.join(l.root, "planted");
+    mkdirSync(planted);
+    writeFileSync(path.join(planted, ".git"), `gitdir: ${path.join(l.botDir, ".git")}\n`);
+    assert.equal(session(planted)[files[0]], "aim_root_token_116");
+  },
+);
+
 test("the ai-memory part goes in every bot with isolation off, comes out only when asked, and isolation keeps it", async (t) => {
   const l = layout(t);
   const plan = isolationPlan(l.paths);

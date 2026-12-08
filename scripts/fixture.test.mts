@@ -250,6 +250,49 @@ test("a Bot's Codex config switches off the owner's ai-memory server, and follow
   } finally { await fixture.close(); }
 });
 
+// fork (#116): the owner's ai-memory stays out of a Bot's OpenCode and Kiro sessions and out of a git worktree of its repository: the
+// files are in the Bot's folder, and committed (a worktree starts from the last commit). OpenCode's form follows the owner's file.
+test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the versioned files reach a worktree", { timeout: 40000 }, async () => {
+  const fixture = await createFixture({ scenario: 'connectors' });
+  try {
+    const bot = path.join(fixture.root, 'bots', 'alpha');
+    const until = async (done: () => Promise<boolean> | boolean) => { for (let tries = 0; tries < 300 && !(await done()); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); };
+    const json = (file: string) => readFile(path.join(bot, file), 'utf8').then((text) => JSON.parse(text), () => null);
+    await until(async () => (await json('opencode.json')) !== null && (await json(path.join('.kiro', 'settings', 'mcp.json'))) !== null);
+    assert.equal((await json('opencode.json')).mcp.servers['ai-memory'].disabled, true);
+    assert.equal((await json(path.join('.kiro', 'settings', 'mcp.json'))).mcpServers['ai-memory'].disabled, true);
+    const claude = await json(path.join('.claude', 'settings.json'));
+    assert.deepEqual(claude.deniedMcpServers, [{ serverName: 'ai-memory' }]);
+    assert.ok(claude.permissions.deny.includes('mcp__ai-memory'));
+    assert.equal(claude.enableAllProjectMcpServers, true, 'what was in the file stays');
+    // A Bot made before this fix: a repository whose last commit has none of it. The gateway's next start commits just those files, so
+    // `git worktree add` brings them (T3's worktree threads run outside the bots' folder).
+    const identity = { PATH: process.env.PATH, HOME: path.join(fixture.root, 'home'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const git = (...args: string[]) => execFileSync('git', ['-C', bot, ...args], { encoding: 'utf8', env: identity, stdio: ['ignore', 'pipe', 'ignore'] });
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'before');
+    git('rm', '-q', '--cached', '-r', 'opencode.json', '.kiro', '.claude/settings.json');
+    git('commit', '-q', '-m', 'untrack');
+    await fixture.restart();
+    await until(() => { try { return git('show', 'HEAD:.claude/settings.json').includes('ai-memory'); } catch { return false; } });
+    assert.match(git('show', 'HEAD:.claude/settings.json'), /ai-memory/);
+    assert.match(git('show', 'HEAD:opencode.json'), /ai-memory/);
+    assert.match(git('show', 'HEAD:.kiro/settings/mcp.json'), /ai-memory/);
+    const tree = path.join(fixture.root, 'worktree');
+    git('worktree', 'add', '-q', tree, '-b', 'wt');
+    assert.deepEqual(JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8')).deniedMcpServers, [{ serverName: 'ai-memory' }]);
+    assert.equal(git('log', '-1', '--format=%s'), "Keep the owner's ai-memory out of this bot\n");
+    // The owner's OpenCode file is in the older form: the Bot's follows, without a restart.
+    const owner = path.join(fixture.root, 'home', '.config', 'opencode', 'opencode.json');
+    await mkdir(path.dirname(owner), { recursive: true });
+    await writeFile(owner, JSON.stringify({ mcp: { 'ai-memory': { type: 'remote', url: 'http://127.0.0.1:9/mcp' } } }));
+    await until(async () => (await json('opencode.json'))?.mcp?.['ai-memory']?.enabled === false);
+    assert.equal((await json('opencode.json')).mcp['ai-memory'].enabled, false);
+    assert.equal(await readFile(owner, 'utf8'), JSON.stringify({ mcp: { 'ai-memory': { type: 'remote', url: 'http://127.0.0.1:9/mcp' } } }), "the owner's file is only read");
+  } finally { await fixture.close(); }
+});
+
 // fork: a bot's MCP server or hook runs outside Claude's sandbox and reaches the loopback, so while bots are isolated
 // Kinbot's API wants the password's session there too (docs/design/ISOLATION.md).
 test('with isolation on, the API on this computer needs a signed-in session, and the password stays while it is on', { timeout: 30000 }, async () => {

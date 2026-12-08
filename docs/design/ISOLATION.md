@@ -206,7 +206,7 @@ Então o bot só repontaria o `binaryPath` com uma credencial do T3. De onde ela
 
 ## O ai-memory do dono (issue #111)
 
-Numa sessão de bot (o `cwd` dentro de `<botsRoot>`), o wrapper esconde o store do ai-memory do dono e o token mestre (`~/.local/share/ai-memory`, `$XDG_DATA_HOME/ai-memory`, `~/Library/Application Support/ai-memory`, `$AI_MEMORY_DATA_DIR`; `isolationPlan().botHideDirs`) e monta `$THREEBOT_HOME/bin/kinbot-bot-settings.json` (`{}`) sobre `~/.claude/settings.json`, para os hooks do dono não rodarem; sem esse arquivo a sessão do bot não sobe. As sessões do próprio dono no mesmo wrapper ficam como estão. O resto (servidor MCP negado por nome, `disableAllHooks` com o isolamento desligado, Codex) está no `FORK.md`, seção "Bots never reach the owner's ai-memory".
+Numa sessão de bot (o `cwd` dentro de `<botsRoot>`), o wrapper esconde o store do ai-memory do dono e o token mestre (`~/.local/share/ai-memory`, `$XDG_DATA_HOME/ai-memory`, `~/Library/Application Support/ai-memory`, `$AI_MEMORY_DATA_DIR`; `isolationPlan().botHideDirs`) e monta `$THREEBOT_HOME/bin/kinbot-bot-settings.json` (`{}`) sobre `~/.claude/settings.json`, para os hooks do dono não rodarem; sem esse arquivo a sessão do bot não sobe. As sessões do próprio dono no mesmo wrapper ficam como estão. Vale também para uma sessão num worktree git do repositório de um bot (o T3 os põe em `~/.t3/worktrees`, fora de `<botsRoot>`; issue #116): o wrapper lê o arquivo `.git` do worktree e o trata como bot quando ele aponta para `<botsRoot>/<bot>/.git/worktrees/...`. O resto (servidor MCP negado por nome, `disableAllHooks` com o isolamento desligado, Codex) está no `FORK.md`, seção "Bots never reach the owner's ai-memory".
 
 ## O ai-memory do próprio Kinbot (issue #112)
 

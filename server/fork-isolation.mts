@@ -447,10 +447,16 @@ export function renderWrapper({
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
     return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
   };
-  // fork (#111): in a bot's session (its folder under the bots' one), the owner's ai-memory store is hidden and their Claude
-  // settings read as `{}`, so their hooks don't run. Last, so these mounts go over the read-only ones of the same paths.
+  // fork (#111, #116): in a bot's session, the owner's ai-memory store is hidden and their Claude settings read as `{}`, so their
+  // hooks don't run. A bot's session is one that starts in its folder under the bots' one, or in a git worktree of that
+  // folder's repository (T3 puts those under `~/.t3/worktrees`: the `.git` file there points into `<bots>/<bot>/.git/worktrees`).
+  // Last, so these mounts go over the read-only ones of the same paths.
+  const inBot = [
+    `k=; case "$w/" in "$d"/?*/) k=1 ;; esac`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1 ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+  ].join("; ");
   const botOnly = [
-    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && case "$w/" in "$d"/?*/) [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ;; esac`,
+    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -932,6 +938,7 @@ export async function syncClaudeHardening({
   privacy = false,
   recordFile,
   fresh = false,
+  repair = false,
   ...options
 }: HardeningOptions & {
   enabled: boolean;
@@ -947,7 +954,13 @@ export async function syncClaudeHardening({
    * own. The file starts over.
    */
   fresh?: boolean;
-}): Promise<"done" | "not an object"> {
+  /**
+   * fork (#116): a `settings.local.json` that isn't a JSON object is the gateway's to rewrite (a bot in the bots' folder: the
+   * file is a bot's own scratch, and one a bot broke on purpose would otherwise switch the hardening off). What was there is kept
+   * beside it as `settings.local.json.invalid`. Without it the file is left alone, as a project's own file must be.
+   */
+  repair?: boolean;
+}): Promise<"done" | "repaired" | "not an object"> {
   const prior: HardeningRecord | null = await fs
     .readFile(recordFile, "utf8")
     .then((text) => JSON.parse(text) as HardeningRecord, absent);
@@ -955,13 +968,21 @@ export async function syncClaudeHardening({
   if (!wanted && !prior) return "done";
   const file = path.join(options.botDir, ".claude", "settings.local.json");
   const text = await fs.readFile(file, "utf8").catch(absent);
-  let current: unknown = {};
+  let parsed: unknown = {};
   try {
-    if (text !== null && !(wanted && fresh)) current = JSON.parse(text);
+    if (text !== null && !(wanted && fresh)) parsed = JSON.parse(text);
   } catch {
-    current = null;
+    parsed = null;
   }
-  if (!isRecord(current)) return "not an object";
+  let repaired = false;
+  let current: Json;
+  if (isRecord(parsed)) current = parsed;
+  else {
+    if (!(repair && wanted && text !== null)) return "not an object";
+    await writeInside(options.botDir, `${file}.invalid`, text, 0o600);
+    current = {};
+    repaired = true;
+  }
   const base = prior ? removeClaudeHardening(current, prior) : current;
   const write = async (settings: Json) => {
     const next = JSON.stringify(settings, null, 2) + "\n";
@@ -969,12 +990,12 @@ export async function syncClaudeHardening({
   };
   if (wanted) {
     const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
-    record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
+    record.createdFile = text === null || fresh || repaired || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });
     await replaceFile(recordFile, JSON.stringify(record, null, 2) + "\n", 0o600);
     await write(settings);
-    return "done";
+    return repaired ? "repaired" : "done";
   }
   if (prior!.createdFile && isEmpty(base)) await removeInside(options.botDir, file);
   else if (text !== null) await write(base);

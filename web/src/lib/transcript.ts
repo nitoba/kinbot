@@ -7,6 +7,7 @@ import { parseReply, type ReplyQuote } from "./reply";
 import { parseChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
+import { isBrowserItem } from "./fork/browserActions"; // fork
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.
@@ -24,6 +25,7 @@ export type Entry =
   | { kind: "question"; id: string; item: TurnItem; request?: RuntimeRequest }
   | { kind: "secret"; id: string; item: TurnItem }
   | { kind: "mcp-sign-in"; id: string; notice: McpSignInNotice }
+  | { kind: "browser"; id: string; runId: string | null } // fork: one card per run that used T3's browser (#119)
   | { kind: "subagent"; id: string; item: TurnItem }
   | { kind: "plan"; id: string; item: TurnItem }
   | { kind: "file"; id: string; path: string; item: TurnItem }
@@ -147,6 +149,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const out: Entry[] = [];
   // Runs that showed a page inline, even when a later render of the same file replaced its card.
   const pageRuns = new Set<string>();
+  const browserRuns = new Set<string>(); // fork: runs whose Browser card is placed
   const memoryRuns = new Set<string>();
   const filesSeen = new Set<string>();
   const fillsSeen = new Set<string>();
@@ -280,6 +283,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "dynamic_tool": {
         const name = shortTool(toolName(i));
         const input = parseInput(i);
+        // fork: the first browser call of a run is where its Browser card goes (one per run, #119).
+        if (isBrowserItem(i) && !browserRuns.has(i.runId ?? "")) {
+          browserRuns.add(i.runId ?? "");
+          out.push({ kind: "browser", id: i.id, runId: i.runId ?? null });
+        }
         if (i.status === "failed") break;
         if (/vault_save_(login|contact)$/.test(name)) {
           const out_ = outputText(i);

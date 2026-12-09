@@ -22,6 +22,7 @@ import { ApprovalRulesPerBot } from "./ApprovalRulesList";
 import { RuleRows } from "./SettingsRules";
 import { Group, Panel } from "./SettingsKit";
 import { Select } from "../SettingsParts";
+import { HelperBotsSetting } from "./HelperBotsSetting";
 import { IsolationSetting } from "./IsolationSetting";
 import { ProvidersList } from "./ProvidersList";
 import { FieldStatus, Setting, SettingBlock, SettingsCard, SwitchSetting, Target } from "./SettingRows";
@@ -188,6 +189,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
           checked={settings.chatPermissions !== false}
           save={(chatPermissions) => saveSettings({ chatPermissions })}
         />
+        <HelperBotsSetting />
         <IsolationSetting />
       </SettingsCard>
       <p className="permissions-boundary">

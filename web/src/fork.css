@@ -25,6 +25,7 @@
 @import "./fork-access.css"; /* Details › Access, masked secrets and the isolation criteria (issue #67) */
 @import "./fork-context.css"; /* the context meter (issue #65) */
 @import "./fork-signin.css"; /* signing in to an app from the phone (issue #72) */
+@import "./helper-bots.css"; /* bots making helper bots: the setting and the Needs you card (#169) */
 @import "./fork-memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 @import "./fork-voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */

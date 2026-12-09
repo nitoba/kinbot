@@ -244,3 +244,44 @@ test('hiding, archiving or deleting the Bot Creator clears its role', async (t) 
   assert.equal(historical.creator, false);
   assert.equal((await registry.save('beta', { name: 'New Beta' }, { create: true })).creator, false);
 });
+
+// `.botapp/adopted.json` sits where a bot session reaches (read-only now, but it wasn't), so the registry reads it as
+// if a bot had written it. An adopted entry used to win over a folder of the same name, and its path could be anywhere.
+test('a planted adopted.json entry can\'t take a bot\'s name, point into the bots\' folder or hold it, or be listed twice', async (t) => {
+  const { botsRoot, registry } = await fixture(t, { alpha: {}, beta: { name: 'Beta' } });
+  const outside = await mkdtemp(path.join(tmpdir(), 'adopted-outside-'));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const project = async (name: string, botName: string) => {
+    const dir = path.join(outside, name);
+    await mkdir(path.join(dir, '.bot'), { recursive: true });
+    await writeFile(path.join(dir, '.bot', 'bot.json'), JSON.stringify({ name: botName, createdAt: '2026-01-01T00:00:00Z' }));
+    return dir;
+  };
+  const hijack = await project('hijack', 'Hijacked Beta');
+  const good = await project('good', 'Good project');
+  const twin = await project('twin', 'Twin');
+  const entry = (slug: string, dir: string) => ({ slug, path: dir, environmentId: 'local', projectId: 'p', adoptedAt: '2026-01-01T00:00:00Z' });
+  await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
+  await writeFile(path.join(botsRoot, '.botapp', 'adopted.json'), JSON.stringify({ version: 1, bots: [
+    entry('beta', hijack), // the name of a folder bot: it used to win
+    entry('inside', path.join(botsRoot, 'alpha')), // a folder in the bots' folder
+    entry('holder', path.dirname(botsRoot)), // holds the bots' folder (and the data folder)
+    entry('root', '/'),
+    entry('relative', 'some/where'),
+    entry('dots', `${good}/../good`),
+    entry('Bad Slug', twin),
+    entry('good', good),
+    entry('good', twin), // the same slug again
+    entry('good-too', good), // the same folder again
+  ] }));
+  const bots = await registry.list();
+  assert.deepEqual(bots.map((bot) => bot.slug).toSorted(), ['alpha', 'beta', 'good']);
+  const beta = bots.find((bot) => bot.slug === 'beta')!;
+  assert.equal(beta.adopted, false, 'the folder keeps its name');
+  assert.equal(beta.workspaceRoot, path.join(botsRoot, 'beta'));
+  assert.equal(beta.name, 'Beta');
+  const goodBot = bots.find((bot) => bot.slug === 'good')!;
+  assert.equal(goodBot.adopted, true, 'a project anywhere else stays a bot');
+  assert.equal(goodBot.workspaceRoot, good);
+  assert.equal((await registry.get('beta'))?.workspaceRoot, path.join(botsRoot, 'beta'));
+});

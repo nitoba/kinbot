@@ -87,5 +87,5 @@ test("Bots are told they can set a hex colour", () => {
   const text = renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings: {}, botsRoot: "/bots" });
   assert.match(text, /`color` is one of black, white, brown/);
   assert.match(text, /"#rrggbb"/);
-  assert.match(text, /"color": "<a colour name, or #rrggbb>"/);
+  assert.match(text, /`color` \(a colour name, or #rrggbb\)/, "and bot_create takes one too");
 });

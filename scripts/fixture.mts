@@ -44,7 +44,8 @@ export function macSandboxProfile(root: string, git: string | null = null) {
   // The adopt scenario's gateway runs git (and only git) on the fixture's own repo.
   if (git) runtimeReads.push(path.resolve(path.dirname(git), '..'));
   // fork: Bun on macOS reads the system's ICU data there; without it, toLocaleString throws "Failed to format a number".
-  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', '/usr/share/icu', ...runtimeReads];
+  // And the time zone (/etc/localtime links into /private/var/db/timezone): Bun 1.4.5 crashes (a trap) when it can't read it.
+  const subpaths = [root, serverDir, sharedDir, staticDir, '/System', '/usr/lib', '/usr/share/icu', '/private/var/db/timezone', ...runtimeReads];
   return `(version 1)
 (allow default)
 (deny file-read-data)

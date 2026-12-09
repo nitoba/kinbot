@@ -686,9 +686,13 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
 test("a bot that links .botapp/tunnel-url to a key gets nothing written into the key", needsBwrap, async (t) => {
   const { seen, code, stderr, l } = await run(t, { extraEnv: { P_PLANT_TUNNEL: "1" } });
   assert.equal(code, 0, stderr);
-  // `.botapp` is the bots' to write, so the link can be made; the key it names is in the config folder, hidden.
-  assert.equal(seen["tunnel-link"], "ok");
+  // `.botapp` is read-only in a bot's session now, so the link can't be made from inside. One a session made before
+  // (it was writable then), or one the owner's old tools left, is planted here: the key it names is in the config folder, hidden, and
+  // the gateway still doesn't write through it.
+  assert.equal(seen["tunnel-link"], "denied");
   const urlFile = path.join(l.paths.botsRoot, ".botapp", "tunnel-url");
+  rmSync(urlFile, { force: true });
+  symlinkSync(path.join(l.keysDir, "session-secret"), urlFile);
   assert.ok(lstatSync(urlFile).isSymbolicLink());
   // The gateway turns the tunnel on, as it does when the user does, and writes the address.
   const access = createRemoteAccess({
@@ -1338,8 +1342,8 @@ test(
       RULES_FILE,
       "the file is exactly as the gateway left it",
     );
-    // The control: `.botapp` under the bots' folder is writable from the sandbox, which is why the rules are not kept there.
-    assert.equal(seen["appdir-rules-write"], "ok");
+    // `.botapp` under the bots' folder was writable from the sandbox, which is why the rules are not kept there; it is read-only now (#169).
+    assert.equal(seen["appdir-rules-write"], "denied");
   },
 );
 
@@ -1361,8 +1365,8 @@ test(
       "the file is exactly as the gateway left it",
     );
     assert.equal(readFileSync(path.join(l.paths.kinbotHome, "router.json"), "utf8"), ROUTER_FILE);
-    // The control: `.botapp` is writable from the sandbox, which is why the router's file is not kept there.
-    assert.equal(seen["appdir-router-write"], "ok");
+    // `.botapp` was writable from the sandbox, which is why the router's file is not kept there; it is read-only now (#169).
+    assert.equal(seen["appdir-router-write"], "denied");
   },
 );
 
@@ -1381,8 +1385,8 @@ test(
       "the file is exactly as the gateway left it",
     );
     assert.ok(!existsSync(path.join(l.keysDir, "auto-update.json.lock")), "no lock was planted");
-    // The control: `.botapp` is writable from the sandbox, which is why the state is no longer kept there.
-    assert.equal(seen["appdir-auto-write"], "ok");
+    // `.botapp` was writable from the sandbox, which is why the state is no longer kept there; it is read-only now (#169).
+    assert.equal(seen["appdir-auto-write"], "denied");
   },
 );
 
@@ -1637,6 +1641,8 @@ test(
       assert.equal(result.status, 0, result.stderr);
       return result.stdout;
     };
+    // With the gateway's list naming the worktree: the bot's folder is the one the list says.
+    await writeBotWorktrees(plan, new Map([[botTree, l.botDir]]));
     for (const cwd of [l.botDir, botTree]) {
       const said = write(cwd);
       assert.match(said, new RegExp(`${ownGit}=refused`), `from ${cwd}`);
@@ -1644,6 +1650,16 @@ test(
       if (cwd === botTree)
         assert.match(said, new RegExp(`${path.join(botTree, "note.txt")}=wrote`), "and its own worktree");
     }
+    // with only the worktree's `.git` file (a worktree the list doesn't have yet) it is a bot's session, and the file,
+    // which the bot writes, can't name the folder that is mounted writable: only its own worktree is writable, not the bot's folder.
+    rmSync(plan.botWorktrees);
+    const hinted = write(botTree);
+    assert.match(hinted, new RegExp(`${path.join(botTree, "note.txt")}=wrote`), "its own worktree is writable");
+    assert.match(
+      hinted,
+      new RegExp(`${path.join(l.botDir, "note.txt")}=refused`),
+      "and no bot folder is mounted writable by the hint",
+    );
     assert.equal(readFileSync(ownGit, "utf8"), before);
     assert.match(write(ownTree), new RegExp(`${ownGit}=wrote`), "the owner's own session still writes there");
   },

@@ -206,7 +206,7 @@ export function ExecutorSetup({
             }
           >
             Create a token in Executor (Account › Tokens). It's shown once. Make it for one organization, not Full
-            account: your bots use it to reach your apps.
+            account: Kinbot uses it to reach your apps for your bots, and bots never see it.
           </Step>
           <Step n={2}>Paste it here</Step>
         </>
@@ -279,7 +279,7 @@ export function ExecutorSetup({
           <p className="text-[12.5px] text-text-subtle">
             {backend === "cloud"
               ? "The organization is read from the token. Self-hosted? Switch above and give its address too."
-              : "Your bots use this token to reach your apps. Create one for a single organization, not Full account."}
+              : "Kinbot uses this token to reach your apps for your bots; bots never see it. Create one for a single organization, not Full account."}
           </p>
         )}
       </div>

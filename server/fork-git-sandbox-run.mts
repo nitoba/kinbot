@@ -10,6 +10,7 @@ const OPS: Record<string, (dir: string, ...args: never[]) => Promise<unknown>> =
   ensureBotGitRepo: botGit.ensureBotGitRepo,
   commitBotState: botGit.commitBotState,
   commitFiles: botGit.commitFiles,
+  untrackToolFiles: botGit.untrackToolFiles,
 };
 
 let input = "";

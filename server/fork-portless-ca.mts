@@ -341,6 +341,10 @@ export function createConstrainedCa(
   // file (`/dev/stdin` isn't openable when stdin is a socket, as Node makes it). The config is a minimal one of Kinbot's, not the
   // system's openssl.cnf (some add extensions of their own); openssl 1.1.1 refuses `-config /dev/null` ("unable to find
   // 'distinguished_name'"), so it names an empty one. It holds no secret, and what openssl makes is checked in memory below.
+  // macOS's openssl is LibreSSL, which takes `-` for a file named "-" in the working folder and prints nothing: there it gets
+  // /dev/stdout, which macOS opens on any pipe or socket (Linux can't open it on Node's socket, so `-` stays). openssl runs in
+  // the folder removed below, so a file it writes by name never stays behind.
+  const stdout = process.platform === "darwin" ? "/dev/stdout" : "-";
   const configDir = mkdtempSync(path.join(tmpdir(), "kinbot-ca-"));
   const config = path.join(configDir, "req.cnf");
   writeFileSync(config, "[req]\ndistinguished_name=dn\n[dn]\n", { mode: 0o600 });
@@ -355,11 +359,14 @@ export function createConstrainedCa(
         "ec",
         "-pkeyopt",
         "ec_paramgen_curve:prime256v1",
+        // OpenSSL names the curve by default; LibreSSL (macOS) writes its parameters out, which Bun and browsers refuse.
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
         "-nodes",
         "-keyout",
-        "-",
+        stdout,
         "-out",
-        "-",
+        stdout,
         "-sha256",
         "-days",
         "3650",
@@ -380,7 +387,7 @@ export function createConstrainedCa(
         "-addext",
         `nameConstraints=critical,${NAME_CONSTRAINT_LIST}`,
       ],
-      { env: { ...SAFE_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 20 },
+      { cwd: configDir, env: { ...SAFE_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 20 },
     );
   } finally {
     rmSync(configDir, { recursive: true, force: true });

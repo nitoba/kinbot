@@ -1,3 +1,4 @@
+import { postWithProgress } from "../lib/uploadProgress";
 import { api } from "../lib/api";
 import { queueOutboxMessage, flushOutbox } from "../lib/outbox";
 import { revokeAssetHandles } from "../lib/assetCopies";
@@ -695,11 +696,17 @@ export function loadThreadFamily(threadId: string): Promise<boolean> {
   return request;
 }
 
-export async function uploadAttachment(file: File, environmentId?: string): Promise<Attachment> {
+/** `onProgress` (fork, #73): the fraction of the file sent, for a photo or a share somebody is watching. */
+export async function uploadAttachment(file: File, environmentId?: string, onProgress?: (fraction: number) => void): Promise<Attachment> {
   const type = file.type.startsWith("image/") ? "image" : "file";
   const { attachmentId, relativeUrl } = await environmentT3(environmentId).call("attachments.createUploadUrl", { type, name: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size });
-  const res = await fetch(`${environmentPrefix(environmentId)}${relativeUrl}`, { method: "POST", body: file, headers: { "content-type": file.type || "application/octet-stream" } });
-  if (!res.ok) throw new Error(`upload failed (${res.status})`);
+  const target = `${environmentPrefix(environmentId)}${relativeUrl}`;
+  const headers = { "content-type": file.type || "application/octet-stream" };
+  if (onProgress && typeof XMLHttpRequest !== "undefined") await postWithProgress(target, file, headers, onProgress);
+  else {
+    const res = await fetch(target, { method: "POST", body: file, headers });
+    if (!res.ok) throw new Error(`upload failed (${res.status})`);
+  }
   return { type, id: attachmentId, ...(environmentId ? { environmentId } : {}), name: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size, previewUrl: type === "image" ? URL.createObjectURL(file) : undefined };
 }
 
@@ -776,6 +783,7 @@ export async function flushPendingOutbox() {
     const held: AccessNotApplied[] = []; // fork: an entry whose repair failed stays queued and holds back only its own thread
     const sent = await flushOutbox((entry) => dispatchMessage(entry.threadId, entry.text, entry.attachments, entry.id, entry.fresh, true).catch((error) => { if (error instanceof AccessNotApplied) held.push(error); throw error; }), (error) => error instanceof AccessNotApplied);
     holdBack(held, () => void flushPendingOutbox()); // fork: says why, and tries again later
+    void import("../lib/shareQueue").then((queue) => queue.flushQueuedShares()).catch(() => {}); // fork: a share queued offline goes with the same reconnect (#73)
     return sent;
   })().finally(() => { outboxPass = undefined; });
 }

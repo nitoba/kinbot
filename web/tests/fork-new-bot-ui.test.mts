@@ -840,7 +840,11 @@ const hostChecked = (id: string) => hostTile(id)?.getAttribute("aria-checked") =
 
 test("with no other machine that can host, the dialog doesn't ask where", async () => {
   useApp.setState({
-    machines: [here, machine("env-gone", "Old NAS", { status: "asleep" }), machine("env-link", "Linked", { route: "linked" })],
+    machines: [
+      here,
+      machine("env-gone", "Old NAS", { status: "asleep" }),
+      machine("env-link", "Linked", { route: "linked" }),
+    ],
   });
   await render();
   await goToStepTwo("Casa");

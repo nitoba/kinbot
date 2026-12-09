@@ -18,7 +18,14 @@ const { h, mod } = env;
 after(() => env.close());
 afterEach(() => env.unmount());
 
-const bot = { slug: "lab", name: "Lab", projectId: "project", mainThreadId: "main", color: "green", workspaceRoot: "/tmp/lab" };
+const bot = {
+  slug: "lab",
+  name: "Lab",
+  projectId: "project",
+  mainThreadId: "main",
+  color: "green",
+  workspaceRoot: "/tmp/lab",
+};
 const server = (port: number, extra: object = {}) => ({
   id: `s${port}`,
   bot: "lab",

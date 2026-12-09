@@ -20,7 +20,10 @@ export const dragEnabled = (groups: readonly Group[]) => dropTargets(groups).len
  * The group a bot is shown in: its section's name, Unassigned for a bot no section holds, and null for a pinned bot (shown above
  * every section). "" is the sidebar's own name for the only group when no section exists at all.
  */
-export function groupOf(groups: readonly (Group & { bots: readonly { slug: string }[] })[], slug: string): string | null {
+export function groupOf(
+  groups: readonly (Group & { bots: readonly { slug: string }[] })[],
+  slug: string,
+): string | null {
   const found = groups.find((group) => group.bots.some((bot) => bot.slug === slug));
   if (!found) return null;
   return found.name || UNASSIGNED;

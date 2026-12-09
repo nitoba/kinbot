@@ -361,18 +361,22 @@ export function BotsSection({
   // fork (#89): dragging a bot into another section, and the keyboard's way to the same (Alt+ArrowDown / Alt+ArrowUp on a
   // row). "Move to" in the bot's menu is the way that needs neither, and saves the same thing.
   const latest = useRef({ groups, all });
-  latest.current = { groups, all };
+  useEffect(() => {
+    latest.current = { groups, all };
+  });
   const [announcement, setAnnouncement] = useState("");
   // The row the keys moved: once it is in its new section it gets the focus back (the row is made again there).
-  const [refocus, setRefocus] = useState<{ slug: string; target: string } | null>(null);
+  const refocus = useRef<{ slug: string; target: string } | null>(null);
   const moveTo = useCallback(async (slug: string, target: string, byKey = false) => {
     const bot = latest.current.all.find((candidate) => candidate.slug === slug);
     if (!bot) return;
+    // Asked for before the save, which publishes the new list first: the effect below finds the row where it ends up.
+    if (byKey) refocus.current = { slug, target };
     try {
       await updateBot(slug, sectionPatch(target));
       setAnnouncement(movedLine(bot.name, target));
-      if (byKey) setRefocus({ slug, target });
     } catch (error) {
+      refocus.current = null;
       toast(error instanceof Error ? error.message : "Couldn't move the bot");
     }
   }, []);
@@ -393,13 +397,14 @@ export function BotsSection({
   const targets = dropTargets(groups);
   const dragged = drag ? all.find((candidate) => candidate.slug === drag.slug) : undefined;
   useEffect(() => {
-    if (!refocus || groupOf(groups, refocus.slug) !== refocus.target) return;
+    const asked = refocus.current;
+    if (!asked || groupOf(groups, asked.slug) !== asked.target) return;
+    refocus.current = null;
     [...(root.current?.querySelectorAll<HTMLElement>("[data-bot-slug]") ?? [])]
-      .find((row) => row.dataset.botSlug === refocus.slug)
+      .find((row) => row.dataset.botSlug === asked.slug)
       ?.querySelector<HTMLElement>(".bot-row")
       ?.focus();
-    setRefocus(null);
-  }, [groups, refocus]);
+  }, [groups]);
   const row = (bot: Bot, section: string | null) => (
     <SidebarBotRow
       key={bot.slug}
@@ -468,7 +473,9 @@ export function BotsSection({
         )}
         <NewBotRow />
       </Fold>
-      {drag && dragged && <BotDragGhost bot={dragged} over={!!drag.over && drag.over !== drag.from} ghostRef={ghostRef} />}
+      {drag && dragged && (
+        <BotDragGhost bot={dragged} over={!!drag.over && drag.over !== drag.from} ghostRef={ghostRef} />
+      )}
     </section>
   );
 }

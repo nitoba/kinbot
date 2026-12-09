@@ -85,7 +85,8 @@ const show = (sections?: string[]) => env.mount(h(Sidebar, { sections }));
 const rowOf = (slug: string) => document.querySelector<HTMLElement>(`[data-bot-slug="${slug}"]`)!;
 const zoneOf = (name: string) => document.querySelector<HTMLElement>(`[data-drop-section="${name}"]`)!;
 const buttonOf = (slug: string) => rowOf(slug).querySelector<HTMLButtonElement>(".bot-row")!;
-const sectionOfRow = (slug: string) => rowOf(slug)?.closest<HTMLElement>("[data-drop-section]")?.dataset.dropSection ?? null;
+const sectionOfRow = (slug: string) =>
+  rowOf(slug)?.closest<HTMLElement>("[data-drop-section]")?.dataset.dropSection ?? null;
 const saves = () => calls.filter((call) => call.body !== undefined);
 const ghost = () => document.querySelector("[data-drag-ghost]");
 
@@ -114,6 +115,7 @@ const key = (slug: string, name: string, extra: Record<string, unknown> = {}) =>
     );
     await env.flush();
   });
+const status = () => document.querySelector('[role="status"]')!.textContent;
 const settle = () => env.act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
 
 test("dragging a bot onto another section moves it there: the ghost follows, the section lights up, the save is Move to's", async () => {
@@ -129,7 +131,10 @@ test("dragging a bot onto another section moves it there: the ghost follows, the
   assert.equal(rowOf("atlas").dataset.dragging, "true", "the row stays where it was, quieter");
   assert.equal(zoneOf("Home").dataset.drop, "over", "the section under the pointer lights up");
   assert.ok(zoneOf("Work").dataset.drop === undefined, "its own section doesn't");
-  assert.ok(document.documentElement.dataset.kinDrag !== undefined, "the page says it is dragging (cursor, no selection)");
+  assert.ok(
+    document.documentElement.dataset.kinDrag !== undefined,
+    "the page says it is dragging (cursor, no selection)",
+  );
   await release(60, 120);
   await settle();
   assert.deepEqual(
@@ -241,7 +246,6 @@ test("while a bot is dragged and nobody is unassigned there is still a place to 
 
 test("Alt+ArrowDown sends the focused bot to the next section, Alt+ArrowUp to the previous one, and says so", async () => {
   await show();
-  const status = () => document.querySelector('[role="status"]')!.textContent;
   assert.equal(buttonOf("atlas").getAttribute("aria-keyshortcuts"), "Alt+ArrowUp Alt+ArrowDown");
   assert.match(buttonOf("atlas").getAttribute("aria-description")!, /Alt plus the up or down arrow/);
   buttonOf("atlas").focus();

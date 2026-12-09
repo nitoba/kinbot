@@ -7,7 +7,15 @@ import { defaultModel, useApp } from "../../store";
 import { uuid } from "../../lib/t3";
 import { needsConfirmation } from "../../lib/fork/accessActions";
 import { needsFullAccessConfirm } from "../../lib/fork/access";
-import { chosenHost, initialDraft, instructionsTooLong, isDirty, nameError, newBotHosts, type NewBotDraft } from "../../lib/fork/newBot";
+import {
+  chosenHost,
+  initialDraft,
+  instructionsTooLong,
+  isDirty,
+  nameError,
+  newBotHosts,
+  type NewBotDraft,
+} from "../../lib/fork/newBot";
 import { createNewBot, giveAccess } from "../../lib/fork/newBotActions";
 import { useProviders } from "../../lib/fork/providers";
 import { runs } from "../../lib/fork/providersModel";

@@ -6,9 +6,24 @@ import { botTokens } from "../../lib/fork/botTokens";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
 
-export function BotDragGhost({ bot, over, ghostRef }: { bot: Bot; over: boolean; ghostRef: (el: HTMLElement | null) => void }) {
+export function BotDragGhost({
+  bot,
+  over,
+  ghostRef,
+}: {
+  bot: Bot;
+  over: boolean;
+  ghostRef: (el: HTMLElement | null) => void;
+}) {
   return createPortal(
-    <div ref={ghostRef} aria-hidden="true" data-drag-ghost data-over={over || undefined} className="kin-drag-ghost" style={botTokens(bot.color)}>
+    <div
+      ref={ghostRef}
+      aria-hidden="true"
+      data-drag-ghost
+      data-over={over || undefined}
+      className="kin-drag-ghost"
+      style={botTokens(bot.color)}
+    >
       <div className="kin-drag-ghost-card">
         <ActivityAvatar
           threadId={bot.mainThreadId}

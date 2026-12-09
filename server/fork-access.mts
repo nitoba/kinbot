@@ -850,19 +850,19 @@ export function createAccessReconciler({
           try {
             await send(
               {
-              type: "thread.create",
-              createdBy: "user",
-              creationSource: "web",
-              threadId,
-              projectId: bot.projectId,
-              title: NEW_CHAT_TITLE,
-              modelSelection: chosenModel,
-              runtimeMode,
-              interactionMode: "default",
-              branch: null,
-              worktreePath: null,
-            },
-            environmentId,
+                type: "thread.create",
+                createdBy: "user",
+                creationSource: "web",
+                threadId,
+                projectId: bot.projectId,
+                title: NEW_CHAT_TITLE,
+                modelSelection: chosenModel,
+                runtimeMode,
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+              },
+              environmentId,
             );
           } catch (error) {
             // The answer may be the only thing that was lost: if T3 has the thread, finish it instead of failing.

@@ -3,7 +3,19 @@
 // picker, the access level is the fork's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
 import { clsx } from "clsx";
-import { BookOpen, Check, Code, House, Laptop, Monitor, NotebookText, Pencil, Server, Wallet, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  Code,
+  House,
+  Laptop,
+  Monitor,
+  NotebookText,
+  Pencil,
+  Server,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
 import { ModelPicker } from "../ModelPicker";
@@ -157,8 +169,7 @@ export function RoleStep({
 }
 
 /** Where a tile's machine lives: a laptop, another computer or a server that is always on. */
-const hostIcon = (machine: Machine | null): LucideIcon =>
-  !machine ? Monitor : machine.laptop ? Laptop : Server;
+const hostIcon = (machine: Machine | null): LucideIcon => (!machine ? Monitor : machine.laptop ? Laptop : Server);
 
 /**
  * "Runs on": this machine or one of the other machines that can host a bot (upstream's host picker, drawn as the role chips
@@ -184,10 +195,18 @@ export function HostField({
   const group = useRef<HTMLDivElement>(null);
   // Arrow keys move the choice and the focus together, as a radio group does.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
     if (!step || disabled) return;
     event.preventDefault();
-    const at = Math.max(0, choices.findIndex((choice) => choice.id === value));
+    const at = Math.max(
+      0,
+      choices.findIndex((choice) => choice.id === value),
+    );
     const next = choices[(at + step + choices.length) % choices.length];
     onChange(next.id);
     group.current?.querySelector<HTMLElement>(`[data-host="${next.id ?? ""}"]`)?.focus();

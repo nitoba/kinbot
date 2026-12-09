@@ -1975,12 +1975,16 @@ test("a level reaches a bot's threads on another machine's T3, through the pool,
   await w.reconciler.setLevel("alpha", "ask-first");
   assert.equal(await w.store.get("alpha"), "ask-first", "saved: the level travels with the bot");
   assert.deepEqual(
-    w.peerThreads.filter((thread) => ["main-alpha", "chat-alpha", "room-alpha"].includes(thread.id)).map((thread) => thread.runtimeMode),
+    w.peerThreads
+      .filter((thread) => ["main-alpha", "chat-alpha", "room-alpha"].includes(thread.id))
+      .map((thread) => thread.runtimeMode),
     ["approval-required", "approval-required", "approval-required"],
     "the bot's own threads on the peer",
   );
   assert.deepEqual(
-    w.peerThreads.filter((thread) => ["user-alpha", "side-alpha", "step-alpha"].includes(thread.id)).map((thread) => thread.runtimeMode),
+    w.peerThreads
+      .filter((thread) => ["user-alpha", "side-alpha", "step-alpha"].includes(thread.id))
+      .map((thread) => thread.runtimeMode),
     ["full-access", "full-access", "full-access"],
     "not the person's own conversations there",
   );
@@ -2008,12 +2012,23 @@ test("a send to a bot on another machine has its mode written there first, then 
   const w = await world(t);
   w.moveToPeer("alpha");
   const answer = await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
-    assert.equal(w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode, mode, "acknowledged by the peer");
+    assert.equal(
+      w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode,
+      mode,
+      "acknowledged by the peer",
+    );
     return `sent at ${mode}`;
   });
   assert.equal(answer, "sent at auto");
-  assert.deepEqual(w.peerCommands.map((command) => command.type), ["thread.runtime-mode.set"]);
-  assert.deepEqual(w.commands.filter((command) => command.threadId === "main-alpha"), [], "nothing went to this T3");
+  assert.deepEqual(
+    w.peerCommands.map((command) => command.type),
+    ["thread.runtime-mode.set"],
+  );
+  assert.deepEqual(
+    w.commands.filter((command) => command.threadId === "main-alpha"),
+    [],
+    "nothing went to this T3",
+  );
 });
 
 test("a machine that doesn't answer leaves its bot pending, and the level lands when it is back", async (t) => {
@@ -2041,7 +2056,11 @@ test("a chat of a bot on another machine is made, found and reopened there", asy
   const made = w.peerThreads.find((thread) => thread.id === threadId)!;
   assert.equal(made.runtimeMode, "approval-required");
   assert.deepEqual(made.tags, TAGGED);
-  assert.equal(w.threads.some((thread) => thread.id === threadId), false, "not on this machine");
+  assert.equal(
+    w.threads.some((thread) => thread.id === threadId),
+    false,
+    "not on this machine",
+  );
   assert.equal(await w.reconciler.ensureThread(threadId), "approval-required", "found on the peer by its id alone");
   // An archived chat on the peer is reopened there.
   w.peerThreads.find((thread) => thread.id === "old-alpha")!.runtimeMode = "auto";

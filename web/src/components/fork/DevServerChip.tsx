@@ -1,4 +1,4 @@
-// fork (#89): the dev server pill in the conversation header. Threebot's header showed `:3000` (or "2 servers") when a bot has
+// fork (#89): the dev server pill in the conversation header. Upstream's header showed `:3000` (or "2 servers") when a bot has
 // a dev server running on this machine, and a tap opened the sheet with its addresses and logs. The fork's header had the
 // server and the Details row but not the pill; this is it, drawn as the header's other chips (frame 01 · Conversation): the
 // same height, radius and type, arriving and leaving with the server, the count changing in place, the dot pulsing while
@@ -9,7 +9,8 @@ import type { Bot } from "../../lib/types";
 import { DevServersSheet, runningServers, useDevServers } from "../DevServers";
 
 /** What the chip says: the port of the one server, else how many are running. */
-export const devServerLabel = (ports: readonly number[]) => (ports.length === 1 ? `:${ports[0]}` : `${ports.length} servers`);
+export const devServerLabel = (ports: readonly number[]) =>
+  ports.length === 1 ? `:${ports[0]}` : `${ports.length} servers`;
 
 export function DevServerChip({ bot }: { bot: Bot }) {
   const state = useDevServers(bot);

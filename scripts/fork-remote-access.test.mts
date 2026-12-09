@@ -78,7 +78,10 @@ test(
       const setDefault = (autoReview: boolean) => fixture.request("/api/settings", "PUT", { autoReview });
       // Adopted with the default at Full access: its main thread there is made at full-access, not at a fixed mode.
       assert.equal((await setDefault(false)).status, 200);
-      const adopted = await fixture.request("/api/bots/adopt", "POST", { projectId: "project-alpha", environmentId: PEER });
+      const adopted = await fixture.request("/api/bots/adopt", "POST", {
+        projectId: "project-alpha",
+        environmentId: PEER,
+      });
       assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
       const { slug, mainThreadId } = adopted.body;
       assert.equal(await peerMode(mainThreadId), "full-access");
@@ -98,7 +101,10 @@ test(
       assert.equal((await setDefault(false)).status, 200);
       await wait(300);
       assert.equal(await peerMode(mainThreadId), "approval-required", "its own level holds");
-      assert.equal((await fixture.request(`/api/bots/${slug}/access`, "PUT", { level: null, confirmFullAccess: true })).status, 200);
+      assert.equal(
+        (await fixture.request(`/api/bots/${slug}/access`, "PUT", { level: null, confirmFullAccess: true })).status,
+        200,
+      );
       assert.equal(await peerMode(mainThreadId), "full-access", "the default again");
     });
   },
@@ -121,7 +127,8 @@ test(
       // Both follow the default, whichever way it moves.
       assert.equal((await setDefault(true)).status, 200);
       await until(
-        async () => (await peerMode(beta.body.mainThreadId)) === "auto" && (await peerMode(made.body.mainThreadId)) === "auto",
+        async () =>
+          (await peerMode(beta.body.mainThreadId)) === "auto" && (await peerMode(made.body.mainThreadId)) === "auto",
         "both bots follow the default on the other machine",
       );
     });

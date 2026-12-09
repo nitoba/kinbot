@@ -21,6 +21,8 @@ export const APP_KEY_FILES = [
   "approval-decisions.json",
   // The room router's provider and key (#125), sealed with the vault's key: no bot may read them.
   "router.json",
+  // The OpenAI-compatible transcription service (#75): its address, model and key, sealed with the vault's key.
+  "voice-service.json",
 ] as const;
 
 /**

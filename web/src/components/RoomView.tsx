@@ -27,6 +27,7 @@ import { RoomActivity } from "./fork/RoomActivity"; // fork
 import { RoomMentionMenu } from "./fork/RoomMentionMenu"; // fork
 import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { useDictation } from "../lib/fork/useDictation"; // fork: the mic
+import { DictationPanel } from "./fork/DictationPanel"; // fork (#75)
 import { RoomChannelHeader } from "./fork/RoomChannelHeader"; // fork: the channel header
 import { NewSinceDivider, RoomUserMessage } from "./fork/RoomUserMessage"; // fork: a channel, not a 1:1 chat
 import { useRoomVisit } from "./fork/useRoomVisit"; // fork
@@ -496,7 +497,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
   useEffect(() => {
     textNow.current = text;
   });
-  const dictation = useDictation({ getText: () => textNow.current, setText });
+  const dictation = useDictation({ getText: () => textNow.current, setText, threadId: roomId });
   const insertAt = () => {
     const element = ta.current;
     if (!element) return;
@@ -626,6 +627,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     <div className="chat-composer shrink-0 px-5 pb-5">
       <div className="composer-content mx-auto w-full max-w-[720px]">{/* fork: the boards' 720 px column */}
         {error && <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">{error}</p>}
+        <DictationPanel live={dictation.live} transcribing={dictation.transcribing} notice={dictation.notice} onDone={() => void dictation.toggle()} onDismiss={dictation.dismissNotice} />{/* fork (#75) */}
         <div className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
           {mention && sections && suggestions.length > 0 && (
             <RoomMentionMenu

@@ -11,6 +11,7 @@ import { RemoteAccessSection } from "./SettingsRemote";
 import { VaultSection } from "./SettingsVault";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { NotificationsSection } from "./SettingsNotifications";
+import { VoiceSection } from "./SettingsVoice";
 import { AppearanceSection } from "./SettingsAppearance";
 import { GeneralSection } from "./SettingsYou";
 
@@ -22,6 +23,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <AppearanceSection settings={settings} />;
     case "notifications":
       return <NotificationsSection />;
+    case "voice":
+      return <VoiceSection />;
     case "bots":
       return <BotsSection />;
     case "permissions":

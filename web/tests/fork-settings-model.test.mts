@@ -24,18 +24,18 @@ const EVERYTHING: Env = {
   "cloud-model": true,
 };
 
-test("fifteen sections in the design's four groups, in its order", () => {
+test("sixteen sections in the design's four groups, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
-      ["You", ["General", "Appearance", "Notifications"]],
+      ["You", ["General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
       ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
   );
-  assert.equal(SECTION_IDS.length, 15);
-  assert.equal(new Set(SECTION_IDS).size, 15);
+  assert.equal(SECTION_IDS.length, 16);
+  assert.equal(new Set(SECTION_IDS).size, 16);
 });
 
 test("every section says what it is, and every row has a label and a helper and an id of its own", () => {
@@ -99,7 +99,7 @@ test("rows that need something are there only when the device or server has it",
 
 test("search keeps the sections with a matching row or name, and says which rows match", () => {
   const none = searchSettings("", EVERYTHING);
-  assert.equal(none.sections.length, 15);
+  assert.equal(none.sections.length, 16);
   assert.equal(none.rows.size, 0);
 
   const theme = searchSettings("theme", EVERYTHING);

@@ -37,6 +37,7 @@ import {
   restoreOldUnit,
   saveDependents,
   saveOldUnit,
+  timersFor,
   writeDependents,
 } from "./fork-import-service.mts";
 import {
@@ -148,8 +149,22 @@ export function makeSteps(c: StepContext): Step[] {
           )
             marker.undo.dependentsRunning.push(item.unit);
         }
+        // The timers that start those units (a oneshot that makes a folder under the old name would bring it back after the rename).
+        marker.undo.timersRunning = marker.undo.timersRunning ?? [];
+        const timers = timersFor(
+          plan.unitDir,
+          plan.dependents.map((item) => item.unit).filter((unit) => unit.endsWith(".service")),
+          plan.dependents.map((item) => item.unit),
+        );
+        for (const timer of timers)
+          if ((await isActive(d.exec, timer)) && !marker.undo.timersRunning.includes(timer))
+            marker.undo.timersRunning.push(timer);
         // Written down before anything is stopped: a run cut right after the stop still knows what to start again.
         save();
+        for (const timer of marker.undo.timersRunning) {
+          say(`Stopping ${timer}.`);
+          await systemctl(d.exec, ["stop", timer]).catch(() => {});
+        }
         // The units that follow or use the old one (After= alone doesn't stop them) are stopped too, for the tar and the rename:
         // they may be writing in the folder.
         for (const unit of marker.undo.dependentsRunning) {
@@ -167,7 +182,11 @@ export function makeSteps(c: StepContext): Step[] {
             `Something still answers on port ${plan.port} (an old ${PRODUCT_NAME} started by hand?). Stop it and run this again.`,
           );
       },
-      undo: async () => {
+      // Starting the old service again waits until every other undo has run, T3's included: a gateway that starts while T3 still names
+      // the new paths would make a project for every bot.
+      lateUndo: async () => {
+        if (marker.undo.oldWasEnabled && lstatOrNull(path.join(plan.unitDir, OLD_UNIT)))
+          await systemctl(d.exec, ["enable", OLD_UNIT]).catch(() => {});
         if (
           marker.undo.oldWasRunning &&
           lstatOrNull(path.join(plan.unitDir, OLD_UNIT)) &&
@@ -178,6 +197,7 @@ export function makeSteps(c: StepContext): Step[] {
         }
         for (const unit of marker.undo.dependentsRunning ?? [])
           await systemctl(d.exec, ["start", unit]).catch(() => {});
+        for (const timer of marker.undo.timersRunning ?? []) await systemctl(d.exec, ["start", timer]).catch(() => {});
       },
     },
     {
@@ -260,7 +280,7 @@ export function makeSteps(c: StepContext): Step[] {
           }
         }
         saveOldUnit(plan.unitDir, path.join(dir, "systemd"));
-        saveDependents(plan.unitDir, path.join(dir, "systemd", "dependents"), plan.dependents);
+        saveDependents(plan.unitDirs, path.join(dir, "systemd", "dependents"), plan.dependents);
         marker.backup = {
           tar: true,
           db: Boolean(lstatOrNull(path.join(dir, OLD_DB))),
@@ -537,7 +557,6 @@ export function makeSteps(c: StepContext): Step[] {
         rmSync(dropInDir(plan.unitDir, NEW_UNIT), { recursive: true, force: true });
         restoreOldUnit(plan.unitDir, path.join(marker.backupDir, "systemd"));
         await systemctl(d.exec, ["daemon-reload"]);
-        if (marker.undo.oldWasEnabled) await systemctl(d.exec, ["enable", OLD_UNIT]).catch(() => {});
       },
     },
     {
@@ -561,6 +580,8 @@ export function makeSteps(c: StepContext): Step[] {
         // The ones that ran before run again, on their new definition.
         for (const unit of marker.undo.dependentsRunning ?? [])
           await systemctl(d.exec, ["restart", unit]).catch(() => {});
+        for (const timer of marker.undo.timersRunning ?? [])
+          await systemctl(d.exec, ["restart", timer]).catch(() => {});
       },
       undo: async () => {
         await systemctl(d.exec, ["stop", NEW_UNIT]).catch(() => {});

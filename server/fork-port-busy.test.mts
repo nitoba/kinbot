@@ -1,7 +1,7 @@
 // Port 3780 held by another program (a Threebot, say): Kinbot says so plainly, with the way out, and ends so a service restarts it.
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -94,3 +94,61 @@ test("`kinbot up` with a stranger on the port installs and enables nothing", { t
     await new Promise<void>((resolve) => holder.close(() => resolve()));
   }
 });
+
+test(
+  "`kinbot up` over a Kinbot that already runs (an older gateway, with no product) goes on: the service is its own",
+  { timeout: 90_000 },
+  async () => {
+    const holder = http.createServer((_req, res) =>
+      res.end(JSON.stringify({ ok: true, version: "0.2.0", runtime: "bun" })),
+    );
+    await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = (holder.address() as AddressInfo).port;
+      const root = testDir("kb-busy-upgrade-");
+      const home = path.join(root, "home");
+      const bin = path.join(root, "bin");
+      const units = path.join(home, ".config", "systemd", "user");
+      mkdirSync(path.join(home, ".kinbot"), { recursive: true });
+      mkdirSync(units, { recursive: true });
+      mkdirSync(bin, { recursive: true });
+      // The service is installed (and running: it is what answers), and `enable --now` won't restart it.
+      writeFileSync(
+        path.join(units, "kinbot.service"),
+        "[Unit]\nDescription=Kinbot\n[Service]\nExecStart=/usr/bin/true\n",
+      );
+      const calls = path.join(root, "systemctl.log");
+      writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$@" >> "${calls}"\nexit 0\n`, { mode: 0o755 });
+      const result = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+        execFile(
+          process.execPath,
+          [path.join(import.meta.dirname, "cli.mts"), "up"],
+          {
+            env: {
+              PATH: `${bin}:${process.env.PATH}`,
+              HOME: home,
+              KINBOT_HOME: path.join(home, ".kinbot"),
+              PORT: String(port),
+              T3_TOKEN: "x",
+              TMPDIR: process.env.TMPDIR,
+            },
+            encoding: "utf8",
+            timeout: 60_000,
+          },
+          (error, stdout, stderr) =>
+            resolve({ status: error ? ((error as { code?: number }).code ?? 1) : 0, stdout, stderr }),
+        );
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.doesNotMatch(result.stderr, /another program is using it/);
+      assert.match(result.stdout, /Kinbot 0\.2\.0 is running/);
+      assert.match(
+        readFileSync(calls, "utf8"),
+        /enable --now kinbot\.service/,
+        "the unit was written again and enabled",
+      );
+    } finally {
+      await new Promise<void>((resolve) => holder.close(() => resolve()));
+    }
+  },
+);

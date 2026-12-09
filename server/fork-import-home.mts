@@ -112,7 +112,8 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 /** `text` with `oldPath` (a whole path, never the start of another name) replaced by `newPath`, or null when it names none. */
 export function replacePathInText(text: string, oldPath: string, newPath: string): string | null {
-  const pattern = new RegExp(`${escapeRegExp(oldPath)}(?=$|[/\\\\"'\\s:;,)])`, "gm");
+  // A whole path: nothing that makes a longer path or name comes before it (`/srv/home/u/.threebot`) or after it (`.threebot-bak`).
+  const pattern = new RegExp(`(?<![\\w./-])${escapeRegExp(oldPath)}(?![\\w.-])`, "gm");
   return pattern.test(text) ? text.replace(pattern, () => newPath) : null;
 }
 

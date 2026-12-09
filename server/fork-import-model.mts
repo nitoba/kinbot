@@ -7,7 +7,7 @@ import path from "node:path";
 import { safeGit } from "./fork-safe-git.mts";
 import { CLI_NAME } from "../shared/brand.mts";
 import { isInside, lstatOrNull, type OldPathHit } from "./fork-import-home.mts";
-import { type Dependent, type DependentRef } from "./fork-import-service.mts";
+import { backupCopyOf, type Dependent, type DependentRef, type UnitDirs } from "./fork-import-service.mts";
 import { type T3Change, type T3Manual, type T3Port } from "./fork-import-t3.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
 import type { run } from "./release.mts";
@@ -86,6 +86,8 @@ export type Undo = {
   oldWasRunning?: boolean;
   oldWasEnabled?: boolean;
   dependentsRunning?: string[];
+  /** The timers that were running and were stopped with the units they trigger: started again at the end, or by an undo. */
+  timersRunning?: string[];
   runtime?: { current: string | null; previous: string | null; choice: string | null; createdVersion: string | null };
   t3?: T3Change[];
   launchers?: string[];
@@ -100,7 +102,7 @@ export type Undo = {
 
 export type Marker = {
   schema: 1;
-  status: "running" | "done" | "rolled-back" | "rollback-failed";
+  status: "running" | "rolling-back" | "done" | "rolled-back" | "rollback-failed";
   startedAt: string;
   finishedAt?: string;
   oldHome: string;
@@ -115,6 +117,8 @@ export type Marker = {
   dependents: DependentRef[];
   /** Files under tools/ that name the old folder: for the owner to change by hand (relative to the data folder). */
   tools: OldPathHit[];
+  /** Units that are links to files outside the home and name the old folder or unit: not edited, listed. */
+  linked?: { file: string; target: string }[];
   /** What the backup step put in the backup, so a run that resumes can check it is still there. */
   backup?: { tar: boolean; db: boolean; t3: string[]; unit: boolean };
   manual: T3Manual[];
@@ -146,8 +150,9 @@ export function findMarker(osHome: string): Marker | null {
   const newest = (list: Marker[]) =>
     list.toSorted((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0] ?? null;
   return (
-    newest(found.filter((m) => m.status === "running" || m.status === "rollback-failed")) ??
-    newest(found.filter((m) => m.status === "done"))
+    newest(
+      found.filter((m) => m.status === "running" || m.status === "rolling-back" || m.status === "rollback-failed"),
+    ) ?? newest(found.filter((m) => m.status === "done"))
   );
 }
 
@@ -155,7 +160,10 @@ export function findMarker(osHome: string): Marker | null {
  * Why a marker can't be believed, or null. It names paths a run acts on (files to write, a folder to remove), so each one is made
  * absolute (`..` and all) before it is checked, and must be where this command would have put it.
  */
-export function markerProblem(marker: Marker, { osHome, unitDir }: { osHome: string; unitDir: string }): string | null {
+export function markerProblem(
+  marker: Marker,
+  { osHome, unitDirs }: { osHome: string; unitDirs: UnitDirs },
+): string | null {
   const home = path.resolve(osHome);
   const oldHome = path.join(home, ".threebot");
   const newHome = path.join(home, ".kinbot");
@@ -164,11 +172,9 @@ export function markerProblem(marker: Marker, { osHome, unitDir }: { osHome: str
   const backup = path.resolve(marker.backupDir);
   if (path.dirname(backup) !== home || !path.basename(backup).startsWith(BACKUP_PREFIX))
     return "its backup folder isn't a kinbot-import-backup-* folder in your home";
-  const units = path.resolve(unitDir);
-  for (const item of marker.dependents ?? []) {
-    const rel = path.relative(units, path.resolve(item.file));
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return `it names a unit file outside ${unitDir}`;
-  }
+  for (const item of marker.dependents ?? [])
+    if (!backupCopyOf(unitDirs, "", path.resolve(item.file)))
+      return `it names a unit file outside ${unitDirs.config} and ${unitDirs.data}`;
   const created = marker.undo?.runtime?.createdVersion;
   if (created && path.dirname(path.resolve(created)) !== path.join(newHome, "runtime", "versions"))
     return "it names a program folder outside runtime/versions";
@@ -310,6 +316,9 @@ export type Plan = {
   tools: OldPathHit[];
   oldRunning: boolean;
   unitDir: string;
+  unitDirs: UnitDirs;
+  /** Units that are links to files outside the home and would change: for the owner to edit by hand. */
+  linked: { file: string; target: string }[];
   port: number;
   bun: { path: string; version: string };
   /** Bots are isolated: T3 holds the wrapper's path in its Claude instances. */
@@ -320,7 +329,7 @@ export type Plan = {
  * What is missing from the backup a run that resumes (or goes back) relies on, or null. The marker says what the backup step put there
  * (`marker.backup`); each of those has to be there, and the tar has to read back.
  */
-export function backupProblem(marker: Marker, unitDir: string): string | null {
+export function backupProblem(marker: Marker, unitDirs: UnitDirs): string | null {
   const dir = marker.backupDir;
   const have = marker.backup;
   if (!have)
@@ -335,8 +344,8 @@ export function backupProblem(marker: Marker, unitDir: string): string | null {
   if (have.unit && !lstatOrNull(path.join(dir, "systemd", "threebot.service"))?.isFile())
     return `${path.join(dir, "systemd", "threebot.service")} is missing`;
   for (const item of marker.dependents ?? []) {
-    const copy = path.join(dir, "systemd", "dependents", path.relative(path.resolve(unitDir), path.resolve(item.file)));
-    if (!lstatOrNull(copy)?.isFile()) return `${copy} is missing`;
+    const copy = backupCopyOf(unitDirs, path.join(dir, "systemd", "dependents"), item.file);
+    if (!copy || !lstatOrNull(copy)?.isFile()) return `${copy ?? item.file}: the copy of a unit is missing`;
   }
   return null;
 }
@@ -350,8 +359,22 @@ export function toolsWarning(tools: OldPathHit[] | undefined, home: string): str
   ];
 }
 
+/** The units that are links to files outside the home: they would change, and aren't edited. */
+export function linkedWarning(linked: { file: string; target: string }[] | undefined): string[] {
+  if (!linked?.length) return [];
+  return [
+    `MANUAL STEP: ${linked.length} unit(s) are links to files outside your home, so they are not edited; change \`threebot.service\` to \`kinbot.service\` and \`.threebot\` to \`.kinbot\` in them yourself:`,
+    ...linked.map((item) => `  ${item.file} -> ${item.target}`),
+  ];
+}
+
 /** What to do after an import that couldn't be undone completely: which file says what failed, what to check, and how to try again. */
 export function rollbackFailedHelp(marker: Marker): string {
+  if (marker.status === "rolling-back")
+    return [
+      `An earlier rollback was cut before it finished (the import is half put back). Your data is safe: ${marker.backupDir} has a tar of ${marker.oldHome}, the database and your units. Nothing was changed now.`,
+      `Run \`${CLI_NAME} import-threebot --rollback\` to finish it: it only does what is still undone.`,
+    ].join("\n");
   const record = path.join(marker.backupDir, MARKER);
   return [
     `An earlier import couldn't be undone completely. Your data is safe: ${marker.backupDir} has a tar of ${marker.oldHome}, the database and your units. Nothing was changed now.`,

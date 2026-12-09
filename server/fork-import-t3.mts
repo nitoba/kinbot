@@ -53,7 +53,44 @@ export type Repointed = { changes: T3Change[]; manual: T3Manual[] };
 
 type RpcClient = {
   call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any>;
+  stream: (
+    tag: string,
+    payload: unknown,
+    onItem: (item: any) => void,
+  ) => { done: Promise<unknown>; cancel: () => void };
   close: () => void;
+};
+
+type ShellSnapshot = { projects?: T3Project[]; threads?: T3Thread[]; archivedThreads?: T3Thread[] };
+
+/**
+ * T3's shell as it is now: the first `snapshot` item of `orchestration.subscribeShell`, then the stream is cancelled. (There is no
+ * `getShellSnapshot` RPC in T3 Code: checked against the method list and schemas in the installed app.asar.) Sent with no options, the
+ * snapshot is complete: it leaves out idle subagents and older settled threads only when asked to (`omitIdleSubagents`,
+ * `omitOlderSettled`), and it carries the archived threads as `archivedThreads`.
+ */
+function liveShell(client: RpcClient, timeoutMs: number): Promise<ShellSnapshot> {
+  let stream: ReturnType<RpcClient["stream"]> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<ShellSnapshot>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("T3 Code didn't send its shell snapshot in time.")), timeoutMs);
+    stream = client.stream("orchestration.subscribeShell", {}, (item) => {
+      if (item?.kind === "snapshot" && item.snapshot) resolve(item.snapshot as ShellSnapshot);
+    });
+    stream.done.then(() => reject(new Error("T3 Code ended the shell stream before its snapshot.")), reject);
+  }).finally(() => {
+    clearTimeout(timer);
+    try {
+      stream?.cancel();
+    } catch {
+      /* already over */
+    }
+  });
+}
+
+const distinct = <T extends { id: string }>(rows: T[]): T[] => {
+  const seen = new Set<string>();
+  return rows.filter((row) => row?.id && !seen.has(row.id) && seen.add(row.id));
 };
 
 /** The port over a connected T3 client. */
@@ -61,33 +98,14 @@ export function t3PortFromClient(client: RpcClient, timeoutMs = 15_000): T3Port 
   const call = (tag: string, payload: object = {}) => client.call(tag, payload, { timeoutMs });
   return {
     async projects() {
-      const live = (await call("orchestration.getShellSnapshot"))?.projects ?? [];
-      const archived = (await call("orchestration.getArchivedShellSnapshot").catch(() => null))?.projects ?? [];
-      const seen = new Set<string>();
-      return [...live, ...archived].filter(
-        (project: T3Project) => project?.id && !seen.has(project.id) && seen.add(project.id),
-      );
+      const live = (await liveShell(client, timeoutMs)).projects ?? [];
+      const archived = (await call("orchestration.getArchivedShellSnapshot")).projects ?? [];
+      return distinct([...live, ...archived]);
     },
     async threads() {
-      const live = (await call("orchestration.getShellSnapshot"))?.threads ?? [];
-      // The archived snapshot is one answer (the app reads it the same way). The shell snapshot leaves out older settled threads: they come
-      // a page at a time (`getOlderSettledThreads`, newest first, the cursor the last one's settledAt and id), until a page is empty.
-      const archived = (await call("orchestration.getArchivedShellSnapshot").catch(() => null))?.threads ?? [];
-      const older: T3Thread[] = [];
-      let before: { settledAt: string; threadId?: string } = { settledAt: new Date().toISOString() };
-      for (let page = 0; page < 200; page++) {
-        const got: (T3Thread & { settledAt?: string | null })[] | undefined = (
-          await call("orchestration.getOlderSettledThreads", { before, limit: 100 }).catch(() => null)
-        )?.threads;
-        const last = got?.at(-1);
-        if (!got?.length || !last?.settledAt) break;
-        older.push(...got);
-        before = { settledAt: last.settledAt, threadId: last.id };
-      }
-      const seen = new Set<string>();
-      return [...live, ...archived, ...older].filter(
-        (thread: T3Thread) => thread?.id && !seen.has(thread.id) && seen.add(thread.id),
-      );
+      const shell = await liveShell(client, timeoutMs);
+      const archived = (await call("orchestration.getArchivedShellSnapshot")).threads ?? [];
+      return distinct([...(shell.threads ?? []), ...(shell.archivedThreads ?? []), ...archived]);
     },
     async setProjectRoot(projectId, workspaceRoot) {
       await call("projects.mutate", { type: "project.update", commandId: randomUUID(), projectId, workspaceRoot });

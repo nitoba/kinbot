@@ -27,7 +27,15 @@ import {
   renameDatabase,
   replacePathInText,
 } from "./fork-import-home.mts";
-import { findDependents, newUnitText, pointAtNewUnit, userUnitDir } from "./fork-import-service.mts";
+import {
+  findDependents,
+  linkedElsewhere,
+  newUnitText,
+  pointAtNewFolder,
+  pointAtNewUnit,
+  timersFor,
+  userUnitDir,
+} from "./fork-import-service.mts";
 import { parseEnvironmentLine } from "./fork-unit-env.mts";
 import {
   detectOldInstall,
@@ -170,6 +178,28 @@ function world(options: Options = {}) {
     `[Unit]\nDescription=Planilha\n\n[Service]\nExecStart=/usr/bin/python3 $HOME/.threebot/tools/planilha.py --db ~/.threebot/bots/.botapp/x --abs ${osHome}/.threebot/tools/y --keep ${osHome}/.threebot-bak/z\n`,
   );
   writeFileSync(path.join(unitDir, "threebot-financeiro-planilha.service.bak"), "not a unit: %h/.threebot/x\n");
+  // More of the owner's units: one in the data folder systemd also reads, two that are links (to a file inside the home, and outside it),
+  // and the timers of the planilha unit and of something else.
+  const dataUnits = path.join(osHome, ".local", "share", "systemd", "user");
+  mkdirSync(dataUnits, { recursive: true });
+  writeFileSync(
+    path.join(dataUnits, "extra.service"),
+    "[Service]\nExecStart=/usr/bin/true ${HOME}/.threebot/tools/x\n",
+  );
+  mkdirSync(path.join(osHome, "dotfiles"), { recursive: true });
+  writeFileSync(
+    path.join(osHome, "dotfiles", "stowed.service"),
+    "[Unit]\nRequires=threebot.service\n[Service]\nExecStart=/usr/bin/true\n",
+  );
+  symlinkSync(path.join(osHome, "dotfiles", "stowed.service"), path.join(unitDir, "stowed.service"));
+  mkdirSync(path.join(root, "elsewhere"), { recursive: true });
+  writeFileSync(
+    path.join(root, "elsewhere", "ext.service"),
+    "[Unit]\nAfter=threebot.service\n[Service]\nExecStart=/usr/bin/true\n",
+  );
+  symlinkSync(path.join(root, "elsewhere", "ext.service"), path.join(unitDir, "ext.service"));
+  writeFileSync(path.join(unitDir, "threebot-financeiro-planilha.timer"), "[Timer]\nOnCalendar=hourly\n");
+  writeFileSync(path.join(unitDir, "unrelated.timer"), "[Timer]\nOnCalendar=daily\nUnit=other.service\n");
   // The owner's own scripts under tools/: they name the folder in code, which the import never edits.
   mkdirSync(path.join(oldHome, "tools", "discord"), { recursive: true });
   writeFileSync(
@@ -198,10 +228,20 @@ function world(options: Options = {}) {
   // ----- the fakes -----
   const systemd = {
     active: new Set<string>(
-      running ? ["threebot.service", "tunnel.service", "threebot-discord-financeiro.service"] : [],
+      running
+        ? [
+            "threebot.service",
+            "tunnel.service",
+            "threebot-discord-financeiro.service",
+            "threebot-financeiro-planilha.timer",
+            "unrelated.timer",
+          ]
+        : [],
     ),
     enabled: new Set<string>(["threebot.service"]),
     calls: [] as string[],
+    /** Everything that happened, in order: what systemd was told, and what T3 was asked. */
+    events: [] as string[],
   };
   const unitExists = (unit: string) => existsSync(path.join(unitDir, unit));
   const exec = (async (command: string, args: string[] = [], opts?: any) => {
@@ -210,6 +250,7 @@ function world(options: Options = {}) {
     const [, verb, ...rest] = args;
     const unit = rest.filter((arg) => !arg.startsWith("--")).at(-1) ?? "";
     systemd.calls.push(`${verb} ${unit}`.trim());
+    systemd.events.push(`systemctl ${verb} ${unit}`.trim());
     if (verb === "is-active") return systemd.active.has(unit) ? "active" : Promise.reject(new Error("inactive"));
     if (verb === "is-enabled") return systemd.enabled.has(unit) ? "enabled" : Promise.reject(new Error("disabled"));
     if (verb === "stop") {
@@ -258,6 +299,7 @@ function world(options: Options = {}) {
     threads: async () => t3State.threads.map((t) => ({ ...t })),
     setProjectRoot: async (id, newRoot) => {
       t3State.calls.push(`project ${id}`);
+      systemd.events.push(`t3 project ${id} ${newRoot}`);
       // Like T3's own ProjectService.update: a folder that isn't there is refused.
       if (!existsSync(newRoot)) throw new Error(`WorkspaceRootNotExistsError: ${newRoot} does not exist`);
       if (t3State.accepts) t3State.projects.find((p) => p.id === id)!.workspaceRoot = newRoot;
@@ -606,7 +648,7 @@ test("an old Kinbot is imported end to end: folder, database, keys, transcripts,
     /join\(homedir\(\), '\.threebot'\)/,
   );
   const said = w.said.join("\n");
-  const manual = said.split("MANUAL STEP");
+  const manual = said.split("MANUAL STEP: 1 line(s)");
   assert.equal(manual.length, 3, "said once before the question and once at the end");
   assert.match(
     manual[1],
@@ -964,10 +1006,22 @@ test("only the reference to the old unit changes in the owner's units", () => {
   assert.deepEqual(lines, ["After=network.target threebot.service other.service", "Requires=threebot.service"]);
   const w = world();
   assert.deepEqual(
-    findDependents(w.unitDir, [w.osHome])
+    findDependents(unitDirsOf(w), [w.osHome])
       .map((item) => item.unit)
       .toSorted(),
-    ["backup.timer", "threebot-discord-financeiro.service", "threebot-financeiro-planilha.service", "tunnel.service"],
+    [
+      "backup.timer",
+      "extra.service",
+      "stowed.service",
+      "threebot-discord-financeiro.service",
+      "threebot-financeiro-planilha.service",
+      "tunnel.service",
+    ],
+    "a unit in the data folder and a link to a file inside the home count; a link to a file outside it doesn't (it is listed)",
+  );
+  assert.deepEqual(
+    linkedElsewhere(unitDirsOf(w), [w.osHome]).map((item) => path.basename(item.file)),
+    ["ext.service"],
   );
 });
 
@@ -1079,6 +1133,11 @@ test("the real command refuses a real Threebot, and a missing folder, without to
 });
 
 // ---------- the marker is a file a bot could write ----------
+
+const unitDirsOf = (w: World) => ({
+  config: w.unitDir,
+  data: path.join(w.osHome, ".local", "share", "systemd", "user"),
+});
 
 const cutBefore = (step: string) => ({
   before: (name: string) => {
@@ -1257,6 +1316,8 @@ test("a rollback that can't finish says what to do, and --rollback tries again",
   assert.equal(failed.code, 1);
   const said = w.said.join("\n");
   assert.match(said, /couldn't put everything back/);
+  assert.match(said, /the old service was not started, because T3 Code still has the new paths/);
+  assert.equal(w.systemd.active.has("threebot.service"), false, "no gateway starts while T3 names the new paths");
   assert.match(said, /ROLLBACK-FAILED\.txt/);
   assert.match(said, /import-threebot --rollback/);
   assert.match(said, /import-state\.json/);
@@ -1300,4 +1361,143 @@ test("C escapes in the owner's Environment= lines mean what systemd takes them t
   assert.match(unit, /^Environment="NOTE=first\\nsecond\\tthird"$/m, "one line, the escapes written back");
   const line = /^Environment=("NOTE.*)$/m.exec(unit)![1];
   assert.deepEqual(parseEnvironmentLine(line), [["NOTE", "first\nsecond\tthird"]]);
+});
+
+// ---------- what a unit's path may be followed by, and what may come before it ----------
+
+test("the old folder in a unit is found whatever follows it, and only as this user's folder", () => {
+  const homes = ["/home/u"];
+  const edit = (text: string) => pointAtNewFolder(text, homes).next;
+  for (const [before, after] of [
+    ["ExecStart=/bin/sh -c 'cd %h/.threebot}; ls'", "ExecStart=/bin/sh -c 'cd %h/.kinbot}; ls'"],
+    ["ExecStart=/bin/cat <%h/.threebot/x>", "ExecStart=/bin/cat <%h/.kinbot/x>"],
+    ["ExecStart=/bin/x %h/.threebot|y", "ExecStart=/bin/x %h/.kinbot|y"],
+    ["ExecStart=/bin/x `ls %h/.threebot`&", "ExecStart=/bin/x `ls %h/.kinbot`&"],
+    ["ExecStart=/bin/x [%h/.threebot]", "ExecStart=/bin/x [%h/.kinbot]"],
+    [
+      "ExecStart=/bin/x ${HOME}/.threebot,/home/u/.threebot;~/.threebot",
+      "ExecStart=/bin/x ${HOME}/.kinbot,/home/u/.kinbot;~/.kinbot",
+    ],
+    ["WorkingDirectory=/home/u/.threebot", "WorkingDirectory=/home/u/.kinbot"],
+  ])
+    assert.equal(edit(before), after, before);
+  for (const same of [
+    "ExecStart=/bin/x /srv/home/u/.threebot/x",
+    "ExecStart=/bin/x /mnt//home/u/.threebot",
+    "ExecStart=/bin/x /home/u/.threebot-bak /home/u/.threebot.db %h/.threebot_x",
+    "ExecStart=/bin/x /home/u/.threebotx",
+    "ExecStart=/bin/x other/home/u/.threebot",
+  ])
+    assert.equal(edit(same), same, same);
+});
+
+// ---------- timers, links, the data folder ----------
+
+test("the owner's units are found in both unit folders, links to files in the home are edited where they are, and timers are stopped and started again", async () => {
+  const w = world();
+  const original = readFileSync(path.join(w.osHome, "dotfiles", "stowed.service"), "utf8");
+  const outside = readFileSync(path.join(w.root, "elsewhere", "ext.service"), "utf8");
+  assert.deepEqual(timersFor(w.unitDir, ["threebot-financeiro-planilha.service"], ["backup.timer"]), [
+    "backup.timer",
+    "threebot-financeiro-planilha.timer",
+  ]);
+  const result = await importThreebot(w.deps());
+  assert.equal(result.code, 0, w.said.join("\n"));
+  // The data folder's unit, and the link's target (the link is still a link), are changed; what links outside the home is only listed.
+  assert.equal(
+    readFileSync(path.join(w.osHome, ".local", "share", "systemd", "user", "extra.service"), "utf8"),
+    "[Service]\nExecStart=/usr/bin/true ${HOME}/.kinbot/tools/x\n",
+  );
+  assert.equal(lstatSync(path.join(w.unitDir, "stowed.service")).isSymbolicLink(), true);
+  assert.equal(
+    readFileSync(path.join(w.osHome, "dotfiles", "stowed.service"), "utf8"),
+    original.replace("threebot.service", "kinbot.service"),
+  );
+  assert.equal(
+    readFileSync(path.join(w.root, "elsewhere", "ext.service"), "utf8"),
+    outside,
+    "a target outside the home isn't edited",
+  );
+  const said = w.said.join("\n");
+  assert.equal(
+    said.split("are links to files outside your home").length,
+    3,
+    "listed before the question and at the end",
+  );
+  assert.match(said, /ext\.service -> .*elsewhere\/ext\.service/);
+  // The copies in the backup: a link's content, and the data folder's unit.
+  const backup = path.join(w.osHome, backups(w)[0], "systemd", "dependents");
+  assert.equal(readFileSync(path.join(backup, "stowed.service"), "utf8"), original);
+  assert.match(readFileSync(path.join(backup, ".share", "extra.service"), "utf8"), /\.threebot\/tools\/x/);
+  // The timers: stopped before the units they start (so a oneshot can't make the old folder again), the unrelated one left, and started after.
+  const events = w.systemd.events;
+  const at = (event: string) => events.indexOf(event);
+  assert.equal(
+    at("systemctl stop threebot-financeiro-planilha.timer") < at("systemctl stop threebot-discord-financeiro.service"),
+    true,
+  );
+  assert.equal(at("systemctl stop threebot-financeiro-planilha.timer") < at("systemctl stop threebot.service"), true);
+  assert.equal(events.includes("systemctl stop unrelated.timer"), false, "a timer of something else is left");
+  assert.equal(w.systemd.active.has("threebot-financeiro-planilha.timer"), true);
+  assert.equal(w.systemd.active.has("unrelated.timer"), true);
+});
+
+// ---------- going back: the old service starts after T3 is back, and a cut rollback says so ----------
+
+test("rolling back puts T3's old paths back before the old service starts again", async () => {
+  const w = world({ gateway: "bad" });
+  assert.equal((await importThreebot(w.deps())).code, 1);
+  const events = w.systemd.events;
+  const lastT3 = events.findLastIndex((event) => event.startsWith("t3 project"));
+  const oldStart = events.findLastIndex((event) => event === "systemctl start threebot.service");
+  const oldEnable = events.findLastIndex((event) => event === "systemctl enable threebot.service");
+  assert.equal(lastT3 > -1 && oldStart > lastT3, true, "start threebot.service after T3 took its paths back");
+  assert.equal(oldEnable > lastT3, true, "and so does enabling it");
+  assert.equal(w.systemd.active.has("threebot-financeiro-planilha.timer"), true, "the timers run again too");
+});
+
+test("a rollback that was cut says so: a plain run points at --rollback, and --rollback finishes it", async () => {
+  const w = world({ gateway: "bad" });
+  const exec = (async (command: string, args: string[] = [], opts?: any) => {
+    // The process dies in the middle of the undo of the unit (the reload after the old unit is put back), once the rollback has begun.
+    if (command === "systemctl" && args[1] === "daemon-reload" && w.said.join("\n").includes("Putting everything back"))
+      throw new Interrupted("cut during the rollback");
+    return w.exec(command, args, opts);
+  }) as typeof w.exec;
+  await assert.rejects(importThreebot(w.deps({ exec })), Interrupted);
+  assert.equal(JSON.parse(readFileSync(markerFileOf(w), "utf8")).status, "rolling-back");
+  w.said.length = 0;
+  assert.equal((await importThreebot(w.deps())).code, 1);
+  assert.match(w.said.join("\n"), /earlier rollback was cut/);
+  assert.match(w.said.join("\n"), /import-threebot --rollback/);
+  assert.equal(existsSync(path.join(w.newHome, "bots")), true, "a plain run didn't go on forward");
+  w.said.length = 0;
+  assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 1);
+  assert.match(w.said.join("\n"), /Everything is back as it was/);
+  assert.equal(existsSync(path.join(w.oldHome, "bots", "alpha")), true);
+  assert.equal(w.systemd.active.has("threebot.service"), true);
+});
+
+// ---------- T3's real methods ----------
+
+test("the fake T3 knows only the methods T3 Code has: a made-up one is refused, and the shell is read from subscribeShell", async (t) => {
+  const { startFakeT3, REAL_ORCHESTRATION_METHODS } = await import("../scripts/fixture-t3.mts");
+  const { T3Client } = await import("./t3rpc.mts");
+  const root = testDir("kb-import-t3-methods-");
+  const fake = await startFakeT3(path.join(root, ".threebot"), 0, { scenario: "basic" });
+  t.after(() => fake.close?.());
+  const client = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: "fixture-only", clientLabel: "test" });
+  await client.connect();
+  await assert.rejects(
+    client.call("orchestration.getShellSnapshot", {}),
+    /Unknown RPC method: orchestration\.getShellSnapshot/,
+  );
+  assert.equal(REAL_ORCHESTRATION_METHODS.has("orchestration.subscribeShell"), true);
+  assert.equal(REAL_ORCHESTRATION_METHODS.has("orchestration.getShellSnapshot"), false);
+  // The port works on that: projects and threads, the archived ones too.
+  const { t3PortFromClient } = await import("./fork-import-t3.mts");
+  const port = t3PortFromClient(client);
+  assert.equal((await port.projects()).length > 0, true);
+  assert.equal((await port.threads()).length > 0, true);
+  client.close();
 });

@@ -24,10 +24,11 @@ import {
 import {
   dependentsFromBackup,
   findDependents,
+  linkedElsewhere,
   NEW_UNIT,
   OLD_UNIT,
   readOldUnit,
-  userUnitDir,
+  userUnitDirs,
 } from "./fork-import-service.mts";
 import { countT3, manualSteps, type T3Port } from "./fork-import-t3.mts";
 import { bunIsNewEnough } from "./fork-runtime.mts";
@@ -35,6 +36,7 @@ import { ownerEnvironment } from "./fork-unit-env.mts";
 import {
   readJson,
   readFileSyncOr,
+  linkedWarning,
   rollbackFailedHelp,
   toolsWarning,
   OLD_DB,
@@ -84,10 +86,11 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
       fail(`${CLI_NAME} import-threebot works on Linux with systemd only. Nothing was changed.`);
 
     // ----- resume, or say it is done -----
-    const unitDir = userUnitDir(d.osHome, d.env);
+    const unitDirs = userUnitDirs(d.osHome, d.env);
+    const unitDir = unitDirs.config;
     const homes = [...new Set([d.osHome, realOrSelf(d.osHome)])];
     const earlier = findMarker(d.osHome);
-    const untrusted = earlier ? markerProblem(earlier, { osHome: d.osHome, unitDir }) : null;
+    const untrusted = earlier ? markerProblem(earlier, { osHome: d.osHome, unitDirs }) : null;
     if (untrusted)
       fail(
         `The import's record (${path.join(earlier!.backupDir, MARKER)}) can't be believed (${untrusted}), so nothing was changed. Delete that file if you wrote it, and look at what changed it if you didn't.`,
@@ -97,10 +100,14 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
       say(`The backups are in ${earlier.backupDir}.`);
       for (const line of manualSteps(earlier.manual, oldHome, newHome)) say(line);
       for (const line of toolsWarning(earlier.tools, newHome)) say(line);
+      for (const line of linkedWarning(earlier.linked)) say(line);
       return { code: 0, manual: earlier.manual };
     }
-    if (earlier?.status === "rollback-failed" && !d.rollbackOnly) fail(rollbackFailedHelp(earlier));
-    const resuming = earlier !== null && (earlier.status === "running" || earlier.status === "rollback-failed");
+    if ((earlier?.status === "rollback-failed" || earlier?.status === "rolling-back") && !d.rollbackOnly)
+      fail(rollbackFailedHelp(earlier));
+    const resuming =
+      earlier !== null &&
+      (earlier.status === "running" || earlier.status === "rolling-back" || earlier.status === "rollback-failed");
     if (d.rollbackOnly && !resuming) {
       say(
         earlier?.status === "rolled-back"
@@ -121,7 +128,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         fail(
           `${oldHome} is there again, though the import had already moved it to ${newHome}. Look at it first. Nothing was changed.`,
         );
-      const missing = backupProblem(earlier!, unitDir);
+      const missing = backupProblem(earlier!, unitDirs);
       if (missing)
         fail(
           `The backup in ${earlier!.backupDir} isn't whole (${missing}), so the import can't go on or go back safely. Nothing was changed.`,
@@ -203,10 +210,12 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         bots: countBots(botsRoot),
         t3: await countT3(t3, oldHome, newHome, { claudeRequired: isolated }),
         oldUnit: readOldUnit(unitDir),
-        dependents: findDependents(unitDir, homes),
+        dependents: findDependents(unitDirs, homes),
+        linked: linkedElsewhere(unitDirs, homes).map(({ file, target }) => ({ file, target })),
         tools: scanForOldPath(path.join(home, "tools")),
         oldRunning: await isActive(d.exec, OLD_UNIT),
         unitDir,
+        unitDirs,
         port: Number(env.PORT || ownerEnvironment(unitText, new Set()).find(([key]) => key === "PORT")?.[1] || 3780),
         bun: bun!,
         isolated,
@@ -234,6 +243,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         expect: { bots: plan.bots, rooms: 0 },
         dependents: plan.dependents.map(({ unit, file, lines }) => ({ unit, file, lines })),
         tools: plan.tools,
+        linked: plan.linked,
         manual: [],
         notes: [],
       } satisfies Marker);
@@ -242,7 +252,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
       // Worked out again from the copies in the backup (never from the marker's text); before the backup the files are as they were.
       plan.tools = marker.tools ?? [];
       plan.dependents = marker.steps.includes("backup")
-        ? dependentsFromBackup(plan.unitDir, path.join(marker.backupDir, "systemd", "dependents"), marker.dependents, [
+        ? dependentsFromBackup(plan.unitDirs, path.join(marker.backupDir, "systemd", "dependents"), marker.dependents, [
             ...new Set([d.osHome, realOrSelf(d.osHome)]),
           ])
         : plan.dependents;
@@ -274,6 +284,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         for (const item of plan.dependents) for (const line of item.lines) say(`  ${item.file}: ${line.trim()}`);
       }
       for (const line of toolsWarning(plan.tools, oldHome)) say(line);
+      for (const line of linkedWarning(plan.linked)) say(line);
       if (!(await d.confirm(`Import ${oldHome} into ${newHome}?`)))
         fail("Stopped: nothing was changed. (With no terminal to answer on, pass --yes.)");
       if (plan.oldRunning && !(await d.confirm(`${OLD_UNIT} is running. Stop it now?`)))
@@ -356,6 +367,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     say(`${OLD_UNIT} was removed. The backups are in ${marker.backupDir}; delete them when you are happy.`);
     for (const line of marker.notes) say(`Note: ${line}`);
     for (const line of toolsWarning(marker.tools, newHome)) say(line);
+    for (const line of linkedWarning(marker.linked)) say(line);
     say(
       `Claude Code keeps per-folder trust settings in ~/.claude.json by path: it may ask once more to trust each bot's folder.`,
     );
@@ -373,7 +385,8 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     say("");
     say(`Something failed: ${why}`);
     say(`Putting everything back from the backups (${marker.backupDir}).`);
-    marker.status = "running";
+    marker.status = "rolling-back";
+    save();
     const problems: string[] = [];
     // Every step that started is undone, the one that failed included (it may have done part of its work). What finished is written
     // down, so a rollback that failed goes on from there.
@@ -388,6 +401,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         save();
         return true;
       } catch (e) {
+        if (e instanceof Interrupted) throw e; // the process was cut (a test says so here): nothing more is done
         problems.push(`${label}: ${message(e)}`);
         return false;
       }
@@ -395,7 +409,14 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     for (const step of undo) await attempt(step.name, step.name, step.undo);
     // Then what had to wait for the folder to be back (T3's paths), unless the folder isn't.
     if (!problems.some((problem) => problem.startsWith("home:")))
-      for (const step of undo) await attempt(`late:${step.name}`, step.name, step.lateUndo);
+      for (const step of undo) {
+        // The old service starts only once T3 is back on the old paths.
+        if (step.name === "stop" && problems.some((problem) => problem.startsWith("t3:"))) {
+          problems.push("stop: the old service was not started, because T3 Code still has the new paths");
+          continue;
+        }
+        await attempt(`late:${step.name}`, step.name, step.lateUndo);
+      }
     if (problems.length) {
       marker.status = "rollback-failed";
       writeFileSync(path.join(marker.backupDir, "ROLLBACK-FAILED.txt"), `${problems.join("\n")}\n`);

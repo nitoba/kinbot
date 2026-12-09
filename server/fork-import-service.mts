@@ -1,7 +1,7 @@
 // The systemd side of `kinbot import-threebot` (fork-import-threebot.mts): the old Kinbot's unit, `threebot.service`, becomes
 // `kinbot.service` on Bun, with the owner's own `Environment=` lines and drop-ins; the owner's other units that name the old one
 // are shown, copied and pointed at the new one. Linux only: that is where the old Kinbot ran as a service for this owner.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseEnvironmentLine, ownerEnvironment } from "./fork-unit-env.mts";
@@ -143,11 +143,23 @@ export function removeOldUnit(unitDir: string): void {
 const DEPENDENCY = /^(After|Before|Requires|Requisite|Wants|BindsTo|PartOf|Upholds|Conflicts)=(.*)$/;
 const UNIT_FILE = /\.(service|timer|target|socket|path|mount|slice)$/;
 
-/** A unit file (or a drop-in of one) the import edits: what it says now, and what it says after. */
+/** The two folders systemd reads a user's own units from: `~/.config/systemd/user` and `~/.local/share/systemd/user`. */
+export type UnitDirs = { config: string; data: string };
+
+/** `userUnitDir`'s folder and the data one, `$XDG_DATA_HOME` only where it is inside the home (the same rule). */
+export function userUnitDirs(osHome: string = homedir(), env: NodeJS.ProcessEnv = process.env): UnitDirs {
+  const xdg = env.XDG_DATA_HOME;
+  const data = xdg && path.isAbsolute(xdg) && isInside(osHome, xdg) ? xdg : path.join(osHome, ".local", "share");
+  return { config: userUnitDir(osHome, env), data: path.join(data, "systemd", "user") };
+}
+
+/** A unit file (or a drop-in) the import edits: what it says now, and what it says after. */
 export type Dependent = {
   /** The unit the file belongs to (`app.service`), also for a file in `app.service.d`. */
   unit: string;
   file: string;
+  /** Where the file really is, when it is a link to a file inside the home: that is what is read, saved and written (the link stays a link). */
+  target?: string;
   /** The lines that change, as they are. */
   lines: string[];
   text: string;
@@ -179,11 +191,12 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /**
  * The old data folder named in a unit: `%h/.threebot`, `~/.threebot`, `$HOME/.threebot`, `${HOME}/.threebot`, or the absolute path
  * of this user's home. systemd silently skips a unit whose `ConditionPathExists=` or `WorkingDirectory=` names a folder that has
- * moved, so each one is pointed at `.kinbot`. A longer name (`.threebot-bak`, `.threebot.db`) is not this folder.
+ * moved, so each one is pointed at `.kinbot`. The name ends where a path or a name can't go on (`.threebot-bak`, `.threebot.db` are
+ * other names), and the root starts where one can't have begun before it (`/srv/home/u/.threebot` is not this user's).
  */
 export function pointAtNewFolder(text: string, homes: string[]): { next: string; lines: string[] } {
   const roots = ["%h", "~", "\\$HOME", "\\$\\{HOME\\}", ...homes.map(escapeRegExp)];
-  const pattern = new RegExp(`(${roots.join("|")})/\\.threebot(?=$|[/\\s"':;,)=])`, "g");
+  const pattern = new RegExp(`(?<![\\w./-])(${roots.join("|")})/\\.threebot(?![\\w.-])`, "g");
   const lines: string[] = [];
   const next = text
     .split("\n")
@@ -204,71 +217,162 @@ export function editUnitText(text: string, homes: string[]): { next: string; lin
   return { next, lines: text.split("\n").filter((line, index) => line !== after[index]) };
 }
 
-/**
- * Every user unit (and drop-in) that names `threebot.service` in a dependency directive or the old data folder in any line. Its
- * own unit and `kinbot.service` are not among them: `newUnitText` makes the new one.
- */
-export function findDependents(unitDir: string, homes: string[]): Dependent[] {
-  const found: Dependent[] = [];
+type Candidate = { unit: string; file: string };
+
+/** The unit files and drop-ins of a folder, except the old unit's and the new one's own. */
+function unitFilesOf(dir: string): Candidate[] {
   let names: string[];
   try {
-    names = readdirSync(unitDir);
+    names = readdirSync(dir);
   } catch {
-    return found;
+    return [];
   }
-  const check = (unit: string, file: string) => {
-    if (!lstatOrNull(file)?.isFile()) return;
-    const text = readTextOrNull(file);
-    if (text === null) return;
-    const { next, lines } = editUnitText(text, homes);
-    if (next !== text) found.push({ unit, file, lines, text, next });
-  };
+  const out: Candidate[] = [];
   for (const name of names) {
     if (name === OLD_UNIT || name === NEW_UNIT || name === `${OLD_UNIT}.d` || name === `${NEW_UNIT}.d`) continue;
-    const full = path.join(unitDir, name);
-    if (UNIT_FILE.test(name)) check(name, full);
+    const full = path.join(dir, name);
+    if (UNIT_FILE.test(name)) out.push({ unit: name, file: full });
     else if (name.endsWith(".d") && UNIT_FILE.test(name.slice(0, -2)) && lstatOrNull(full)?.isDirectory())
       for (const dropIn of readdirSync(full))
-        if (dropIn.endsWith(".conf")) check(name.slice(0, -2), path.join(full, dropIn));
+        if (dropIn.endsWith(".conf")) out.push({ unit: name.slice(0, -2), file: path.join(full, dropIn) });
+  }
+  return out;
+}
+
+/** The regular file behind `file`: itself, or what a link ends at. Null for anything else (a broken link, a folder). */
+function regularTarget(file: string): { target: string; linked: boolean } | null {
+  const stats = lstatOrNull(file);
+  if (stats?.isFile()) return { target: file, linked: false };
+  if (!stats?.isSymbolicLink()) return null;
+  try {
+    const target = realpathSync(file);
+    return lstatOrNull(target)?.isFile() ? { target, linked: true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every user unit (and drop-in) in `~/.config/systemd/user` and `~/.local/share/systemd/user` that names `threebot.service` in a
+ * dependency directive or the old data folder in any line. A unit that is a link to a file inside the home is edited where it really is
+ * (the link stays a link); one that links outside the home is `linkedElsewhere`. The old unit and `kinbot.service` are not among them:
+ * `newUnitText` makes the new one.
+ */
+export function findDependents(dirs: UnitDirs, homes: string[]): Dependent[] {
+  const found: Dependent[] = [];
+  const inside = homes.map((home) => realpathOrSelf(home));
+  for (const { unit, file } of [...unitFilesOf(dirs.config), ...unitFilesOf(dirs.data)]) {
+    const found1 = regularTarget(file);
+    if (!found1) continue;
+    if (found1.linked && !inside.some((home) => isInside(home, found1.target))) continue; // `linkedElsewhere` says so
+    const text = readTextOrNull(found1.target);
+    if (text === null) continue;
+    const { next, lines } = editUnitText(text, homes);
+    if (next !== text)
+      found.push({ unit, file, ...(found1.linked ? { target: found1.target } : {}), lines, text, next });
   }
   return found;
 }
 
-/** Each unit file saved under `<backupDir>/<its path relative to the unit folder>`, as it is. */
-export function saveDependents(unitDir: string, backupDir: string, dependents: DependentRef[]): void {
+const realpathOrSelf = (file: string) => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+};
+
+/** The units that would change but are links to files outside the home: not edited here, listed for the owner. */
+export function linkedElsewhere(dirs: UnitDirs, homes: string[]): { file: string; target: string; lines: string[] }[] {
+  const out: { file: string; target: string; lines: string[] }[] = [];
+  const inside = homes.map((home) => realpathOrSelf(home));
+  for (const { file } of [...unitFilesOf(dirs.config), ...unitFilesOf(dirs.data)]) {
+    const found = regularTarget(file);
+    if (!found?.linked || inside.some((home) => isInside(home, found.target))) continue;
+    const text = readTextOrNull(found.target);
+    const { next, lines } = text === null ? { next: "", lines: [] } : editUnitText(text, homes);
+    if (text !== null && next !== text) out.push({ file, target: found.target, lines });
+  }
+  return out;
+}
+
+/** Where `file`'s copy is in the backup's `dependents` folder: `<rel>` for the config folder, `.share/<rel>` for the data one. */
+export function backupCopyOf(dirs: UnitDirs, dependentsDir: string, file: string): string | null {
+  for (const [dir, prefix] of [
+    [dirs.config, ""],
+    [dirs.data, ".share"],
+  ] as const) {
+    const rel = path.relative(path.resolve(dir), path.resolve(file));
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) return path.join(dependentsDir, prefix, rel);
+  }
+  return null;
+}
+
+/** Each unit file saved under the backup (as it is, a link's content for a link), so it can be put back. */
+export function saveDependents(dirs: UnitDirs, dependentsDir: string, dependents: DependentRef[]): void {
   for (const { file } of dependents) {
-    const target = path.join(backupDir, path.relative(unitDir, file));
-    mkdirSync(path.dirname(target), { recursive: true });
-    cpSync(file, target);
+    const copy = backupCopyOf(dirs, dependentsDir, file);
+    if (!copy) continue;
+    mkdirSync(path.dirname(copy), { recursive: true });
+    cpSync(file, copy, { dereference: true });
   }
 }
 
 /**
  * The edits again, from what the marker names and the copies in the backup: what is written is worked out here, never taken from
- * the marker (a file bots may reach). A file whose copy isn't in the backup is left out.
+ * the marker (a file bots may reach). A file whose copy isn't in the backup, or isn't in a unit folder, is left out.
  */
 export function dependentsFromBackup(
-  unitDir: string,
-  backupDir: string,
+  dirs: UnitDirs,
+  dependentsDir: string,
   refs: DependentRef[],
   homes: string[],
 ): Dependent[] {
   const out: Dependent[] = [];
   for (const ref of refs) {
-    const rel = path.relative(path.resolve(unitDir), path.resolve(ref.file));
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) continue;
-    const text = readTextOrNull(path.join(backupDir, rel));
+    const copy = backupCopyOf(dirs, dependentsDir, ref.file);
+    const text = copy ? readTextOrNull(copy) : null;
     if (text === null) continue;
+    const linked = regularTarget(ref.file);
     const { next, lines } = editUnitText(text, homes);
-    out.push({ unit: ref.unit, file: path.join(unitDir, rel), lines, text, next });
+    out.push({
+      unit: ref.unit,
+      file: path.resolve(ref.file),
+      ...(linked?.linked ? { target: linked.target } : {}),
+      lines,
+      text,
+      next,
+    });
   }
   return out;
 }
 
-/** Writes the edited units (`direction` "forward"), or the saved originals back ("back"). */
+/** Writes the edited units (`direction` "forward"), or the saved originals back ("back"). A link's target is written; the link stays. */
 export function writeDependents(dependents: Dependent[], direction: "forward" | "back"): void {
-  for (const { file, text, next } of dependents) {
-    const mode = lstatOrNull(file)?.mode ?? 0o644;
-    replaceFileSync(file, direction === "forward" ? next : text, mode & 0o777);
+  for (const { file, target, text, next } of dependents) {
+    const where = target ?? file;
+    const mode = lstatOrNull(where)?.mode ?? 0o644;
+    replaceFileSync(where, direction === "forward" ? next : text, mode & 0o777);
   }
+}
+
+/**
+ * The timers that start `services` (or are themselves among the units the import edits): the `.timer` of the same name, or one whose
+ * `Unit=` names the service. A timer can fire in the middle of the import, and a oneshot that makes a folder under the old name would
+ * bring it back after the rename. Only timers in `unitDir` are looked at.
+ */
+export function timersFor(unitDir: string, services: string[], alsoTimers: string[] = []): string[] {
+  const found = new Set(alsoTimers.filter((name) => name.endsWith(".timer")));
+  let names: string[];
+  try {
+    names = readdirSync(unitDir).filter((name) => name.endsWith(".timer"));
+  } catch {
+    return [...found];
+  }
+  for (const name of names) {
+    const text = readTextOrNull(path.join(unitDir, name)) ?? "";
+    const target = /^Unit=(\S+)\s*$/m.exec(text)?.[1] ?? `${name.slice(0, -".timer".length)}.service`;
+    if (services.includes(target)) found.add(name);
+  }
+  return [...found].toSorted();
 }

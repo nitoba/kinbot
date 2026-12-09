@@ -121,6 +121,18 @@ export const FIXTURE_PAIRING_CODE = 'FIXTURE-PAIR-ONLY';
 /** fork (#71): the `routines` scenario's provider also lists a small model (the cheaper-model hint) and one the person hid in T3 (a delegate must not use it). */
 const ROUTINE_EXTRA_MODELS = [{ slug: 'fixture-small', name: 'Fixture Haiku' }, { slug: 'fixture-hidden', name: 'Fixture Hidden' }];
 
+/**
+ * The `orchestration.*` methods the installed T3 Code (0.1.16-nightly.20261208, read from its app.asar) answers. A method that isn't in
+ * this list doesn't exist there, so the fake refuses it as unknown (`orchestration.getShellSnapshot` is an internal service call, not an RPC:
+ * a client that asks for it works only against this fake, and never against T3).
+ */
+export const REAL_ORCHESTRATION_METHODS = new Set([
+  'dispatchCommand', 'forceStopThread', 'getArchivedShellSnapshot', 'getFullThreadDiff', 'getNativeChildWork', 'getOlderSettledThreads',
+  'getThreadFamily', 'getThreadLinkMetadata', 'getThreadProjection', 'getThreadTitles', 'getTurnDiff', 'getTurnItem', 'getWorkflowScript',
+  'getWorktreeThreadIds', 'launchThread', 'searchThread', 'searchThreadStream', 'searchThreads', 'stopWorkflow', 'subscribeCommandOutput',
+  'subscribePromptSuggestion', 'subscribeShell', 'subscribeThread',
+].map((name) => `orchestration.${name}`));
+
 export async function startFakeT3(root: string, port = 0, { scenario = 'basic', executor, environmentId = 'fixture-only', links, observeRequest, tokens = ['fixture-only', 'fixture-renewed'] }: {
   scenario?: string; executor?: { app: string; connection: string }; environmentId?: string; links?: FixtureLink[];
   observeRequest?: (request: { path: string; credentialed: boolean; authorization?: string }) => void;
@@ -307,7 +319,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   })));
   const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: scenario === 'skills' ? 'Claude Code' : 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }, ...(scenario === 'routines' ? ROUTINE_EXTRA_MODELS : [])], ...(scenario === 'skills' ? { skills: SKILLS_PROVIDER_SKILLS } : {}), ...(latest ? { usageLimits: latest.usageLimits } : spend ? { usageLimits: spend.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : []), ...(spend?.providers ?? []), ...(providerFx?.config() ?? [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: scenario === 'routines' ? { fixture: { hiddenModels: ['fixture-hidden'], modelOrder: [] } } : {}, ...(spend ? { usagePriceOverrides: spend.priceOverrides } : {}), snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
-  const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
+  const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, archivedThreads: threads.filter((thread) => thread.archivedAt), threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
   const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}) });
@@ -509,6 +521,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
+        if (typeof tag === 'string' && tag.startsWith('orchestration.') && !REAL_ORCHESTRATION_METHODS.has(tag)) return fail(ws, id, `Unknown RPC method: ${tag}`); // fork: only what the real T3 has
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
         if (browserFx?.handle(tag, payload, { exit: (value) => exit(ws, id, value), fail: (message) => fail(ws, id, message), chunk: (value) => chunk(ws, id, value), hold: (close) => subs.set(id, { tag, close }) })) return; // fork: a Bot's browser tabs (#119)
         if (providerFx?.handle(tag, payload, { // fork: provider sign-in, install and refresh
@@ -573,7 +586,6 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         // Settings › Usage watches provider limits: a snapshot, then pushes T3 never sends here.
         if (tag === 'subscribeServerConfig') { subs.set(id, { tag }); return chunk(ws, id, { type: 'snapshot', config: serverConfig() }); }
         if (tag === 'orchestration.getThreadFamily') return exit(ws, id, { threads: threads.filter((thread) => thread.lineage.rootThreadId === threads.find((t) => t.id === payload.threadId)?.lineage.rootThreadId) });
-        if (tag === 'orchestration.getShellSnapshot') return exit(ws, id, shellSnapshot(false)); // fork: the one-shot read `kinbot import-threebot` uses
         if (tag === 'orchestration.getArchivedShellSnapshot') return exit(ws, id, { snapshotSequence: sequence, projects, threads: threads.filter((t) => t.archivedAt) });
         if (tag === 'orchestration.getOlderSettledThreads') return exit(ws, id, { snapshotSequence: sequence, threads: threads.filter((t) => t.settledAt && !t.archivedAt && (t.settledAt < payload.before.settledAt || (t.settledAt === payload.before.settledAt && t.id > (payload.before.threadId ?? '\uffff')))).sort((a,b) => b.settledAt!.localeCompare(a.settledAt!) || a.id.localeCompare(b.id)).slice(0, payload.limit), counts: [] });
         if (tag === 'orchestration.searchThreads') return exit(ws, id, { matches: threads.flatMap((t) => (items.get(t.id) ?? []).filter((item) => /^(user|assistant)_message$/.test(item.type) && item.text!.toLowerCase().includes(payload.query.toLowerCase())).slice(0, scenario === 'all-chats' ? 5 : 1).map((item) => ({ threadId: t.id, projectId: t.projectId, messageId: item.id, snippet: item.text!.slice(0,240), source: item.type === 'user_message' ? 'user' : 'assistant', messageCreatedAt: item.updatedAt }))).slice(0, payload.limit) });

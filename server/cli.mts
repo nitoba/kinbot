@@ -300,13 +300,16 @@ PORT=${port}
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
   // fork: another program on the port (a Threebot, say): nothing is installed or enabled to fight it for the port at every login.
   // A gateway of an earlier Kinbot answers too, with no `product` yet: with the service installed that is ours, not a stranger.
+  const wasInstalled = serviceInstalled(service!);
   const stranger = await health(port);
-  if (stranger && stranger.product !== "kinbot" && !serviceInstalled(service!)) fail(portBusyMessage(port, home));
+  if (stranger && stranger.product !== "kinbot" && !wasInstalled) fail(portBusyMessage(port, home));
   const file = await installService(service!); // fork
   rememberRuntime(); // fork
   say(`Installed the background service (${file})`);
   const h = await waitForHealth({ port, timeoutMs: 45000 });
-  if (h && h.product !== "kinbot") fail(portBusyMessage(port, home)); // fork: whatever answers on that port isn't this app
+  // fork: whatever answers on that port isn't this app. With the service installed before this run, the gateway that answers is the old
+  // one still running (`enable --now` doesn't restart it, and an earlier version has no `product`): the caller restarts it onto the new one.
+  if (h && h.product !== "kinbot" && !wasInstalled) fail(portBusyMessage(port, home));
   if (!h) fail(`The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`);
   say(`\n${PRODUCT_NAME} ${h.version} is running: http://127.0.0.1:${port}`); // fork
   const note = loginNote(process.platform); // fork: Linux's linger line as it was, and what a Mac does instead

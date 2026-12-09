@@ -14,8 +14,10 @@ export const SLOW_MS = 12_000;
 /** A user message T3 holds outside the turn items: one queued behind a run. */
 export type FixtureMessage = { id: string; threadId: string; role: 'user'; text: string; attachments: unknown[]; createdBy: string; creationSource: string; runId: string };
 
-export function seedConversation({ threads, items, runs, model }: {
+export function seedConversation({ threads, items, runs, model, memoryCalls = false }: {
   threads: FixtureThread[]; items: Map<string, FixtureItem[]>; runs: Map<string, FixtureRun[]>; model: FixtureModel;
+  /** fork (#66): the memory-review scenario's VPS chat is in the middle of a `memory_remember` call, as T3 records it before the tool answers. */
+  memoryCalls?: boolean;
 }) {
   const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
   const alpha = threads.find((thread) => thread.id === 'thread-alpha')!;
@@ -89,6 +91,7 @@ export function seedConversation({ threads, items, runs, model }: {
   step(vps.id, 2, 'conv-vps-1', 'web_search', 36, 6, { query: 'hetzner cx32 price' });
   step(vps.id, 3, 'conv-vps-1', 'web_search', 28, 9, { query: 'ovh vps comparison' });
   step(vps.id, 4, 'conv-vps-1', 'web_search', 15, null, { query: 'digitalocean droplet postgres' });
+  if (memoryCalls) add(vps.id, 5, 'dynamic_tool', { runId: 'conv-vps-1', status: 'running', toolName: 'bot.memory_remember', input: { text: 'Prefers tea in the afternoon.' }, startedAt: ago(2), completedAt: null }); // fork (#66)
   run(vps.id, 'conv-vps-1', 1, 'running', 38, null, { userMessageId: 'conv-vps-m1' });
   // A message sent while the run works waits as T3 keeps it: a message and a queued run, with no turn item yet.
   const messages = new Map<string, FixtureMessage[]>([[vps.id, [{ id: 'conv-vps-m2', threadId: vps.id, role: 'user', text: 'Also check if the backup job ran.',

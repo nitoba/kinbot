@@ -73,8 +73,7 @@ function sanitizeMemoryText(value: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "")
     .replaceAll(MANAGED_START, "[managed marker removed]")
     .replaceAll(MANAGED_END, "[managed marker removed]")
-    .replaceAll("<memory>", "&lt;memory&gt;")
-    .replaceAll("</memory>", "&lt;/memory&gt;");
+    .replace(/<\s*(\/?)\s*memory\b[^>]*>/giu, "&lt;$1memory&gt;"); // fork (#66): `</MEMORY>` and `</memory >` can't close the block either
 }
 
 function clipSnapshot(value: string, maxLines: number, maxChars: number, file: string): { text: string; truncated: boolean } {
@@ -99,7 +98,7 @@ function clipSnapshot(value: string, maxLines: number, maxChars: number, file: s
   return { text: kept.join("\n"), truncated };
 }
 
-async function readIfExists(file: string): Promise<string> {
+export async function readIfExists(file: string): Promise<string> { // fork (#66)
   try {
     return await fs.readFile(file, "utf8");
   } catch (error) {
@@ -109,16 +108,19 @@ async function readIfExists(file: string): Promise<string> {
 }
 
 /** Read both files, bounded for the prompt. */
-export async function readSnapshot({ botDir, sharedFile, limits = {} }: { botDir: string; sharedFile: string; limits?: Partial<MemoryLimits> }): Promise<MemorySnapshot> {
+// fork (#66): `judge` keeps only what the review ledger judged (fork-memory-ledger.mts), so a heading, a comment or a line nobody
+// judged never reaches a session; the revisions cover the judged text too, since a ledger change can change it with the file as it was.
+export async function readSnapshot({ botDir, sharedFile, limits = {}, judge = {} }: { botDir: string; sharedFile: string; limits?: Partial<MemoryLimits>; judge?: { bot?: ((text: string) => string) | null; shared?: ((text: string) => string) | null } }): Promise<MemorySnapshot> {
   const merged = { ...MEMORY_LIMITS, ...limits };
   const [botRaw, sharedRaw] = await Promise.all([readIfExists(memoryFilePath(botDir, sharedFile, "bot")), readIfExists(sharedFile)]);
-  const bot = clipSnapshot(sanitizeMemoryText(botRaw), merged.snapshotBotLines, merged.snapshotBotChars, "memory/MEMORY.md");
-  const shared = clipSnapshot(sanitizeMemoryText(sharedRaw), merged.snapshotSharedLines, merged.snapshotSharedChars, "the shared memory file");
+  const botText = judge.bot ? judge.bot(botRaw) : botRaw, sharedText = judge.shared ? judge.shared(sharedRaw) : sharedRaw; // fork (#66)
+  const bot = clipSnapshot(sanitizeMemoryText(botText), merged.snapshotBotLines, merged.snapshotBotChars, "memory/MEMORY.md");
+  const shared = clipSnapshot(sanitizeMemoryText(sharedText), merged.snapshotSharedLines, merged.snapshotSharedChars, "the shared memory file");
   return {
     bot: bot.text,
     shared: shared.text,
-    revision: revisionOf(botRaw),
-    sharedRevision: revisionOf(sharedRaw),
+    revision: revisionOf(`${botRaw}\0${botText}`), // fork (#66)
+    sharedRevision: revisionOf(`${sharedRaw}\0${sharedText}`), // fork (#66)
     truncated: { bot: bot.truncated, shared: shared.truncated },
   };
 }
@@ -162,7 +164,7 @@ export async function writeTextAtomic(file: string, content: string, mode?: numb
 const writers = new Map<string, Promise<void>>();
 
 // Saves to one file run one at a time, so two saves holding the same revision can't both pass.
-async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
+export async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> { // fork (#66): the review ledger takes the same turn
   const run = (writers.get(file) ?? Promise.resolve()).then(work);
   const settled = run.then(() => {}, () => {});
   writers.set(file, settled);
@@ -176,7 +178,7 @@ async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
 const MAX_TOMBSTONES = 200;
 
 /** Lines the user removed in the Memory tab. A missing or damaged file counts as none, so it never blocks a save. */
-async function readTombstones(file: string): Promise<string[]> {
+export async function readTombstones(file: string): Promise<string[]> { // fork (#66)
   try {
     const parsed: unknown = JSON.parse((await readIfExists(file)) || "[]");
     return Array.isArray(parsed) ? parsed.filter((line): line is string => typeof line === "string") : [];
@@ -189,7 +191,9 @@ async function readTombstones(file: string): Promise<string[]> {
  * Save the Memory tab's text. The save only goes through if the file still has the revision the
  * tab loaded; otherwise the Bot (or another tab) changed it, and the caller gets the current text.
  */
-export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user" }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated" }): Promise<MemorySaveResult> {
+// fork (#66): `adopt` runs inside the file's turn, right after a person's save is written: the review ledger takes their new lines as
+// theirs before a watcher tick waiting for the same turn can read them as the bot's.
+export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user", adopt }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated"; adopt?: (written: string, before: string) => Promise<void> }): Promise<MemorySaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   if (text.length > MEMORY_LIMITS.fileChars) return Promise.resolve({ ok: false, code: "invalid", message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.` });
   const error = memoryTextError(text);
@@ -227,6 +231,7 @@ export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevisi
     } else return { ok: false, code: "invalid", message: "Invalid memory write source." };
     const body = next.endsWith("\n") || next === "" ? next : `${next}\n`;
     await (scope === "bot" ? writeInside(botDir, file, body) : writeTextAtomic(file, body)); // fork: the Bot's folder may hold links
+    if (source === "user" && adopt) await adopt(body, current); // fork (#66)
     return { ok: true, revision: revisionOf(await readIfExists(file)) };
   });
 }

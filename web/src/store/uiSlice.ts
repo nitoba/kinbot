@@ -80,6 +80,11 @@ export function openRoutines(taskId: string | null = null) {
   set({ page: "routines", routineFocus: taskId, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+// fork (#66): "What <bot> knows about you", the whole page, for the bot with this slug.
+export function openMemory(slug: string) {
+  set({ page: "memory", selected: slug, selectedThreadId: null, selectedRoom: null, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+}
+
 // fork: the Home page (delivery 7).
 export function openHome() {
   set({ page: "home", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });

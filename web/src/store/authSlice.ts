@@ -14,13 +14,14 @@ import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
 import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
 import { loadApprovalRules, receiveApprovalRules } from "../lib/fork/approvalRules"; // fork: Always allow and Never rules (#62)
+import { receiveMemoryEvent } from "../lib/fork/memoryReview"; // fork (#66)
 import { routerChanged } from "../lib/fork/router"; // fork (#125)
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/fork/routineHealthStore"; // fork: how each routine has been doing
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
 import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell, syncRemoteShells } from "./threadsSlice";
-import { openAllChats, openBotMap, openHealth, openHome, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings
+import { openAllChats, openBotMap, openHealth, openHome, openMemory, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings, openMemory
 
 let booted = false;
 let runtimeStarted = false;
@@ -135,6 +136,7 @@ export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {})
   else if (route.get("page") === "routines") openRoutines(); // fork
   else if (route.get("page") === "home") openHome(); // fork
   else if (route.get("page") === "settings") openSettings(route.get("section")); // fork
+  else if (route.get("page") === "memory" && routeBot && bots.includes(routeBot)) openMemory(routeBot.slug); // fork (#66)
   if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;
@@ -274,6 +276,7 @@ function startRuntime() {
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
     onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
     onApprovalRules: receiveApprovalRules, // fork: a rule saved on another device
+    onMemory: receiveMemoryEvent, // fork (#66): what a bot remembers changed
     onRouter: routerChanged, // fork (#125): the room router changed on another device
     onRoutineHealth: () => receiveRoutineHealth(), // fork: a run finished, or the gateway found a missed one
     onReconnect: () => {

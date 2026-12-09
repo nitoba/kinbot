@@ -69,6 +69,8 @@ import { createSavedExecutorStore, executorConfigurationWith } from "./fork-exec
 import { createRouterStore } from "./fork-router-config.mts"; // fork (#125)
 import { createRoomRouter } from "./fork-room-router.mts"; // fork (#125)
 import { createRouterRoutes } from "./fork-router-routes.mts"; // fork (#125)
+import { createVoiceService } from "./fork-voice-service.mts"; // fork (#75)
+import { createVoiceRoutes } from "./fork-voice-routes.mts"; // fork (#75)
 import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
 import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
@@ -140,6 +142,11 @@ import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
 import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts"; // fork
+import { createDiscoveredClient, discoverOAuth } from "./fork-mcp-oauth-probe.mts"; // fork (#72)
+import { configuredReturnOrigins, returnAddressFor } from "./fork-oauth-return.mts"; // fork (#72)
+import { createOAuthRoutes } from "./fork-oauth-routes.mts"; // fork (#72)
+import { createOAuthSignIn } from "./fork-oauth-signin.mts"; // fork (#72)
+import { createTokenDelivery } from "./fork-oauth-deliver.mts"; // fork (#72)
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase, type AuditInput } from "./db.mts";
@@ -181,7 +188,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
-import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
+import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork
 import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
 import { ownerToolShapesNow, writeMemoryOffFiles } from "./fork-owner-memory-files.mts"; // fork (#116)
@@ -518,6 +525,8 @@ const roomDiscussions = createRoomDiscussions({
 });
 // fork (#125): the room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
 const routerStore = createRouterStore({ file: path.join(keysDir, "router.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
+// fork (#75): the optional OpenAI-compatible transcription service. Sealed with the vault's key in the keys' folder, like the router's.
+const voiceService = createVoiceService({ file: path.join(keysDir, "voice-service.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
   router: roomRouter, // fork (#125)
@@ -1995,19 +2004,26 @@ const botTools = createBotTools({
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+// fork: this machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
+const accessClient = (environmentId?: string) => (environmentId ? environmentPool.connect(environmentId) : t3rpc());
 // fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
 const accessReconciler = createAccessReconciler({
   store: accessLevels,
   bots: listBots,
   settings: settingsOrDefaults,
-  threads: () => shellThreads(false),
-  thread: async (threadId, options) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
+  // fork: a bot's threads are read and written on the machine it runs on, through the environment pool; no id means this machine's T3
+  threads: (environmentId) => shellThreads(false, environmentId ?? "local"),
+  thread: async (threadId, options) => (await (await accessClient(options.environmentId)).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
   rooms,
-  dispatch: async (command, options) => (await t3rpc()).dispatch(command, options), // fork: same
+  dispatch: async (command, options) => (await accessClient(options.environmentId)).dispatch(command, options), // fork: same
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
-  isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
+  environmentOf: async (slug) => { // fork: the other machine a bot runs on, or undefined for this one
+    const bot = await getBot(slug).catch(() => null);
+    const localId = await localEnvironmentId().catch(() => null);
+    return bot && isRemoteBot(bot, localId) ? activeEnvironmentOf(bot, localId) : undefined;
+  },
   rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
   chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // fork (#71): a new chat starts on the bot's default model
 });
@@ -2065,6 +2081,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
 const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, changed: () => events.emit("router"), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
+const voiceRoutes = createVoiceRoutes({ service: voiceService, send, readBody, readRaw, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#75)
 const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   store: connectorBots,
   codexUnresolved: async () => {
@@ -2478,10 +2495,38 @@ const mcpServers = () => (cachedMcpServers ??= createMcpServers({
 }));
 const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
   mcp: mcpServers(),
+  onRemoved: (name, environmentId) => void oauthSignIn.forget(name, environmentId ?? null).catch(() => {}), // fork (#72): a removed server's sign-in goes with it
   events,
   send,
   readBody,
   requireJson,
+}));
+// fork (#72): signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
+// (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See fork-oauth-signin.mts.
+const returnOrigins = (() => {
+  let cached: { at: number; value: ReturnType<typeof configuredReturnOrigins> } | null = null;
+  return async () => {
+    if (cached && Date.now() - cached.at < 15_000) return cached.value;
+    const value = configuredReturnOrigins({ access: await remoteAccess.status().catch(() => null), appUrl, allowedOrigins: originPolicy.allowed, landingOnly: exposure.landingOnly });
+    cached = { at: Date.now(), value };
+    return value;
+  };
+})();
+const oauthDelivery = createTokenDelivery(() => mcpServers());
+const oauthSignIn = createOAuthSignIn({
+  file: path.join(keysDir, "oauth-signins.json"),
+  beforeWrite: checkKeys,
+  ...oauthDelivery, // T3 keeps the token as a `sensitive` header value, for the address it was obtained for (fork-oauth-deliver.mts)
+  discover: (address) => discoverOAuth(address),
+  clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
+  changed: () => { events.emit("mcp", { action: "changed", scope: "gateway" }); scheduleCodexRefresh(); },
+});
+setInterval(() => void oauthSignIn.refreshDue().catch(() => {}), 60_000).unref();
+let cachedOAuthRoutes: ReturnType<typeof createOAuthRoutes> | null = null;
+const oauthRoutes = () => (cachedOAuthRoutes ??= createOAuthRoutes({
+  signin: oauthSignIn,
+  returnAddress: async (req) => returnAddressFor(req, { configured: await returnOrigins(), isRemote: requestIsRemote(req) || onTailnet(req, exposure) }),
+  send, readBody, requireJson,
 }));
 // fork: Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
@@ -2541,6 +2586,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 403, { error: "cross-site request refused" });
     }
     if (await authRoutes.handle(req, res, url)) return;
+    if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // fork (#72): the sign-in's return page; its one-use state is the credential
     if (await webhookRoutes().handle(req, res, url)) return;
     // The Bots' own tool server: local callers with its bearer only, never the app's login.
     if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
@@ -2582,6 +2628,7 @@ const server = http.createServer(async (req, res) => {
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
     if (await mcpImportRoutes().handle(req, res, url)) return; // fork
+    if (await oauthRoutes().handle(req, res, url)) return; // fork (#72)
     if (await mcpRoutes().handle(req, res, url)) {
       if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // fork: Codex bots follow a change of servers
       return;
@@ -2801,14 +2848,11 @@ const server = http.createServer(async (req, res) => {
         // fork: every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
         // or not: a save is also the user's way to retry a reconcile that failed.
         void accessReconciler.reconcileAll();
-        // fork: the reconciler only reaches this machine's T3, so bots on other machines keep the old default; say so in the reply
-        const remoteAccessWarning = globalRuntimeMode(current) === globalRuntimeMode(next) ? null
-          : remoteDefaultWarning(await listBots().catch(() => []), await localEnvironmentId().catch(() => null), current, next);
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
         if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects) await refreshAllAgentsMd();
-        return send(res, 200, remoteAccessWarning ? { ...next, remoteAccessWarning } : next);
+        return send(res, 200, next);
       });
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
@@ -2882,6 +2926,7 @@ const server = http.createServer(async (req, res) => {
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await routerRoutes.handle(req, res, url)) return; // fork (#125)
+    if (await voiceRoutes.handle(req, res, url)) return; // fork (#75)
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await themeRoutes.handle(req, res, url)) return; // fork
@@ -3025,7 +3070,8 @@ const handoffService = createHandoffService({
   getBot,
   saveBot,
   localEnvironmentId,
-  assertMove: async (bot) => assertRemoteAllowed(bot, await settingsOrDefaults()), // fork: a level stays on this machine
+  // fork: a bot that was moved to another machine has its level applied there, in its own queue; a machine that doesn't answer leaves it pending
+  afterMove: (bot) => { void accessReconciler.reapply(bot.slug).catch((error) => console.log(`[access] ${bot.slug} after its move: ${error?.message ?? error}`)); },
 });
 async function handleClusterApplied(rel: string, write: () => Promise<boolean>) {
   if (rel === ".botapp/projects.json") return projects.reload(write);
@@ -3070,8 +3116,6 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
   const modelSelection = bot.model ?? settings.defaultModel ?? { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
-  // fork: a move to another machine needs a bot whose level the default gives (409 otherwise); failing back here is fine
-  if (!target.local && target.environmentId !== localId) assertRemoteAllowed(bot, settings);
   const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});
@@ -3103,6 +3147,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     },
     saveBot,
   });
+  void accessReconciler.reapply(slug).catch((error) => console.log(`[access] ${slug} after its failover: ${error?.message ?? error}`)); // fork: its level (and rules) follow it to the machine it is on now
   recordAudit({ action: "bot.failover", botSlug: slug, threadId: result.threadId, target: target.environmentId, details: { previousEnvironmentId: prevEnvId } });
   // Push updated placementEpoch to online cluster peers immediately.
   void nodeSync.syncAll().catch(() => {});

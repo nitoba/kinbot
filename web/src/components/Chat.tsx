@@ -37,6 +37,9 @@ import { useChatContext } from "../lib/fork/useChatContext"; // fork (#65)
 import { MessageImages } from "./ImageViewer";
 import { ExecutorConnectCard } from "./ExecutorConnectCard";
 import { VoiceDock, voiceChatSupported } from "./VoiceDock";
+import { ListenButton } from "./fork/ListenButton"; // fork (#75)
+import { ReadingBar } from "./fork/ReadingBar"; // fork (#75)
+import { useReadAloud } from "../lib/fork/useReadAloud"; // fork (#75)
 import { requestMicrophone } from "../lib/voiceChat";
 import { isExecutorUrl } from "../lib/executor";
 import { IconButton, Spinner } from "./ui";
@@ -193,6 +196,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   }, [senderIds, senderTitles]);
   const timeZone = useLocalCalendar();
   const entries = useMemo(() => buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle }), [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, timeZone]);
+  useReadAloud({ threadId, entries, label: identity.name, live: !!data && data.stale !== true && !embedded && !archived }); // fork (#75): read new replies aloud; remember the replies' words for dictation
   const activeRun = runs.filter(run => isActiveRun(run) && run.status !== "queued").sort((a, b) => b.ordinal - a.ordinal)[0];
   // A stale paint is history: it cannot say a run is going on right now.
   const working = Boolean(activeRun) && !shell?.pendingRuntimeRequest && data?.stale !== true;
@@ -404,6 +408,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
       {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}{/* fork (#65) */}
+      {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}{/* fork (#75): "Reading Atlas's reply aloud · Stop" */}
       {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <ChatComposer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
         if (!threadId || !voiceChatSupported()) return;
         const problem = await requestMicrophone();
@@ -527,7 +532,7 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
         <MessageImages>
           <BotTurn bot={bot} identity={identity ?? bot} threadId={threadId} entryId={entry.id} runId={entry.runId} at={entry.at} tight={tight}>{/* fork: one head and one step timeline per run, the time under the rest */}
             {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} align="start" onAsk={onAsk} />}
-            {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} />}
+            {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} listen={entry.streaming ? undefined : (identity ?? bot).name} />}
           </BotTurn>
         </MessageImages>
       );
@@ -557,7 +562,7 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
   }
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void }) {
+export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, listen }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; /** fork (#75): the speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
@@ -577,6 +582,7 @@ export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite }
         </div>
         </FileStackContext.Provider>
       </MessageImages>
+      {listen !== undefined && itemId && <div className="mt-1"><ListenButton id={itemId} text={text} label={listen} /></div>}{/* fork (#75): outside the message body, so Copy and Cite never take it */}
     </ChatMessageActions>
   );
 }

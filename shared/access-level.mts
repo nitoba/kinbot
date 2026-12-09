@@ -45,19 +45,6 @@ export function effectiveRuntimeMode(level: unknown, globalDefault: string): str
   return parsed ? ACCESS_RUNTIME_MODE[parsed] : globalDefault;
 }
 
-/**
- * Whether the bot has a level of its own that the default wouldn't give it. An access level only reaches this machine's
- * T3 for now (server/fork-remote-access.mts), so such a bot isn't put on another machine: the gateway answers a move
- * there with a 409, and the app doesn't offer it.
- */
-export function levelBlocksRemote(
-  bot: { accessLevel?: unknown },
-  settings: { autoReview?: boolean } | null | undefined,
-): boolean {
-  const level = parseAccessLevel(bot.accessLevel);
-  return !!level && ACCESS_RUNTIME_MODE[level] !== globalRuntimeMode(settings);
-}
-
 /** The level a runtime mode stands for. `auto-accept-edits` has no level. */
 export function levelOfRuntimeMode(mode: string): AccessLevel | undefined {
   return ACCESS_LEVELS.find((level) => ACCESS_RUNTIME_MODE[level] === mode);

@@ -118,7 +118,7 @@ export function withoutSecrets(server: McpServer): McpServer {
 }
 
 /** T3's notice that an agent session needs a server signed in (Claude, Codex): `system_notice` with `mcpSignIn`. */
-export type McpSignInNotice = { threadId: string; providerThreadId: string; server: string; at: string; itemId: string };
+export type McpSignInNotice = { threadId: string; providerThreadId: string; server: string; at: string; itemId: string; /** fork (#72): the machine whose chat raised it; absent for this one */ environmentId?: string | null };
 const signInTarget = ({ threadId, providerThreadId, server }: McpSignInNotice) => ({ threadId, providerThreadId, server });
 
 /** The latest sign-in notice per server in a thread, skipping ones signed in since. */

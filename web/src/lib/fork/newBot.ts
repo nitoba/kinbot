@@ -8,7 +8,7 @@ import type { AvatarMaterialName } from "../../../../shared/avatar-material.mts"
 import avatarConfig from "../../../../shared/avatar-config.json" with { type: "json" };
 import { BOT_INSTRUCTIONS_MAX, composeBotInstructions } from "../botInstructions.ts";
 import type { PortableBotBundle } from "../botTemplates.ts";
-import type { Bot, ModelSelection } from "../types.ts";
+import type { Bot, Machine, ModelSelection } from "../types.ts";
 
 const SHAPE_NAMES: string[] = avatarConfig.shapes;
 const PICKER_COLORS: { id: string; name: string; value: string }[] = avatarConfig.pickerColors;
@@ -83,7 +83,17 @@ export type NewBotDraft = {
   /** The person confirmed "Give <name> full access?" for this draft. */
   fullAccessConfirmed: boolean;
   instructions: string;
+  /** The machine the bot is made on: another machine's environment id, or null for this one. */
+  environmentId: string | null;
 };
+
+/** The other machines a bot can be made on: online and paired directly (a session there, not only T3's link). */
+export const newBotHosts = (machines: readonly Machine[] | null | undefined): Machine[] =>
+  (machines ?? []).filter((machine) => !machine.local && machine.route === "direct" && machine.status === "online");
+
+/** The machine the draft names, if it can still host: one that went offline or was unpaired since falls back to this one. */
+export const chosenHost = (draft: Pick<NewBotDraft, "environmentId">, hosts: readonly Machine[]): Machine | null =>
+  hosts.find((machine) => machine.environmentId === draft.environmentId) ?? null;
 
 /** A friendly start: a squircle in the palette's teal, the model Settings picks and Auto-review. */
 export function initialDraft(model: ModelSelection | null): NewBotDraft {
@@ -96,6 +106,7 @@ export function initialDraft(model: ModelSelection | null): NewBotDraft {
     access: "auto-review",
     fullAccessConfirmed: false,
     instructions: "",
+    environmentId: null,
   };
 }
 
@@ -132,6 +143,7 @@ export function isDirty(draft: NewBotDraft, initial: NewBotDraft) {
     draft.role !== null ||
     draft.instructions.trim() !== "" ||
     draft.access !== initial.access ||
+    draft.environmentId !== initial.environmentId ||
     draft.avatar.shape !== initial.avatar.shape ||
     draft.avatar.color !== initial.avatar.color ||
     !!draft.avatar.avatarImage ||
@@ -151,6 +163,7 @@ export function createInput(draft: NewBotDraft, first: boolean) {
     model: draft.model,
     section: null,
     primary: first,
+    ...(draft.environmentId ? { environmentId: draft.environmentId } : {}),
   };
 }
 

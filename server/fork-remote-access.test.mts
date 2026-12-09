@@ -1,16 +1,9 @@
-// fork: an access level only reaches this machine's T3, so what puts a bot on another machine must not hand it a mode the
-// bot's level didn't choose. The pieces the gateway's three remote paths (create, adopt, failover) use.
+// fork: what puts a bot on another machine hands it the mode its level chose, and which bots are on another machine is
+// judged against this machine's own id. The pieces the gateway's remote paths (create, adopt, failover) use.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import {
-  assertRemoteAllowed,
-  createLocalEnvironmentId,
-  isRemoteBot,
-  levelBlocksRemote,
-  remoteDefaultWarning,
-  runtimeModeFor,
-} from "./fork-remote-access.mts";
+import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts";
 
 const auto = { autoReview: true };
 const open = { autoReview: false };
@@ -26,29 +19,6 @@ test("a thread made for a bot starts at its level's mode, else at the default's"
   assert.equal(runtimeModeFor({}, auto), "auto", "no level: the default");
   assert.equal(runtimeModeFor({}, open), "full-access", "no level, default set to Full access");
   assert.equal(runtimeModeFor({ accessLevel: "nonsense" }, auto), "auto", "a bad value is no level at all");
-});
-
-test("only a level the default wouldn't give blocks a move to another machine", () => {
-  assert.equal(levelBlocksRemote({ accessLevel: "ask-first" }, auto), true);
-  assert.equal(levelBlocksRemote({ accessLevel: "full-access" }, auto), true);
-  assert.equal(levelBlocksRemote({ accessLevel: "auto-review" }, auto), false, "that is what the default gives");
-  assert.equal(levelBlocksRemote({ accessLevel: "full-access" }, open), false, "and here the default is Full access");
-  assert.equal(levelBlocksRemote({}, auto), false);
-});
-
-test("a bot set to Ask first is refused with 409 and a reason, not moved to run at the default", () => {
-  assert.throws(
-    () => assertRemoteAllowed({ name: "Atlas", accessLevel: "ask-first" }, auto),
-    (error: Error & { status?: number; code?: string }) => {
-      assert.equal(error.status, 409);
-      assert.equal(error.code, "remote-access-level");
-      assert.match(error.message, /Atlas is set to Ask first/);
-      assert.match(error.message, /Set it to the default first, or keep it here/);
-      return true;
-    },
-  );
-  assert.doesNotThrow(() => assertRemoteAllowed({ name: "Atlas", accessLevel: "auto-review" }, auto));
-  assert.doesNotThrow(() => assertRemoteAllowed({ name: "Atlas" }, auto));
 });
 
 test("a bot is on another machine when its active environment isn't this one's", () => {
@@ -72,43 +42,6 @@ test("while this machine's id is unknown a bot is taken for local: its level mus
   assert.equal(isRemoteBot({ environmentId: "env-nas" }, null), false, "can't tell it from here, so here");
   assert.equal(isRemoteBot({ activeEnvironmentId: "env-nas" }, ""), false, "an empty id is unknown too");
   assert.equal(isRemoteBot({ environmentId: "env-nas" }, "env-here"), true, "known: another machine");
-});
-
-test("after the default changes, bots on other machines that follow it are named; the rest aren't", () => {
-  const bots = [
-    { name: "Atlas", environmentId: "env-nas" },
-    { name: "Beta", environmentId: "env-air" },
-    { name: "Gamma", environmentId: "env-mini" },
-    { name: "Local", environmentId: "local" },
-    { name: "Own", environmentId: "env-nas", accessLevel: "ask-first" },
-    { name: "Hidden", environmentId: "env-nas", hidden: true },
-  ];
-  assert.equal(remoteDefaultWarning(bots, "env-here", auto, auto), null, "the default's mode didn't change");
-  const warning = remoteDefaultWarning(bots, "env-here", auto, open)!;
-  assert.match(
-    warning,
-    /^Atlas, Beta and 1 more run on other machines/,
-    "own level, hidden and local bots aren't counted",
-  );
-  assert.match(warning, /keep their old access there until they are moved back to this machine/);
-  assert.match(
-    remoteDefaultWarning([bots[0], bots[3]], "env-here", auto, open)!,
-    /^Atlas runs on another machine, so the new access default doesn't reach it/,
-  );
-  assert.match(
-    remoteDefaultWarning(bots.slice(0, 2), "env-here", open, auto)!,
-    /^Atlas and Beta run on other machines/,
-  );
-  assert.equal(
-    remoteDefaultWarning([bots[3], bots[4]], "env-here", auto, open),
-    null,
-    "no bot on another machine follows it",
-  );
-  assert.equal(
-    remoteDefaultWarning(bots, null, auto, open),
-    null,
-    "this machine's id unknown: nobody is taken for remote",
-  );
 });
 
 test("this machine's id is kept while T3 doesn't answer, so a local bot never looks remote", async () => {
